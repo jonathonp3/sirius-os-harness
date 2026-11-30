@@ -94,6 +94,31 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await response.text());
   }
 
+  async createEntry(id: string, path: string, name: string, directory: boolean): Promise<void> {
+    const response = await fetch(this.url(`/api/workspaces/${encodeURIComponent(id)}/files`), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ path, name, directory }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
+  async renameEntry(id: string, from: string, to: string): Promise<void> {
+    const response = await fetch(this.url(`/api/workspaces/${encodeURIComponent(id)}/rename`), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ from, to }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
+  async deleteEntry(id: string, path: string): Promise<void> {
+    const url = new URL(this.url(`/api/workspaces/${encodeURIComponent(id)}/file`));
+    url.searchParams.set("path", path);
+    const response = await fetch(url.toString(), { method: "DELETE", headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
   async updateSession(id: string, patch: { title?: string; pinned?: boolean }): Promise<SessionSummary> {
     const response = await fetch(this.url(`/api/sessions/${encodeURIComponent(id)}`), {
       method: "PATCH",

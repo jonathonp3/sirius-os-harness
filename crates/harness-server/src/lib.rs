@@ -155,8 +155,9 @@ pub async fn run(
         .route("/api/sessions/{id}/export", get(export_session))
         .route("/api/workspaces", get(list_workspaces).post(create_workspace))
         .route("/api/workspaces/{id}", delete(delete_workspace))
-        .route("/api/workspaces/{id}/files", get(workspace_files))
-        .route("/api/workspaces/{id}/file", get(workspace_file).put(workspace_write_file))
+        .route("/api/workspaces/{id}/files", get(workspace_files).post(workspace_create_entry))
+        .route("/api/workspaces/{id}/file", get(workspace_file).put(workspace_write_file).delete(workspace_delete_entry))
+        .route("/api/workspaces/{id}/rename", post(workspace_rename_entry))
         .route(
             "/api/sessions/{id}",
             get(get_session).patch(patch_session).delete(delete_session),
@@ -946,6 +947,131 @@ async fn workspace_files(
 #[derive(Deserialize)]
 struct WorkspaceWriteBody {
     content: String,
+}
+
+#[derive(Deserialize)]
+struct WorkspaceCreateBody {
+    #[serde(default)]
+    path: String,
+    name: String,
+    #[serde(default)]
+    directory: bool,
+}
+
+async fn workspace_create_entry(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<WorkspaceQuery>,
+    headers: HeaderMap,
+    Json(body): Json<WorkspaceCreateBody>,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    if body.name.trim().is_empty() || body.name.contains('/') || body.name == "." || body.name == ".." {
+        return (StatusCode::BAD_REQUEST, "invalid name").into_response();
+    }
+    let root = match workspace_root(&state, &id).await {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let parent = match workspace_join(&root, &body.path) {
+        Ok(parent) => parent,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let target = parent.join(body.name.trim());
+    if target.exists() {
+        return (StatusCode::CONFLICT, "path already exists").into_response();
+    }
+    let result = if body.directory {
+        tokio::fs::create_dir(&target).await
+    } else {
+        tokio::fs::write(&target, b"").await
+    };
+    match result {
+        Ok(()) => Json(json!({ "path": target.strip_prefix(&root).unwrap_or(&target).to_string_lossy() })).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct WorkspaceRenameBody {
+    from: String,
+    to: String,
+}
+
+async fn workspace_rename_entry(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<WorkspaceQuery>,
+    headers: HeaderMap,
+    Json(body): Json<WorkspaceRenameBody>,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    if body.to.trim().is_empty() || body.to.contains('/') || body.to == "." || body.to == ".." {
+        return (StatusCode::BAD_REQUEST, "invalid name").into_response();
+    }
+    let root = match workspace_root(&state, &id).await {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let from = match workspace_join(&root, &body.from) {
+        Ok(from) => from,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    if from == root.canonicalize().unwrap_or_else(|_| root.clone()) {
+        return (StatusCode::BAD_REQUEST, "cannot rename workspace root").into_response();
+    }
+    let parent = match from.parent() {
+        Some(parent) => parent,
+        None => return (StatusCode::BAD_REQUEST, "invalid source").into_response(),
+    };
+    let target = parent.join(body.to.trim());
+    if target.exists() {
+        return (StatusCode::CONFLICT, "path already exists").into_response();
+    }
+    match tokio::fs::rename(&from, &target).await {
+        Ok(()) => Json(json!({ "path": target.strip_prefix(&root).unwrap_or(&target).to_string_lossy() })).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+async fn workspace_delete_entry(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<WorkspaceQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    let root = match workspace_root(&state, &id).await {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let relative = query.path.clone().unwrap_or_default();
+    if relative.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST, "path is required").into_response();
+    }
+    let target = match workspace_join(&root, &relative) {
+        Ok(target) => target,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let metadata = match tokio::fs::metadata(&target).await {
+        Ok(metadata) => metadata,
+        Err(_) => return (StatusCode::NOT_FOUND, "path not found").into_response(),
+    };
+    let result = if metadata.is_dir() { tokio::fs::remove_dir_all(&target).await } else { tokio::fs::remove_file(&target).await };
+    match result {
+        Ok(()) => Json(json!({ "deleted": relative })).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
 }
 
 async fn workspace_write_file(

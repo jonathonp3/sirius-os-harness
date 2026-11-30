@@ -132,3 +132,13 @@ kbd { color: #7d8796; font-size: .68rem; font-weight: 400; float: right; }
 .diff-line.del { background: #2a1217; color: #ff9ba9; }
 .diff-sign { width: .7rem; color: #7d8796; }
 .file-editor-footer { color: #7d8796; font-size: .72rem; margin-top: .4rem; }
+
+.files-toolbar { display: flex; gap: .35rem; margin-bottom: .5rem; }
+.files-toolbar button { font-size: .78rem; padding: .3rem .5rem; }
+
+.diff-split { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-top: .6rem; max-height: 24rem; overflow: auto; border: 1px solid #252c37; border-radius: 8px; background: #252c37; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .72rem; line-height: 1.45; }
+.diff-column { background: #0d1117; min-width: 0; }
+.diff-line.empty { background: #0a0d11; color: #3a4350; }
+.hunks { display: flex; flex-direction: column; gap: .35rem; margin-top: .6rem; }
+.hunk { display: flex; justify-content: space-between; align-items: center; background: #10141a; border: 1px solid #252c37; border-radius: 7px; padding: .35rem .5rem; font-size: .75rem; }
+.hunk-actions { display: flex; gap: .3rem; }

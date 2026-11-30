@@ -19,6 +19,7 @@ export function FileBrowser({
   const [preview, setPreview] = useState<{ path: string; content: string } | null>(null);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -35,7 +36,44 @@ export function FileBrowser({
     setEditing(false);
     void client().files(workspace, path).then((result) => setEntries(result.entries))
       .catch((err) => { setEntries([]); setError(String(err)); });
-  }, [open, workspace, path]);
+  }, [open, workspace, path, tick]);
+
+  async function createEntry(directory: boolean) {
+    const name = window.prompt(directory ? "New folder name" : "New file name");
+    if (!name || !name.trim()) return;
+    try {
+      await client().createEntry(workspace, path, name.trim(), directory);
+      setTick((value) => value + 1);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function renamePreview() {
+    if (!preview) return;
+    const name = window.prompt("Rename to", preview.path.split("/").pop() || "");
+    if (!name || !name.trim()) return;
+    try {
+      await client().renameEntry(workspace, preview.path, name.trim());
+      setPreview(null);
+      setEditing(false);
+      setTick((value) => value + 1);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function deletePreview() {
+    if (!preview || !window.confirm(`Delete ${preview.path}?`)) return;
+    try {
+      await client().deleteEntry(workspace, preview.path);
+      setPreview(null);
+      setEditing(false);
+      setTick((value) => value + 1);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
 
   if (!open) return null;
 
@@ -54,6 +92,10 @@ export function FileBrowser({
         <div className="files-path">
           <button className="ghost" onClick={() => { setPath(parent); }} disabled={!path}>↑</button>
           <code>/{path || ""}</code>
+        </div>
+        <div className="files-toolbar">
+          <button onClick={() => void createEntry(false)}>+ File</button>
+          <button onClick={() => void createEntry(true)}>+ Folder</button>
         </div>
         {error && <div className="error">{error}</div>}
         <div className="files-list">
@@ -78,6 +120,8 @@ export function FileBrowser({
               <div className="file-preview-actions">
                 <button onClick={() => { onAttach(preview.path.split("/").pop() || "file", preview.content); setPreview(null); }}>Attach</button>
                 <button onClick={() => setEditing(true)}>Edit</button>
+                <button onClick={() => void renamePreview()}>Rename</button>
+                <button onClick={() => void deletePreview()}>Delete</button>
               </div>
             </div>
             <pre>{preview.content.slice(0, 20000)}</pre>
