@@ -75,6 +75,14 @@ export class HarnessClient {
     await readSse(response, onEvent);
   }
 
+  async restart(): Promise<void> {
+    const response = await fetch(this.url("/api/providers/restart"), {
+      method: "POST",
+      headers: this.headers(),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
   async approve(id: string, decision: boolean): Promise<void> {
     const response = await fetch(this.url("/api/approval"), {
       method: "POST",

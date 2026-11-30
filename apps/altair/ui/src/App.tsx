@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
+import { Markdown } from "./Markdown";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
@@ -19,6 +20,7 @@ export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -122,6 +124,15 @@ export function App() {
     }
   }
 
+  async function restart() {
+    try {
+      await client().restart();
+      setError("Restarting Altair…");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
   async function selectProfile(name: string) {
     try {
       await client().selectProfile(name);
@@ -192,7 +203,10 @@ export function App() {
             <strong>{providers?.current_model ?? "Altair"}</strong>
             <span className="muted"> · {providers?.current_provider ?? "connecting"}</span>
           </div>
-          <button className="ghost" onClick={() => void refresh()}>Refresh</button>
+          <div className="topbar-actions">
+            <button className="ghost" onClick={() => void refresh()}>Refresh</button>
+            <button className="ghost" onClick={() => setSettingsOpen(true)}>Settings</button>
+          </div>
         </header>
 
         <section className="conversation">
@@ -213,7 +227,11 @@ export function App() {
                   {tool.preview && <pre className="preview">{tool.preview}</pre>}
                 </details>
               ))}
-              <div className="content">{item.text || (item.approval ? "Approval required." : "…")}</div>
+              {item.role === "assistant" ? (
+                <Markdown text={item.text || (item.approval ? "Approval required." : "…")} />
+              ) : (
+                <div className="content">{item.text || (item.approval ? "Approval required." : "…")}</div>
+              )}
               {item.approval && (
                 <div className="approval">
                   <strong>{item.approval.name}</strong>
@@ -254,6 +272,58 @@ export function App() {
           </div>
         </footer>
       </main>
+
+      {settingsOpen && (
+        <div className="settings-scrim" onClick={() => setSettingsOpen(false)}>
+          <aside className="settings-panel" onClick={(event) => event.stopPropagation()}>
+            <header>
+              <strong>Settings</strong>
+              <button className="ghost" onClick={() => setSettingsOpen(false)}>Close</button>
+            </header>
+            <section>
+              <h3>Model</h3>
+              <div className="setting-row"><span>Active profile</span><strong>{profiles?.active ?? "—"}</strong></div>
+              <div className="setting-row"><span>Model</span><strong>{providers?.current_model ?? "—"}</strong></div>
+              <div className="setting-row"><span>Provider</span><strong>{providers?.current_provider ?? "—"}</strong></div>
+              <div className="setting-row"><span>Endpoint</span><code>{providers?.current_endpoint ?? "—"}</code></div>
+              <label className="setting-field">
+                <span>Profile</span>
+                <select
+                  className="profile-select"
+                  value={profiles?.active ?? ""}
+                  onChange={(event) => void selectProfile(event.target.value)}
+                >
+                  {profiles?.profiles.map((profile) => (
+                    <option key={profile.name} value={profile.name}>{profile.name}</option>
+                  ))}
+                </select>
+              </label>
+            </section>
+            <section>
+              <h3>Keys</h3>
+              {providers?.providers.map((provider) => (
+                <div className="setting-row" key={provider.id}>
+                  <span>{provider.label}</span>
+                  <strong className={provider.key_present ? "ok" : "warn"}>
+                    {provider.key_present ? "ready" : "missing"}
+                  </strong>
+                </div>
+              ))}
+              <div className="setting-note">
+                Secrets are read from the environment or the configured secrets file. Keys are never stored in profiles.
+              </div>
+            </section>
+            <section>
+              <h3>Runtime</h3>
+              <div className="setting-row"><span>Registry</span><code>{profiles?.source ?? "—"}</code></div>
+              <div className="setting-row"><span>Secrets</span><code>{providers?.secrets_path ?? "—"}</code></div>
+              <div className="action-row">
+                <button onClick={() => void restart()}>Restart Altair</button>
+              </div>
+            </section>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

@@ -47,3 +47,35 @@ textarea:focus { border-color: #3d7dff; }
 .session { text-align: left; background: transparent; border-color: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem; padding: .4rem .5rem; }
 .session.active { background: #171c24; border-color: #2b3442; }
 .small { font-size: .78rem; }
+
+.topbar-actions { display: flex; gap: .25rem; }
+.markdown { line-height: 1.6; overflow-wrap: anywhere; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown h1, .markdown h2, .markdown h3 { line-height: 1.25; margin: 1.2em 0 .45em; letter-spacing: -.02em; }
+.markdown h1 { font-size: 1.35rem; }
+.markdown h2 { font-size: 1.15rem; }
+.markdown h3 { font-size: 1rem; }
+.markdown p { margin: .65em 0; }
+.markdown ul, .markdown ol { padding-left: 1.4rem; margin: .6em 0; }
+.markdown li { margin: .2em 0; }
+.markdown blockquote { border-left: 3px solid #2f3b4d; color: #9aa3b2; margin: .8em 0; padding-left: .9rem; }
+.markdown a { color: #78a9ff; }
+.markdown code { background: #161b23; border: 1px solid #252c37; border-radius: 5px; padding: .1rem .3rem; font-size: .86em; }
+.markdown pre { background: #0d1117; border: 1px solid #252c37; border-radius: 9px; padding: .8rem; overflow: auto; }
+.markdown pre code { background: none; border: 0; padding: 0; }
+.markdown table { border-collapse: collapse; margin: .8em 0; width: 100%; }
+.markdown th, .markdown td { border: 1px solid #252c37; padding: .4rem .6rem; text-align: left; }
+.settings-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; justify-content: flex-end; z-index: 20; }
+.settings-panel { width: min(28rem, 100%); height: 100%; overflow: auto; background: #0e1115; border-left: 1px solid #232a35; padding: 1.2rem; }
+.settings-panel header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.2rem; }
+.settings-panel section { border-top: 1px solid #1d232b; padding: 1rem 0; }
+.settings-panel h3 { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: #7d8796; margin: 0 0 .7rem; }
+.setting-row { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem 0; font-size: .86rem; }
+.setting-row code { color: #aab4c4; font-size: .76rem; overflow-wrap: anywhere; text-align: right; }
+.setting-field { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .6rem; font-size: .86rem; }
+.setting-field select { max-width: 12rem; }
+.setting-note { color: #7d8796; font-size: .76rem; line-height: 1.5; margin-top: .6rem; }
+.ok { color: #79d99a; }
+.warn { color: #d6a84b; }
+.action-row { display: flex; justify-content: flex-end; margin-top: .8rem; }

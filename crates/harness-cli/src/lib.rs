@@ -223,6 +223,13 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
     let profile_name = cli
         .profile
         .clone()
+        .or_else(|| std::env::var("HARNESS_PROFILE").ok().filter(|name| !name.trim().is_empty()))
+        .or_else(|| {
+            std::env::var_os("HARNESS_PROFILE_FILE")
+                .and_then(|path| std::fs::read_to_string(path).ok())
+                .map(|name| name.trim().to_string())
+                .filter(|name| !name.is_empty())
+        })
         .or_else(|| loaded.as_ref().and_then(|registry| registry.default.clone()));
     let profile = match (&profile_name, &loaded) {
         (Some(name), Some(registry)) => match registry.models.get(name) {
