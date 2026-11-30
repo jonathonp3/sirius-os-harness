@@ -5,3 +5,5 @@ pub mod calc;
 pub mod llm;
 pub mod providers;
 pub mod registry;
+pub mod session;
+pub mod governor;
