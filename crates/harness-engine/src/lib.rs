@@ -10,3 +10,5 @@ pub mod governor;
 pub mod mcp;
 pub mod plugins;
 pub mod web;
+pub mod tools;
+pub mod agent;
