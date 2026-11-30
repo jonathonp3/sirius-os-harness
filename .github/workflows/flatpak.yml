@@ -70,16 +70,16 @@ jobs:
       - name: Build Flatpak
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
-          APP: ${{ matrix.app }}
-          APP_ID: ${{ matrix.app_id }}
-          BUNDLE: ${{ matrix.bundle }}
-          MANIFEST: ${{ matrix.manifest }}
         uses: addnab/docker-run-action@v3
         with:
           image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
           options: -v ${{ github.workspace }}:/workspace --privileged
           run: |
             set -e
+            APP="${{ matrix.app }}"
+            APP_ID="${{ matrix.app_id }}"
+            BUNDLE="${{ matrix.bundle }}"
+            MANIFEST="${{ matrix.manifest }}"
             cd /workspace
             flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
             flatpak install --user -y flathub org.gnome.Sdk//51 org.gnome.Platform//51
