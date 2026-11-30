@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 harness-engine = { path = "../../crates/harness-engine" }
 harness-server = { path = "../../crates/harness-server" }
+harness-cli = { path = "../../crates/harness-cli" }
 async-trait = "0.1"
 axum = "0.8"
 anyhow = "1"

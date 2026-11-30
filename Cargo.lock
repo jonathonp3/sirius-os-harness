@@ -691,6 +691,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "harness-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "harness-engine",
+ "harness-server",
+ "libc",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "harness-engine"
 version = "0.1.0"
 dependencies = [
@@ -1044,6 +1059,7 @@ dependencies = [
  "ed25519-dalek",
  "flate2",
  "futures-util",
+ "harness-cli",
  "harness-engine",
  "harness-server",
  "hex",
