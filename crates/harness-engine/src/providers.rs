@@ -42,7 +42,7 @@ pub const PROVIDERS: &[Spec] = &[
         id: "kimi",
         label: "Kimi API",
         endpoint: "https://api.moonshot.ai/v1",
-        model: "kimi-k2-0711-preview",
+        model: "kimi-k3",
         context_limit: 131_072,
         max_tokens: 4096,
         key_env: Some("MOONSHOT_API_KEY"),

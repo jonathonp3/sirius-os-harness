@@ -12,7 +12,7 @@ Select another profile:
 
 ```bash
 cargo run -p altair -- --profile deepseek-reasoner serve
-cargo run -p altair -- --profile kimi-k2 serve
+cargo run -p altair -- --profile kimi-k3 serve
 ```
 
 Keys are read from the environment or a mode-0600 secrets file. They are never
