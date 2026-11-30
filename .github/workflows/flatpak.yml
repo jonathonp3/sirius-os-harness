@@ -22,12 +22,14 @@ jobs:
         include:
           - app: altair
             package: altair
+            binary: altair
             manifest: apps/altair/flatpak/org.siriusos.Altair.yml
             app_id: org.siriusos.Altair
             bundle: altair-stable.flatpak
             build_ui: true
           - app: local-harness
             package: local-harness
+            binary: harness
             manifest: apps/local-harness/flatpak/org.jonathonp3.LocalHarness.yml
             app_id: org.jonathonp3.LocalHarness
             bundle: local-harness-stable.flatpak
@@ -61,6 +63,9 @@ jobs:
 
       - name: Build Rust binary
         run: cargo build --release --locked -p ${{ matrix.package }}
+
+      - name: Stage Flatpak binary
+        run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/flatpak/${{ matrix.binary }}"
 
       - name: Build Flatpak
         env:

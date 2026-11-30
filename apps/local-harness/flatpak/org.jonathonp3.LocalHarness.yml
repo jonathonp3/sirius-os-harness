@@ -23,7 +23,7 @@ modules:
       - cp -a ui/. /app/share/local-harness/ui/
     sources:
       - type: file
-        path: ../../../target/release/harness
+        path: harness
       - type: file
         path: local-harness-flatpak.sh
       - type: file

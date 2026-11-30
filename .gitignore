@@ -10,3 +10,5 @@ node_modules/
 .flatpak-build/
 .flatpak-repo/
 .flatpak-*/
+apps/altair/flatpak/altair
+apps/local-harness/flatpak/harness
