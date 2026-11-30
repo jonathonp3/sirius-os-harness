@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Altair
+Comment=DeepSeek and Kimi coding harness
+Exec=altair-flatpak
+Icon=org.siriusos.Altair
+Terminal=false
+Categories=Development;
+Keywords=AI;coding;harness;DeepSeek;Kimi;

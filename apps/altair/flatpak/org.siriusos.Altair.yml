@@ -1,0 +1,33 @@
+app-id: org.siriusos.Altair
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: altair-flatpak
+finish-args:
+  - --share=network
+  - --filesystem=home
+modules:
+  - name: altair
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 altair /app/bin/altair
+      - install -Dm755 altair-flatpak /app/bin/altair-flatpak
+      - install -Dm644 models.json /app/share/altair/models.json
+      - mkdir -p /app/share/altair/ui
+      - cp -a ui/. /app/share/altair/ui/
+      - install -Dm644 altair.desktop /app/share/applications/org.siriusos.Altair.desktop
+      - install -Dm644 altair-icon.png /app/share/icons/hicolor/256x256/apps/org.siriusos.Altair.png
+    sources:
+      - type: file
+        path: ../../../target/release/altair
+      - type: file
+        path: altair-flatpak
+      - type: file
+        path: ../config/models.json
+      - type: dir
+        path: ../ui/dist
+        dest: ui
+      - type: file
+        path: altair.desktop
+      - type: file
+        path: ../ui/src/assets/altair-icon.png

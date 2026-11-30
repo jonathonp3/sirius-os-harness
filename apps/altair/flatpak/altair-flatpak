@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/altair"
+mkdir -p "$CONFIG"
+export HARNESS_PROVIDER_DIR="$CONFIG"
+export HARNESS_PROFILE_FILE="$CONFIG/profile"
+export HARNESS_REGISTRY=/app/share/altair/models.json
+export HARNESS_MCP="$CONFIG/mcp.json"
+export ALTAIR_UI_DIR=/app/share/altair/ui
+if [ ! -f "$CONFIG/mcp.json" ]; then
+  printf '{"servers":[]}\n' > "$CONFIG/mcp.json"
+fi
+if [ -f "$HOME/.config/local-harness/secrets.env" ]; then
+  set -a
+  . "$HOME/.config/local-harness/secrets.env"
+  set +a
+fi
+exec /app/bin/altair serve --port 8792
