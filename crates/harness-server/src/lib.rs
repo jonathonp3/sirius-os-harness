@@ -155,6 +155,8 @@ pub async fn run(
         .route("/api/sessions/{id}/export", get(export_session))
         .route("/api/workspaces", get(list_workspaces).post(create_workspace))
         .route("/api/workspaces/{id}", delete(delete_workspace))
+        .route("/api/workspaces/{id}/files", get(workspace_files))
+        .route("/api/workspaces/{id}/file", get(workspace_file))
         .route(
             "/api/sessions/{id}",
             get(get_session).patch(patch_session).delete(delete_session),
@@ -868,6 +870,109 @@ async fn create_workspace(
         Ok(workspace) => Json(json!({ "workspace": workspace })).into_response(),
         Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
     }
+}
+
+#[derive(Deserialize)]
+struct WorkspaceQuery {
+    token: Option<String>,
+    #[serde(default)]
+    path: Option<String>,
+}
+
+fn workspace_join(root: &std::path::Path, relative: &str) -> Result<std::path::PathBuf> {
+    let candidate = root.join(relative);
+    let canonical = candidate.canonicalize().with_context(|| format!("resolving {}", candidate.display()))?;
+    let canonical_root = root.canonicalize().with_context(|| format!("resolving {}", root.display()))?;
+    if !canonical.starts_with(&canonical_root) {
+        anyhow::bail!("path escapes workspace");
+    }
+    Ok(canonical)
+}
+
+async fn workspace_root(state: &AppState, id: &str) -> Result<std::path::PathBuf> {
+    let workspace = workspaces::get(&state.data_dir, &state.config.workspace, id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("workspace not found"))?;
+    Ok(std::path::PathBuf::from(workspace.path))
+}
+
+async fn workspace_files(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<WorkspaceQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    let root = match workspace_root(&state, &id).await {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let relative = query.path.clone().unwrap_or_default();
+    let target = match workspace_join(&root, &relative) {
+        Ok(path) => path,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let mut entries = Vec::new();
+    let mut dir = match tokio::fs::read_dir(&target).await {
+        Ok(dir) => dir,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    while let Ok(Some(entry)) = dir.next_entry().await {
+        let metadata = match entry.metadata().await { Ok(metadata) => metadata, Err(_) => continue };
+        let path = entry.path();
+        let relative = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().to_string();
+        entries.push(json!({
+            "name": entry.file_name().to_string_lossy(),
+            "path": relative,
+            "is_dir": metadata.is_dir(),
+            "size": metadata.len(),
+        }));
+        if entries.len() >= 500 { break; }
+    }
+    entries.sort_by(|a, b| {
+        let da = a.get("is_dir").and_then(Value::as_bool).unwrap_or(false);
+        let db = b.get("is_dir").and_then(Value::as_bool).unwrap_or(false);
+        db.cmp(&da).then_with(|| a.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase().cmp(&b.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase()))
+    });
+    Json(json!({ "path": relative, "entries": entries })).into_response()
+}
+
+async fn workspace_file(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<WorkspaceQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    let root = match workspace_root(&state, &id).await {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let relative = query.path.clone().unwrap_or_default();
+    let path = match workspace_join(&root, &relative) {
+        Ok(path) => path,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let metadata = match tokio::fs::metadata(&path).await {
+        Ok(metadata) if metadata.is_file() => metadata,
+        _ => return (StatusCode::NOT_FOUND, "file not found").into_response(),
+    };
+    if metadata.len() > 2 * 1024 * 1024 {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "file is too large to preview").into_response();
+    }
+    let content = match tokio::fs::read_to_string(&path).await {
+        Ok(content) => content,
+        Err(_) => return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "file is not text").into_response(),
+    };
+    Json(json!({ "path": relative, "content": content })).into_response()
 }
 
 async fn delete_workspace(

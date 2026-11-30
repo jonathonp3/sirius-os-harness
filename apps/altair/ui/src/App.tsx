@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
 import { Markdown } from "./Markdown";
 import { CommandPalette } from "./CommandPalette";
+import { FileBrowser } from "./FileBrowser";
 import type { Command } from "./CommandPalette";
 import altairWordmark from "./assets/altair-wordmark.png";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary } from "@sirius/harness-ui";
@@ -26,6 +27,9 @@ export function App() {
   const [activeSession, setActiveSession] = useState<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [attachments, setAttachments] = useState<{ name: string; content: string }[]>([]);
+  const attachInput = useRef<HTMLInputElement>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const [items, setItems] = useState<Item[]>([]);
@@ -122,7 +126,11 @@ export function App() {
   async function send() {
     const text = prompt.trim();
     if (!text || busy) return;
+    const attached = attachments.map((file) =>
+      `Attached file: ${file.name}\n\`\`\`\n${file.content}\n\`\`\``).join("\n\n");
+    const requestText = attached ? `${text}\n\n${attached}` : text;
     setPrompt("");
+    setAttachments([]);
     setError("");
     setBusy(true);
     const user: Item = { id: makeId(), role: "user", text };
@@ -131,7 +139,7 @@ export function App() {
     const controller = new AbortController();
     abort.current = controller;
     try {
-      await client().chat({ prompt: text, session: session.current }, (event) => handleEvent(assistant.id, event), controller.signal);
+      await client().chat({ prompt: requestText, session: session.current }, (event) => handleEvent(assistant.id, event), controller.signal);
     } catch (err) {
       if (!controller.signal.aborted) setError(String(err));
     } finally {
@@ -147,6 +155,27 @@ export function App() {
         item.approval?.id === approval.id ? { ...item, approval: null } : item));
     } catch (err) {
       setError(String(err));
+    }
+  }
+
+  function addAttachment(name: string, content: string) {
+    if (attachments.length >= 4) {
+      setError("At most four text attachments per message.");
+      return;
+    }
+    if (content.length > 200_000) {
+      setError("Attachment is too large (200 KB text limit).");
+      return;
+    }
+    setAttachments((current) => [...current, { name, content }]);
+    setFilesOpen(false);
+  }
+
+  async function handleFiles(files: FileList | null) {
+    if (!files) return;
+    for (const file of Array.from(files).slice(0, 4)) {
+      const content = await file.text();
+      addAttachment(file.name, content);
     }
   }
 
@@ -309,6 +338,7 @@ export function App() {
           </div>
           <div className="topbar-actions">
             <button className="ghost" onClick={() => void refresh()}>Refresh</button>
+            <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
             <button className="ghost" onClick={() => setSettingsOpen(true)}>Settings</button>
             <button className="ghost" onClick={() => setPaletteOpen(true)}>⌘K</button>
           </div>
@@ -355,6 +385,16 @@ export function App() {
         {error && <div className="error">{error}</div>}
 
         <footer className="composer">
+          {attachments.length > 0 && (
+            <div className="attachments">
+              {attachments.map((file, index) => (
+                <span className="attachment" key={`${file.name}-${index}`}>
+                  {file.name}
+                  <button onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}>×</button>
+                </span>
+              ))}
+            </div>
+          )}
           <textarea
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
@@ -368,7 +408,19 @@ export function App() {
             rows={3}
           />
           <div className="composer-actions">
-            <span className="muted">Enter to send · Shift+Enter for newline</span>
+            <span className="composer-tools">
+              <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
+              <button className="ghost" onClick={() => attachInput.current?.click()}>Attach</button>
+              <input
+                ref={attachInput}
+                type="file"
+                multiple
+                accept=".txt,.md,.json,.rs,.ts,.tsx,.js,.jsx,.py,.sh,.toml,.yaml,.yml,.css,.html,.csv,.log"
+                hidden
+                onChange={(event) => { void handleFiles(event.target.files); event.target.value = ""; }}
+              />
+              <span className="muted">Enter to send · Shift+Enter for newline</span>
+            </span>
             {busy ? (
               <button onClick={() => abort.current?.abort()}>Stop</button>
             ) : (
@@ -378,6 +430,8 @@ export function App() {
         </footer>
       </main>
 
+      <FileBrowser open={filesOpen} onClose={() => setFilesOpen(false)} onAttach={addAttachment} />
+
       <CommandPalette
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
@@ -385,6 +439,7 @@ export function App() {
           { id: "new", label: "New chat", hint: "⌘N", run: newChat },
           { id: "settings", label: "Open settings", hint: "⌘,", run: () => setSettingsOpen(true) },
           { id: "refresh", label: "Refresh providers and sessions", run: () => void refresh() },
+          { id: "files", label: "Browse workspace files", run: () => setFilesOpen(true) },
           { id: "restart", label: "Restart Altair", hint: "service", run: () => void restart() },
           ...(profiles?.profiles ?? []).map((profile) => ({
             id: `profile-${profile.name}`,

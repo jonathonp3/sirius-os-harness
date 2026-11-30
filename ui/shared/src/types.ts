@@ -75,3 +75,22 @@ export type SessionDetail = {
   session: SessionSummary;
   messages: SessionMessage[];
 };
+
+export type Workspace = {
+  id: string;
+  name: string;
+  path: string;
+  builtin: boolean;
+};
+
+export type WorkspaceEntry = {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+};
+
+export type WorkspaceFile = {
+  path: string;
+  content: string;
+};

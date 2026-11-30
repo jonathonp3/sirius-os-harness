@@ -1,5 +1,5 @@
 import { readSse } from "./sse";
-import type { ChatRequest, HarnessEvent, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary } from "./types";
+import type { ChatRequest, HarnessEvent, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 export class HarnessClient {
   constructor(
@@ -58,6 +58,29 @@ export class HarnessClient {
     const response = await fetch(this.url(`/api/sessions/${encodeURIComponent(id)}`), { headers: this.headers() });
     if (!response.ok) throw new Error(await response.text());
     return response.json() as Promise<SessionDetail>;
+  }
+
+  async workspaces(): Promise<Workspace[]> {
+    const response = await fetch(this.url("/api/workspaces"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    const data = (await response.json()) as { workspaces?: Workspace[] };
+    return data.workspaces ?? [];
+  }
+
+  async files(id: string, path = ""): Promise<{ path: string; entries: WorkspaceEntry[] }> {
+    const url = new URL(this.url(`/api/workspaces/${encodeURIComponent(id)}/files`));
+    if (path) url.searchParams.set("path", path);
+    const response = await fetch(url.toString(), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json() as Promise<{ path: string; entries: WorkspaceEntry[] }>;
+  }
+
+  async file(id: string, path: string): Promise<WorkspaceFile> {
+    const url = new URL(this.url(`/api/workspaces/${encodeURIComponent(id)}/file`));
+    url.searchParams.set("path", path);
+    const response = await fetch(url.toString(), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json() as Promise<WorkspaceFile>;
   }
 
   async updateSession(id: string, patch: { title?: string; pinned?: boolean }): Promise<SessionSummary> {
