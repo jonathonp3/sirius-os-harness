@@ -22,6 +22,7 @@ use tokio::sync::{Mutex, Semaphore, mpsc, oneshot};
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use harness_engine::agent::{self, EventSink};
+use harness_protocol::SseEvent;
 use harness_engine::approval::{self, ApprovalRequest, Approver};
 use harness_engine::bundles::{self, Bundle};
 use harness_engine::automations::{self, AutomationTask};
@@ -1643,20 +1644,6 @@ struct ChatBody {
 struct ApprovalBody {
     id: String,
     decision: bool,
-}
-
-enum SseEvent {
-    Session(String),
-    Queued { position: usize, slots: usize },
-    Token(String),
-    Reasoning(String),
-    Step(usize),
-    ToolCall { name: String, arguments: String },
-    ToolResult { chars: usize, preview: String },
-    Notice(String),
-    Approval { id: String, name: String, arguments: String, reason: String },
-    Done { session: String, prompt_tokens: u64, completion_tokens: u64, cached_tokens: u64 },
-    Error { message: String },
 }
 
 fn to_event(event: SseEvent) -> Event {

@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 harness-engine = { path = "../harness-engine" }
+harness-protocol = { path = "../harness-protocol" }
 axum = "0.8"
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
