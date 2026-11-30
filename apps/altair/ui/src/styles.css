@@ -160,3 +160,10 @@ kbd { color: #7d8796; font-size: .68rem; font-weight: 400; float: right; }
 .tool-entry .tool-output { color: #aab4c4; }
 
 .image-attachment img { width: 1.5rem; height: 1.5rem; object-fit: cover; border-radius: 4px; }
+
+.account-block { border: 1px solid #252c37; background: #10141a; border-radius: 8px; padding: .6rem .7rem; margin-bottom: .5rem; }
+.account-block h4 { margin: 0 0 .25rem; font-size: .82rem; }
+.account-block p { margin: 0 0 .45rem; color: #8c97a8; font-size: .76rem; line-height: 1.45; }
+.account-links { display: flex; gap: .75rem; }
+.account-links a { color: #78a9ff; font-size: .78rem; text-decoration: none; }
+.account-links a:hover { text-decoration: underline; }

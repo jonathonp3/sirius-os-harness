@@ -587,6 +587,28 @@ export function App() {
               </div>
             </section>
             <section>
+              <h3>API keys & billing</h3>
+              <div className="account-block">
+                <h4>DeepSeek</h4>
+                <p>Create an API key, then add credit to the same account.</p>
+                <div className="account-links">
+                  <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">API keys ↗</a>
+                  <a href="https://platform.deepseek.com/top_up" target="_blank" rel="noreferrer">Top up ↗</a>
+                </div>
+              </div>
+              <div className="account-block">
+                <h4>Kimi</h4>
+                <p>Create a Kimi API key, then top up the Kimi account.</p>
+                <div className="account-links">
+                  <a href="https://platform.kimi.ai/console/api-keys" target="_blank" rel="noreferrer">API keys ↗</a>
+                  <a href="https://platform.kimi.ai/console/pay-detail" target="_blank" rel="noreferrer">Top up ↗</a>
+                </div>
+              </div>
+              <div className="setting-note">
+                Put keys in the secrets file below as DEEPSEEK_API_KEY and MOONSHOT_API_KEY, keep it mode 600, then restart Altair. Keys are never stored in profiles.
+              </div>
+            </section>
+            <section>
               <h3>Runtime</h3>
               <div className="setting-row"><span>Registry</span><code>{profiles?.source ?? "—"}</code></div>
               <div className="setting-row"><span>Secrets</span><code>{providers?.secrets_path ?? "—"}</code></div>

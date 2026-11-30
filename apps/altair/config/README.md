@@ -2,18 +2,50 @@
 
 Default profile: `deepseek-chat`.
 
+## DeepSeek
+
+1. Create an API key: https://platform.deepseek.com/api_keys
+2. Add credit / top up: https://platform.deepseek.com/top_up
+3. Add the key to your secrets file:
+
 ```bash
-export DEEPSEEK_API_KEY=...
-export MOONSHOT_API_KEY=...
-cargo run -p altair -- serve
+# ~/.config/local-harness/secrets.env, mode 600
+DEEPSEEK_API_KEY=sk-...
 ```
 
-Select another profile:
+## Kimi
+
+1. Create an API key: https://platform.kimi.ai/console/api-keys
+2. Top up the Kimi account: https://platform.kimi.ai/console/pay-detail
+3. Add the key to the same secrets file:
+
+```bash
+MOONSHOT_API_KEY=sk-...
+```
+
+Kimi `kimi-k3` requires `temperature: 1`; the Altair profile already sets this.
+
+## Apply keys
+
+```bash
+chmod 600 ~/.config/local-harness/secrets.env
+systemctl --user restart altair.service
+```
+
+The Altair service reads keys through `EnvironmentFile`; never put keys in
+`models.json`, profiles, Git, or chat.
+
+## Profiles
 
 ```bash
 cargo run -p altair -- --profile deepseek-reasoner serve
 cargo run -p altair -- --profile kimi-k3 serve
 ```
 
-Keys are read from the environment or a mode-0600 secrets file. They are never
-stored in the profile JSON.
+If the Kimi account has no balance, requests fail with:
+
+```text
+429 insufficient balance
+```
+
+Top up at the Kimi billing page, then restart/retry.
