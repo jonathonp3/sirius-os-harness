@@ -7,3 +7,6 @@ pub mod providers;
 pub mod registry;
 pub mod session;
 pub mod governor;
+pub mod mcp;
+pub mod plugins;
+pub mod web;
