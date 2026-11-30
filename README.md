@@ -36,3 +36,12 @@ The app keeps thin re-export shims so existing `crate::module` paths continue to
 cargo check
 cargo test
 ```
+
+## Flatpak
+
+```text
+apps/altair/flatpak/org.siriusos.Altair.yml
+apps/local-harness/flatpak/org.jonathonp3.LocalHarness.yml
+```
+
+GitHub Actions builds both with the GNOME 51 SDK and uploads Flatpak artifacts.

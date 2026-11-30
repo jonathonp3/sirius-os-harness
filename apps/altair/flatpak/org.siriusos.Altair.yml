@@ -1,7 +1,7 @@
 app-id: org.siriusos.Altair
-runtime: org.freedesktop.Platform
-runtime-version: "26.08"
-sdk: org.freedesktop.Sdk
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
 command: altair-flatpak
 finish-args:
   - --share=network
