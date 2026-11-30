@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
 import { Markdown } from "./Markdown";
+import { CommandPalette } from "./CommandPalette";
+import type { Command } from "./CommandPalette";
 import altairWordmark from "./assets/altair-wordmark.png";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary } from "@sirius/harness-ui";
 
@@ -23,6 +25,7 @@ export function App() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSession, setActiveSession] = useState<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const [items, setItems] = useState<Item[]>([]);
@@ -48,6 +51,36 @@ export function App() {
 
   useEffect(() => {
     void refresh();
+  }, []);
+
+  function newChat() {
+    setItems([]);
+    session.current = undefined;
+    setActiveSession(undefined);
+  }
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+      if (event.key === "Escape") {
+        setPaletteOpen(false);
+        setSettingsOpen(false);
+      }
+      if (mod && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+      if (mod && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        newChat();
+      }
+      if (mod && event.key === ",") {
+        event.preventDefault();
+        setSettingsOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   function update(id: string, patch: (item: Item) => Item) {
@@ -210,7 +243,7 @@ export function App() {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand"><img className="brand-wordmark" src={altairWordmark} alt="Altair" /></div>
-        <button className="new-chat" onClick={() => { setItems([]); session.current = undefined; setActiveSession(undefined); }}>New chat</button>
+        <button className="new-chat" onClick={newChat}>New chat <kbd>⌘N</kbd></button>
         <div className="sidebar-label">Sessions</div>
         <div className="sessions">
           {sessions.slice(0, 30).map((item) => (
@@ -277,6 +310,7 @@ export function App() {
           <div className="topbar-actions">
             <button className="ghost" onClick={() => void refresh()}>Refresh</button>
             <button className="ghost" onClick={() => setSettingsOpen(true)}>Settings</button>
+            <button className="ghost" onClick={() => setPaletteOpen(true)}>⌘K</button>
           </div>
         </header>
 
@@ -343,6 +377,35 @@ export function App() {
           </div>
         </footer>
       </main>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        commands={[
+          { id: "new", label: "New chat", hint: "⌘N", run: newChat },
+          { id: "settings", label: "Open settings", hint: "⌘,", run: () => setSettingsOpen(true) },
+          { id: "refresh", label: "Refresh providers and sessions", run: () => void refresh() },
+          { id: "restart", label: "Restart Altair", hint: "service", run: () => void restart() },
+          ...(profiles?.profiles ?? []).map((profile) => ({
+            id: `profile-${profile.name}`,
+            label: `Switch profile: ${profile.name}`,
+            hint: profile.model,
+            run: () => void selectProfile(profile.name),
+          })),
+          ...(providers?.providers ?? []).map((provider) => ({
+            id: `provider-${provider.id}`,
+            label: `Switch provider: ${provider.label}`,
+            hint: provider.key_present ? "key ready" : "key missing",
+            run: () => void selectProvider(provider.id),
+          })),
+          ...sessions.slice(0, 12).map((item) => ({
+            id: `session-${item.id}`,
+            label: `Open session: ${item.title || item.id}`,
+            hint: `${item.message_count ?? 0} msgs`,
+            run: () => void openSession(item.id),
+          })),
+        ] satisfies Command[]}
+      />
 
       {settingsOpen && (
         <div className="settings-scrim" onClick={() => setSettingsOpen(false)}>
