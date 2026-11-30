@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
-import type { HarnessEvent, ProfilesResponse, ProviderStatus } from "@sirius/harness-ui";
+import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
 type Approval = { id: string; name: string; arguments: string; reason: string };
@@ -18,6 +18,7 @@ const makeId = () => crypto.randomUUID();
 export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,9 +28,12 @@ export function App() {
 
   async function refresh() {
     try {
-      const [nextProviders, nextProfiles] = await Promise.all([client().providers(), client().profiles()]);
+      const [nextProviders, nextProfiles, nextSessions] = await Promise.all([
+        client().providers(), client().profiles(), client().sessions(),
+      ]);
       setProviders(nextProviders);
       setProfiles(nextProfiles);
+      setSessions(nextSessions);
       setError("");
     } catch (err) {
       setError(String(err));
@@ -103,6 +107,21 @@ export function App() {
     }
   }
 
+  async function openSession(id: string) {
+    try {
+      const detail = await client().session(id);
+      session.current = id;
+      setItems(detail.messages.filter((message) => message.role !== "system").map((message) => ({
+        id: makeId(),
+        role: message.role === "user" ? "user" : message.role === "tool" ? "notice" : "assistant",
+        text: message.content ?? "",
+      })));
+      setError("");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
   async function selectProfile(name: string) {
     try {
       await client().selectProfile(name);
@@ -127,6 +146,20 @@ export function App() {
       <aside className="sidebar">
         <div className="brand">Altair</div>
         <button className="new-chat" onClick={() => { setItems([]); session.current = undefined; }}>New chat</button>
+        <div className="sidebar-label">Sessions</div>
+        <div className="sessions">
+          {sessions.slice(0, 20).map((item) => (
+            <button
+              key={item.id}
+              className={`session ${item.id === session.current ? "active" : ""}`}
+              onClick={() => void openSession(item.id)}
+              title={item.id}
+            >
+              {item.title || item.id}
+            </button>
+          ))}
+          {!sessions.length && <div className="muted small">No sessions yet.</div>}
+        </div>
         <div className="sidebar-label">Providers</div>
         {providers?.providers.map((provider) => (
           <button

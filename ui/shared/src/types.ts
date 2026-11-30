@@ -58,3 +58,15 @@ export type ProfilesResponse = {
   active: string;
   source: string;
 };
+
+export type SessionMessage = {
+  role: string;
+  content?: string | null;
+  tool_calls?: unknown;
+  tool_call_id?: string | null;
+};
+
+export type SessionDetail = {
+  session: SessionSummary;
+  messages: SessionMessage[];
+};

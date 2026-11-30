@@ -1,0 +1,27 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust-and-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: Build apps
+        run: cargo build -p local-harness -p altair
+      - name: UI build
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @sirius/altair-ui build

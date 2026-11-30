@@ -42,3 +42,8 @@ textarea:focus { border-color: #3d7dff; }
 @media (max-width: 760px) { .shell { grid-template-columns: 1fr; } .sidebar { display: none; } }
 
 .profile-select { width: 100%; background: #10141a; color: #e8eaee; border: 1px solid #2a3039; border-radius: 8px; padding: .45rem; }
+
+.sessions { display: flex; flex-direction: column; gap: .2rem; max-height: 14rem; overflow: auto; }
+.session { text-align: left; background: transparent; border-color: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem; padding: .4rem .5rem; }
+.session.active { background: #171c24; border-color: #2b3442; }
+.small { font-size: .78rem; }
