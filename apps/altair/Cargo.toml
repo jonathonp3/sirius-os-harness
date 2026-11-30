@@ -5,4 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-harness-engine = { path = "../../crates/harness-engine" }
+harness-cli = { path = "../../crates/harness-cli" }
+harness-server = { path = "../../crates/harness-server" }
+anyhow = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
