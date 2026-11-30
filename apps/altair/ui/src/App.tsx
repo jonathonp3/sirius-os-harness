@@ -21,7 +21,10 @@ export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [activeSession, setActiveSession] = useState<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +55,10 @@ export function App() {
   }
 
   function handleEvent(id: string, event: HarnessEvent) {
-    if (event.type === "session") session.current = event.session;
+    if (event.type === "session") {
+      session.current = event.session;
+      setActiveSession(event.session);
+    }
     if (event.type === "token") update(id, (item) => ({ ...item, text: item.text + event.text }));
     if (event.type === "reasoning") update(id, (item) => ({ ...item, reasoning: (item.reasoning ?? "") + event.text }));
     if (event.type === "tool_call") {
@@ -75,6 +81,7 @@ export function App() {
     if (event.type === "done") {
       setBusy(false);
       session.current = event.session;
+      setActiveSession(event.session);
       void refresh();
     }
   }
@@ -114,6 +121,7 @@ export function App() {
     try {
       const detail = await client().session(id);
       session.current = id;
+      setActiveSession(id);
       setItems(detail.messages.filter((message) => message.role !== "system").map((message) => ({
         id: makeId(),
         role: message.role === "user" ? "user" : message.role === "tool" ? "notice" : "assistant",
@@ -132,6 +140,51 @@ export function App() {
     } catch (err) {
       setError(String(err));
     }
+  }
+
+  async function renameSession(id: string) {
+    const title = renameText.trim();
+    try {
+      const updated = await client().updateSession(id, { title });
+      setSessions((current) => current.map((item) => item.id === id ? updated : item));
+      setRenaming(null);
+      setRenameText("");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function togglePin(item: SessionSummary) {
+    try {
+      const updated = await client().updateSession(item.id, { pinned: !item.pinned });
+      setSessions((current) => current.map((row) => row.id === item.id ? updated : row));
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function deleteSession(item: SessionSummary) {
+    if (!window.confirm(`Delete “${item.title || item.id}”?`)) return;
+    try {
+      await client().deleteSession(item.id);
+      setSessions((current) => current.filter((row) => row.id !== item.id));
+      if (session.current === item.id) {
+        session.current = undefined;
+        setActiveSession(undefined);
+        setItems([]);
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  function age(timestamp?: number) {
+    if (!timestamp) return "";
+    const seconds = Math.max(0, Math.floor(Date.now() / 1000) - timestamp);
+    if (seconds < 60) return "now";
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
+    return `${Math.floor(seconds / 86400)}d`;
   }
 
   async function selectProfile(name: string) {
@@ -157,18 +210,35 @@ export function App() {
     <div className="shell">
       <aside className="sidebar">
         <div className="brand"><img className="brand-wordmark" src={altairWordmark} alt="Altair" /></div>
-        <button className="new-chat" onClick={() => { setItems([]); session.current = undefined; }}>New chat</button>
+        <button className="new-chat" onClick={() => { setItems([]); session.current = undefined; setActiveSession(undefined); }}>New chat</button>
         <div className="sidebar-label">Sessions</div>
         <div className="sessions">
-          {sessions.slice(0, 20).map((item) => (
-            <button
-              key={item.id}
-              className={`session ${item.id === session.current ? "active" : ""}`}
-              onClick={() => void openSession(item.id)}
-              title={item.id}
-            >
-              {item.title || item.id}
-            </button>
+          {sessions.slice(0, 30).map((item) => (
+            <div key={item.id} className={`session-row ${item.id === activeSession ? "active" : ""}`}>
+              {renaming === item.id ? (
+                <input
+                  className="session-rename"
+                  autoFocus
+                  value={renameText}
+                  onChange={(event) => setRenameText(event.target.value)}
+                  onBlur={() => void renameSession(item.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void renameSession(item.id);
+                    if (event.key === "Escape") setRenaming(null);
+                  }}
+                />
+              ) : (
+                <button className="session-open" onClick={() => void openSession(item.id)}>
+                  <span className="session-title">{item.title || item.id}</span>
+                  <span className="session-meta">{item.message_count ?? 0} msgs · {age(item.updated_at)}</span>
+                </button>
+              )}
+              <div className="session-actions">
+                <button title={item.pinned ? "Unpin" : "Pin"} onClick={() => void togglePin(item)}>{item.pinned ? "★" : "☆"}</button>
+                <button title="Rename" onClick={() => { setRenaming(item.id); setRenameText(item.title || ""); }}>✎</button>
+                <button title="Delete" onClick={() => void deleteSession(item)}>×</button>
+              </div>
+            </div>
           ))}
           {!sessions.length && <div className="muted small">No sessions yet.</div>}
         </div>

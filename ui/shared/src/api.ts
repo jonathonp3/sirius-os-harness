@@ -60,6 +60,25 @@ export class HarnessClient {
     return response.json() as Promise<SessionDetail>;
   }
 
+  async updateSession(id: string, patch: { title?: string; pinned?: boolean }): Promise<SessionSummary> {
+    const response = await fetch(this.url(`/api/sessions/${encodeURIComponent(id)}`), {
+      method: "PATCH",
+      headers: this.headers(),
+      body: JSON.stringify(patch),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    const data = (await response.json()) as { session: SessionSummary };
+    return data.session;
+  }
+
+  async deleteSession(id: string): Promise<void> {
+    const response = await fetch(this.url(`/api/sessions/${encodeURIComponent(id)}`), {
+      method: "DELETE",
+      headers: this.headers(),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
   async chat(
     request: ChatRequest,
     onEvent: (event: HarnessEvent) => void,

@@ -27,8 +27,13 @@ export type ChatRequest = {
 export type SessionSummary = {
   id: string;
   title?: string | null;
-  updated?: string | null;
+  model?: string;
+  created_at?: number;
+  updated_at?: number;
   pinned?: boolean;
+  message_count?: number;
+  workspace?: string;
+  workspace_name?: string;
 };
 
 export type HarnessEvent =
