@@ -3,3 +3,6 @@
 /apps/*/bin
 /apps/*/data
 .DS_Store
+node_modules/
+.pnpm-store/
+**/dist/
