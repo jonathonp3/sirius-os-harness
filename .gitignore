@@ -1,0 +1,5 @@
+/target
+/apps/*/target
+/apps/*/bin
+/apps/*/data
+.DS_Store

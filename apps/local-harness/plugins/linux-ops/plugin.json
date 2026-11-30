@@ -1,0 +1,138 @@
+{
+  "name": "linux-ops",
+  "version": "1.0.0",
+  "revision": 1,
+  "api": "1",
+  "min_harness": "0.1.0",
+  "description": "Linux system operations",
+  "tools": [
+    {
+      "name": "log_check",
+      "description": "Check a user systemd unit and its recent logs.",
+      "command": "python3 bin/linux_ops.py log-check '{unit}'",
+      "parameters": {
+        "unit": {
+          "type": "string",
+          "description": "systemd user unit"
+        }
+      },
+      "required": [
+        "unit"
+      ],
+      "sandbox": false,
+      "permissions": {
+        "network": false,
+        "write": "none",
+        "host": true,
+        "shell": true
+      }
+    },
+    {
+      "name": "man_page",
+      "description": "Read a command's man page or --help.",
+      "command": "python3 bin/linux_ops.py man-page '{command}'",
+      "parameters": {
+        "command": {
+          "type": "string",
+          "description": "command name"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "sandbox": false,
+      "permissions": {
+        "network": false,
+        "write": "none",
+        "host": true,
+        "shell": true
+      }
+    },
+    {
+      "name": "model_status",
+      "description": "Report served models and server properties.",
+      "command": "python3 bin/linux_ops.py model-status",
+      "parameters": {},
+      "required": [],
+      "sandbox": false,
+      "permissions": {
+        "network": false,
+        "write": "none",
+        "host": true,
+        "shell": true
+      }
+    },
+    {
+      "name": "model_load",
+      "description": "Start the configured llama-server user service.",
+      "command": "python3 bin/linux_ops.py model-load",
+      "parameters": {},
+      "required": [],
+      "sandbox": false,
+      "permissions": {
+        "network": false,
+        "write": "none",
+        "host": true,
+        "shell": true
+      }
+    },
+    {
+      "name": "model_unload",
+      "description": "Stop the configured llama-server user service.",
+      "command": "python3 bin/linux_ops.py model-unload",
+      "parameters": {},
+      "required": [],
+      "sandbox": false,
+      "permissions": {
+        "network": false,
+        "write": "none",
+        "host": true,
+        "shell": true
+      }
+    },
+    {
+      "name": "model_check",
+      "description": "Check a GGUF model file against VRAM and RAM.",
+      "command": "python3 bin/linux_ops.py model-check '{path}'",
+      "parameters": {
+        "path": {
+          "type": "string",
+          "description": "absolute model path"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "sandbox": false,
+      "permissions": {
+        "network": false,
+        "write": "none",
+        "host": true,
+        "shell": true
+      }
+    },
+    {
+      "name": "system_profile",
+      "description": "Refresh the persistent system profile.",
+      "command": "python3 bin/linux_ops.py system-profile",
+      "parameters": {},
+      "required": [],
+      "sandbox": false,
+      "permissions": {
+        "network": false,
+        "write": "none",
+        "host": true,
+        "shell": true
+      }
+    }
+  ],
+  "permissions": {
+    "network": false,
+    "write": "none",
+    "host": true,
+    "shell": true
+  },
+  "skills": [
+    "skills/journal-check/SKILL.md"
+  ]
+}

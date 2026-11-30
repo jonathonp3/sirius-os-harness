@@ -1,0 +1,7 @@
+//! Shared engine primitives for Sirius OS harness applications.
+
+pub mod approval;
+pub mod calc;
+pub mod llm;
+pub mod providers;
+pub mod registry;

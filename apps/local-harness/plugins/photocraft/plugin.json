@@ -1,0 +1,19 @@
+{
+  "name": "photocraft",
+  "version": "1.0.0",
+  "revision": 1,
+  "api": "1",
+  "min_harness": "0.1.0",
+  "description": "PhotoCraft MCP bundle with design validation skill",
+  "skills": [
+    "skills/photocraft-design/SKILL.md"
+  ],
+  "mcp": {
+    "name": "photocraft",
+    "command": "/usr/bin/flatpak-spawn",
+    "args": [
+      "--host",
+      "%h/.local/bin/photocraft-design-mcp"
+    ]
+  }
+}
