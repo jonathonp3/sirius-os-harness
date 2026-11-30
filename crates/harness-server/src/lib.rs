@@ -8,7 +8,8 @@ use std::time::Duration;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use anyhow::{bail, Context, Result};
-use axum::extract::{Path, Query, State};
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE}};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
@@ -157,6 +158,8 @@ pub async fn run(
         .route("/api/workspaces/{id}", delete(delete_workspace))
         .route("/api/workspaces/{id}/files", get(workspace_files).post(workspace_create_entry))
         .route("/api/workspaces/{id}/file", get(workspace_file).put(workspace_write_file).delete(workspace_delete_entry))
+        .route("/api/workspaces/{id}/raw", get(workspace_raw))
+        .route("/api/workspaces/{id}/upload", post(workspace_upload).layer(DefaultBodyLimit::max(25 * 1024 * 1024)))
         .route("/api/workspaces/{id}/rename", post(workspace_rename_entry))
         .route(
             "/api/sessions/{id}",
@@ -1074,6 +1077,86 @@ async fn workspace_delete_entry(
     }
 }
 
+async fn workspace_upload(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<WorkspaceQuery>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    if body.len() > 25 * 1024 * 1024 {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "file is too large").into_response();
+    }
+    let root = match workspace_root(&state, &id).await {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let relative = query.path.clone().unwrap_or_default();
+    if relative.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST, "path is required").into_response();
+    }
+    let requested = root.join(&relative);
+    let parent = match requested.parent().unwrap_or(&root).canonicalize() {
+        Ok(parent) => parent,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    if !parent.starts_with(&root) {
+        return (StatusCode::FORBIDDEN, "path escapes workspace").into_response();
+    }
+    match tokio::fs::write(&requested, &body).await {
+        Ok(()) => Json(json!({ "path": relative, "bytes": body.len() })).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+async fn workspace_raw(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<WorkspaceQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    let root = match workspace_root(&state, &id).await {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let relative = query.path.clone().unwrap_or_default();
+    let path = match workspace_join(&root, &relative) {
+        Ok(path) => path,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let metadata = match tokio::fs::metadata(&path).await {
+        Ok(metadata) if metadata.is_file() => metadata,
+        _ => return (StatusCode::NOT_FOUND, "file not found").into_response(),
+    };
+    if metadata.len() > 25 * 1024 * 1024 {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "file is too large").into_response();
+    }
+    let bytes = match tokio::fs::read(&path).await {
+        Ok(bytes) => bytes,
+        Err(_) => return (StatusCode::NOT_FOUND, "file not found").into_response(),
+    };
+    let extension = path.extension().and_then(|value| value.to_str()).unwrap_or_default();
+    let mime = artifact_mime(extension).unwrap_or("application/octet-stream");
+    let mut response_headers = HeaderMap::new();
+    response_headers.insert(CONTENT_TYPE, HeaderValue::from_static(mime));
+    response_headers.insert(CONTENT_DISPOSITION, HeaderValue::from_static("inline"));
+    response_headers.insert(
+        axum::http::HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    (response_headers, bytes).into_response()
+}
+
 async fn workspace_write_file(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
@@ -1700,6 +1783,15 @@ fn artifact_mime(extension: &str) -> Option<&'static str> {
         "webp" => Some("image/webp"),
         "gif" => Some("image/gif"),
         "svg" => Some("image/svg+xml"),
+        "pdf" => Some("application/pdf"),
+        "zip" => Some("application/zip"),
+        "gz" => Some("application/gzip"),
+        "tar" => Some("application/x-tar"),
+        "mp4" => Some("video/mp4"),
+        "webm" => Some("video/webm"),
+        "mp3" => Some("audio/mpeg"),
+        "wav" => Some("audio/wav"),
+        "bin" => Some("application/octet-stream"),
         "txt" | "log" => Some("text/plain; charset=utf-8"),
         "md" => Some("text/markdown; charset=utf-8"),
         "json" => Some("application/json; charset=utf-8"),

@@ -119,6 +119,23 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await response.text());
   }
 
+  async uploadFile(id: string, path: string, file: Blob): Promise<void> {
+    const url = new URL(this.url(`/api/workspaces/${encodeURIComponent(id)}/upload`));
+    url.searchParams.set("path", path);
+    const response = await fetch(url.toString(), {
+      method: "POST",
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+      body: file,
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
+  rawUrl(id: string, path: string): string {
+    const url = new URL(this.url(`/api/workspaces/${encodeURIComponent(id)}/raw`));
+    url.searchParams.set("path", path);
+    return url.toString();
+  }
+
   async updateSession(id: string, patch: { title?: string; pinned?: boolean }): Promise<SessionSummary> {
     const response = await fetch(this.url(`/api/sessions/${encodeURIComponent(id)}`), {
       method: "PATCH",

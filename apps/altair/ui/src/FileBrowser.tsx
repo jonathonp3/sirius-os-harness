@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
 import type { Workspace, WorkspaceEntry } from "@sirius/harness-ui";
 import { FileEditor } from "./FileEditor";
@@ -20,6 +20,8 @@ export function FileBrowser({
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
+  const [binary, setBinary] = useState<{ path: string; url: string } | null>(null);
+  const uploadInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -34,6 +36,7 @@ export function FileBrowser({
     if (!open) return;
     setPreview(null);
     setEditing(false);
+    setBinary(null);
     void client().files(workspace, path).then((result) => setEntries(result.entries))
       .catch((err) => { setEntries([]); setError(String(err)); });
   }, [open, workspace, path, tick]);
@@ -75,6 +78,23 @@ export function FileBrowser({
     }
   }
 
+  async function upload(files: FileList | null) {
+    if (!files) return;
+    try {
+      for (const file of Array.from(files)) {
+        const relative = path ? `${path}/${file.name}` : file.name;
+        await client().uploadFile(workspace, relative, file);
+      }
+      setTick((value) => value + 1);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  function isBinary(name: string) {
+    return /\.(png|jpe?g|gif|webp|svg|pdf|zip|gz|tar|mp4|webm|mp3|wav|bin)$/i.test(name);
+  }
+
   if (!open) return null;
 
   const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
@@ -96,6 +116,8 @@ export function FileBrowser({
         <div className="files-toolbar">
           <button onClick={() => void createEntry(false)}>+ File</button>
           <button onClick={() => void createEntry(true)}>+ Folder</button>
+          <button onClick={() => uploadInput.current?.click()}>Upload</button>
+          <input ref={uploadInput} type="file" multiple hidden onChange={(event) => { void upload(event.target.files); event.target.value = ""; }} />
         </div>
         {error && <div className="error">{error}</div>}
         <div className="files-list">
@@ -103,9 +125,17 @@ export function FileBrowser({
             <button
               key={entry.path}
               className="file-row"
-              onClick={() => entry.is_dir
-                ? setPath(entry.path)
-                : void client().file(workspace, entry.path).then((file) => setPreview(file)).catch((err) => setError(String(err)))}
+              onClick={() => {
+                if (entry.is_dir) {
+                  setPath(entry.path);
+                } else if (isBinary(entry.name)) {
+                  setPreview(null);
+                  setBinary({ path: entry.path, url: client().rawUrl(workspace, entry.path) });
+                } else {
+                  setBinary(null);
+                  void client().file(workspace, entry.path).then((file) => setPreview(file)).catch((err) => setError(String(err)));
+                }
+              }}
             >
               <span>{entry.is_dir ? "▸ " : "· "}{entry.name}</span>
               {!entry.is_dir && <small>{entry.size} B</small>}
@@ -125,6 +155,17 @@ export function FileBrowser({
               </div>
             </div>
             <pre>{preview.content.slice(0, 20000)}</pre>
+          </div>
+        )}
+        {binary && (
+          <div className="file-preview">
+            <div className="file-preview-head">
+              <code>{binary.path}</code>
+              <a className="button-link" href={binary.url} target="_blank" rel="noreferrer">Open</a>
+            </div>
+            {/\.(png|jpe?g|gif|webp|svg)$/i.test(binary.path)
+              ? <img className="binary-preview" src={binary.url} alt={binary.path} />
+              : <div className="muted small">Binary file. Use Open to download.</div>}
           </div>
         )}
         {preview && editing && (
