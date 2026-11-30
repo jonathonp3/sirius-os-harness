@@ -125,7 +125,7 @@ export function App() {
             <small>{provider.key_present ? "key ready" : "key missing"}</small>
           </button>
         ))}
-        {providers?.restart_required && <div className="hint">Restart hermes to apply provider change.</div>}
+        {providers?.restart_required && <div className="hint">Restart Altair to apply provider change.</div>}
       </aside>
 
       <main className="main">

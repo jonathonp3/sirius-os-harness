@@ -453,19 +453,21 @@ async fn restart_provider(
     if !authorized(&state, &query, &headers) {
         return unauthorized();
     }
+    let unit = std::env::var("HARNESS_RESTART_UNIT")
+        .unwrap_or_else(|_| "local-harness-flatpak".to_string());
     let mut command = if std::env::var_os("FLATPAK_ID").is_some() {
         let mut command = tokio::process::Command::new("flatpak-spawn");
-        command.args(["--host", "sh", "-c", "sleep 1; systemctl --user restart local-harness-flatpak"]);
+        command.args(["--host", "sh", "-c", &format!("sleep 1; systemctl --user restart {unit}")]);
         command
     } else {
         let mut command = tokio::process::Command::new("systemctl");
-        command.args(["--user", "restart", "local-harness-flatpak"]);
+        command.args(["--user", "restart", &unit]);
         command
     };
     match command.spawn() {
         Ok(_) => Json(json!({
             "restarting": true,
-            "message": "Restarting Local Harness. The window will reconnect.",
+            "message": "Restarting the application. The window will reconnect.",
         }))
         .into_response(),
         Err(error) => {

@@ -16,6 +16,9 @@ async fn main() -> anyhow::Result<()> {
             .unwrap_or_else(|| PathBuf::from("."));
         std::env::set_var("HARNESS_PROVIDER_DIR", base.join("altair"));
     }
+    if std::env::var_os("HARNESS_RESTART_UNIT").is_none() {
+        std::env::set_var("HARNESS_RESTART_UNIT", "altair");
+    }
     let ui_root = std::env::var("ALTAIR_UI_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui"));
