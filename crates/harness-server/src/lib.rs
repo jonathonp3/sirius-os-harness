@@ -28,6 +28,7 @@ use harness_engine::bundles::{self, Bundle};
 use harness_engine::automations::{self, AutomationTask};
 use harness_engine::session::{self, Session};
 use harness_engine::providers;
+use harness_engine::registry;
 use harness_engine::workspaces;
 
 #[derive(Clone)]
@@ -126,6 +127,7 @@ pub async fn run(
         .route("/api/health", get(health))
         .route("/api/models", get(models))
         .route("/api/providers", get(providers_status))
+        .route("/api/profiles", get(profiles_status).post(select_profile))
         .route("/api/providers/select", post(select_provider))
         .route("/api/providers/restart", post(restart_provider))
         .route("/api/local-models", get(local_models))
@@ -397,6 +399,101 @@ fn write_model_tags(state: &AppState, tags: &HashMap<String, Vec<String>>) -> Re
     std::fs::write(&temp, serde_json::to_vec_pretty(tags)?)?;
     std::fs::rename(temp, path)?;
     Ok(())
+}
+
+fn profile_file() -> Option<PathBuf> {
+    std::env::var_os("HARNESS_PROFILE_FILE").map(PathBuf::from)
+}
+
+fn profile_registry_path() -> Result<PathBuf> {
+    if let Ok(path) = std::env::var("HARNESS_REGISTRY") {
+        return Ok(PathBuf::from(path));
+    }
+    registry::default_path()
+}
+
+fn current_profile_name(default: Option<&String>) -> String {
+    if let Ok(name) = std::env::var("HARNESS_PROFILE") {
+        return name;
+    }
+    if let Some(path) = profile_file() {
+        if let Ok(name) = std::fs::read_to_string(path) {
+            let name = name.trim();
+            if !name.is_empty() {
+                return name.to_string();
+            }
+        }
+    }
+    default.cloned().unwrap_or_else(|| "local".to_string())
+}
+
+async fn profiles_status(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let path = match profile_registry_path() {
+        Ok(path) => path,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let loaded = match registry::load(&path) {
+        Ok(Some(loaded)) => loaded,
+        Ok(None) => return Json(json!({ "profiles": [], "active": "local", "source": path })).into_response(),
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let active = current_profile_name(loaded.default.as_ref());
+    let profiles: Vec<Value> = loaded.models.iter().map(|(name, profile)| json!({
+        "name": name,
+        "model": profile.model,
+        "provider": profile.provider,
+        "think": profile.think.unwrap_or(false),
+        "context_limit": profile.context_limit,
+        "max_tokens": profile.max_tokens,
+    })).collect();
+    Json(json!({ "profiles": profiles, "active": active, "source": path })).into_response()
+}
+
+#[derive(Deserialize)]
+struct ProfileSelectBody {
+    name: String,
+}
+
+async fn select_profile(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<ProfileSelectBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let path = match profile_registry_path() {
+        Ok(path) => path,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let loaded = match registry::load(&path) {
+        Ok(Some(loaded)) => loaded,
+        Ok(None) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": "no registry configured" }))).into_response(),
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    if !loaded.models.contains_key(&body.name) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("unknown profile `{}`", body.name) }))).into_response();
+    }
+    let Some(file) = profile_file() else {
+        return (StatusCode::CONFLICT, Json(json!({ "error": "HARNESS_PROFILE_FILE is not configured" }))).into_response();
+    };
+    if let Some(parent) = file.parent() {
+        if let Err(error) = tokio::fs::create_dir_all(parent).await {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+        }
+    }
+    if let Err(error) = tokio::fs::write(&file, format!("{}\n", body.name)).await {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+    }
+    Json(json!({ "active": body.name, "restart_required": true, "message": "Profile saved. Restart Altair to apply it." })).into_response()
 }
 
 async fn providers_status(

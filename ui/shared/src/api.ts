@@ -1,5 +1,5 @@
 import { readSse } from "./sse";
-import type { ChatRequest, HarnessEvent, ProviderStatus, SessionSummary } from "./types";
+import type { ChatRequest, HarnessEvent, ProviderStatus, ProfilesResponse, SessionSummary } from "./types";
 
 export class HarnessClient {
   constructor(
@@ -21,6 +21,21 @@ export class HarnessClient {
     const response = await fetch(this.url("/api/providers"), { headers: this.headers() });
     if (!response.ok) throw new Error(await response.text());
     return response.json() as Promise<ProviderStatus>;
+  }
+
+  async profiles(): Promise<ProfilesResponse> {
+    const response = await fetch(this.url("/api/profiles"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json() as Promise<ProfilesResponse>;
+  }
+
+  async selectProfile(name: string): Promise<void> {
+    const response = await fetch(this.url("/api/profiles"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ name }),
+    });
+    if (!response.ok) throw new Error(await response.text());
   }
 
   async selectProvider(id: string): Promise<void> {

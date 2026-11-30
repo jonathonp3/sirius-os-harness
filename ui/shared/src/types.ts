@@ -43,3 +43,18 @@ export type HarnessEvent =
   | { type: "approval"; id: string; name: string; arguments: string; reason: string }
   | { type: "done"; session: string; prompt_tokens: number; completion_tokens: number; cached_tokens: number }
   | { type: "error"; message: string };
+
+export type ProfileInfo = {
+  name: string;
+  model: string;
+  provider?: string | null;
+  think: boolean;
+  context_limit?: number | null;
+  max_tokens?: number | null;
+};
+
+export type ProfilesResponse = {
+  profiles: ProfileInfo[];
+  active: string;
+  source: string;
+};

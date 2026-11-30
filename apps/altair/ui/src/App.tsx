@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
-import type { HarnessEvent, ProviderStatus } from "@sirius/harness-ui";
+import type { HarnessEvent, ProfilesResponse, ProviderStatus } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
 type Approval = { id: string; name: string; arguments: string; reason: string };
@@ -17,6 +17,7 @@ const makeId = () => crypto.randomUUID();
 
 export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
+  const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,7 +27,9 @@ export function App() {
 
   async function refresh() {
     try {
-      setProviders(await client().providers());
+      const [nextProviders, nextProfiles] = await Promise.all([client().providers(), client().profiles()]);
+      setProviders(nextProviders);
+      setProfiles(nextProfiles);
       setError("");
     } catch (err) {
       setError(String(err));
@@ -100,6 +103,16 @@ export function App() {
     }
   }
 
+  async function selectProfile(name: string) {
+    try {
+      await client().selectProfile(name);
+      setProfiles((current) => current ? { ...current, active: name } : current);
+      setError("Profile saved. Restart Altair to apply it.");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
   async function selectProvider(id: string) {
     try {
       await client().selectProvider(id);
@@ -126,6 +139,18 @@ export function App() {
           </button>
         ))}
         {providers?.restart_required && <div className="hint">Restart Altair to apply provider change.</div>}
+        <div className="sidebar-label">Profiles</div>
+        <select
+          className="profile-select"
+          value={profiles?.active ?? ""}
+          onChange={(event) => void selectProfile(event.target.value)}
+        >
+          {profiles?.profiles.map((profile) => (
+            <option key={profile.name} value={profile.name}>
+              {profile.name} · {profile.model}
+            </option>
+          ))}
+        </select>
       </aside>
 
       <main className="main">

@@ -1,0 +1,16 @@
+[Unit]
+Description=Altair harness
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/altair serve --port 8787
+Restart=on-failure
+RestartSec=3
+Environment=HARNESS_PROVIDER_DIR=%h/.config/altair
+Environment=HARNESS_PROFILE_FILE=%h/.config/altair/profile
+Environment=ALTAIR_UI_DIR=/usr/share/altair/ui
+
+[Install]
+WantedBy=default.target
