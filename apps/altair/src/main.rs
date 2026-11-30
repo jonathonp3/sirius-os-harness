@@ -45,18 +45,24 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
-    let ui_candidates = std::env::var_os("ALTAIR_UI_DIR")
-        .map(PathBuf::from)
-        .into_iter()
-        .chain([installed.join("ui"), manifest.join("ui")])
-        .collect::<Vec<_>>();
-    let ui_root = ui_candidates.into_iter().find(|path| path.is_dir())
-        .ok_or_else(|| anyhow::anyhow!("Altair UI directory not found; set ALTAIR_UI_DIR"))?;
-    let ui_dir = if ui_root.join("dist/index.html").is_file() {
-        ui_root.join("dist")
+    let needs_ui = std::env::args().any(|arg| arg == "serve");
+    let ui = if needs_ui {
+        let installed = PathBuf::from("/usr/share/altair");
+        let ui_candidates = std::env::var_os("ALTAIR_UI_DIR")
+            .map(PathBuf::from)
+            .into_iter()
+            .chain([installed.join("ui"), manifest.join("ui")])
+            .collect::<Vec<_>>();
+        let ui_root = ui_candidates.into_iter().find(|path| path.is_dir())
+            .ok_or_else(|| anyhow::anyhow!("Altair UI directory not found; set ALTAIR_UI_DIR"))?;
+        let ui_dir = if ui_root.join("dist/index.html").is_file() {
+            ui_root.join("dist")
+        } else {
+            ui_root
+        };
+        harness_server::UiAssets::load(ui_dir).await?
     } else {
-        ui_root
+        harness_server::UiAssets::empty()
     };
-    let ui = harness_server::UiAssets::load(ui_dir).await?;
     harness_cli::main(ui).await
 }

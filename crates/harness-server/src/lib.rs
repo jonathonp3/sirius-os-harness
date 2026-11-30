@@ -38,6 +38,10 @@ pub struct UiAssets {
 }
 
 impl UiAssets {
+    pub fn empty() -> Self {
+        Self { index: String::new(), assets: std::collections::HashMap::new() }
+    }
+
     pub async fn load(dir: impl AsRef<std::path::Path>) -> Result<Self> {
         let dir = dir.as_ref();
         let index = tokio::fs::read_to_string(dir.join("index.html"))
