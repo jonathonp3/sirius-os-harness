@@ -1,0 +1,27 @@
+{
+  "default": "deepseek-chat",
+  "models": {
+    "deepseek-chat": {
+      "provider": "deepseek",
+      "model": "deepseek-chat",
+      "context_limit": 65536,
+      "max_tokens": 4096,
+      "tool_policy": "full"
+    },
+    "deepseek-reasoner": {
+      "provider": "deepseek",
+      "model": "deepseek-reasoner",
+      "context_limit": 65536,
+      "max_tokens": 8192,
+      "think": true,
+      "tool_policy": "full"
+    },
+    "kimi-k2": {
+      "provider": "kimi",
+      "model": "kimi-k2-0711-preview",
+      "context_limit": 131072,
+      "max_tokens": 4096,
+      "tool_policy": "full"
+    }
+  }
+}
