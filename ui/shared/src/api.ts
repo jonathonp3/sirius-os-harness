@@ -136,6 +136,10 @@ export class HarnessClient {
     return url.toString();
   }
 
+  exportUrl(id: string): string {
+    return this.url(`/api/sessions/${encodeURIComponent(id)}/export`);
+  }
+
   async updateSession(id: string, patch: { title?: string; pinned?: boolean }): Promise<SessionSummary> {
     const response = await fetch(this.url(`/api/sessions/${encodeURIComponent(id)}`), {
       method: "PATCH",

@@ -27,6 +27,7 @@ export function App() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspace, setWorkspace] = useState(() => localStorage.getItem("altair-workspace") ?? "home");
   const [activeSession, setActiveSession] = useState<string | undefined>(undefined);
+  const [sessionQuery, setSessionQuery] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -287,8 +288,21 @@ export function App() {
         <div className="brand"><img className="brand-wordmark" src={altairWordmark} alt="Altair" /></div>
         <button className="new-chat" onClick={newChat}>New chat <kbd>⌘N</kbd></button>
         <div className="sidebar-label">Sessions</div>
+        <input
+          className="session-search"
+          value={sessionQuery}
+          onChange={(event) => setSessionQuery(event.target.value)}
+          placeholder="Search sessions…"
+        />
         <div className="sessions">
-          {sessions.filter((item) => !item.workspace || item.workspace === workspace).slice(0, 30).map((item) => (
+          {sessions
+            .filter((item) => !item.workspace || item.workspace === workspace)
+            .filter((item) => {
+              const query = sessionQuery.trim().toLowerCase();
+              return !query || `${item.title ?? ""} ${item.id}`.toLowerCase().includes(query);
+            })
+            .slice(0, 40)
+            .map((item) => (
             <div key={item.id} className={`session-row ${item.id === activeSession ? "active" : ""}`}>
               {renaming === item.id ? (
                 <input
@@ -311,6 +325,7 @@ export function App() {
               <div className="session-actions">
                 <button title={item.pinned ? "Unpin" : "Pin"} onClick={() => void togglePin(item)}>{item.pinned ? "★" : "☆"}</button>
                 <button title="Rename" onClick={() => { setRenaming(item.id); setRenameText(item.title || ""); }}>✎</button>
+                <button title="Export" onClick={() => window.open(client().exportUrl(item.id), "_blank")}>↓</button>
                 <button title="Delete" onClick={() => void deleteSession(item)}>×</button>
               </div>
             </div>
