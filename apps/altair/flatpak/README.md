@@ -62,3 +62,13 @@ Altair service on `8791`.
 This local package is not a Flathub submission. A reproducible Flathub build
 should compile the Rust binary inside the SDK and avoid packaging the host-built
 `target/release/altair`.
+
+## GitHub Pages
+
+```bash
+flatpak remote-add --if-not-exists altair \
+  https://jonathonp3.github.io/sirius-os-harness/altair/altair.flatpakrepo
+flatpak install altair org.siriusos.Altair
+```
+
+The workflow publishes both signed repos and a `latest-build` release.

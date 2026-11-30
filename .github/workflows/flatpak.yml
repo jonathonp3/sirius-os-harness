@@ -106,3 +106,103 @@ jobs:
             ${{ matrix.bundle }}
             deploy-repo-${{ matrix.app }}
             sirius-os-harness.gpg
+
+  publish:
+    name: Publish Flatpak repos
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Flatpak artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: '*-flatpak'
+          path: artifacts
+
+      - name: Prepare Pages repository
+        run: |
+          set -e
+          mkdir -p public
+          cp -a artifacts/altair-flatpak/deploy-repo-altair public/altair
+          cp -a artifacts/local-harness-flatpak/deploy-repo-local-harness public/local-harness
+          cp artifacts/altair-flatpak/altair-stable.flatpak public/
+          cp artifacts/local-harness-flatpak/local-harness-stable.flatpak public/
+          KEY=$(base64 -w0 sirius-os-harness.gpg)
+
+          cat > public/altair/altair.flatpakrepo <<EOF
+          [Flatpak Repo]
+          Title=Altair
+          Url=https://jonathonp3.github.io/sirius-os-harness/altair/
+          Homepage=https://github.com/jonathonp3/sirius-os-harness
+          RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          GPGKey=${KEY}
+          EOF
+
+          cat > public/local-harness/local-harness.flatpakrepo <<EOF
+          [Flatpak Repo]
+          Title=Local Harness
+          Url=https://jonathonp3.github.io/sirius-os-harness/local-harness/
+          Homepage=https://github.com/jonathonp3/sirius-os-harness
+          RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          GPGKey=${KEY}
+          EOF
+
+          cat > public/index.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <title>Sirius OS Harness Flatpaks</title>
+          <style>
+            body { font: 16px system-ui; max-width: 760px; margin: 60px auto; padding: 0 20px; background: #111; color: #eee; }
+            a { color: #6ea8fe; }
+            pre { background: #1a1a1a; padding: 12px; border-radius: 8px; overflow: auto; }
+            h1 { margin-bottom: .2rem; }
+            .muted { color: #999; }
+          </style>
+          <h1>Sirius OS Harness</h1>
+          <p class="muted">Signed Flatpak repositories for Altair and Local Harness.</p>
+
+          <h2>Altair</h2>
+          <pre>flatpak remote-add --if-not-exists altair \
+            https://jonathonp3.github.io/sirius-os-harness/altair/altair.flatpakrepo
+          flatpak install altair org.siriusos.Altair</pre>
+
+          <h2>Local Harness</h2>
+          <pre>flatpak remote-add --if-not-exists local-harness \
+            https://jonathonp3.github.io/sirius-os-harness/local-harness/local-harness.flatpakrepo
+          flatpak install local-harness org.jonathonp3.LocalHarness</pre>
+
+          <p><a href="https://github.com/jonathonp3/sirius-os-harness">Source</a>
+          · key <code>C3DF0C1C2392163FDF3FD7680CAB45D12A1F9434</code></p>
+          </html>
+          HTML
+          touch public/.nojekyll
+          find public -maxdepth 3 -type f | sort | head -40
+
+      - name: Release Flatpak bundles
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-build
+          name: "Sirius OS Harness - Latest Flatpaks"
+          files: |
+            public/altair-stable.flatpak
+            public/local-harness-stable.flatpak
+            sirius-os-harness.gpg
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
