@@ -12,3 +12,7 @@ pub mod plugins;
 pub mod web;
 pub mod tools;
 pub mod agent;
+pub mod bundles;
+pub mod automations;
+pub mod workspaces;
+pub mod workflow;

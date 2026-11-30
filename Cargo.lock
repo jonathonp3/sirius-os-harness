@@ -712,6 +712,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "harness-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "chrono",
+ "futures-util",
+ "harness-engine",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-stream",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1028,6 +1045,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "harness-engine",
+ "harness-server",
  "hex",
  "libc",
  "reqwest",

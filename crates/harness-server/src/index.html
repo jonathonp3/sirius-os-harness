@@ -1,0 +1,3323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Harness</title>
+<style>
+:root { color-scheme: dark; --bg:#111; --panel:#1a1a1a; --text:#e8e8e8; --muted:#9a9a9a; --accent:#6ea8fe; --border:#2a2a2a;
+--code-bg:#0d0d0d; --code-text:#e6e6e6; --code-comment:#8b949e; --code-keyword:#ff7b72; --code-string:#a5d6ff; --code-number:#79c0ff; --code-title:#d2a8ff; --code-type:#ffa657; --code-builtin:#79c0ff; --code-meta:#d2a8ff; --code-attr:#79c0ff; --code-tag:#7ee787; --code-regexp:#ffa657; --code-variable:#ffa657; --code-addition:#aff5b4; --code-deletion:#ffdcd7; --ok:#68d391; }
+* { box-sizing: border-box; }
+body { margin:0; box-sizing:border-box; font:15px/1.5 ui-sans-serif, system-ui, sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
+header { padding:12px 18px; border-bottom:1px solid var(--border); display:flex; gap:10px; align-items:center; }
+header h1 { font-size:14px; font-weight:600; margin:0; }
+#status { color:var(--muted); font-size:14px; margin-left:auto; }
+#status.error { color:#ff6b6b; }
+#log { flex:1; min-height:0; overflow:auto; padding:18px; display:flex; flex-direction:column; gap:10px; }
+.bubble { max-width:min(760px, 92%); padding:10px 12px; border-radius:10px; white-space:pre-wrap; word-break:break-word; }
+.user { align-self:flex-end; background:transparent; border:1px solid var(--border); color:var(--muted); font-size:14px; line-height:1.45; position:relative; padding:8px 58px 8px 10px; opacity:.9; white-space:pre-wrap; word-break:break-word; tab-size:2; }
+.bubble-copy { position:absolute; top:4px; right:5px; background:var(--bg); color:var(--muted); border:1px solid var(--border); border-radius:4px; font-size:11px; padding:1px 5px; cursor:pointer; }
+.bubble-copy:hover { color:var(--text); }
+.assistant { align-self:flex-start; position:relative; background:var(--panel); border:1px solid var(--border); color:var(--text); font-size:16px; line-height:1.6; white-space:normal; padding-right:64px; }
+.assistant-copy { position:absolute; top:6px; right:6px; background:var(--bg); color:var(--muted); border:1px solid var(--border); border-radius:4px; font-size:11px; padding:2px 6px; cursor:pointer; opacity:.7; }
+.assistant-copy:hover { color:var(--text); opacity:1; }
+.tool { align-self:flex-start; font:12px ui-monospace, monospace; color:var(--muted); background:#151515; border:1px dashed var(--border); padding:4px 8px; border-radius:6px; max-width:92%; white-space:pre-wrap; }
+.meta { align-self:flex-start; color:var(--muted); font-size:14px; }
+.error { align-self:flex-start; color:#ff0000; background:#ffffff; border:1px solid #cbd5e1; padding:9px 11px; border-radius:8px; white-space:pre-wrap; font-size:14px; line-height:1.45; }
+.assistant pre { position:relative; }
+.assistant table { border-collapse:collapse; margin:0 0 8px; display:block; overflow:auto; }
+.assistant th, .assistant td { border:1px solid var(--border); padding:4px 8px; }
+.assistant th { background:#1f1f1f; }
+.assistant blockquote { margin:0 0 8px; padding-left:10px; border-left:2px solid var(--border); color:var(--muted); }
+.assistant a { color:var(--accent); }
+.assistant hr { border:0; border-top:1px solid var(--border); margin:10px 0; }
+.copy-btn { position:absolute; top:4px; right:4px; background:#2a2a2a; color:var(--muted); border:1px solid var(--border); border-radius:4px; font-size:10px; padding:2px 6px; cursor:pointer; opacity:0; transition:opacity .15s; }
+.assistant pre:hover .copy-btn, .copy-btn:focus { opacity:1; }
+.tool-card { align-self:flex-start; width:min(760px,92%); background:var(--panel); border:1px solid var(--border); border-radius:8px; font:13px ui-monospace, monospace; color:var(--muted); }
+.tool-card summary { cursor:pointer; padding:6px 10px; color:var(--text); }
+.tool-card[open] summary { border-bottom:1px solid var(--border); }
+.tool-card summary { font-size:14px; }
+.tool-card summary code { color:var(--accent); }
+.tool-status { font-size:12px; color:var(--muted); margin-left:6px; }
+.tool-status.ok { color:var(--ok); font-weight:600; }
+.tool-status.error { color:#9ca3af; }
+.tool-block { padding:6px 10px; }
+.tool-label { text-transform:uppercase; font-size:11px; letter-spacing:.08em; color:var(--muted); margin-bottom:2px; display:flex; justify-content:space-between; align-items:center; gap:6px; user-select:none; }
+.tool-buttons { display:flex; flex-wrap:wrap; gap:5px; user-select:none; }
+.tool-card summary { user-select:none; }
+.tool-result-text { font-size:14px; }
+.tool-card pre { margin:0; background:var(--code-bg); color:var(--code-text); border:1px solid var(--border); border-radius:6px; padding:8px; max-height:320px; overflow:auto; white-space:pre; tab-size:2; }
+.tool-copy { float:none; text-transform:none; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:5px; font-size:14px; padding:4px 10px; cursor:pointer; }
+.approval-card.resolved { opacity:.85; }
+.approval-card { align-self:flex-start; width:min(760px,92%); background:#171b22; border:1px solid #4b5563; border-radius:8px; padding:12px; color:#f3f4f6; font-size:14px; }
+.approval-title { color:#f6c177; font-weight:600; margin-bottom:5px; }
+.approval-reason { color:#d7dde6; font-size:14px; line-height:1.45; margin-bottom:8px; }
+.approval-card pre { margin:0 0 10px; background:#090c11; color:#f3f4f6; border:1px solid #4b5563; border-radius:6px; padding:9px; white-space:pre-wrap; max-height:240px; overflow:auto; font-size:14px; line-height:1.45; }
+.approval-card pre code { color:#f3f4f6; background:transparent; }
+.approval-actions { display:flex; gap:8px; }
+.approval-actions button { padding:6px 14px; border:0; border-radius:6px; cursor:pointer; font-weight:600; font-size:14px; }
+.approval-actions button[data-decision="approve"] { background:#68d391; color:#08110c; border:1px solid #68d391; }
+.approval-actions button[data-decision="deny"] { background:#e5e7eb; color:#1f2937; border:1px solid #9ca3af; }
+.approval-actions button[data-decision="approve6"], .approval-actions button[data-decision="approve-turn"] { background:var(--bg); color:var(--text); border:1px solid var(--border); }
+#approval-auto-banner { position:fixed; right:16px; bottom:72px; z-index:1400; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:10px; padding:8px 10px; box-shadow:0 8px 24px rgba(0,0,0,.35); font-size:13px; display:flex; align-items:center; gap:8px; }
+#approval-auto-banner[hidden] { display:none; }
+#approval-auto-off { background:transparent; color:var(--text); border:0; text-decoration:underline; cursor:pointer; font:inherit; padding:0; }
+.approval-actions button:disabled { opacity:.5; cursor:default; }
+#stop, #send { padding:0 12px; }
+#spell, #stop, #send { flex:0 0 auto; min-width:64px; min-height:48px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; }
+#stop { background:#d1d5db; color:#111827; border:1px solid #9ca3af; }
+#stop:disabled { background:#d1d5db; color:#111827; border:1px solid #9ca3af; opacity:1; }
+#stop:not(:disabled) { background:#2563eb; color:#ffffff; border:1px solid #1d4ed8; }
+textarea::placeholder { color:var(--muted); opacity:1; }
+#prompt::placeholder { color:#81858c; opacity:1; font-size:15px; font-weight:400; }
+#spell { background:#d1d5db; color:#111827; border:1px solid #9ca3af; padding:0 12px; }
+#spell.active { background:var(--accent); color:#08111f; border-color:var(--accent); }
+#spell:disabled { background:#6b7280; color:#f9fafb; border-color:#6b7280; opacity:1; cursor:not-allowed; }
+
+#history-toggle { background:var(--panel); color:var(--text); border:1px solid var(--border); padding:0 10px; font-size:13px; }
+#history-panel { position:fixed; top:0; left:0; bottom:0; width:350px; z-index:1000; display:flex; flex-direction:column; gap:9px; padding:14px; background:var(--panel); border-right:1px solid var(--border); box-shadow:0 12px 40px rgba(0,0,0,.35); box-sizing:border-box; }
+body.sidebar-open { padding-left:350px; }
+#history-panel[hidden] { display:none; }
+.workspace-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.workspace-head strong { font-size:16px; }
+#workspace-add { background:var(--bg); color:var(--text); border:1px solid var(--border); min-width:30px; min-height:28px; padding:0 8px; font-size:18px; line-height:1; }
+#workspace-list { display:flex; flex-direction:column; gap:2px; max-height:190px; overflow:auto; }
+.workspace-item { display:flex; flex-direction:column; align-items:flex-start; gap:1px; width:100%; text-align:left; background:none; color:var(--text); border:1px solid transparent; border-radius:6px; padding:6px 7px; font:inherit; cursor:pointer; }
+.workspace-item:hover { background:var(--bg); }
+.workspace-item.active { background:var(--bg); border-color:var(--border); box-shadow:inset 3px 0 0 var(--accent); }
+.workspace-row { display:flex; align-items:stretch; gap:2px; width:100%; }
+.workspace-row .workspace-item { flex:1; width:auto; min-width:0; }
+.workspace-delete { background:none; color:var(--muted); border:1px solid transparent; border-radius:6px; width:28px; padding:0; font-size:16px; cursor:pointer; }
+.workspace-delete:hover { color:#ffb3b3; background:#2a1515; border-color:#5a2a2a; }
+.workspace-item strong { font-size:15px; font-weight:600; }
+.workspace-item span { font-size:14px; color:var(--muted); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sidebar-sep { height:1px; background:var(--border); margin:2px 0; }
+#workspace-form { display:flex; flex-direction:column; gap:5px; }
+#workspace-form[hidden] { display:none; }
+#workspace-form input { background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:5px 7px; font:inherit; font-size:12px; }
+.workspace-form-actions { display:flex; gap:5px; }
+.workspace-form-actions button, .history-tools button, #history-select-bar button { background:var(--bg); color:var(--text); border:1px solid var(--border); min-height:28px; min-width:0; padding:0 8px; font-size:12px; }
+.history-tools { display:flex; gap:5px; }
+.history-tools button { flex:1; }
+#history-select-bar { display:flex; flex-wrap:wrap; gap:5px; }
+#history-select-bar[hidden] { display:none; }
+#delete-selected { border-color:#8a3a3a; color:#d66; }
+@media (max-width:760px) {
+  body.sidebar-open { padding-left:0; }
+  #history-panel { width:min(350px,92vw); }
+}
+.history-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.history-head strong { font-size:16px; }
+.history-head-actions { display:flex; gap:6px; }
+.history-head-actions button { background:var(--bg); color:var(--text); border:1px solid var(--border); padding:0 9px; min-height:30px; min-width:0; font-size:12px; }
+#history-close { font-size:17px; padding:0 9px; }
+#history-search { width:100%; box-sizing:border-box; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 9px; font:inherit; font-size:13px; }
+#history-search::placeholder { color:var(--muted); opacity:1; }
+#history-list { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:2px; }
+.history-item { position:relative; border-bottom:1px solid var(--border); padding:7px 4px 7px 6px; border-radius:6px; }
+.history-item:hover { background:var(--bg); }
+.history-item.active { background:var(--bg); box-shadow:inset 3px 0 0 var(--accent); }
+.history-title { display:block; width:100%; text-align:left; background:none; color:var(--text); border:0; padding:0; font:inherit; font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; }
+.history-meta { color:var(--muted); font-size:12px; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.history-check { float:left; margin:5px 7px 0 0; }
+.history-actions { display:flex; gap:4px; margin-top:5px; }
+.history-actions button { background:none; color:var(--muted); border:1px solid transparent; padding:0 5px; min-height:24px; min-width:0; font-size:13px; line-height:1; }
+.history-actions button:hover { color:var(--text); border-color:var(--border); background:var(--panel); }
+.history-actions button.on { color:var(--accent); }
+.history-rename { width:100%; box-sizing:border-box; background:var(--bg); color:var(--text); border:1px solid var(--accent); border-radius:5px; padding:3px 6px; font:inherit; font-size:14px; }
+.history-empty { color:var(--muted); padding:12px 4px; font-size:13px; }
+
+
+#model-toggle { background:var(--panel); color:var(--text); border:1px solid var(--border); padding:0 10px; font-size:13px; }
+#model-panel { position:fixed; top:58px; right:16px; width:min(410px,92vw); max-height:calc(100vh - 76px); z-index:1300; overflow:auto; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; box-shadow:0 16px 45px rgba(0,0,0,.35); }
+#model-panel[hidden] { display:none; }
+#artifact-panel { position:fixed; top:58px; right:16px; width:min(460px,92vw); max-height:calc(100vh - 76px); z-index:1320; overflow:auto; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; box-shadow:0 16px 45px rgba(0,0,0,.35); }
+#artifact-panel[hidden] { display:none; }
+.artifact-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+.artifact-head strong { font-size:16px; }
+#artifact-close { background:var(--bg); color:var(--text); border:1px solid var(--border); min-width:30px; min-height:28px; padding:0 8px; font-size:17px; }
+#artifact-list { display:flex; flex-direction:column; gap:4px; margin-bottom:8px; }
+.artifact-item { text-align:left; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:5px 7px; font-size:12px; cursor:pointer; word-break:break-all; }
+.artifact-item.active { box-shadow:inset 3px 0 0 var(--accent); }
+#artifact-viewer { display:flex; align-items:center; justify-content:center; background:var(--bg); border:1px solid var(--border); border-radius:7px; min-height:120px; overflow:auto; }
+#artifact-image { max-width:100%; max-height:55vh; display:block; }
+#artifact-code { margin:0; padding:8px; width:100%; max-height:55vh; overflow:auto; white-space:pre; font-size:12px; }
+#artifact-meta { color:var(--muted); font-size:12px; margin-top:7px; word-break:break-all; }
+.tool-artifacts { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.tool-artifact { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 7px; font-size:12px; cursor:pointer; max-width:100%; }
+.tool-artifact img { display:block; max-width:120px; max-height:90px; border-radius:4px; }
+.inline-artifacts { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+.inline-artifact { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:6px; cursor:pointer; }
+.inline-artifact img { display:block; max-width:320px; max-height:240px; border-radius:5px; }
+.inline-artifact span { display:block; color:var(--muted); font-size:12px; margin-top:4px; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.model-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:7px; }
+.model-head strong { font-size:16px; }
+#model-close { background:var(--bg); color:var(--text); border:1px solid var(--border); min-width:30px; min-height:28px; padding:0 8px; font-size:17px; }
+#model-status { color:var(--muted); font-size:13px; margin-bottom:8px; white-space:pre-wrap; }
+.model-item { border:1px solid var(--border); border-radius:7px; padding:8px; margin-bottom:7px; background:var(--bg); }
+.model-item.active { box-shadow:inset 3px 0 0 var(--ok); }
+.model-name { color:var(--text); font-size:15px; font-weight:600; word-break:break-all; }
+.model-meta { color:var(--muted); font-size:14px; margin:4px 0 7px; }
+.model-badges { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:5px; }
+.model-badge { font-size:12px; border:1px solid var(--border); border-radius:10px; padding:2px 7px; color:var(--muted); }
+.model-badge.live { color:var(--ok); border-color:var(--ok); }
+.model-tags { display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin:3px 0 6px; }
+.model-tag { font-size:12px; border:1px solid var(--accent); color:var(--accent); border-radius:10px; padding:2px 7px; }
+.model-tag-edit { background:transparent; border:1px dashed var(--border); color:var(--muted); border-radius:10px; font-size:11px; padding:2px 7px; min-height:0; min-width:0; }
+.model-actions { display:flex; gap:5px; }
+.model-actions button { background:var(--accent); color:#08111f; border:0; border-radius:5px; min-height:26px; min-width:0; padding:0 10px; font-size:12px; }
+.model-actions button:disabled { opacity:.5; }
+.model-empty { color:var(--muted); font-size:13px; padding:8px 2px; }
+
+
+.provider-section { border-bottom:1px solid var(--border); margin-bottom:10px; padding-bottom:10px; }
+.provider-status { color:var(--muted); font-size:13px; margin:5px 0; white-space:pre-wrap; }
+.provider-hint { color:var(--muted); font-size:12px; line-height:1.4; }
+.provider-warning { color:#e0a030; font-size:13px; font-weight:600; margin-top:4px; }
+#provider-select { flex:1; min-width:0; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:5px 7px; font-size:13px; }
+#provider-restart { background:var(--accent); color:#08111f; border:0; border-radius:5px; padding:0 10px; min-height:28px; font-size:13px; }
+.model-install { border-top:1px solid var(--border); margin-top:10px; padding-top:10px; }
+.model-install-title { font-size:14px; font-weight:600; margin-bottom:7px; }
+.model-row { display:flex; gap:5px; margin-bottom:6px; }
+.model-row input { flex:1; min-width:0; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:5px 7px; font-size:13px; }
+.model-row button, #model-cancel { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:0 8px; font-size:13px; min-height:28px; }
+#model-cancel { margin-top:5px; }
+#model-search-results, #model-files { display:flex; flex-direction:column; gap:4px; margin-bottom:6px; }
+.catalog-item { display:flex; justify-content:space-between; align-items:center; gap:6px; border:1px solid var(--border); border-radius:5px; padding:5px 7px; background:var(--bg); font-size:12px; }
+.catalog-item button { background:var(--accent); color:#08111f; border:0; border-radius:4px; min-height:26px; padding:0 8px; font-size:12px; }
+.catalog-name { color:var(--text); font-size:13px; word-break:break-all; }
+.catalog-meta { color:var(--muted); font-size:13px; }
+#model-download { margin-top:6px; }
+#model-download-text { color:var(--muted); font-size:13px; margin-bottom:4px; white-space:pre-wrap; }
+#model-progress { width:100%; height:8px; accent-color:var(--accent); }
+#model-install-status { color:var(--muted); font-size:13px; margin-top:6px; white-space:pre-wrap; }
+
+
+#mcp-toggle, #automation-toggle { background:var(--panel); color:var(--text); border:1px solid var(--border); padding:0 10px; font-size:13px; }
+#automation-panel { position:fixed; top:58px; right:16px; width:min(460px,92vw); max-height:calc(100vh - 76px); z-index:1330; overflow:auto; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; box-shadow:0 16px 45px rgba(0,0,0,.35); }
+#automation-panel[hidden] { display:none; }
+.automation-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+.automation-head strong { font-size:16px; }
+#automation-close { background:var(--bg); color:var(--text); border:1px solid var(--border); min-width:30px; min-height:28px; padding:0 8px; font-size:17px; }
+#automation-new { background:var(--accent); color:#08111f; border:0; border-radius:5px; min-height:28px; padding:0 9px; font-size:12px; }
+.automation-tabs { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:7px; }
+.automation-tabs button { background:var(--bg); color:var(--muted); border:1px solid var(--border); border-radius:12px; min-height:24px; padding:0 8px; font-size:12px; }
+.automation-tabs button.active { color:var(--accent); border-color:var(--accent); }
+#automation-search { width:100%; box-sizing:border-box; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:6px 8px; font-size:13px; margin-bottom:8px; }
+.automation-card { border:1px solid var(--border); border-radius:7px; padding:8px; margin-bottom:6px; background:var(--bg); }
+.automation-title { color:var(--text); font-size:14px; font-weight:600; }
+.automation-meta { color:var(--muted); font-size:12px; margin-top:3px; }
+.automation-result { color:var(--muted); font-size:12px; margin-top:5px; max-height:70px; overflow:auto; white-space:pre-wrap; }
+.automation-actions { display:flex; gap:4px; flex-wrap:wrap; margin-top:6px; }
+.automation-actions button { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:5px; min-height:24px; padding:0 7px; font-size:11px; }
+.automation-actions button[data-action="delete"] { color:#e0a030; }
+.automation-empty { color:var(--muted); font-size:13px; padding:8px 2px; }
+.automation-review { border-top:1px solid var(--border); margin-top:10px; padding-top:8px; }
+.automation-review-title { font-size:13px; font-weight:600; margin-bottom:5px; }
+.automation-review-row { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; padding:3px 0; }
+#automation-form { border-top:1px solid var(--border); margin-top:8px; padding-top:8px; display:flex; flex-direction:column; gap:6px; }
+#automation-form[hidden] { display:none; }
+.bundle-panel { position:fixed; top:58px; right:16px; width:min(380px,92vw); max-height:calc(100vh - 76px); overflow:auto; z-index:1350; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:10px; padding:12px; box-shadow:0 16px 45px rgba(0,0,0,.35); }
+.bundle-panel[hidden] { display:none; }
+.bundle-panel-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; font-weight:600; }
+.bundle-panel-close { background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; min-width:28px; min-height:26px; }
+#app-confirm { position:fixed; inset:0; z-index:2000; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.45); padding:20px; }
+#app-confirm[hidden] { display:none; }
+.app-confirm-box { width:min(380px,92vw); background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px; box-shadow:0 20px 60px rgba(0,0,0,.5); }
+#app-confirm-message { color:var(--text); font-size:14px; line-height:1.45; white-space:pre-wrap; margin-bottom:14px; }
+#app-confirm-actions { display:flex; justify-content:flex-end; gap:8px; }
+#app-confirm-cancel { background:var(--bg); color:var(--text); border:1px solid var(--border); }
+#app-confirm-ok { background:var(--accent); color:#08111f; }
+.automation-label { color:var(--muted); font-size:11px; margin-bottom:-3px; }
+.automation-hint { color:var(--muted); font-size:11px; }
+#automation-form input, #automation-form select, #automation-form textarea { background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:6px 7px; font-size:13px; }
+#automation-form textarea { min-height:70px; resize:vertical; }
+#automation-form-actions { display:flex; gap:5px; }
+#automation-form-actions button { min-height:28px; font-size:12px; }
+#mcp-panel { position:fixed; top:58px; right:16px; width:min(420px,92vw); max-height:calc(100vh - 76px); z-index:1300; overflow:auto; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; box-shadow:0 16px 45px rgba(0,0,0,.35); }
+#mcp-panel[hidden] { display:none; }
+.mcp-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:7px; }
+.mcp-head strong { font-size:16px; }
+#mcp-close { background:var(--bg); color:var(--text); border:1px solid var(--border); min-width:30px; min-height:28px; padding:0 8px; font-size:17px; }
+#mcp-summary { color:var(--muted); font-size:14px; margin-bottom:8px; white-space:pre-wrap; }
+#mcp-refresh { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:5px; padding:0 10px; font-size:13px; min-height:28px; margin-top:8px; }
+.mcp-server { border:1px solid var(--border); border-radius:7px; padding:8px; margin-bottom:7px; background:var(--bg); }
+.mcp-server-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.mcp-server-name { color:var(--text); font-size:15px; font-weight:600; word-break:break-all; }
+.mcp-badge { font-size:12px; border:1px solid var(--border); border-radius:10px; padding:2px 7px; color:var(--muted); }
+.mcp-meta { color:var(--muted); font-size:14px; margin:4px 0 6px; }
+.mcp-tool { border-top:1px solid var(--border); padding:6px 0 2px; }
+.mcp-tool:first-child { border-top:0; }
+.mcp-tool-name { color:var(--text); font-family:ui-monospace,monospace; font-size:13px; word-break:break-all; }
+.mcp-tool-desc { color:var(--muted); font-size:13px; margin-top:2px; white-space:pre-wrap; }
+.mcp-failure { border:1px solid #a33; border-radius:7px; padding:8px; margin-bottom:7px; background:color-mix(in srgb, var(--panel) 80%, #a33); color:var(--text); font-size:13px; }
+.mcp-failure strong { display:block; font-size:15px; margin-bottom:3px; }
+.mcp-empty { color:var(--muted); font-size:13px; padding:6px 2px; }
+
+header select { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:4px 6px; font:inherit; font-size:12px; }
+form { border-top:1px solid var(--border); padding:0; display:flex; flex-direction:column; gap:0; background:var(--bg); box-sizing:border-box; flex-shrink:0; position:relative; z-index:0; }
+#prompt-bar { padding:0 12px; background:var(--bg); flex:0 0 auto; position:relative; z-index:1; }
+#skill-menu { position:absolute; bottom:100%; left:12px; margin-bottom:6px; width:min(420px, calc(100vw - 40px)); max-height:260px; overflow:auto; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:4px; box-shadow:0 8px 24px #0008; z-index:10; }
+.skill-option { display:block; width:100%; text-align:left; background:none; color:var(--text); border:0; border-radius:5px; padding:7px 9px; font:inherit; cursor:pointer; }
+.skill-option:hover, .skill-option.active { background:var(--bg); }
+.skill-option strong { display:block; font-size:14px; }
+.skill-option span { display:block; color:var(--muted); font-size:12px; }
+#button-bar { position:relative; z-index:2; display:flex; align-items:center; justify-content:flex-end; gap:10px; padding:0 12px; height:49px; flex:0 0 49px; background:var(--panel); border-top:1px solid var(--border); box-sizing:border-box; }
+#editor { position:relative; flex:1; display:flex; font-size:16px; background:var(--bg); border:1px solid var(--border); border-radius:8px; }
+#editor:focus-within { border-color:var(--accent); }
+#editor textarea { position:relative; z-index:1; flex:1; resize:none; background:transparent; color:var(--text); border:0; padding:11px 10px; font:inherit; line-height:1.5; min-height:46px; max-height:70vh; box-sizing:border-box; white-space:pre-wrap; overflow-y:hidden; overflow-wrap:break-word; scrollbar-width:none; }
+#editor textarea::-webkit-scrollbar { display:none; }
+#spell-layer { position:absolute; inset:0; z-index:0; padding:11px 10px; font:inherit; line-height:1.5; white-space:pre-wrap; overflow-wrap:break-word; color:transparent; pointer-events:none; overflow:hidden; }
+#spell-layer mark { background:transparent; color:transparent; border-bottom:2px solid #e5534b; }
+#spell-menu { position:fixed; z-index:100; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:4px; min-width:160px; box-shadow:0 8px 24px rgba(0,0,0,.35); }
+#spell-menu button { display:block; width:100%; text-align:left; background:none; color:var(--text); border:0; border-radius:4px; padding:5px 8px; cursor:pointer; }
+#spell-menu button:hover { background:var(--bg); }
+#spell-menu button:disabled { opacity:.45; cursor:default; }
+.emoji-grid { display:grid; grid-template-columns:repeat(8, 32px); gap:2px; max-height:220px; overflow:auto; padding:4px; }
+#spell-menu .emoji-grid button { width:32px; height:32px; display:flex; align-items:center; justify-content:center; font-size:19px; padding:0; }
+.spell-menu-sep { height:1px; background:var(--border); margin:4px 2px; }
+.spell-menu-title { font-size:11px; color:var(--muted); padding:3px 8px; }
+.spell-menu-empty { font-size:12px; color:var(--muted); padding:4px 8px; }
+button { background:var(--accent); color:#08111f; border:0; border-radius:8px; padding:0 18px; font-weight:600; cursor:pointer; }
+button:disabled { opacity:.5; cursor:default; }
+#stop, #send { padding:0 12px; }
+#spell, #stop, #send { flex:0 0 auto; min-width:64px; min-height:48px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; }
+#stop { background:#d1d5db; color:#111827; border:1px solid #9ca3af; }
+#stop:disabled { background:#d1d5db; color:#111827; border:1px solid #9ca3af; opacity:1; }
+#stop:not(:disabled) { background:#2563eb; color:#ffffff; border:1px solid #1d4ed8; }
+textarea::placeholder { color:var(--muted); opacity:1; }
+#stop { background:#3a3a3a; color:var(--text); }
+.reasoning-block { align-self:flex-start; width:min(760px,92%); color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:8px 10px; background:var(--panel); font-size:13px; }
+.reasoning-block summary { cursor:pointer; color:var(--muted); font-weight:600; }
+.reasoning-text { white-space:pre-wrap; margin-top:6px; color:var(--text); max-height:240px; overflow:auto; }
+.assistant pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:8px; overflow:auto; white-space:pre; }
+.assistant code { font-family: ui-monospace, monospace; background:var(--code-bg); color:var(--code-text); padding:1px 4px; border-radius:4px; }
+.assistant pre code { background:none; padding:0; }
+pre code.hljs { background:var(--code-bg); color:var(--code-text); }
+.hljs-comment, .hljs-quote { color:var(--code-comment); }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal { color:var(--code-keyword); }
+.hljs-string, .hljs-doctag { color:var(--code-string); }
+.hljs-number, .hljs-symbol, .hljs-bullet { color:var(--code-number); }
+.hljs-title, .hljs-section, .hljs-function .hljs-title { color:var(--code-title); }
+.hljs-type, .hljs-class .hljs-title { color:var(--code-type); }
+.hljs-built_in, .hljs-builtin-name { color:var(--code-builtin); }
+.hljs-meta, .hljs-meta .hljs-keyword { color:var(--code-meta); }
+.hljs-attr, .hljs-attribute { color:var(--code-attr); }
+.hljs-tag, .hljs-name, .hljs-selector-id, .hljs-selector-class { color:var(--code-tag); }
+.hljs-regexp { color:var(--code-regexp); }
+.hljs-variable, .hljs-template-variable { color:var(--code-variable); }
+.hljs-addition { color:var(--code-addition); }
+.hljs-deletion { color:var(--code-deletion); }
+.assistant p { margin:0 0 8px; }
+.assistant p:last-child { margin-bottom:0; }
+.assistant h1, .assistant h2, .assistant h3 { margin:10px 0 6px; line-height:1.25; }
+.assistant h1 { font-size:1.3em; }
+.assistant h2 { font-size:1.15em; }
+.assistant h3 { font-size:1.05em; }
+.assistant ul, .assistant ol { margin:0 0 8px 1.3em; padding:0; }
+.assistant li { margin:2px 0; }
+</style>
+<link rel="stylesheet" href="/assets/highlight.css">
+</head>
+<body>
+<header><h1>Local Harness</h1>
+<button id="history-toggle" type="button" title="Show or hide workspaces and chats">☰ Chats</button>
+<button id="model-toggle" type="button" title="Switch installed models">Model</button>
+<button id="mcp-toggle" type="button" title="MCP server status">MCP</button>
+<button id="automation-toggle" type="button" title="Automation tasks">Tasks</button>
+<select id="theme" title="Theme">
+<option value="xterm">Xterm</option>
+<option value="solarized">Solarized</option>
+<option value="golden-sand">Golden Sand</option>
+<option value="ember">Ember Orange</option>
+<option value="crimson">Crimson</option>
+<option value="cobalt">Cobalt Blue</option>
+</select>
+<select id="scale" title="Interface scale">
+<option value="0.8">80%</option>
+<option value="0.9">90%</option>
+<option value="1" selected>100%</option>
+<option value="1.1">110%</option>
+<option value="1.25">125%</option>
+<option value="1.5">150%</option>
+</select>
+<span id="status">ready</span></header>
+<aside id="history-panel" hidden>
+  <div class="workspace-head">
+    <strong>Workspaces</strong>
+    <div class="history-head-actions">
+      <button id="workspace-add" type="button" title="Create workspace">+</button>
+      <button id="sidebar-collapse" type="button" title="Collapse sidebar">«</button>
+    </div>
+  </div>
+  <div id="workspace-list"></div>
+  <div id="workspace-form" hidden>
+    <input id="workspace-name" type="text" placeholder="Workspace name" autocomplete="off">
+    <input id="workspace-path" type="text" placeholder="Path (optional; created if needed)" autocomplete="off">
+    <div class="workspace-form-actions">
+      <button id="workspace-create" type="button">Create</button>
+      <button id="workspace-cancel" type="button">Cancel</button>
+    </div>
+  </div>
+  <div class="sidebar-sep"></div>
+  <div class="history-head">
+    <strong>Chats</strong>
+    <div class="history-head-actions">
+      <button id="new-chat" type="button">New</button>
+      <button id="history-close" type="button" title="Close sidebar">×</button>
+    </div>
+  </div>
+  <input id="history-search" type="search" placeholder="Search chats…" autocomplete="off">
+  <div class="history-tools">
+    <button id="select-toggle" type="button">Select</button>
+    <button id="export-all" type="button">Export</button>
+  </div>
+  <div id="history-select-bar" hidden>
+    <button id="select-all" type="button">Select all</button>
+    <button id="delete-selected" type="button">Delete selected</button>
+    <button id="select-cancel" type="button">Cancel</button>
+  </div>
+  <div id="history-list"></div>
+</aside>
+<aside id="model-panel" hidden>
+  <div class="model-head">
+    <strong>Models</strong>
+    <button id="model-close" type="button" title="Close models">×</button>
+  </div>
+  <div id="model-status">Loading models…</div>
+    <div id="model-download" hidden>
+      <div id="model-download-text"></div>
+      <progress id="model-progress" max="100" value="0"></progress>
+      <button id="model-cancel" type="button">Cancel download</button>
+    </div>
+  <div class="provider-section">
+    <div class="model-install-title">Provider</div>
+    <div class="model-row">
+      <select id="provider-select" aria-label="Model provider">
+        <option value="local">Local llama.cpp</option>
+        <option value="deepseek">DeepSeek API</option>
+        <option value="kimi">Kimi API</option>
+      </select>
+    </div>
+    <div id="provider-status" class="provider-status">Loading provider…</div>
+    <div class="model-row"><button id="provider-restart" type="button" hidden>Restart to apply</button></div>
+    <div id="provider-hint" class="provider-hint"></div>
+  </div>
+  <div id="model-list"></div>
+  <div id="model-curated"></div>
+  <div class="model-install">
+    <div class="model-install-title">Install from Hugging Face</div>
+    <div class="model-row">
+      <input id="model-search" type="search" placeholder="Search GGUF models…" autocomplete="off">
+      <button id="model-search-btn" type="button">Search</button>
+    </div>
+    <div id="model-search-results"></div>
+    <div class="model-row">
+      <input id="model-repo" type="text" placeholder="owner/repo" autocomplete="off">
+      <button id="model-files-btn" type="button">Files</button>
+    </div>
+    <div id="model-files"></div>
+    <div id="model-install-status"></div>
+  </div>
+</aside>
+<aside id="artifact-panel" hidden>
+  <div class="artifact-head">
+    <strong>Artifacts</strong>
+    <button id="artifact-close" type="button" title="Close artifacts">×</button>
+  </div>
+  <div id="artifact-list"></div>
+  <div id="artifact-viewer">
+    <img id="artifact-image" alt="Generated artifact" hidden>
+    <pre id="artifact-code" hidden><code></code></pre>
+  </div>
+  <div id="artifact-meta"></div>
+</aside>
+<aside id="automation-panel" hidden>
+  <div class="automation-head">
+    <strong>Automation tasks</strong>
+    <div style="display:flex;gap:5px"><button id="automation-new" type="button">+ New</button><button id="automation-close" type="button" title="Close automation tasks">×</button></div>
+  </div>
+  <div class="automation-tabs">
+    <button type="button" data-tab="enabled" class="active">Enabled</button>
+    <button type="button" data-tab="paused">Paused</button>
+    <button type="button" data-tab="ended">Ended</button>
+    <button type="button" data-tab="all">All</button>
+  </div>
+  <input id="automation-search" type="search" placeholder="Search automation tasks" autocomplete="off">
+  <div id="automation-list"></div>
+  <div class="automation-review">
+    <div class="automation-review-title">Automation Tasks Review</div>
+    <div class="automation-review-row"><span>Daily</span><span id="automation-daily">0</span></div>
+    <div class="automation-review-row"><span>Weekly</span><span id="automation-weekly">0</span></div>
+  </div>
+  <form id="automation-form" hidden>
+    <label class="automation-label" for="automation-kind">Type</label>
+    <select id="automation-kind"><option value="prompt">Prompt task</option><option value="health">System health</option></select>
+    <div id="automation-kind-hint" class="automation-hint" hidden>Runs local-harness-health directly; no prompt is needed.</div>
+    <input id="automation-title" type="text" placeholder="Task title" required>
+    <textarea id="automation-prompt" placeholder="Prompt to run" required></textarea>
+    <select id="automation-frequency"><option value="daily">Daily</option><option value="weekly">Weekly</option></select>
+    <input id="automation-time" type="time" value="09:00" required>
+    <select id="automation-weekday"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option><option value="7">Sunday</option></select>
+    <div id="automation-form-actions"><button type="submit">Create task</button><button type="button" id="automation-cancel">Cancel</button></div>
+  </form>
+</aside>
+<aside id="mcp-panel" hidden>
+  <div class="mcp-head">
+    <strong>MCP Servers</strong>
+    <button id="mcp-close" type="button" title="Close MCP status">×</button>
+  </div>
+  <div id="mcp-summary">Loading MCP status…</div>
+  <div id="mcp-server-list"></div>
+  <button id="mcp-refresh" type="button">Refresh</button>
+</aside>
+<main id="log"></main>
+<form id="form">
+<div id="prompt-bar">
+<div id="skill-menu" hidden></div>
+<div id="editor"><div id="spell-layer" aria-hidden="true"></div>
+<textarea id="prompt" spellcheck="false" lang="en-AU" autocorrect="on" autocapitalize="sentences" placeholder="Ask the local model… (Enter to send, Shift+Enter for a newline)" autofocus></textarea></div>
+</div>
+<div id="button-bar">
+<button id="spell" type="button" title="Toggle spellcheck">Spell</button>
+<button id="stop" type="button" disabled>Stop</button>
+<button id="send" type="submit">Send</button>
+</div>
+</form>
+<div id="spell-menu" hidden></div>
+<script src="/assets/typo.js"></script>
+<script src="/assets/markdown-it.min.js"></script>
+<script src="/assets/highlight.min.js"></script>
+<script src="/assets/purify.min.js"></script>
+<script>
+const token = new URLSearchParams(location.search).get('token');
+const log = document.getElementById('log');
+const statusEl = document.getElementById('status');
+const historyToggle = document.getElementById('history-toggle');
+const historyPanel = document.getElementById('history-panel');
+const historyClose = document.getElementById('history-close');
+const sidebarCollapse = document.getElementById('sidebar-collapse');
+const modelToggle = document.getElementById('model-toggle');
+const modelPanel = document.getElementById('model-panel');
+const modelClose = document.getElementById('model-close');
+const modelStatus = document.getElementById('model-status');
+const modelList = document.getElementById('model-list');
+const modelCurated = document.getElementById('model-curated');
+const providerSelect = document.getElementById('provider-select');
+const providerStatus = document.getElementById('provider-status');
+const providerHint = document.getElementById('provider-hint');
+const providerRestart = document.getElementById('provider-restart');
+const modelSearch = document.getElementById('model-search');
+const modelSearchButton = document.getElementById('model-search-btn');
+const modelSearchResults = document.getElementById('model-search-results');
+const modelRepo = document.getElementById('model-repo');
+const modelFilesButton = document.getElementById('model-files-btn');
+const modelFiles = document.getElementById('model-files');
+const modelDownload = document.getElementById('model-download');
+const modelDownloadText = document.getElementById('model-download-text');
+const modelProgress = document.getElementById('model-progress');
+const modelCancel = document.getElementById('model-cancel');
+const modelInstallStatus = document.getElementById('model-install-status');
+const artifactPanel = document.getElementById('artifact-panel');
+const artifactClose = document.getElementById('artifact-close');
+const artifactList = document.getElementById('artifact-list');
+const artifactImage = document.getElementById('artifact-image');
+const artifactCode = document.getElementById('artifact-code');
+const artifactMeta = document.getElementById('artifact-meta');
+const automationToggle = document.getElementById('automation-toggle');
+const automationPanel = document.getElementById('automation-panel');
+const automationClose = document.getElementById('automation-close');
+const automationNew = document.getElementById('automation-new');
+const automationSearch = document.getElementById('automation-search');
+const automationList = document.getElementById('automation-list');
+const automationDaily = document.getElementById('automation-daily');
+const automationWeekly = document.getElementById('automation-weekly');
+const automationForm = document.getElementById('automation-form');
+const automationKind = document.getElementById('automation-kind');
+const automationKindHint = document.getElementById('automation-kind-hint');
+const automationTitle = document.getElementById('automation-title');
+const automationPrompt = document.getElementById('automation-prompt');
+const automationFrequency = document.getElementById('automation-frequency');
+const automationTime = document.getElementById('automation-time');
+const automationWeekday = document.getElementById('automation-weekday');
+const automationCancel = document.getElementById('automation-cancel');
+const mcpToggle = document.getElementById('mcp-toggle');
+const mcpPanel = document.getElementById('mcp-panel');
+const mcpClose = document.getElementById('mcp-close');
+const mcpSummary = document.getElementById('mcp-summary');
+const mcpServerList = document.getElementById('mcp-server-list');
+const mcpRefresh = document.getElementById('mcp-refresh');
+const historySearch = document.getElementById('history-search');
+const historyList = document.getElementById('history-list');
+const newChatButton = document.getElementById('new-chat');
+const workspaceAdd = document.getElementById('workspace-add');
+const workspaceList = document.getElementById('workspace-list');
+const workspaceForm = document.getElementById('workspace-form');
+const workspaceName = document.getElementById('workspace-name');
+const workspacePath = document.getElementById('workspace-path');
+const workspaceCreate = document.getElementById('workspace-create');
+const workspaceCancel = document.getElementById('workspace-cancel');
+const selectToggle = document.getElementById('select-toggle');
+const historySelectBar = document.getElementById('history-select-bar');
+const selectAllButton = document.getElementById('select-all');
+const deleteSelectedButton = document.getElementById('delete-selected');
+const selectCancel = document.getElementById('select-cancel');
+const exportAllButton = document.getElementById('export-all');
+let currentSessionId = null;
+let sessionList = [];
+let workspaceItems = [];
+let currentWorkspaceId = null;
+let sidebarVisible = false;
+let selectMode = false;
+let selectedSessions = new Set();
+const form = document.getElementById('form');
+const promptEl = document.getElementById('prompt');
+const skillMenu = document.getElementById('skill-menu');
+const sendEl = document.getElementById('send');
+const stopEl = document.getElementById('stop');
+const themeEl = document.getElementById('theme');
+const spellEl = document.getElementById('spell');
+const scaleEl = document.getElementById('scale');
+
+let controller = null;
+let queuedPrompts = [];
+let approvalAutoMode = null;
+let approvalRemaining = 0;
+let requestStartedAt = 0;
+let providerState = null;
+
+let assistantEl = null;
+let reasoningEl = null;
+let firstToken = false;
+let openTool = null;
+let finished = false;
+
+function setStatus(text, isError = false) {
+  statusEl.textContent = text;
+  statusEl.className = isError ? 'error' : '';
+}
+
+function add(className, text = '') {
+  const element = document.createElement('div');
+  element.className = className;
+  element.textContent = text;
+  log.appendChild(element);
+  log.scrollTop = log.scrollHeight;
+  return element;
+}
+
+function formatSessionTime(ms) {
+  if (!ms) return '';
+  try {
+    return new Date(ms).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  } catch (error) {
+    return '';
+  }
+}
+
+async function refreshSessions() {
+  if (!token) return;
+  try {
+    const response = await fetch('/api/sessions?token=' + encodeURIComponent(token));
+    if (!response.ok) {
+      add('error', await response.text());
+      return;
+    }
+    const data = await response.json();
+    sessionList = data.sessions || [];
+    renderHistory();
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
+function visibleSessions() {
+  const query = (historySearch.value || '').trim().toLowerCase();
+  return sessionList.filter((session) => {
+    if ((session.workspace || 'home') !== currentWorkspaceId) return false;
+    if (!query) return true;
+    return (session.title || '').toLowerCase().includes(query)
+      || (session.model || '').toLowerCase().includes(query)
+      || (session.id || '').toLowerCase().includes(query);
+  });
+}
+
+function addUserMessage(text) {
+  return add('user', text);
+}
+
+function downloadText(filename, text) {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+window.__harnessFileSaved = (name) => {
+  setStatus('saved ' + name);
+  add('meta', 'saved ' + name);
+};
+
+window.__harnessFileCanceled = () => {
+  setStatus('ready');
+  add('meta', 'save cancelled');
+};
+
+async function saveTextFile(filename, text) {
+  setStatus('choose save location');
+  const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.savefile;
+  if (bridge) {
+    bridge.postMessage(JSON.stringify({ filename, text }));
+    return;
+  }
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [{ description: 'Text transcript', accept: { 'text/plain': ['.txt'] } }],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(text);
+      await writable.close();
+      window.__harnessFileSaved(handle.name);
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') {
+        window.__harnessFileCanceled();
+        return;
+      }
+    }
+  }
+  downloadText(filename, text);
+  setStatus('ready');
+}
+
+async function exportSession(id) {
+  try {
+    const response = await fetch('/api/sessions/' + encodeURIComponent(id) + '/export?token=' + encodeURIComponent(token));
+    if (!response.ok) {
+      add('error', await response.text());
+      return;
+    }
+    await saveTextFile('local-harness-' + id + '.txt', await response.text());
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
+async function exportAll() {
+  try {
+    const base = '/api/sessions/export?token=' + encodeURIComponent(token);
+    const url = selectMode && selectedSessions.size
+      ? base + '&ids=' + encodeURIComponent(Array.from(selectedSessions).join(','))
+      : base + '&workspace=' + encodeURIComponent(currentWorkspaceId);
+    const response = await fetch(url);
+    if (!response.ok) {
+      add('error', await response.text());
+      return;
+    }
+    await saveTextFile(selectMode && selectedSessions.size ? 'local-harness-selected.txt' : 'local-harness-chats.txt', await response.text());
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
+function humanSize(bytes) {
+  const value = Number(bytes) || 0;
+  if (value >= 1024 ** 3) return (value / 1024 ** 3).toFixed(2) + ' GB';
+  if (value >= 1024 ** 2) return (value / 1024 ** 2).toFixed(1) + ' MB';
+  return value + ' B';
+}
+
+async function refreshMcp() {
+  if (!token) return;
+  mcpSummary.textContent = 'Loading MCP status…';
+  mcpServerList.innerHTML = '';
+  try {
+    const response = await fetch('/api/mcp/status?token=' + encodeURIComponent(token));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      mcpSummary.textContent = data.error || ('HTTP ' + response.status);
+      return;
+    }
+    renderMcp(data);
+  } catch (error) {
+    mcpSummary.textContent = String(error);
+  }
+}
+
+function renderMcp(data) {
+  const servers = data.servers || [];
+  const failures = data.failures || [];
+  const toolCount = Number(data.tool_count) || 0;
+  mcpSummary.textContent = servers.length + ' connected · ' + toolCount + ' tool' + (toolCount === 1 ? '' : 's') + (failures.length ? ' · ' + failures.length + ' failed' : '');
+  mcpServerList.innerHTML = '';
+  for (const failure of failures) {
+    const card = document.createElement('div');
+    card.className = 'mcp-failure';
+    const name = document.createElement('strong');
+    name.textContent = failure.name + ' — unavailable';
+    const error = document.createElement('div');
+    error.textContent = failure.error;
+    card.append(name, error);
+    mcpServerList.appendChild(card);
+  }
+  if (!servers.length && !failures.length) {
+    const empty = document.createElement('div');
+    empty.className = 'mcp-empty';
+    empty.textContent = 'No MCP servers configured. Add ~/.harness/mcp.json and restart Local Harness after starting the server.';
+    mcpServerList.appendChild(empty);
+    return;
+  }
+  for (const server of servers) {
+    const card = document.createElement('div');
+    card.className = 'mcp-server';
+    const head = document.createElement('div');
+    head.className = 'mcp-server-head';
+    const name = document.createElement('div');
+    name.className = 'mcp-server-name';
+    name.textContent = server.name;
+    const badge = document.createElement('span');
+    badge.className = 'mcp-badge';
+    badge.textContent = server.transport || 'mcp';
+    head.append(name, badge);
+    const meta = document.createElement('div');
+    meta.className = 'mcp-meta';
+    meta.textContent = (server.tools || []).length + ' tools';
+    card.append(head, meta);
+    const tools = document.createElement('div');
+    for (const tool of server.tools || []) {
+      const item = document.createElement('div');
+      item.className = 'mcp-tool';
+      const toolName = document.createElement('div');
+      toolName.className = 'mcp-tool-name';
+      toolName.textContent = tool.call_name;
+      const description = document.createElement('div');
+      description.className = 'mcp-tool-desc';
+      description.textContent = tool.description || '';
+      item.append(toolName, description);
+      tools.appendChild(item);
+    }
+    card.appendChild(tools);
+    mcpServerList.appendChild(card);
+  }
+}
+
+let modelDownloadTimer = null;
+
+function stopModelDownloadTimer() {
+  if (modelDownloadTimer) {
+    clearInterval(modelDownloadTimer);
+    modelDownloadTimer = null;
+  }
+}
+
+async function searchModelCatalog() {
+  const query = modelSearch.value.trim();
+  if (!query) return;
+  modelSearchResults.innerHTML = '';
+  modelInstallStatus.textContent = 'Searching Hugging Face…';
+  try {
+    const response = await fetch('/api/model-catalog/search?token=' + encodeURIComponent(token) + '&query=' + encodeURIComponent(query));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      modelInstallStatus.textContent = data.error || ('HTTP ' + response.status);
+      return;
+    }
+    modelInstallStatus.textContent = '';
+    for (const item of data.results || []) {
+      const row = document.createElement('div');
+      row.className = 'catalog-item';
+      const info = document.createElement('div');
+      const name = document.createElement('div');
+      name.className = 'catalog-name';
+      name.textContent = item.id;
+      const meta = document.createElement('div');
+      meta.className = 'catalog-meta';
+      meta.textContent = (item.downloads || 0) + ' downloads' + (item.pipeline_tag ? ' · ' + item.pipeline_tag : '');
+      info.append(name, meta);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Files';
+      button.addEventListener('click', () => {
+        modelRepo.value = item.id;
+        loadModelFiles(item.id);
+      });
+      row.append(info, button);
+      modelSearchResults.appendChild(row);
+    }
+    if (!(data.results || []).length) {
+      modelInstallStatus.textContent = 'No GGUF repositories found.';
+    }
+  } catch (error) {
+    modelInstallStatus.textContent = String(error);
+  }
+}
+
+async function loadModelFiles(repo) {
+  const value = (repo || modelRepo.value).trim();
+  if (!value) return;
+  modelRepo.value = value;
+  modelFiles.innerHTML = '';
+  modelInstallStatus.textContent = 'Loading files…';
+  try {
+    const response = await fetch('/api/model-catalog/files?token=' + encodeURIComponent(token) + '&repo=' + encodeURIComponent(value));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      modelInstallStatus.textContent = data.error || ('HTTP ' + response.status);
+      return;
+    }
+    modelInstallStatus.textContent = '';
+    for (const file of data.files || []) {
+      const row = document.createElement('div');
+      row.className = 'catalog-item';
+      const info = document.createElement('div');
+      const name = document.createElement('div');
+      name.className = 'catalog-name';
+      name.textContent = file.name;
+      const meta = document.createElement('div');
+      meta.className = 'catalog-meta';
+      meta.textContent = humanSize(file.size) + (file.sha256 ? ' · SHA-256' : '');
+      info.append(name, meta);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Install';
+      button.addEventListener('click', () => installModel(value, file));
+      row.append(info, button);
+      modelFiles.appendChild(row);
+    }
+    if (!(data.files || []).length) {
+      modelInstallStatus.textContent = 'No GGUF files in this repository.';
+    }
+  } catch (error) {
+    modelInstallStatus.textContent = String(error);
+  }
+}
+
+async function installModel(repo, file) {
+  if (modelDownloadTimer) return;
+  if (!confirm('Download and install "' + file.name + '"?\n\nRepo: ' + repo + '\nSize: ' + humanSize(file.size) + '\n\nIt will not be loaded automatically.')) return;
+  modelInstallStatus.textContent = 'Starting download…';
+  try {
+    const response = await fetch('/api/model-catalog/install?token=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo, file: file.name }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      modelInstallStatus.textContent = data.error || ('HTTP ' + response.status);
+      return;
+    }
+    modelInstallStatus.textContent = 'Download started.';
+    startModelDownloadPolling();
+  } catch (error) {
+    modelInstallStatus.textContent = String(error);
+  }
+}
+
+function startModelDownloadPolling() {
+  if (!modelDownloadTimer) modelDownloadTimer = setInterval(refreshModelDownload, 1000);
+  refreshModelDownload();
+}
+
+function renderModelDownload(data) {
+  if (!data || data.state === 'idle') {
+    modelDownload.hidden = true;
+    return;
+  }
+  const state = data.state || '';
+  const total = Number(data.total) || 0;
+  const downloaded = Number(data.downloaded) || 0;
+  const percent = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : 0;
+  modelDownload.hidden = false;
+  modelCancel.hidden = state !== 'downloading';
+  if (state === 'downloading') {
+    modelDownloadText.textContent = 'Downloading ' + data.file + '\n' + humanSize(downloaded) + ' / ' + humanSize(total) + ' (' + percent + '%)';
+    modelProgress.value = percent;
+    modelInstallStatus.textContent = '';
+  } else if (state === 'complete') {
+    modelDownloadText.textContent = 'Installed ' + data.file + ' (' + humanSize(total) + ').';
+    modelProgress.value = 100;
+    modelInstallStatus.textContent = 'Installed. Use Switch to this model above.';
+  } else if (state === 'cancelled') {
+    modelDownloadText.textContent = 'Download cancelled.';
+    modelProgress.value = 0;
+  } else if (state === 'error') {
+    modelDownloadText.textContent = 'Download failed: ' + (data.error || 'unknown error');
+    modelProgress.value = 0;
+    modelInstallStatus.textContent = data.error || '';
+  }
+}
+
+async function refreshModelDownload() {
+  try {
+    const response = await fetch('/api/model-catalog/status?token=' + encodeURIComponent(token));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      modelInstallStatus.textContent = data.error || ('HTTP ' + response.status);
+      return;
+    }
+    renderModelDownload(data);
+    if (data.state !== 'downloading') {
+      stopModelDownloadTimer();
+      if (data.state === 'complete') await refreshLocalModels();
+    }
+  } catch (error) {
+    modelInstallStatus.textContent = String(error);
+    stopModelDownloadTimer();
+  }
+}
+
+async function cancelModelDownload() {
+  try {
+    const response = await fetch('/api/model-catalog/cancel?token=' + encodeURIComponent(token), { method: 'POST' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      modelInstallStatus.textContent = data.error || ('HTTP ' + response.status);
+      return;
+    }
+    renderModelDownload(data);
+    stopModelDownloadTimer();
+  } catch (error) {
+    modelInstallStatus.textContent = String(error);
+  }
+}
+
+async function refreshProviders() {
+  if (!token) return;
+  try {
+    const response = await fetch('/api/providers?token=' + encodeURIComponent(token));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      providerStatus.textContent = data.error || ('HTTP ' + response.status);
+      return;
+    }
+    providerState = data;
+    providerSelect.innerHTML = '';
+    const labels = {};
+    for (const provider of data.providers || []) {
+      labels[provider.id] = provider.label;
+      const option = document.createElement('option');
+      option.value = provider.id;
+      const key = provider.id === 'local' ? 'local' : (provider.key_present ? 'key ready' : 'key missing');
+      option.textContent = provider.label + ' · ' + key;
+      providerSelect.appendChild(option);
+    }
+    providerSelect.value = data.active || 'local';
+    const activeLabel = labels[data.current_provider] || data.current_provider || 'unknown';
+    const savedLabel = labels[data.active] || data.active || 'unknown';
+    const activeModel = data.current_remote
+      ? data.current_model + ' (' + activeLabel + ')'
+      : (data.current_model || 'local llama.cpp') + ' (Local llama.cpp)';
+    let text = 'ACTIVE FOR NEW CHATS\n' + activeModel + '\n\nSAVED CHOICE\n' + savedLabel;
+    providerStatus.className = 'provider-status';
+    if (data.restart_required) {
+      text += '\n\nRestart Local Harness to apply the saved choice.';
+      providerStatus.className = 'provider-status provider-warning';
+    }
+    providerStatus.textContent = text;
+    providerRestart.hidden = !data.restart_required;
+    providerHint.textContent = 'Keys: DEEPSEEK_API_KEY / MOONSHOT_API_KEY, or ' + (data.secrets_path || 'secrets.env') + ' with chmod 600.';
+  } catch (error) {
+    providerStatus.textContent = String(error);
+  }
+}
+
+async function selectProvider() {
+  const label = providerSelect.options[providerSelect.selectedIndex]?.textContent || providerSelect.value;
+  if (!confirm('Save provider "' + label + '"?\n\nLocal Harness must be restarted to apply it.')) {
+    await refreshProviders();
+    return;
+  }
+  providerSelect.disabled = true;
+  try {
+    const response = await fetch('/api/providers/select?token=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: providerSelect.value }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      providerStatus.textContent = data.error || ('HTTP ' + response.status);
+      return;
+    }
+    providerStatus.textContent = data.message || 'Provider saved. Restart to apply.';
+    add('meta', 'provider saved: ' + label + ' · restart Local Harness to apply');
+  } catch (error) {
+    providerStatus.textContent = String(error);
+  } finally {
+    providerSelect.disabled = false;
+    await refreshProviders();
+    providerSelect.value = providerSelect.value;
+  }
+}
+
+async function restartHarness() {
+  if (!confirm('Restart Local Harness now?\n\nThe window will reconnect automatically.')) return;
+  providerRestart.disabled = true;
+  providerStatus.textContent = 'Restarting Local Harness…';
+  try {
+    const response = await fetch('/api/providers/restart?token=' + encodeURIComponent(token), { method: 'POST' });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      providerStatus.textContent = data.error || ('HTTP ' + response.status);
+      providerRestart.disabled = false;
+      return;
+    }
+    providerStatus.textContent = data.message || 'Restarting…';
+    for (let i = 0; i < 45; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      try {
+        const health = await fetch('/api/health?token=' + encodeURIComponent(token), { cache: 'no-store' });
+        if (health.ok) {
+          window.location.reload();
+          return;
+        }
+      } catch (error) {
+        // service is still restarting
+      }
+    }
+    providerStatus.textContent = 'Restart requested. Close and reopen the window if this page does not return.';
+  } catch (error) {
+    providerStatus.textContent = String(error);
+  } finally {
+    providerRestart.disabled = false;
+  }
+}
+
+providerRestart.addEventListener('click', restartHarness);
+
+providerSelect.addEventListener('change', selectProvider);
+
+async function refreshCuratedModels() {
+  if (!token) return;
+  try {
+    const response = await fetch('/api/model-catalog/curated?token=' + encodeURIComponent(token));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return;
+    modelCurated.innerHTML = '';
+    const title = document.createElement('div');
+    title.className = 'model-install-title';
+    title.textContent = 'Featured models';
+    modelCurated.appendChild(title);
+    for (const entry of data.models || []) {
+      const card = document.createElement('div');
+      card.className = 'curated-card';
+      const head = document.createElement('div');
+      head.className = 'curated-head';
+      const info = document.createElement('div');
+      const name = document.createElement('div');
+      name.className = 'curated-name';
+      name.textContent = entry.name;
+      const meta = document.createElement('div');
+      meta.className = 'curated-meta';
+      meta.textContent = entry.publisher + ' · ' + entry.quant + ' · ' + humanSize(entry.size_bytes) + ' · ' + (entry.capabilities || []).join(' / ');
+      info.append(name, meta);
+      const button = document.createElement('button');
+      button.type = 'button';
+      if (entry.installable === false) {
+        button.textContent = 'Multimodal support pending';
+        button.disabled = true;
+        button.title = entry.note || '';
+      } else {
+        button.textContent = 'Install';
+        button.addEventListener('click', () => installCurated(entry));
+      }
+      head.append(info, button);
+      card.appendChild(head);
+      if (entry.note) {
+        const note = document.createElement('div');
+        note.className = 'curated-note';
+        note.textContent = entry.note;
+        card.appendChild(note);
+      }
+      modelCurated.appendChild(card);
+    }
+  } catch (error) {
+    modelCurated.textContent = String(error);
+  }
+}
+
+async function installCurated(entry) {
+  if (modelDownloadTimer) return;
+  if (!confirm('Download and install "' + entry.name + '"?\n\nRepo: ' + entry.repo + '\nFile: ' + entry.file + '\n\nIt will not be loaded automatically.')) return;
+  modelInstallStatus.textContent = 'Starting download…';
+  try {
+    const response = await fetch('/api/model-catalog/install?token=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo: entry.repo, file: entry.file, mmproj: entry.mmproj || null }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      modelInstallStatus.textContent = data.error || ('HTTP ' + response.status);
+      return;
+    }
+    modelInstallStatus.textContent = 'Download started.';
+    startModelDownloadPolling();
+  } catch (error) {
+    modelInstallStatus.textContent = String(error);
+  }
+}
+
+async function refreshLocalModels() {
+  if (!token) return;
+  modelStatus.textContent = 'Loading models…';
+  try {
+    const response = await fetch('/api/local-models?token=' + encodeURIComponent(token));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      modelStatus.textContent = data.error || ('HTTP ' + response.status);
+      modelList.innerHTML = '';
+      return;
+    }
+    renderLocalModels(data);
+  } catch (error) {
+    modelStatus.textContent = String(error);
+    modelList.innerHTML = '';
+  }
+}
+
+function renderLocalModels(data) {
+  const selected = data.selected || {};
+  const remote = Boolean(providerState && providerState.current_remote);
+  const active = remote ? '' : (data.active || '');
+  const healthy = data.healthy ? 'healthy' : 'not healthy';
+  const providerLabel = providerState
+    ? ((providerState.providers || []).find((provider) => provider.id === providerState.current_provider) || {}).label
+    : '';
+  modelStatus.textContent = remote
+    ? 'Chats use ' + data.chat_model + ' via ' + (providerLabel || 'remote API') + '.\nLocal llama-server is ' + healthy + '; these models are NOT active for chats.'
+    : 'Chats use Local llama.cpp · ' + (active || 'no active model') + ' · ' + healthy;
+  modelList.innerHTML = '';
+  const models = data.models || [];
+  if (!models.length) {
+    const empty = document.createElement('div');
+    empty.className = 'model-empty';
+    empty.textContent = 'No non-vocabulary GGUF models found.';
+    modelList.appendChild(empty);
+    return;
+  }
+  for (const model of models) {
+    const item = document.createElement('div');
+    item.className = 'model-item' + (model.alias === active ? ' active' : '');
+    const name = document.createElement('div');
+    name.className = 'model-name';
+    name.textContent = model.name || model.alias;
+    const meta = document.createElement('div');
+    meta.className = 'model-meta';
+    meta.textContent = humanSize(model.size) + ' · ' + (model.path || '');
+    const badges = document.createElement('div');
+    badges.className = 'model-badges';
+    if (model.alias === active) {
+      const live = document.createElement('span');
+      live.className = 'model-badge live';
+      live.textContent = 'active';
+      badges.appendChild(live);
+    }
+    if (model.path === selected.path) {
+      const badge = document.createElement('span');
+      badge.className = 'model-badge';
+      badge.textContent = 'selected';
+      badges.appendChild(badge);
+    }
+    const tags = document.createElement('div');
+    tags.className = 'model-tags';
+    for (const tag of model.tags || []) {
+      const tagEl = document.createElement('span');
+      tagEl.className = 'model-tag';
+      tagEl.textContent = tag;
+      tags.appendChild(tagEl);
+    }
+    const tagEdit = document.createElement('button');
+    tagEdit.type = 'button';
+    tagEdit.className = 'model-tag-edit';
+    tagEdit.textContent = (model.tags || []).length ? 'edit tags' : '+ tag';
+    tagEdit.title = 'Add, rename, or remove purpose tags';
+    tagEdit.addEventListener('click', () => editModelTags(model));
+    tags.appendChild(tagEdit);
+    const actions = document.createElement('div');
+    actions.className = 'model-actions';
+    const use = document.createElement('button');
+    use.type = 'button';
+    if (remote) {
+      use.textContent = 'Not active (remote provider)';
+      use.disabled = true;
+      use.title = 'Select Local provider and restart to use local models.';
+    } else {
+      use.textContent = model.path === selected.path ? 'Selected' : 'Switch to this model';
+      use.disabled = model.path === selected.path;
+      use.addEventListener('click', () => switchModel(model));
+    }
+    actions.appendChild(use);
+    item.append(name, meta, badges, tags, actions);
+    modelList.appendChild(item);
+  }
+}
+
+async function editModelTags(model) {
+  const current = (model.tags || []).join(', ');
+  const raw = prompt(
+    'Purpose tags for ' + (model.name || model.alias) + '\nComma-separated, e.g. PhotoCraft, Coding:',
+    current
+  );
+  if (raw === null) return;
+  const tags = raw.split(',').map((tag) => tag.trim()).filter(Boolean);
+  try {
+    const response = await fetch('/api/local-models/tags?token=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: model.path, tags }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      modelStatus.textContent = data.error || ('HTTP ' + response.status);
+      return;
+    }
+    await refreshLocalModels();
+  } catch (error) {
+    modelStatus.textContent = String(error);
+  }
+}
+
+async function switchModel(model) {
+  if (controller) {
+    add('meta', 'stop the running chat before switching models');
+    return;
+  }
+  if (!confirm('Switch llama-server to "' + (model.name || model.alias) + '"?\n\nThe model server will restart and be unavailable while loading.')) return;
+  modelStatus.textContent = 'Switching to ' + (model.name || model.alias) + '… this can take up to two minutes.';
+  setStatus('switching model');
+  modelList.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+  try {
+    const response = await fetch('/api/local-models/select?token=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: model.path }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      modelStatus.textContent = data.error || ('HTTP ' + response.status);
+      add('error', data.error || ('HTTP ' + response.status));
+      setStatus('error', true);
+      return;
+    }
+    add('meta', 'model switched to ' + (data.selected && data.selected.name ? data.selected.name : model.name));
+    setStatus('ready');
+    await refreshLocalModels();
+  } catch (error) {
+    modelStatus.textContent = String(error);
+    add('error', String(error));
+    setStatus('error', true);
+  }
+}
+
+async function refreshWorkspaces() {
+  if (!token) return;
+  try {
+    const response = await fetch('/api/workspaces?token=' + encodeURIComponent(token));
+    if (!response.ok) {
+      add('error', await response.text());
+      return;
+    }
+    const data = await response.json();
+    workspaceItems = data.workspaces || [];
+    renderWorkspaces();
+    if (!currentWorkspaceId && !currentSessionId) showLanding();
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
+function currentWorkspace() {
+  return workspaceItems.find((workspace) => workspace.id === currentWorkspaceId) || null;
+}
+
+function showLanding() {
+  if (currentSessionId || currentWorkspaceId) return;
+  log.innerHTML = '';
+  add('meta', 'Select a workspace to start a new chat. Previous chats appear after choosing a workspace.');
+  promptEl.placeholder = 'Select a workspace to start…';
+  sendEl.disabled = true;
+  setStatus('ready');
+  if (!sidebarVisible) setSidebar(true);
+}
+
+function restoreComposer() {
+  promptEl.placeholder = 'Ask the local model… (Enter to send, Shift+Enter for a newline)';
+  sendEl.disabled = false;
+}
+
+function renderWorkspaces() {
+  workspaceList.innerHTML = '';
+  for (const workspace of workspaceItems) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'workspace-item' + (workspace.id === currentWorkspaceId ? ' active' : '');
+    const name = document.createElement('strong');
+    name.textContent = workspace.name || workspace.id;
+    const path = document.createElement('span');
+    path.textContent = workspace.path || '';
+    item.append(name, path);
+    item.addEventListener('click', () => selectWorkspace(workspace.id));
+    const row = document.createElement('div');
+    row.className = 'workspace-row';
+    row.appendChild(item);
+    if (!workspace.builtin) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'workspace-delete';
+      remove.textContent = '×';
+      remove.title = 'Delete workspace';
+      remove.addEventListener('click', (event) => {
+        event.stopPropagation();
+        deleteWorkspace(workspace.id, workspace.name || workspace.id);
+      });
+      row.appendChild(remove);
+    }
+    workspaceList.appendChild(row);
+  }
+}
+
+function selectWorkspace(id) {
+  if (controller) {
+    add('meta', 'stop the running response before switching workspaces');
+    return;
+  }
+  currentWorkspaceId = id;
+  currentSessionId = null;
+  log.innerHTML = '';
+  const workspace = currentWorkspace();
+  add('meta', 'workspace · ' + workspace.name + (workspace.path ? ' · ' + workspace.path : ''));
+  restoreComposer();
+  setStatus('ready');
+  renderWorkspaces();
+  refreshSessions();
+  promptEl.focus();
+}
+
+async function createWorkspace() {
+  const name = workspaceName.value.trim();
+  if (!name) {
+    add('error', 'workspace name is required');
+    return;
+  }
+  try {
+    const response = await fetch('/api/workspaces?token=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, path: workspacePath.value.trim() }),
+    });
+    if (!response.ok) {
+      add('error', await response.text());
+      return;
+    }
+    const data = await response.json();
+    workspaceForm.hidden = true;
+    workspaceName.value = '';
+    workspacePath.value = '';
+    await refreshWorkspaces();
+    selectWorkspace(data.workspace.id);
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
+async function deleteWorkspace(id, name) {
+  if (!confirm('Delete workspace "' + name + '"?\n\nIts chats will move to Home. The directory itself will not be deleted.')) return;
+  try {
+    const response = await fetch('/api/workspaces/' + encodeURIComponent(id) + '?token=' + encodeURIComponent(token), {
+      method: 'DELETE',
+    });
+    if (!response.ok) {
+      add('error', await response.text());
+      return;
+    }
+    const data = await response.json();
+    if (currentWorkspaceId === id) {
+      currentWorkspaceId = null;
+      currentSessionId = null;
+      log.innerHTML = '';
+      await refreshWorkspaces();
+      await refreshSessions();
+      showLanding();
+    } else {
+      await refreshWorkspaces();
+      await refreshSessions();
+    }
+    if (data.moved_sessions) {
+      add('meta', 'moved ' + data.moved_sessions + ' chat(s) to Home');
+    }
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
+function renderHistory() {
+  if (!historyList) return;
+  const filtered = visibleSessions();
+  historyList.innerHTML = '';
+  if (!filtered.length) {
+    const empty = document.createElement('div');
+    empty.className = 'history-empty';
+    empty.textContent = sessionList.length ? 'No chats in this workspace' : 'No saved chats yet';
+    historyList.appendChild(empty);
+    return;
+  }
+  for (const session of filtered) {
+    const item = document.createElement('div');
+    item.className = 'history-item' + (session.id === currentSessionId ? ' active' : '');
+
+    let check = null;
+    if (selectMode) {
+      check = document.createElement('input');
+      check.type = 'checkbox';
+      check.className = 'history-check';
+      check.checked = selectedSessions.has(session.id);
+      check.addEventListener('change', () => {
+        if (check.checked) selectedSessions.add(session.id);
+        else selectedSessions.delete(session.id);
+      });
+      item.appendChild(check);
+    }
+
+    const title = document.createElement('button');
+    title.type = 'button';
+    title.className = 'history-title';
+    title.textContent = session.title || 'New chat';
+    title.title = session.title || 'New chat';
+    title.addEventListener('click', () => {
+      if (selectMode && check) {
+        check.checked = !check.checked;
+        check.dispatchEvent(new Event('change'));
+      } else {
+        loadSession(session.id);
+      }
+    });
+
+    const meta = document.createElement('div');
+    meta.className = 'history-meta';
+    const when = formatSessionTime(session.updated_at);
+    const model = session.model ? ' · ' + session.model : '';
+    meta.textContent = [when, session.message_count + ' msgs', model.trim()].filter(Boolean).join(' · ');
+
+    const actions = document.createElement('div');
+    actions.className = 'history-actions';
+
+    const pin = document.createElement('button');
+    pin.type = 'button';
+    pin.className = session.pinned ? 'on' : '';
+    pin.title = session.pinned ? 'Unpin chat' : 'Pin chat';
+    pin.textContent = session.pinned ? '📌' : '📍';
+    pin.addEventListener('click', () => patchSession(session.id, { pinned: !session.pinned }));
+
+    const rename = document.createElement('button');
+    rename.type = 'button';
+    rename.title = 'Rename chat';
+    rename.textContent = '✎';
+    rename.addEventListener('click', () => startRename(item, session));
+
+    const exportButton = document.createElement('button');
+    exportButton.type = 'button';
+    exportButton.title = 'Export chat as text';
+    exportButton.textContent = '⤓';
+    exportButton.addEventListener('click', () => exportSession(session.id));
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.title = 'Delete chat';
+    remove.textContent = '🗑';
+    remove.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      deleteSession(session.id);
+    });
+
+    actions.append(pin, rename, exportButton, remove);
+    item.append(title, meta, actions);
+    historyList.appendChild(item);
+  }
+}
+
+async function patchSession(id, patch) {
+  try {
+    const response = await fetch('/api/sessions/' + encodeURIComponent(id) + '?token=' + encodeURIComponent(token), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (!response.ok) {
+      add('error', await response.text());
+      return false;
+    }
+    await refreshSessions();
+    return true;
+  } catch (error) {
+    add('error', String(error));
+    return false;
+  }
+}
+
+function appConfirm(message, okLabel = 'Delete') {
+  return new Promise((resolve) => {
+    const dialog = document.getElementById('app-confirm');
+    const messageEl = document.getElementById('app-confirm-message');
+    const ok = document.getElementById('app-confirm-ok');
+    const cancel = document.getElementById('app-confirm-cancel');
+    messageEl.textContent = message;
+    ok.textContent = okLabel;
+    dialog.hidden = false;
+    ok.focus();
+    const finish = (value) => {
+      dialog.hidden = true;
+      ok.onclick = null;
+      cancel.onclick = null;
+      document.removeEventListener('keydown', onKey);
+      resolve(value);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+      else if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+    };
+    ok.onclick = () => finish(true);
+    cancel.onclick = () => finish(false);
+    document.addEventListener('keydown', onKey);
+  });
+}
+
+async function deleteSession(id) {
+  if (!(await appConfirm('Delete this chat?\n\nIt will be moved to the session trash.'))) return;
+  try {
+    const response = await fetch('/api/sessions/' + encodeURIComponent(id) + '?token=' + encodeURIComponent(token), { method: 'DELETE' });
+    if (response.status === 409) {
+      add('error', 'That chat is still running. Stop it before deleting.');
+      return;
+    }
+    if (!response.ok) {
+      add('error', await response.text());
+      return;
+    }
+    if (currentSessionId === id) {
+      if (controller) {
+        controller.abort();
+        controller = null;
+      }
+      currentSessionId = null;
+      assistantEl = null;
+      openTool = null;
+      finished = true;
+      log.innerHTML = '';
+      add('meta', 'new chat');
+      if (currentWorkspaceId) {
+        restoreComposer();
+      } else {
+        showLanding();
+      }
+      sendEl.disabled = false;
+      stopEl.disabled = true;
+      setStatus('ready');
+    }
+    await refreshSessions();
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
+async function deleteSelected() {
+  if (!selectedSessions.size) return;
+  if (!(await appConfirm('Delete ' + selectedSessions.size + ' selected chat(s)?\n\nThey will be moved to the session trash.'))) return;
+  const ids = Array.from(selectedSessions);
+  const failed = [];
+  for (const id of ids) {
+    try {
+      const response = await fetch('/api/sessions/' + encodeURIComponent(id) + '?token=' + encodeURIComponent(token), { method: 'DELETE' });
+      if (!response.ok) failed.push(id);
+    } catch (error) {
+      failed.push(id);
+    }
+  }
+  if (ids.includes(currentSessionId)) {
+    if (controller) {
+      controller.abort();
+      controller = null;
+    }
+    currentSessionId = null;
+    assistantEl = null;
+    openTool = null;
+    finished = true;
+    log.innerHTML = '';
+    add('meta', 'new chat');
+    if (currentWorkspaceId) restoreComposer();
+    else showLanding();
+    sendEl.disabled = false;
+    stopEl.disabled = true;
+    setStatus('ready');
+  }
+  selectedSessions.clear();
+  selectMode = false;
+  selectToggle.textContent = 'Select';
+  historySelectBar.hidden = true;
+  if (failed.length) add('error', failed.length + ' chat(s) could not be deleted (running or missing).');
+  await refreshSessions();
+}
+
+function startRename(item, session) {
+  const title = item.querySelector('.history-title');
+  if (!title) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'history-rename';
+  input.value = session.title || '';
+  title.replaceWith(input);
+  input.focus();
+  input.select();
+  let finished = false;
+  const finish = async (save) => {
+    if (finished) return;
+    finished = true;
+    if (!save) {
+      renderHistory();
+      return;
+    }
+    await patchSession(session.id, { title: input.value });
+  };
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      finish(true);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      finish(false);
+    }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
+function appendHistoryMessage(message) {
+  if (!message || !message.role) return;
+  if (message.role === 'user' && message.content) {
+    addUserMessage(message.content);
+  } else if (message.role === 'assistant') {
+    if (message.content) {
+      const element = add('assistant');
+      element.dataset.raw = message.content;
+      element.innerHTML = renderMarkdown(message.content);
+      enhanceAssistant(element);
+      renderInlineArtifacts(element, message.content);
+    }
+    if (Array.isArray(message.tool_calls)) {
+      for (const call of message.tool_calls) {
+        add('meta', 'tool call · ' + (call.function && call.function.name ? call.function.name : 'unknown'));
+      }
+    }
+  } else if (message.role === 'tool' && message.content) {
+    const details = document.createElement('details');
+    details.className = 'tool-card';
+    details.innerHTML = '<summary>tool result <span class="tool-status ok">history</span></summary><div class="tool-block"><pre><code></code></pre></div>';
+    details.querySelector('code').textContent = message.content;
+    log.appendChild(details);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+async function loadSession(id) {
+  if (!token) return;
+  if (controller) {
+    add('meta', 'stop the running response before opening another chat');
+    return;
+  }
+  try {
+    const response = await fetch('/api/sessions/' + encodeURIComponent(id) + '?token=' + encodeURIComponent(token));
+    if (!response.ok) {
+      add('error', await response.text());
+      return;
+    }
+    const data = await response.json();
+    log.innerHTML = '';
+    currentSessionId = id;
+    currentWorkspaceId = data.session.workspace || 'home';
+    assistantEl = null;
+    openTool = null;
+    finished = true;
+    for (const message of data.messages || []) appendHistoryMessage(message);
+    add('meta', 'loaded ' + (data.session.title || id) + ' · ' + (data.session.model || 'unknown model'));
+    setStatus('ready');
+    renderWorkspaces();
+    refreshSessions();
+    promptEl.focus();
+    log.scrollTop = log.scrollHeight;
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
+function newChat() {
+  if (controller) {
+    controller.abort();
+    controller = null;
+  }
+  currentSessionId = null;
+  log.innerHTML = '';
+  assistantEl = null;
+  openTool = null;
+  finished = true;
+  const workspace = currentWorkspace();
+  if (!workspace) {
+    showLanding();
+    return;
+  }
+  restoreComposer();
+  sendEl.disabled = false;
+  stopEl.disabled = true;
+  setStatus('ready');
+  add('meta', 'new chat · ' + workspace.name);
+  promptEl.focus();
+}
+
+function setSidebar(open) {
+  sidebarVisible = open;
+  historyPanel.hidden = !open;
+  document.body.classList.toggle('sidebar-open', open);
+  if (open) {
+    refreshWorkspaces();
+    refreshSessions();
+  }
+}
+
+function openHistory() {
+  setSidebar(true);
+  historySearch.focus();
+}
+
+historyToggle.addEventListener('click', () => setSidebar(!sidebarVisible));
+historyClose.addEventListener('click', () => setSidebar(false));
+sidebarCollapse.addEventListener('click', () => setSidebar(false));
+modelToggle.addEventListener('click', () => {
+  modelPanel.hidden = !modelPanel.hidden;
+  if (!modelPanel.hidden) {
+    mcpPanel.hidden = true;
+    refreshProviders().then(() => refreshLocalModels());
+    refreshCuratedModels();
+    refreshModelDownload();
+  } else {
+    stopModelDownloadTimer();
+  }
+});
+mcpToggle.addEventListener('click', () => {
+  mcpPanel.hidden = !mcpPanel.hidden;
+  if (!mcpPanel.hidden) {
+    modelPanel.hidden = true;
+    refreshMcp();
+  }
+});
+mcpClose.addEventListener('click', () => { mcpPanel.hidden = true; });
+mcpRefresh.addEventListener('click', refreshMcp);
+modelClose.addEventListener('click', () => {
+  modelPanel.hidden = true;
+  stopModelDownloadTimer();
+});
+modelSearchButton.addEventListener('click', searchModelCatalog);
+modelSearch.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    searchModelCatalog();
+  }
+});
+modelFilesButton.addEventListener('click', () => loadModelFiles());
+modelRepo.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    loadModelFiles();
+  }
+});
+modelCancel.addEventListener('click', cancelModelDownload);
+newChatButton.addEventListener('click', newChat);
+historySearch.addEventListener('input', renderHistory);
+workspaceAdd.addEventListener('click', () => {
+  workspaceForm.hidden = !workspaceForm.hidden;
+  if (!workspaceForm.hidden) workspaceName.focus();
+});
+workspaceCancel.addEventListener('click', () => { workspaceForm.hidden = true; });
+workspaceCreate.addEventListener('click', createWorkspace);
+workspaceName.addEventListener('keydown', (event) => { if (event.key === 'Enter') createWorkspace(); });
+workspacePath.addEventListener('keydown', (event) => { if (event.key === 'Enter') createWorkspace(); });
+selectToggle.addEventListener('click', () => {
+  selectMode = !selectMode;
+  selectedSessions.clear();
+  selectToggle.textContent = selectMode ? 'Done' : 'Select';
+  historySelectBar.hidden = !selectMode;
+  renderHistory();
+});
+selectAllButton.addEventListener('click', () => {
+  for (const session of visibleSessions()) selectedSessions.add(session.id);
+  renderHistory();
+});
+deleteSelectedButton.addEventListener('click', deleteSelected);
+selectCancel.addEventListener('click', () => {
+  selectMode = false;
+  selectedSessions.clear();
+  selectToggle.textContent = 'Select';
+  historySelectBar.hidden = true;
+  renderHistory();
+});
+exportAllButton.addEventListener('click', exportAll);
+document.addEventListener('keydown', (event) => {
+  const key = event.key ? event.key.toLowerCase() : '';
+  const target = event.target;
+  const editing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+  if (event.ctrlKey && key === 'b') {
+    event.preventDefault();
+    setSidebar(!sidebarVisible);
+  } else if (event.ctrlKey && key === 'x' && !editing) {
+    event.preventDefault();
+    setSidebar(false);
+  } else if (event.key === 'Escape' && !mcpPanel.hidden) {
+    mcpPanel.hidden = true;
+  } else if (event.key === 'Escape' && !modelPanel.hidden) {
+    modelPanel.hidden = true;
+    stopModelDownloadTimer();
+  } else if (event.key === 'Escape' && sidebarVisible) {
+    setSidebar(false);
+  }
+});
+
+setSidebar(false);
+refreshWorkspaces();
+refreshSessions();
+refreshSkills();
+showLanding();
+
+if (!token) setStatus('missing token in URL', true);
+
+const darkCode = { bg: '#0d0d0d', text: '#e6e6e6', comment: '#8b949e', keyword: '#ff7b72', string: '#a5d6ff', number: '#79c0ff', title: '#d2a8ff', type: '#ffa657', builtin: '#79c0ff', meta: '#d2a8ff', attr: '#79c0ff', tag: '#7ee787', regexp: '#ffa657', variable: '#ffa657', addition: '#aff5b4', deletion: '#ffdcd7' };
+
+const themes = {
+  xterm: { bg: '#000000', panel: '#101010', text: '#e5e5e5', muted: '#a0a0a0', border: '#303030', accent: '#5c9cff', scheme: 'dark', ok: '#00cd00', code: {
+    bg: '#000000', text: '#e5e5e5', comment: '#808080', keyword: '#cd0000', string: '#00cd00', number: '#cdcd00', title: '#5c9cff', type: '#cdcd00', builtin: '#00cdcd', meta: '#cd00cd', attr: '#cdcd00', tag: '#00cdcd', regexp: '#cd0000', variable: '#e5e5e5', addition: '#00cd00', deletion: '#cd0000'
+  } },
+  solarized: { bg: '#002b36', panel: '#073642', text: '#eee8d5', muted: '#93a1a1', border: '#0f4b59', accent: '#cb4b16', scheme: 'dark', ok: '#859900', code: {
+    bg: '#002b36', text: '#eee8d5', comment: '#586e75', keyword: '#cb4b16', string: '#2aa198', number: '#d33682', title: '#268bd2', type: '#b58900', builtin: '#2aa198', meta: '#6c71c4', attr: '#b58900', tag: '#268bd2', regexp: '#dc322f', variable: '#eee8d5', addition: '#859900', deletion: '#dc322f'
+  } },
+  'golden-sand': { bg: '#F8E7B7', panel: '#F6EFDC', text: '#073642', muted: '#586E75', border: '#D9C79C', accent: '#268BD2', scheme: 'light', ok: '#2f6b3a', code: {
+    bg: '#F6EFDC', text: '#073642', comment: '#657B83', keyword: '#CB4B16', string: '#2AA198', number: '#2AA198', title: '#268BD2', type: '#B58900', builtin: '#268BD2', meta: '#6C71C4', attr: '#B58900', tag: '#268BD2', regexp: '#DC322F', variable: '#073642', addition: '#859900', deletion: '#DC322F'
+  } },
+  ember: { bg: '#14100b', panel: '#1f1810', text: '#f4e7d3', muted: '#bda98c', border: '#3a2c1c', accent: '#ff9a4d', scheme: 'dark', ok: '#8fbf4f', code: {
+    bg: '#14100b', text: '#f4e7d3', comment: '#9a866d', keyword: '#ff8c42', string: '#b5d56a', number: '#ffd166', title: '#6ea8fe', type: '#ffb86b', builtin: '#4ec9b0', meta: '#c792ea', attr: '#ffd166', tag: '#6ea8fe', regexp: '#ff5c5c', variable: '#f4e7d3', addition: '#8fbf4f', deletion: '#ff5c5c'
+  } },
+  crimson: { bg: '#160b0f', panel: '#211015', text: '#f3e1e5', muted: '#c59aa8', border: '#3b1c24', accent: '#ff5c7a', scheme: 'dark', ok: '#7fbf7f', code: {
+    bg: '#160b0f', text: '#f3e1e5', comment: '#9a6f7c', keyword: '#ff5c7a', string: '#e6b45a', number: '#ffd166', title: '#6ea8fe', type: '#ff9a8a', builtin: '#4ec9b0', meta: '#c792ea', attr: '#ffd166', tag: '#6ea8fe', regexp: '#ff5c5c', variable: '#f3e1e5', addition: '#7fbf7f', deletion: '#ff5c5c'
+  } },
+  cobalt: { bg: '#07111f', panel: '#0d1b2e', text: '#dce8ff', muted: '#8fa6c9', border: '#1c3150', accent: '#4ea1ff', scheme: 'dark', ok: '#5fbf8f', code: {
+    bg: '#07111f', text: '#dce8ff', comment: '#6f87a8', keyword: '#4ea1ff', string: '#7fd6a8', number: '#ffd166', title: '#8fc7ff', type: '#ffa657', builtin: '#4ec9b0', meta: '#c792ea', attr: '#ffd166', tag: '#4ea1ff', regexp: '#ff6b6b', variable: '#dce8ff', addition: '#7fd6a8', deletion: '#ff6b6b'
+  } }
+};
+
+function applyTheme(name) {
+  if (!themes[name]) name = 'xterm';
+  const theme = themes[name];
+  const root = document.documentElement;
+  root.style.setProperty('--bg', theme.bg);
+  root.style.setProperty('--panel', theme.panel);
+  root.style.setProperty('--text', theme.text);
+  root.style.setProperty('--muted', theme.muted);
+  root.style.setProperty('--border', theme.border);
+  root.style.setProperty('--accent', theme.accent);
+  root.style.setProperty('--ok', theme.ok || '#68d391');
+  root.style.colorScheme = theme.scheme;
+  const code = theme.code || darkCode;
+  for (const [key, value] of Object.entries(code)) {
+    root.style.setProperty('--code-' + key, value);
+  }
+  themeEl.value = name;
+  localStorage.setItem('localHarnessTheme', name);
+}
+
+themeEl.addEventListener('change', () => applyTheme(themeEl.value));
+applyTheme(localStorage.getItem('localHarnessTheme') || 'xterm');
+
+function applyScale(value) {
+  const scale = parseFloat(value) || 1;
+  document.documentElement.style.setProperty('--ui-scale', String(scale));
+  document.body.style.zoom = String(scale);
+  document.body.style.width = 'calc(100vw / ' + scale + ')';
+  document.body.style.height = 'calc(100vh / ' + scale + ')';
+  scaleEl.value = String(scale);
+  localStorage.setItem('localHarnessScale', String(scale));
+}
+
+scaleEl.addEventListener('change', () => applyScale(scaleEl.value));
+applyScale(localStorage.getItem('localHarnessScale') || '1');
+
+const spellLayer = document.getElementById('spell-layer');
+const spellMenu = document.getElementById('spell-menu');
+const spellIgnore = new Set([
+  'ls','cd','git','rg','sed','awk','grep','cat','cp','mv','rm','find','sudo','dnf',
+  'flatpak','cargo','rustc','npm','pnpm','ssh','scp','curl','wget','tar','xz','zip',
+  'unzip','chmod','chown','mkdir','rmdir','touch','echo','printf','env','export',
+  'source','bash','sh','zsh','fish','python','python3','node','deno','bun','podman',
+  'docker','systemctl','journalctl','rpm','ostree','localhost','http','https'
+]);
+let spellDictionary = null;
+let spellcheckEnabled = localStorage.getItem('localHarnessSpellcheck') !== '0';
+let spellTimer = null;
+
+async function loadSpellDictionary() {
+  try {
+    const [aff, dic] = await Promise.all([
+      fetch('/assets/en_AU.aff').then((response) => { if (!response.ok) throw new Error('aff ' + response.status); return response.text(); }),
+      fetch('/assets/en_AU.dic').then((response) => { if (!response.ok) throw new Error('dic ' + response.status); return response.text(); })
+    ]);
+    spellDictionary = new Typo('en_AU', aff, dic, { platform: 'any' });
+    if (spellcheckEnabled) renderSpellLayer();
+  } catch (error) {
+    console.error('spellcheck dictionary failed', error);
+  }
+}
+
+function skipSpellWord(word) {
+  return word.length <= 2 || spellIgnore.has(word.toLowerCase());
+}
+
+function renderSpellLayer() {
+  if (!spellcheckEnabled || !spellDictionary) {
+    spellLayer.innerHTML = '';
+    return;
+  }
+  const text = promptEl.value;
+  const pattern = /[A-Za-z][A-Za-z'’-]*/g;
+  let html = '';
+  let last = 0;
+  let match;
+  while ((match = pattern.exec(text)) !== null) {
+    const word = match[0];
+    if (skipSpellWord(word) || spellDictionary.check(word)) continue;
+    html += escapeHtml(text.slice(last, match.index));
+    html += '<mark data-start="' + match.index + '" data-end="' + (match.index + word.length) + '">' + escapeHtml(word) + '</mark>';
+    last = match.index + word.length;
+  }
+  html += escapeHtml(text.slice(last));
+  spellLayer.innerHTML = html + (text.endsWith('\n') ? ' ' : '');
+  spellLayer.scrollTop = promptEl.scrollTop;
+}
+
+function scheduleSpell() {
+  if (!spellcheckEnabled) {
+    spellLayer.innerHTML = '';
+    return;
+  }
+  clearTimeout(spellTimer);
+  spellTimer = setTimeout(renderSpellLayer, 180);
+}
+
+let spellMenuOpenedAt = 0;
+
+function hideSpellMenu() {
+  if (!spellMenu) return;
+  spellMenu.hidden = true;
+  spellMenu.style.display = 'none';
+}
+
+function menuButton(label, action, disabled) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.disabled = Boolean(disabled);
+  button.addEventListener('click', () => {
+    hideSpellMenu();
+    Promise.resolve(action()).catch(() => {});
+  });
+  spellMenu.appendChild(button);
+}
+
+function menuSeparator() {
+  const separator = document.createElement('div');
+  separator.className = 'spell-menu-sep';
+  spellMenu.appendChild(separator);
+}
+
+async function writeClipboard(text) {
+  if (navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (error) {}
+  }
+  try {
+    const scratch = document.createElement('textarea');
+    scratch.value = text;
+    document.body.appendChild(scratch);
+    scratch.select();
+    const ok = document.execCommand('copy');
+    scratch.remove();
+    return ok;
+  } catch (error) {
+    return false;
+  }
+}
+
+let clipboardBridgeResolve = null;
+
+window.__harnessClipboardText = (text) => {
+  const resolve = clipboardBridgeResolve;
+  clipboardBridgeResolve = null;
+  if (resolve) resolve(text);
+};
+
+function clipboardBridge() {
+  return window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.clipboard;
+}
+
+async function readClipboardText() {
+  const bridge = clipboardBridge();
+  if (bridge) {
+    const bridged = await new Promise((resolve) => {
+      clipboardBridgeResolve = resolve;
+      bridge.postMessage('read');
+      setTimeout(() => {
+        if (clipboardBridgeResolve === resolve) {
+          clipboardBridgeResolve = null;
+          resolve(null);
+        }
+      }, 2500);
+    });
+    if (bridged !== null) return bridged;
+  }
+  if (navigator.clipboard && navigator.clipboard.readText) {
+    try { return await navigator.clipboard.readText(); } catch (error) {}
+  }
+  if (navigator.clipboard && navigator.clipboard.read) {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        if (item.types.includes('text/plain')) {
+          const blob = await item.getType('text/plain');
+          return await blob.text();
+        }
+      }
+    } catch (error) {}
+  }
+  return null;
+}
+
+function showEmojiPicker(start, end, x, y) {
+  if (!spellMenu) return;
+  spellMenu.innerHTML = '';
+  const title = document.createElement('div');
+  title.className = 'spell-menu-title';
+  title.textContent = 'Insert emoji';
+  spellMenu.appendChild(title);
+  const grid = document.createElement('div');
+  grid.className = 'emoji-grid';
+  const emojis = ['😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇','🙂','😉','😍','🥰','😘','😎','🤔','🤨','😐','😑','😶','🙄','😏','😣','😥','😮','🤐','😯','😪','😫','🥱','😴','😌','😛','😜','🤪','😝','🤗','🤭','🫢','🫣','🤫','🫡','😬','😯','😦','😧','😨','😰','😥','😲','🥺','😢','😭','😱','😖','😞','😓','😩','😤','😡','😠','🤬','😈','👿','💀','💩','🤡','👻','👽','🤖','😺','😸','😹','😻','😼','😽','🙀','😿','😾'];
+  emojis.forEach((emoji) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = emoji;
+    button.addEventListener('click', () => {
+      promptEl.setRangeText(emoji, start, end, 'end');
+      promptEl.dispatchEvent(new Event('input'));
+      hideSpellMenu();
+      promptEl.focus();
+    });
+    grid.appendChild(button);
+  });
+  spellMenu.appendChild(grid);
+  const width = spellMenu.offsetWidth || 280;
+  const height = spellMenu.offsetHeight || 300;
+  spellMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - width - 8)) + 'px';
+  spellMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - height - 8)) + 'px';
+  spellMenuOpenedAt = Date.now();
+}
+
+function showContextMenu(x, y, spelling) {
+  if (!spellMenu) return;
+  if (spellMenu.parentElement !== document.body) document.body.appendChild(spellMenu);
+  spellMenu.innerHTML = '';
+  if (spelling) {
+    const title = document.createElement('div');
+    title.className = 'spell-menu-title';
+    title.textContent = spelling.word;
+    spellMenu.appendChild(title);
+    let suggestions = [];
+    try { suggestions = spellDictionary.suggest(spelling.word, 6); } catch (error) {}
+    if (!suggestions.length) {
+      const empty = document.createElement('div');
+      empty.className = 'spell-menu-empty';
+      empty.textContent = 'No suggestions';
+      spellMenu.appendChild(empty);
+    }
+    suggestions.forEach((suggestion) => {
+      menuButton(suggestion, () => {
+        promptEl.setRangeText(suggestion, spelling.start, spelling.end, 'end');
+        promptEl.dispatchEvent(new Event('input'));
+        promptEl.focus();
+      });
+    });
+    menuSeparator();
+  }
+
+  const start = promptEl.selectionStart;
+  const end = promptEl.selectionEnd;
+  const selected = promptEl.value.slice(start, end);
+  const hasSelection = end > start;
+  const canPaste = Boolean(clipboardBridge() || (navigator.clipboard && (navigator.clipboard.readText || navigator.clipboard.read)));
+
+  menuButton('Cut', async () => {
+    if (await writeClipboard(selected)) {
+      promptEl.setRangeText('', start, end, 'end');
+      promptEl.dispatchEvent(new Event('input'));
+      promptEl.focus();
+    }
+  }, !hasSelection);
+  menuButton('Copy', () => writeClipboard(selected), !hasSelection);
+  menuButton('Paste', async () => {
+    const text = await readClipboardText();
+    if (text === null) return;
+    promptEl.setRangeText(text, start, end, 'end');
+    promptEl.dispatchEvent(new Event('input'));
+    promptEl.focus();
+  }, !canPaste);
+  menuButton('Delete', () => {
+    promptEl.setRangeText('', start, end, 'end');
+    promptEl.dispatchEvent(new Event('input'));
+    promptEl.focus();
+  }, !hasSelection);
+  menuSeparator();
+  menuButton('Select all', () => {
+    promptEl.select();
+    promptEl.focus();
+  });
+  menuSeparator();
+  const emojiButton = document.createElement('button');
+  emojiButton.type = 'button';
+  emojiButton.textContent = 'Insert emoji';
+  emojiButton.addEventListener('click', () => showEmojiPicker(start, end, x, y));
+  spellMenu.appendChild(emojiButton);
+
+  spellMenu.removeAttribute('hidden');
+  spellMenu.style.position = 'fixed';
+  spellMenu.style.display = 'block';
+  spellMenu.style.visibility = 'visible';
+  spellMenu.style.opacity = '1';
+  spellMenu.style.zIndex = '10000';
+  const width = spellMenu.offsetWidth || 220;
+  const height = spellMenu.offsetHeight || 300;
+  spellMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - width - 8)) + 'px';
+  spellMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - height - 8)) + 'px';
+  spellMenuOpenedAt = Date.now();
+}
+
+function positionSpellMenu(x, y) {
+  spellMenu.removeAttribute('hidden');
+  spellMenu.style.position = 'fixed';
+  spellMenu.style.display = 'block';
+  spellMenu.style.visibility = 'visible';
+  spellMenu.style.opacity = '1';
+  spellMenu.style.zIndex = '10000';
+  const width = spellMenu.offsetWidth || 220;
+  const height = spellMenu.offsetHeight || 300;
+  spellMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - width - 8)) + 'px';
+  spellMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - height - 8)) + 'px';
+  spellMenuOpenedAt = Date.now();
+}
+
+function fieldSelection(field) {
+  if (field.value !== undefined && field.selectionStart !== null && field.selectionStart !== undefined) {
+    return { start: field.selectionStart, end: field.selectionEnd, text: field.value.slice(field.selectionStart, field.selectionEnd) };
+  }
+  const selection = window.getSelection();
+  return { start: null, end: null, text: selection ? selection.toString() : '' };
+}
+
+function insertIntoField(field, text) {
+  field.focus();
+  if (field.value !== undefined && field.setRangeText && field.selectionStart !== null && field.selectionStart !== undefined) {
+    field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end');
+  } else {
+    document.execCommand('insertText', false, text);
+  }
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function showFieldContextMenu(field, x, y) {
+  if (!spellMenu) return;
+  if (spellMenu.parentElement !== document.body) document.body.appendChild(spellMenu);
+  spellMenu.innerHTML = '';
+  const selection = fieldSelection(field);
+  const hasSelection = selection.text.length > 0;
+  const canPaste = Boolean(clipboardBridge() || (navigator.clipboard && (navigator.clipboard.readText || navigator.clipboard.read)));
+  menuButton('Cut', async () => {
+    if (await writeClipboard(selection.text)) {
+      if (field.value !== undefined && field.setRangeText) {
+        field.setRangeText('', selection.start, selection.end, 'end');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      } else {
+        document.execCommand('delete');
+      }
+      field.focus();
+    }
+  }, !hasSelection);
+  menuButton('Copy', () => writeClipboard(selection.text), !hasSelection);
+  menuButton('Paste', async () => {
+    const text = await readClipboardText();
+    if (text !== null) insertIntoField(field, text);
+  }, !canPaste);
+  menuButton('Delete', () => {
+    if (field.value !== undefined && field.setRangeText) {
+      field.setRangeText('', selection.start, selection.end, 'end');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      document.execCommand('delete');
+    }
+    field.focus();
+  }, !hasSelection);
+  menuSeparator();
+  menuButton('Select all', () => {
+    field.focus();
+    if (field.select) field.select();
+    else document.execCommand('selectAll');
+  });
+  positionSpellMenu(x, y);
+}
+
+function showReadOnlyContextMenu(x, y, target) {
+  if (!spellMenu) return;
+  if (spellMenu.parentElement !== document.body) document.body.appendChild(spellMenu);
+  spellMenu.innerHTML = '';
+  const selection = window.getSelection();
+  const selected = selection ? selection.toString() : '';
+  const block = target.closest('pre, .tool-card, .assistant, .user, .meta, .mcp-tool, .mcp-server, .model-item, .workspace-item, .history-item, .catalog-item');
+  if (selected.trim()) {
+    menuButton('Copy', () => writeClipboard(selected));
+  }
+  if (block) {
+    menuButton('Copy block', () => writeClipboard(block.innerText || block.textContent || ''));
+  }
+  if (!selected.trim() && !block) {
+    menuButton('Copy', () => {}, true);
+  }
+  menuSeparator();
+  menuButton('Select all', () => {
+    if (block) {
+      const range = document.createRange();
+      range.selectNodeContents(block);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    } else {
+      selection.selectAllChildren(log);
+    }
+  });
+  positionSpellMenu(x, y);
+}
+
+function firstMisspelling() {
+  const text = promptEl.value;
+  const pattern = /[A-Za-z][A-Za-z'’-]*/g;
+  let match;
+  while ((match = pattern.exec(text)) !== null) {
+    if (!skipSpellWord(match[0]) && !spellDictionary.check(match[0])) {
+      return { word: match[0], start: match.index, end: match.index + match[0].length };
+    }
+  }
+  return null;
+}
+
+function spellingAt(x, y, allowFallback) {
+  if (!spellcheckEnabled || !spellDictionary) return null;
+  renderSpellLayer();
+  const marks = Array.from(spellLayer.querySelectorAll('mark'));
+  let mark = marks.find((candidate) => {
+    const rect = candidate.getBoundingClientRect();
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  });
+  if (!mark && allowFallback && marks.length) {
+    mark = marks.map((candidate) => {
+      const rect = candidate.getBoundingClientRect();
+      const dx = Math.max(rect.left - x, 0, x - rect.right);
+      const dy = Math.max(rect.top - y, 0, y - rect.bottom);
+      return { candidate, distance: dx * dx + dy * dy };
+    }).sort((a, b) => a.distance - b.distance)[0].candidate;
+  }
+  if (mark) {
+    return { word: mark.textContent, start: Number(mark.dataset.start), end: Number(mark.dataset.end) };
+  }
+  return allowFallback ? firstMisspelling() : null;
+}
+
+function autoGrowPrompt() {
+  promptEl.style.height = 'auto';
+  const maxHeight = Math.max(120, Math.min(Math.floor(window.innerHeight * 0.65), 700));
+  const nextHeight = Math.max(46, Math.min(promptEl.scrollHeight, maxHeight));
+  promptEl.style.height = nextHeight + 'px';
+  promptEl.style.overflowY = promptEl.scrollHeight > maxHeight ? 'auto' : 'hidden';
+  if (spellLayer) spellLayer.scrollTop = promptEl.scrollTop;
+}
+
+promptEl.addEventListener('input', autoGrowPrompt);
+promptEl.addEventListener('input', scheduleSpell);
+promptEl.addEventListener('scroll', () => { spellLayer.scrollTop = promptEl.scrollTop; });
+window.addEventListener('resize', () => { autoGrowPrompt(); scheduleSpell(); });
+promptEl.addEventListener('contextmenu', (event) => {
+  try {
+    showContextMenu(event.clientX, event.clientY, spellingAt(event.clientX, event.clientY, true));
+    event.preventDefault();
+    event.stopPropagation();
+  } catch (error) {
+    console.error('context menu failed', error);
+    hideSpellMenu();
+  }
+});
+promptEl.addEventListener('click', (event) => {
+  if (event.button !== 0) return;
+  try {
+    const spelling = spellingAt(event.clientX, event.clientY, false);
+    if (spelling) showContextMenu(event.clientX, event.clientY, spelling);
+  } catch (error) {
+    console.error('spell menu failed', error);
+  }
+});
+document.addEventListener('contextmenu', (event) => {
+  if (event.defaultPrevented) return;
+  event.preventDefault();
+  const field = event.target.closest('input, textarea, [contenteditable="true"]');
+  if (field) {
+    showFieldContextMenu(field, event.clientX, event.clientY);
+  } else {
+    showReadOnlyContextMenu(event.clientX, event.clientY, event.target);
+  }
+});
+document.addEventListener('mousedown', (event) => {
+  if (event.button !== 0) return;
+  if (spellMenu.contains(event.target)) return;
+  if (Date.now() - spellMenuOpenedAt < 250) return;
+  hideSpellMenu();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') hideSpellMenu();
+});
+
+function setSpellcheck(enabled) {
+  spellcheckEnabled = enabled;
+  promptEl.spellcheck = false;
+  spellEl.classList.toggle('active', enabled);
+  spellEl.textContent = enabled ? 'Spell ✓' : 'Spell';
+  localStorage.setItem('localHarnessSpellcheck', enabled ? '1' : '0');
+  if (enabled) {
+    scheduleSpell();
+  } else {
+    spellLayer.innerHTML = '';
+    hideSpellMenu();
+  }
+}
+
+spellEl.addEventListener('click', () => setSpellcheck(!spellcheckEnabled));
+setSpellcheck(spellcheckEnabled);
+autoGrowPrompt();
+loadSpellDictionary();
+
+
+
+function escapeHtml(text) {
+  return text.replace(/[&<>]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[character]));
+}
+
+const md = window.markdownit({
+  html: false,
+  linkify: true,
+  breaks: true,
+  highlight: function (str, lang) {
+    if (lang && window.hljs && hljs.getLanguage(lang)) {
+      try {
+        const highlighted = hljs.highlight(str, { language: lang, ignoreIllegals: true }).value;
+        return '<pre class="hljs"><code class="hljs language-' + escapeHtml(lang) + '">' + highlighted + '</code></pre>';
+      } catch (error) {
+        // fall through to plain code
+      }
+    }
+    return '<pre class="hljs"><code class="hljs">' + md.utils.escapeHtml(str) + '</code></pre>';
+  }
+});
+
+const defaultLinkOpen = md.renderer.rules.link_open ||
+  function (tokens, idx, options, env, self) { return self.renderToken(tokens, idx, options); };
+md.renderer.rules.link_open = function (tokens, idx, options, env, self) {
+  tokens[idx].attrSet('target', '_blank');
+  tokens[idx].attrSet('rel', 'noopener noreferrer');
+  return defaultLinkOpen(tokens, idx, options, env, self);
+};
+
+function renderMarkdown(text) {
+  return DOMPurify.sanitize(md.render(text), { ADD_ATTR: ['target'] });
+}
+
+function enhanceAssistant(element) {
+  if (!element.querySelector('.assistant-copy')) {
+    const button = document.createElement('button');
+    button.className = 'assistant-copy';
+    button.type = 'button';
+    button.textContent = 'copy block';
+    button.title = 'Copy this entire assistant response';
+    button.addEventListener('click', async () => {
+      const clone = element.cloneNode(true);
+      clone.querySelectorAll('button').forEach((item) => item.remove());
+      try {
+        await writeClipboard(clone.innerText || clone.textContent || '');
+        button.textContent = 'copied';
+        setTimeout(() => { button.textContent = 'copy block'; }, 1200);
+      } catch (error) {
+        button.textContent = 'failed';
+      }
+    });
+    element.appendChild(button);
+  }
+  element.querySelectorAll('pre').forEach((pre) => {
+    if (pre.querySelector('.copy-btn')) return;
+    const button = document.createElement('button');
+    button.className = 'copy-btn';
+    button.type = 'button';
+    button.textContent = 'copy';
+    button.addEventListener('click', async () => {
+      try {
+        await writeClipboard(pre.querySelector('code')?.innerText || pre.innerText);
+        button.textContent = 'copied';
+        setTimeout(() => { button.textContent = 'copy'; }, 1200);
+      } catch (error) {
+        button.textContent = 'failed';
+      }
+    });
+    pre.appendChild(button);
+  });
+}
+
+function prettyJson(value) {
+  try { return JSON.stringify(JSON.parse(value), null, 2); } catch { return value; }
+}
+
+function copyButton(label, getValue, title) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'tool-copy';
+  button.textContent = label;
+  if (title) button.title = title;
+  button.addEventListener('click', async () => {
+    try {
+      await writeClipboard(getValue());
+      button.textContent = 'copied';
+      setTimeout(() => { button.textContent = label; }, 1200);
+    } catch (error) {
+      button.textContent = 'failed';
+    }
+  });
+  return button;
+}
+
+function addToolCard(name, argumentsText) {
+  const card = document.createElement('details');
+  card.className = 'tool-card';
+  card.innerHTML = '<summary>🔧 <code>' + escapeHtml(name) + '</code> <span class="tool-status">running…</span></summary>'
+    + '<div class="tool-block"><div class="tool-label">arguments<span class="tool-buttons"></span></div><pre><code class="tool-args"></code></pre></div>'
+    + '<div class="tool-block tool-result" hidden><div class="tool-label">result<span class="tool-buttons"></span></div><pre><code class="tool-result-text"></code></pre></div>';
+  const commandValue = () => {
+    try {
+      const parsed = JSON.parse(argumentsText);
+      return parsed.command || JSON.stringify(parsed, null, 2);
+    } catch (error) {
+      return argumentsText;
+    }
+  };
+  card.querySelector('.tool-args').textContent = name === 'bash' ? commandValue() : prettyJson(argumentsText);
+  if (name === 'bash') {
+    card.querySelector('.tool-block:not(.tool-result) .tool-label').firstChild.textContent = 'command';
+  }
+  card.querySelector('.tool-block:not(.tool-result) .tool-buttons').appendChild(
+    copyButton(name === 'bash' ? 'copy command' : 'copy args', commandValue,
+      name === 'bash' ? 'Copy only the command, safe to paste into a shell' : 'Copy the tool arguments')
+  );
+
+  const outputValue = () => card.querySelector('.tool-result-text').textContent;
+  card.querySelector('.tool-result .tool-buttons').appendChild(
+    copyButton('copy output', outputValue, 'Copy raw output. Pasting it into a shell runs the lines as commands.')
+  );
+  card.querySelector('.tool-result .tool-buttons').appendChild(
+    copyButton('copy # comment', () => outputValue().split('\n').map((line) => line ? '# ' + line : '#').join('\n'),
+      'Copy output prefixed with #, safe to paste into a shell')
+  );
+
+  log.appendChild(card);
+  log.scrollTop = log.scrollHeight;
+  return card;
+}
+
+const ARTIFACT_IMAGE_EXT = new Set(['png','jpg','jpeg','webp','gif','svg']);
+const ARTIFACT_CODE_EXT = new Set(['py','sh','js','mjs','ts','tsx','jsx','json','md','html','htm','css','rs','toml','yaml','yml','xml','txt','log']);
+let artifacts = [];
+let activeArtifactPath = null;
+
+function artifactKind(path) {
+  const extension = (path.split('.').pop() || '').toLowerCase();
+  if (ARTIFACT_IMAGE_EXT.has(extension)) return 'image';
+  if (ARTIFACT_CODE_EXT.has(extension)) return 'code';
+  return null;
+}
+
+function extractArtifacts(text) {
+  const pattern = /(?:^|[\s("'`])((?:\.{1,2}\/|\/)?[^\s"'`<>]+\.(?:png|jpe?g|webp|gif|svg|py|sh|js|mjs|ts|tsx|jsx|json|md|html?|css|rs|toml|ya?ml|xml|txt|log))(?=$|[\s)"'`,.;:])/gi;
+  const found = [];
+  let match;
+  while ((match = pattern.exec(text)) !== null) {
+    let path = match[1].replace(/^["'`(]+|["'`),.;:]+$/g, '');
+    if (/^https?:\/\//i.test(path)) continue;
+    if (!artifactKind(path)) continue;
+    if (!found.includes(path)) found.push(path);
+    if (found.length >= 12) break;
+  }
+  return found;
+}
+
+function artifactUrl(path) {
+  return '/api/artifact?token=' + encodeURIComponent(token) + '&path=' + encodeURIComponent(path);
+}
+
+function artifactName(path) {
+  return path.split('/').pop() || path;
+}
+
+function renderArtifactList() {
+  artifactList.innerHTML = '';
+  for (const path of artifacts) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'artifact-item' + (path === activeArtifactPath ? ' active' : '');
+    button.textContent = (artifactKind(path) === 'image' ? 'Image · ' : 'Code · ') + artifactName(path);
+    button.title = path;
+    button.addEventListener('click', () => openArtifact(path));
+    artifactList.appendChild(button);
+  }
+}
+
+async function openArtifact(path) {
+  const kind = artifactKind(path);
+  if (!kind) return;
+  activeArtifactPath = path;
+  artifactPanel.hidden = false;
+  if (!artifacts.includes(path)) artifacts.push(path);
+  renderArtifactList();
+  artifactImage.hidden = true;
+  artifactCode.hidden = true;
+  artifactMeta.textContent = path;
+  if (kind === 'image') {
+    artifactImage.src = artifactUrl(path);
+    artifactImage.hidden = false;
+    return;
+  }
+  try {
+    const response = await fetch(artifactUrl(path));
+    const text = await response.text();
+    artifactCode.querySelector('code').textContent = response.ok ? text : (text || ('HTTP ' + response.status));
+  } catch (error) {
+    artifactCode.querySelector('code').textContent = String(error);
+  }
+  artifactCode.hidden = false;
+}
+
+function registerArtifacts(card, text) {
+  const found = extractArtifacts(text);
+  if (!found.length) return;
+  for (const path of found) {
+    if (!artifacts.includes(path)) artifacts.push(path);
+  }
+  renderArtifactList();
+  const row = document.createElement('div');
+  row.className = 'tool-artifacts';
+  for (const path of found) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'tool-artifact';
+    button.title = path;
+    if (artifactKind(path) === 'image') {
+      const image = document.createElement('img');
+      image.src = artifactUrl(path);
+      image.alt = artifactName(path);
+      image.loading = 'lazy';
+      button.appendChild(image);
+    } else {
+      button.textContent = 'Open ' + artifactName(path);
+    }
+    button.addEventListener('click', () => openArtifact(path));
+    row.appendChild(button);
+  }
+  card.appendChild(row);
+}
+
+function renderInlineArtifacts(element, rawText) {
+  if (!element || element.dataset.artifactsRendered === '1') return;
+  const text = rawText || element.dataset.raw || element.textContent || '';
+  const found = extractArtifacts(text);
+  if (!found.length) return;
+  element.dataset.artifactsRendered = '1';
+  for (const path of found) {
+    if (!artifacts.includes(path)) artifacts.push(path);
+  }
+  renderArtifactList();
+  const row = document.createElement('div');
+  row.className = 'inline-artifacts';
+  for (const path of found) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'inline-artifact';
+    item.title = path;
+    if (artifactKind(path) === 'image') {
+      const image = document.createElement('img');
+      image.src = artifactUrl(path);
+      image.alt = artifactName(path);
+      image.loading = 'lazy';
+      item.appendChild(image);
+    }
+    const label = document.createElement('span');
+    label.textContent = artifactKind(path) === 'image' ? artifactName(path) : 'Open ' + artifactName(path);
+    item.appendChild(label);
+    item.addEventListener('click', () => openArtifact(path));
+    row.appendChild(item);
+  }
+  element.appendChild(row);
+}
+
+let automationTasks = [];
+let automationTab = 'enabled';
+let automationRefreshTimer = null;
+
+function automationStatus(task) {
+  if (task.ended) return 'ended';
+  if (task.paused) return 'paused';
+  return 'enabled';
+}
+
+function automationSchedule(task) {
+  const days = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  if (task.frequency === 'weekly') return 'Weekly · ' + (days[(task.weekday || 1) - 1] || 'Monday') + ' at ' + task.time;
+  return 'Daily at ' + task.time;
+}
+
+function renderAutomations() {
+  const query = automationSearch.value.trim().toLowerCase();
+  const filtered = automationTasks.filter((task) => {
+    if (automationTab !== 'all' && automationStatus(task) !== automationTab) return false;
+    if (!query) return true;
+    return (task.title + ' ' + task.prompt).toLowerCase().includes(query);
+  });
+  automationList.innerHTML = '';
+  if (!filtered.length) {
+    const empty = document.createElement('div');
+    empty.className = 'automation-empty';
+    empty.textContent = automationTab === 'enabled' ? 'No active automation tasks' : 'No automation tasks';
+    automationList.appendChild(empty);
+  } else {
+    for (const task of filtered) {
+      const card = document.createElement('div');
+      card.className = 'automation-card';
+      const title = document.createElement('div');
+      title.className = 'automation-title';
+      title.textContent = task.title;
+      const meta = document.createElement('div');
+      meta.className = 'automation-meta';
+      const when = task.next_run ? new Date(task.next_run * 1000).toLocaleString() : 'not scheduled';
+      meta.textContent = automationStatus(task) + ' · ' + automationSchedule(task) + ' · next: ' + when;
+      card.append(title, meta);
+      if (task.last_result) {
+        const result = document.createElement('div');
+        result.className = 'automation-result';
+        result.textContent = 'Last result:\n' + task.last_result;
+        card.appendChild(result);
+      }
+      const actions = document.createElement('div');
+      actions.className = 'automation-actions';
+      const addAction = (label, action) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.dataset.action = action;
+        button.addEventListener('click', () => automationAction(task.id, action));
+        actions.appendChild(button);
+      };
+      if (task.paused) addAction('Resume', 'resume');
+      else if (!task.ended) addAction('Pause', 'pause');
+      if (!task.ended) addAction('End', 'end');
+      addAction('Run now', 'run');
+      if (task.last_session) {
+        const view = document.createElement('button');
+        view.type = 'button';
+        view.textContent = 'View result';
+        view.dataset.action = 'view';
+        view.addEventListener('click', async () => {
+          automationPanel.hidden = true;
+          await loadSession(task.last_session);
+        });
+        actions.appendChild(view);
+      }
+      addAction('Delete', 'delete');
+      card.appendChild(actions);
+      automationList.appendChild(card);
+    }
+  }
+  const active = automationTasks.filter((task) => !task.paused && !task.ended);
+  automationDaily.textContent = String(active.filter((task) => task.frequency === 'daily').length);
+  automationWeekly.textContent = String(active.filter((task) => task.frequency === 'weekly').length);
+}
+
+async function refreshAutomations() {
+  if (!token) return;
+  try {
+    const response = await fetch('/api/automations?token=' + encodeURIComponent(token));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      automationList.textContent = data.error || ('HTTP ' + response.status);
+      return;
+    }
+    automationTasks = data.tasks || [];
+    renderAutomations();
+  } catch (error) {
+    automationList.textContent = String(error);
+  }
+}
+
+async function createAutomation(event) {
+  event.preventDefault();
+  const payload = {
+    title: automationTitle.value.trim(),
+    prompt: automationPrompt.value.trim(),
+    frequency: automationFrequency.value,
+    time: automationTime.value,
+    kind: automationKind.value,
+    weekday: automationFrequency.value === 'weekly' ? Number(automationWeekday.value) : null,
+  };
+  if (!payload.title || (automationKind.value !== 'health' && !payload.prompt)) return;
+  try {
+    const response = await fetch('/api/automations?token=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      add('error', data.error || ('HTTP ' + response.status));
+      return;
+    }
+    automationForm.hidden = true;
+    automationTitle.value = '';
+    automationPrompt.value = '';
+    automationKind.value = 'prompt';
+    await refreshAutomations();
+    add('meta', 'automation created: ' + payload.title);
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
+async function automationAction(id, action) {
+  if (action === 'delete' && !confirm('Delete this automation task?')) return;
+  try {
+    const response = await fetch('/api/automations/' + encodeURIComponent(id) + '?token=' + encodeURIComponent(token), {
+      method: action === 'delete' ? 'DELETE' : 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: action === 'delete' ? undefined : JSON.stringify({ action }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      add('error', data.error || ('HTTP ' + response.status));
+      return;
+    }
+    if (action === 'run') add('meta', 'automation started');
+    await refreshAutomations();
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
+function startAutomationRefresh() {
+  if (automationRefreshTimer) clearInterval(automationRefreshTimer);
+  automationRefreshTimer = setInterval(() => {
+    if (!automationPanel.hidden) refreshAutomations();
+  }, 5000);
+}
+
+automationToggle.addEventListener('click', () => {
+  automationPanel.hidden = !automationPanel.hidden;
+  if (!automationPanel.hidden) {
+    modelPanel.hidden = true;
+    mcpPanel.hidden = true;
+    refreshAutomations();
+    startAutomationRefresh();
+  } else if (automationRefreshTimer) {
+    clearInterval(automationRefreshTimer);
+    automationRefreshTimer = null;
+  }
+});
+automationClose.addEventListener('click', () => {
+  automationPanel.hidden = true;
+  if (automationRefreshTimer) {
+    clearInterval(automationRefreshTimer);
+    automationRefreshTimer = null;
+  }
+});
+automationNew.addEventListener('click', () => { automationForm.hidden = !automationForm.hidden; if (!automationForm.hidden) automationTitle.focus(); });
+automationCancel.addEventListener('click', () => { automationForm.hidden = true; });
+automationForm.addEventListener('submit', createAutomation);
+automationSearch.addEventListener('input', renderAutomations);
+automationFrequency.addEventListener('change', () => { automationWeekday.hidden = automationFrequency.value !== 'weekly'; });
+automationKind.addEventListener('change', () => {
+  const health = automationKind.value === 'health';
+  automationPrompt.hidden = health;
+  automationPrompt.required = !health;
+  automationKindHint.hidden = !health;
+  if (health && !automationTitle.value.trim()) automationTitle.value = 'Health Check';
+});
+document.querySelectorAll('.automation-tabs button').forEach((button) => {
+  button.addEventListener('click', () => {
+    automationTab = button.dataset.tab;
+    document.querySelectorAll('.automation-tabs button').forEach((other) => other.classList.toggle('active', other === button));
+    renderAutomations();
+  });
+});
+
+artifactClose.addEventListener('click', () => { artifactPanel.hidden = true; });
+
+function finishToolCard(card, chars, preview) {
+  if (!card) return;
+  const shown = preview || '';
+  const denied = /^(approval denied|web access denied)/i.test(shown);
+  const dry = /^DRY-RUN/.test(shown);
+  const isError = denied || /^tool error:/i.test(shown) || /\[exit [1-9]/.test(shown);
+  card.querySelector('.tool-result').hidden = false;
+  card.querySelector('.tool-result-text').textContent = shown + (chars > shown.length ? '\n… (' + chars + ' chars total)' : '');
+  registerArtifacts(card, shown);
+  const status = card.querySelector('.tool-status');
+  status.textContent = denied ? 'denied' : dry ? 'dry-run' : isError ? 'error' : 'done';
+  status.classList.add(isError ? 'error' : 'ok');
+  card.classList.toggle('tool-error', isError);
+  if (isError) card.open = true;
+  log.scrollTop = log.scrollHeight;
+}
+
+function resetApprovalAuto() {
+  approvalAutoMode = null;
+  approvalRemaining = 0;
+  updateApprovalBanner();
+}
+
+function updateApprovalBanner() {
+  let banner = document.getElementById('approval-auto-banner');
+  if (!approvalAutoMode) {
+    if (banner) banner.remove();
+    return;
+  }
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'approval-auto-banner';
+    banner.setAttribute('role', 'status');
+    banner.innerHTML = '<span id="approval-auto-text"></span><button id="approval-auto-off" type="button">Turn off</button>';
+    banner.querySelector('#approval-auto-off').addEventListener('click', resetApprovalAuto);
+    document.body.appendChild(banner);
+  }
+  banner.querySelector('#approval-auto-text').textContent = approvalAutoMode === 'turn'
+    ? 'Approval auto-yes: until prompt completes'
+    : 'Approval auto-yes: ' + approvalRemaining + ' left';
+}
+
+async function resolveApproval(card, id, approved, button) {
+  card.classList.add('resolved');
+  card.querySelectorAll('button').forEach((other) => {
+    other.disabled = true;
+    if (other !== button) other.style.display = 'none';
+  });
+  button.textContent = approved ? 'Approved' : 'Denied';
+  setStatus(approved ? 'thinking' : 'denied');
+  try {
+    const response = await fetch('/api/approval?token=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, decision: approved }),
+    });
+    if (!response.ok) {
+      add('error', await response.text());
+    } else {
+      card.remove();
+    }
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
+function addApprovalCard(payload) {
+  const card = document.createElement('div');
+  card.className = 'approval-card';
+  card.innerHTML = '<div class="approval-title">⚠ Approval required</div>'
+    + '<div class="approval-reason"></div>'
+    + '<pre><code></code></pre>'
+    + '<div class="approval-actions">'
+    + '<button type="button" data-decision="approve">Approve</button>'
+    + '<button type="button" data-decision="deny">Deny</button>'
+    + '<button type="button" data-decision="approve6">Allow 6</button>'
+    + '<button type="button" data-decision="approve-turn">Until done</button>'
+    + '</div>';
+  card.querySelector('.approval-reason').textContent = payload.reason || ('Approval required for ' + (payload.name || 'tool'));
+  card.querySelector('code').textContent = prettyJson(payload.arguments || '');
+  const approve = card.querySelector('button[data-decision="approve"]');
+  const deny = card.querySelector('button[data-decision="deny"]');
+  const approve6 = card.querySelector('button[data-decision="approve6"]');
+  const approveTurn = card.querySelector('button[data-decision="approve-turn"]');
+  const bind = (button, decision, mode = null) => {
+    button.addEventListener('click', async () => {
+      if (mode === 'count') {
+        approvalAutoMode = 'count';
+        approvalRemaining = 5;
+        updateApprovalBanner();
+      } else if (mode === 'turn') {
+        approvalAutoMode = 'turn';
+        updateApprovalBanner();
+      }
+      await resolveApproval(card, payload.id, decision === 'approve', button);
+    });
+  };
+  bind(approve, 'approve');
+  bind(deny, 'deny');
+  bind(approve6, 'approve', 'count');
+  bind(approveTurn, 'approve', 'turn');
+  const bundleActions = window.LocalHarnessUI ? window.LocalHarnessUI.approvalActions() : [];
+  for (const action of bundleActions) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = action.label || 'Bundle action';
+    button.addEventListener('click', () => {
+      try {
+        action.run({
+          payload,
+          approve: () => resolveApproval(card, payload.id, true, approve),
+          deny: () => resolveApproval(card, payload.id, false, deny),
+        });
+      } catch (error) {
+        add('error', String(error));
+      }
+    });
+    card.querySelector('.approval-actions').appendChild(button);
+  }
+  if (openTool && openTool.parentNode === log) {
+    log.insertBefore(card, openTool);
+  } else {
+    log.appendChild(card);
+  }
+  log.scrollTop = log.scrollHeight;
+  if (approvalAutoMode === 'count' && approvalRemaining > 0) {
+    approvalRemaining -= 1;
+    updateApprovalBanner();
+    resolveApproval(card, payload.id, true, approve);
+    return;
+  }
+  if (approvalAutoMode === 'turn') {
+    resolveApproval(card, payload.id, true, approve);
+    return;
+  }
+  approve.focus({ preventScroll: true });
+  setStatus('waiting for approval');
+}
+
+function handleBlock(block) {
+  let event = 'message';
+  let data = '';
+  for (const raw of block.split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    if (line.startsWith('event:')) event = line.slice(6).trim();
+    else if (line.startsWith('data:')) data += line.slice(5).trim();
+  }
+  if (!data) return;
+  let payload;
+  try { payload = JSON.parse(data); } catch { return; }
+
+  if (event === 'session') {
+    currentSessionId = payload.session;
+  } else if (event === 'reasoning') {
+    if (!reasoningEl) {
+      reasoningEl = document.createElement('details');
+      reasoningEl.className = 'reasoning-block';
+      reasoningEl.open = true;
+      reasoningEl.innerHTML = '<summary>Reasoning</summary><div class="reasoning-text"></div>';
+      log.appendChild(reasoningEl);
+    }
+    reasoningEl.querySelector('.reasoning-text').textContent += payload.text;
+    if (!firstToken) setStatus('reasoning');
+  } else if (event === 'token') {
+    if (!firstToken) { firstToken = true; setStatus('streaming'); }
+    if (!assistantEl) assistantEl = add('assistant');
+    assistantEl.dataset.raw = (assistantEl.dataset.raw || '') + payload.text;
+    assistantEl.innerHTML = renderMarkdown(assistantEl.dataset.raw);
+    enhanceAssistant(assistantEl);
+  } else if (event === 'queued') {
+    setStatus(payload.position > payload.slots ? 'queued #' + payload.position : 'starting');
+  } else if (event === 'step') {
+    setStatus('step ' + payload.step);
+  } else if (event === 'tool_call') {
+    openTool = addToolCard(payload.name, payload.arguments);
+    assistantEl = null;
+    reasoningEl = null;
+  } else if (event === 'tool_result') {
+    finishToolCard(openTool, payload.chars, payload.preview);
+    openTool = null;
+  } else if (event === 'notice') {
+    const denied = /denied|not permitted|nothing was fetched/i.test(payload.message || '');
+    add(denied ? 'error' : 'meta', payload.message);
+  } else if (event === 'approval') {
+    addApprovalCard(payload);
+    assistantEl = null;
+  } else if (event === 'done') {
+    finished = true;
+    if (assistantEl) renderInlineArtifacts(assistantEl, assistantEl.dataset.raw || '');
+    currentSessionId = payload.session;
+    const cached = payload.cached_tokens ? ' · ' + payload.cached_tokens + ' cached' : '';
+    add('meta', 'session ' + payload.session + ' · ' + payload.prompt_tokens + '→' + payload.completion_tokens + ' tokens' + cached);
+    setStatus('ready');
+    resetApprovalAuto();
+    assistantEl = null;
+    reasoningEl = null;
+    openTool = null;
+    if (!historyPanel.hidden) refreshSessions();
+  } else if (event === 'error') {
+    add('error', payload.message);
+    setStatus('error', true);
+    resetApprovalAuto();
+    assistantEl = null;
+    reasoningEl = null;
+    openTool = null;
+  }
+  try { window.LocalHarnessUI?.dispatch(event, payload); } catch (error) { console.error('bundle dispatch failed', error); }
+  log.scrollTop = log.scrollHeight;
+}
+
+let skillCatalog = [];
+
+async function refreshSkills() {
+  if (!token) return;
+  try {
+    const response = await fetch('/api/skills?token=' + encodeURIComponent(token));
+    if (!response.ok) return;
+    const data = await response.json();
+    skillCatalog = data.skills || [];
+  } catch (error) {
+    skillCatalog = [];
+  }
+}
+
+function hideSkillMenu() {
+  skillMenu.hidden = true;
+  skillMenu.innerHTML = '';
+}
+
+function updateSkillMenu() {
+  const before = promptEl.value.slice(0, promptEl.selectionStart);
+  const match = before.match(/@([A-Za-z0-9_-]*)$/);
+  if (!match) {
+    hideSkillMenu();
+    return;
+  }
+  const query = match[1].toLowerCase();
+  const matches = skillCatalog.filter((skill) => {
+    return !query || skill.name.toLowerCase().includes(query)
+      || (skill.description || '').toLowerCase().includes(query);
+  }).slice(0, 8);
+  if (!matches.length) {
+    hideSkillMenu();
+    return;
+  }
+  skillMenu.innerHTML = '';
+  for (const skill of matches) {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'skill-option';
+    const name = document.createElement('strong');
+    name.textContent = '@' + skill.name;
+    const description = document.createElement('span');
+    description.textContent = skill.description || '';
+    option.append(name, description);
+    option.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      const start = promptEl.selectionStart - match[0].length;
+      promptEl.setRangeText('@' + skill.name + ' ', start, promptEl.selectionStart, 'end');
+      hideSkillMenu();
+      promptEl.focus();
+    });
+    skillMenu.appendChild(option);
+  }
+  skillMenu.hidden = false;
+}
+
+async function send() {
+  const text = promptEl.value;
+  if (!text.trim() || !token) return;
+  if (controller) {
+    queuedPrompts.push(text);
+    promptEl.value = '';
+    autoGrowPrompt();
+    add('meta', 'queued message (' + queuedPrompts.length + ') — Ctrl+Enter steers immediately');
+    return;
+  }
+  if (sendEl.disabled) return;
+  addUserMessage(text);
+  promptEl.value = '';
+  autoGrowPrompt();
+  resetApprovalAuto();
+  requestStartedAt = performance.now();
+  sendEl.disabled = true;
+  stopEl.disabled = false;
+  controller = new AbortController();
+  sendEl.disabled = false;
+  firstToken = false;
+  reasoningEl = null;
+  setStatus('waiting for first token');
+  assistantEl = null;
+  openTool = null;
+  finished = false;
+
+  try {
+    const response = await fetch('/api/chat?token=' + encodeURIComponent(token), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: text, session: currentSessionId, workspace: currentSessionId ? null : currentWorkspaceId }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      add('error', await response.text());
+      setStatus('error', true);
+      return;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let index;
+      while ((index = buffer.indexOf('\n\n')) >= 0) {
+        const block = buffer.slice(0, index);
+        buffer = buffer.slice(index + 2);
+        handleBlock(block);
+      }
+    }
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      add('meta', 'stopped');
+      resetApprovalAuto();
+      setStatus('stopped');
+    } else {
+      add('error', String(error));
+      setStatus('error', true);
+    }
+  } finally {
+    controller = null;
+    stopEl.disabled = true;
+    if (!historyPanel.hidden) refreshSessions();
+    sendEl.disabled = false;
+    if (!finished) setStatus('ready');
+    finished = false;
+    promptEl.focus();
+    if (queuedPrompts.length) {
+      const next = queuedPrompts.shift();
+      promptEl.value = next;
+      autoGrowPrompt();
+      send();
+    }
+  }
+}
+
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!currentSessionId && !currentWorkspaceId) {
+    add('meta', 'Select a workspace before sending a message.');
+    setSidebar(true);
+    return;
+  }
+  send();
+});
+stopEl.addEventListener('click', () => { if (controller) controller.abort(); });
+promptEl.addEventListener('input', updateSkillMenu);
+promptEl.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') { hideSkillMenu(); return; }
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    if (controller && event.ctrlKey) {
+      const text = promptEl.value;
+      if (text.trim()) {
+        queuedPrompts.unshift(text);
+        promptEl.value = '';
+        autoGrowPrompt();
+        controller.abort();
+      }
+      return;
+    }
+    send();
+  }
+});
+window.LocalHarnessUI = (() => {
+  const eventHandlers = new Set();
+  const approvalActions = [];
+  const panels = [];
+
+  function renderPanels() {
+    for (const panel of panels) {
+      if (document.getElementById('bundle-panel-' + panel.id)) continue;
+      const header = document.querySelector('header');
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.id = 'bundle-toggle-' + panel.id;
+      toggle.textContent = panel.title || panel.id;
+      toggle.addEventListener('click', () => {
+        const aside = document.getElementById('bundle-panel-' + panel.id);
+        if (aside) aside.hidden = !aside.hidden;
+      });
+      header.appendChild(toggle);
+      const aside = document.createElement('aside');
+      aside.id = 'bundle-panel-' + panel.id;
+      aside.className = 'bundle-panel';
+      aside.hidden = true;
+      aside.innerHTML = '<div class="bundle-panel-head"><span></span><button class="bundle-panel-close" type="button">×</button></div><div class="bundle-panel-body"></div>';
+      aside.querySelector('.bundle-panel-head span').textContent = panel.title || panel.id;
+      aside.querySelector('.bundle-panel-close').addEventListener('click', () => { aside.hidden = true; });
+      document.body.appendChild(aside);
+      panel.render(aside.querySelector('.bundle-panel-body'));
+    }
+  }
+
+  function register(extension) {
+    if (extension && typeof extension.onEvent === 'function') eventHandlers.add(extension.onEvent);
+    if (extension && extension.approvalAction) approvalActions.push(extension.approvalAction);
+    if (extension && extension.panel) panels.push(extension.panel);
+    renderPanels();
+    return () => {
+      if (extension && typeof extension.onEvent === 'function') eventHandlers.delete(extension.onEvent);
+    };
+  }
+
+  function dispatch(event, payload) {
+    for (const handler of eventHandlers) {
+      try { handler(event, payload); } catch (error) { console.error('bundle event handler failed', error); }
+    }
+  }
+
+  return { register, dispatch, approvalActions: () => approvalActions.slice(), panels: () => panels.slice() };
+})();
+</script>
+<div id="app-confirm" hidden>
+  <div class="app-confirm-box" role="dialog" aria-modal="true" aria-labelledby="app-confirm-message">
+    <div id="app-confirm-message"></div>
+    <div id="app-confirm-actions">
+      <button id="app-confirm-cancel" type="button">Cancel</button>
+      <button id="app-confirm-ok" type="button">Delete</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>
