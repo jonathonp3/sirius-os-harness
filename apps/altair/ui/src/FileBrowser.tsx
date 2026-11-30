@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { client } from "@sirius/harness-ui";
 import type { Workspace, WorkspaceEntry } from "@sirius/harness-ui";
+import { FileEditor } from "./FileEditor";
 
 export function FileBrowser({
   open,
@@ -16,6 +17,7 @@ export function FileBrowser({
   const [path, setPath] = useState("");
   const [entries, setEntries] = useState<WorkspaceEntry[]>([]);
   const [preview, setPreview] = useState<{ path: string; content: string } | null>(null);
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -30,6 +32,7 @@ export function FileBrowser({
   useEffect(() => {
     if (!open) return;
     setPreview(null);
+    setEditing(false);
     void client().files(workspace, path).then((result) => setEntries(result.entries))
       .catch((err) => { setEntries([]); setError(String(err)); });
   }, [open, workspace, path]);
@@ -68,14 +71,26 @@ export function FileBrowser({
           ))}
           {!entries.length && !error && <div className="muted small">Empty directory.</div>}
         </div>
-        {preview && (
+        {preview && !editing && (
           <div className="file-preview">
             <div className="file-preview-head">
               <code>{preview.path}</code>
-              <button onClick={() => { onAttach(preview.path.split("/").pop() || "file", preview.content); setPreview(null); }}>Attach</button>
+              <div className="file-preview-actions">
+                <button onClick={() => { onAttach(preview.path.split("/").pop() || "file", preview.content); setPreview(null); }}>Attach</button>
+                <button onClick={() => setEditing(true)}>Edit</button>
+              </div>
             </div>
             <pre>{preview.content.slice(0, 20000)}</pre>
           </div>
+        )}
+        {preview && editing && (
+          <FileEditor
+            workspace={workspace}
+            path={preview.path}
+            initial={preview.content}
+            onClose={() => setEditing(false)}
+            onSaved={(content) => setPreview({ ...preview, content })}
+          />
         )}
       </aside>
     </div>

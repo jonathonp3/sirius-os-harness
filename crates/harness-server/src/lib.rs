@@ -156,7 +156,7 @@ pub async fn run(
         .route("/api/workspaces", get(list_workspaces).post(create_workspace))
         .route("/api/workspaces/{id}", delete(delete_workspace))
         .route("/api/workspaces/{id}/files", get(workspace_files))
-        .route("/api/workspaces/{id}/file", get(workspace_file))
+        .route("/api/workspaces/{id}/file", get(workspace_file).put(workspace_write_file))
         .route(
             "/api/sessions/{id}",
             get(get_session).patch(patch_session).delete(delete_session),
@@ -941,6 +941,56 @@ async fn workspace_files(
         db.cmp(&da).then_with(|| a.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase().cmp(&b.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase()))
     });
     Json(json!({ "path": relative, "entries": entries })).into_response()
+}
+
+#[derive(Deserialize)]
+struct WorkspaceWriteBody {
+    content: String,
+}
+
+async fn workspace_write_file(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<WorkspaceQuery>,
+    headers: HeaderMap,
+    Json(body): Json<WorkspaceWriteBody>,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    if body.content.len() > 2 * 1024 * 1024 {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "file is too large to write").into_response();
+    }
+    let root = match workspace_root(&state, &id).await {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let relative = query.path.clone().unwrap_or_default();
+    if relative.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST, "path is required").into_response();
+    }
+    let root = match root.canonicalize() {
+        Ok(root) => root,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let requested = root.join(&relative);
+    let parent = requested.parent().unwrap_or(&root);
+    let parent = match parent.canonicalize() {
+        Ok(parent) => parent,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    if !parent.starts_with(&root) {
+        return (StatusCode::FORBIDDEN, "path escapes workspace").into_response();
+    }
+    if let Ok(existing) = requested.canonicalize() {
+        if !existing.starts_with(&root) {
+            return (StatusCode::FORBIDDEN, "path escapes workspace").into_response();
+        }
+    }
+    if let Err(error) = tokio::fs::write(&requested, body.content.as_bytes()).await {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+    }
+    Json(json!({ "path": relative, "bytes": body.content.len() })).into_response()
 }
 
 async fn workspace_file(

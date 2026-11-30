@@ -119,3 +119,16 @@ kbd { color: #7d8796; font-size: .68rem; font-weight: 400; float: right; }
 .file-preview { border-top: 1px solid #232a35; margin-top: .8rem; padding-top: .8rem; }
 .file-preview-head { display: flex; justify-content: space-between; gap: .5rem; align-items: center; margin-bottom: .5rem; }
 .file-preview pre { max-height: 22rem; overflow: auto; background: #0d1117; border: 1px solid #252c37; border-radius: 8px; padding: .6rem; font-size: .78rem; }
+
+.file-preview-actions { display: flex; gap: .35rem; }
+.file-editor { margin-top: .8rem; border-top: 1px solid #232a35; padding-top: .8rem; }
+.file-editor-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.file-editor-head code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-editor-actions { display: flex; gap: .3rem; }
+.file-editor-text { width: 100%; height: 24rem; resize: vertical; margin-top: .6rem; background: #0d1117; color: #e8eaee; border: 1px solid #2a3039; border-radius: 8px; padding: .6rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; line-height: 1.45; }
+.diff-view { margin-top: .6rem; max-height: 24rem; overflow: auto; border: 1px solid #252c37; border-radius: 8px; background: #0d1117; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .76rem; line-height: 1.45; }
+.diff-line { display: flex; gap: .5rem; padding: 0 .5rem; white-space: pre; }
+.diff-line.add { background: #10251a; color: #9be7b0; }
+.diff-line.del { background: #2a1217; color: #ff9ba9; }
+.diff-sign { width: .7rem; color: #7d8796; }
+.file-editor-footer { color: #7d8796; font-size: .72rem; margin-top: .4rem; }

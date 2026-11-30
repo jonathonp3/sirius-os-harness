@@ -83,6 +83,17 @@ export class HarnessClient {
     return response.json() as Promise<WorkspaceFile>;
   }
 
+  async writeFile(id: string, path: string, content: string): Promise<void> {
+    const url = new URL(this.url(`/api/workspaces/${encodeURIComponent(id)}/file`));
+    url.searchParams.set("path", path);
+    const response = await fetch(url.toString(), {
+      method: "PUT",
+      headers: this.headers(),
+      body: JSON.stringify({ content }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
   async updateSession(id: string, patch: { title?: string; pinned?: boolean }): Promise<SessionSummary> {
     const response = await fetch(this.url(`/api/sessions/${encodeURIComponent(id)}`), {
       method: "PATCH",
