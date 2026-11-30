@@ -69,7 +69,7 @@ jobs:
 
       - name: Build Flatpak
         env:
-          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
         uses: addnab/docker-run-action@v3
         with:
           image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
