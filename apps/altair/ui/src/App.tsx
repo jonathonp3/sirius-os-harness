@@ -5,7 +5,7 @@ import { CommandPalette } from "./CommandPalette";
 import { FileBrowser } from "./FileBrowser";
 import type { Command } from "./CommandPalette";
 import altairWordmark from "./assets/altair-wordmark.png";
-import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary } from "@sirius/harness-ui";
+import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
 type Approval = { id: string; name: string; arguments: string; reason: string };
@@ -24,6 +24,8 @@ export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspace, setWorkspace] = useState(() => localStorage.getItem("altair-workspace") ?? "home");
   const [activeSession, setActiveSession] = useState<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -41,12 +43,16 @@ export function App() {
 
   async function refresh() {
     try {
-      const [nextProviders, nextProfiles, nextSessions] = await Promise.all([
-        client().providers(), client().profiles(), client().sessions(),
+      const [nextProviders, nextProfiles, nextSessions, nextWorkspaces] = await Promise.all([
+        client().providers(), client().profiles(), client().sessions(), client().workspaces(),
       ]);
       setProviders(nextProviders);
       setProfiles(nextProfiles);
       setSessions(nextSessions);
+      setWorkspaces(nextWorkspaces);
+      if (!nextWorkspaces.some((item) => item.id === workspace)) {
+        setWorkspace("home");
+      }
       setError("");
     } catch (err) {
       setError(String(err));
@@ -56,6 +62,10 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, []);
+
+  useEffect(() => {
+    localStorage.setItem("altair-workspace", workspace);
+  }, [workspace]);
 
   function newChat() {
     setItems([]);
@@ -139,7 +149,7 @@ export function App() {
     const controller = new AbortController();
     abort.current = controller;
     try {
-      await client().chat({ prompt: requestText, session: session.current }, (event) => handleEvent(assistant.id, event), controller.signal);
+      await client().chat({ prompt: requestText, session: session.current, workspace }, (event) => handleEvent(assistant.id, event), controller.signal);
     } catch (err) {
       if (!controller.signal.aborted) setError(String(err));
     } finally {
@@ -184,6 +194,9 @@ export function App() {
       const detail = await client().session(id);
       session.current = id;
       setActiveSession(id);
+      if (detail.session.workspace) {
+        setWorkspace(detail.session.workspace);
+      }
       setItems(detail.messages.filter((message) => message.role !== "system").map((message) => ({
         id: makeId(),
         role: message.role === "user" ? "user" : message.role === "tool" ? "notice" : "assistant",
@@ -275,7 +288,7 @@ export function App() {
         <button className="new-chat" onClick={newChat}>New chat <kbd>⌘N</kbd></button>
         <div className="sidebar-label">Sessions</div>
         <div className="sessions">
-          {sessions.slice(0, 30).map((item) => (
+          {sessions.filter((item) => !item.workspace || item.workspace === workspace).slice(0, 30).map((item) => (
             <div key={item.id} className={`session-row ${item.id === activeSession ? "active" : ""}`}>
               {renaming === item.id ? (
                 <input
@@ -335,6 +348,7 @@ export function App() {
           <div>
             <strong>{providers?.current_model ?? "Altair"}</strong>
             <span className="muted"> · {providers?.current_provider ?? "connecting"}</span>
+            <span className="workspace-chip">{workspaces.find((item) => item.id === workspace)?.name ?? "Home"}</span>
           </div>
           <div className="topbar-actions">
             <button className="ghost" onClick={() => void refresh()}>Refresh</button>
@@ -430,7 +444,14 @@ export function App() {
         </footer>
       </main>
 
-      <FileBrowser open={filesOpen} onClose={() => setFilesOpen(false)} onAttach={addAttachment} />
+      <FileBrowser
+        open={filesOpen}
+        workspace={workspace}
+        workspaces={workspaces}
+        onWorkspaceChange={setWorkspace}
+        onClose={() => setFilesOpen(false)}
+        onAttach={addAttachment}
+      />
 
       <CommandPalette
         open={paletteOpen}

@@ -5,15 +5,19 @@ import { FileEditor } from "./FileEditor";
 
 export function FileBrowser({
   open,
+  workspace,
+  workspaces,
+  onWorkspaceChange,
   onClose,
   onAttach,
 }: {
   open: boolean;
+  workspace: string;
+  workspaces: Workspace[];
+  onWorkspaceChange: (id: string) => void;
   onClose: () => void;
   onAttach: (name: string, content: string) => void;
 }) {
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const [workspace, setWorkspace] = useState("home");
   const [path, setPath] = useState("");
   const [entries, setEntries] = useState<WorkspaceEntry[]>([]);
   const [preview, setPreview] = useState<{ path: string; content: string } | null>(null);
@@ -26,11 +30,8 @@ export function FileBrowser({
   useEffect(() => {
     if (!open) return;
     setError("");
-    void client().workspaces().then((items) => {
-      setWorkspaces(items);
-      if (items.length && !items.some((item) => item.id === workspace)) setWorkspace(items[0].id);
-    }).catch((err) => setError(String(err)));
-  }, [open]);
+    setPath("");
+  }, [open, workspace]);
 
   useEffect(() => {
     if (!open) return;
@@ -106,7 +107,7 @@ export function FileBrowser({
           <strong>Workspace</strong>
           <button className="ghost" onClick={onClose}>Close</button>
         </header>
-        <select value={workspace} onChange={(event) => { setWorkspace(event.target.value); setPath(""); }}>
+        <select value={workspace} onChange={(event) => { onWorkspaceChange(event.target.value); setPath(""); }}>
           {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
         <div className="files-path">
