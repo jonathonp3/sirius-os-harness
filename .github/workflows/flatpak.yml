@@ -67,9 +67,16 @@ jobs:
       - name: Stage Flatpak binary
         run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/flatpak/${{ matrix.binary }}"
 
-      - name: Build Flatpak
+      - name: Stage signing key
         env:
-          GPG_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          SIGNING_SECRET: ${{ secrets.SIGNING_SECRET }}
+        run: |
+          set -e
+          test -n "$SIGNING_SECRET"
+          printf '%s' "$SIGNING_SECRET" > .signing-key
+          chmod 600 .signing-key
+
+      - name: Build Flatpak
         uses: addnab/docker-run-action@v3
         with:
           image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
@@ -83,11 +90,11 @@ jobs:
             cd /workspace
             flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
             flatpak install --user -y flathub org.gnome.Sdk//51 org.gnome.Platform//51
-            if [ -z "${GPG_PRIVATE_KEY:-}" ]; then
-              echo "SIGNING_SECRET is not configured" >&2
-              exit 1
+            test -s .signing-key
+            if ! gpg --batch --import .signing-key; then
+              base64 -d .signing-key | gpg --batch --import
             fi
-            echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+            rm -f .signing-key
             FPR=$(gpg --with-colons --list-secret-keys | awk -F: '/^fpr:/{print $10; exit}')
             if [ -z "$FPR" ]; then
               echo "No signing key imported" >&2
