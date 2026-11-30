@@ -3,6 +3,7 @@ import { client } from "@sirius/harness-ui";
 import { Markdown } from "./Markdown";
 import { CommandPalette } from "./CommandPalette";
 import { FileBrowser } from "./FileBrowser";
+import { ToolPanel } from "./ToolPanel";
 import type { Command } from "./CommandPalette";
 import altairWordmark from "./assets/altair-wordmark.png";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, Workspace } from "@sirius/harness-ui";
@@ -31,6 +32,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [attachments, setAttachments] = useState<{ name: string; content: string }[]>([]);
   const attachInput = useRef<HTMLInputElement>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -368,6 +370,7 @@ export function App() {
           <div className="topbar-actions">
             <button className="ghost" onClick={() => void refresh()}>Refresh</button>
             <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
+            <button className="ghost" onClick={() => setToolsOpen(true)}>Tools</button>
             <button className="ghost" onClick={() => setSettingsOpen(true)}>Settings</button>
             <button className="ghost" onClick={() => setPaletteOpen(true)}>⌘K</button>
           </div>
@@ -459,6 +462,12 @@ export function App() {
         </footer>
       </main>
 
+      <ToolPanel
+        open={toolsOpen}
+        tools={items.flatMap((item) => item.tools ?? [])}
+        onClose={() => setToolsOpen(false)}
+      />
+
       <FileBrowser
         open={filesOpen}
         workspace={workspace}
@@ -476,6 +485,7 @@ export function App() {
           { id: "settings", label: "Open settings", hint: "⌘,", run: () => setSettingsOpen(true) },
           { id: "refresh", label: "Refresh providers and sessions", run: () => void refresh() },
           { id: "files", label: "Browse workspace files", run: () => setFilesOpen(true) },
+          { id: "tools", label: "Open tool calls", run: () => setToolsOpen(true) },
           { id: "restart", label: "Restart Altair", hint: "service", run: () => void restart() },
           ...(profiles?.profiles ?? []).map((profile) => ({
             id: `profile-${profile.name}`,
