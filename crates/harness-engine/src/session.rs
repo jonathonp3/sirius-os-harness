@@ -87,6 +87,7 @@ impl Session {
         // Tool output is kept in the session/UI, but a resumed chat must not
         // send an arbitrarily large dump back to the model.
         for message in &mut messages {
+            message.images = None;
             if message.role == "tool" {
                 if let Some(content) = &mut message.content {
                     if content.chars().count() > 12_000 {

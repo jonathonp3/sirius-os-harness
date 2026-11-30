@@ -34,7 +34,9 @@ export function App() {
   const [filesOpen, setFilesOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [attachments, setAttachments] = useState<{ name: string; content: string }[]>([]);
+  const [images, setImages] = useState<{ name: string; data: string }[]>([]);
   const attachInput = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const [items, setItems] = useState<Item[]>([]);
@@ -144,6 +146,7 @@ export function App() {
     const requestText = attached ? `${text}\n\n${attached}` : text;
     setPrompt("");
     setAttachments([]);
+    setImages([]);
     setError("");
     setBusy(true);
     const user: Item = { id: makeId(), role: "user", text };
@@ -152,7 +155,12 @@ export function App() {
     const controller = new AbortController();
     abort.current = controller;
     try {
-      await client().chat({ prompt: requestText, session: session.current, workspace }, (event) => handleEvent(assistant.id, event), controller.signal);
+      await client().chat({
+        prompt: requestText,
+        session: session.current,
+        workspace,
+        attachments: images,
+      }, (event) => handleEvent(assistant.id, event), controller.signal);
     } catch (err) {
       if (!controller.signal.aborted) setError(String(err));
     } finally {
@@ -182,6 +190,20 @@ export function App() {
     }
     setAttachments((current) => [...current, { name, content }]);
     setFilesOpen(false);
+  }
+
+  function handleImages(files: FileList | null) {
+    if (!files) return;
+    for (const file of Array.from(files).slice(0, 4 - images.length)) {
+      if (!file.type.startsWith("image/")) continue;
+      if (file.size > 8 * 1024 * 1024) {
+        setError("Image is too large (8 MB limit).");
+        continue;
+      }
+      const reader = new FileReader();
+      reader.onload = () => setImages((current) => [...current, { name: file.name, data: String(reader.result) }]);
+      reader.readAsDataURL(file);
+    }
   }
 
   async function handleFiles(files: FileList | null) {
@@ -417,12 +439,19 @@ export function App() {
         {error && <div className="error">{error}</div>}
 
         <footer className="composer">
-          {attachments.length > 0 && (
+          {(attachments.length > 0 || images.length > 0) && (
             <div className="attachments">
               {attachments.map((file, index) => (
                 <span className="attachment" key={`${file.name}-${index}`}>
                   {file.name}
                   <button onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}>×</button>
+                </span>
+              ))}
+              {images.map((file, index) => (
+                <span className="attachment image-attachment" key={`${file.name}-${index}`}>
+                  <img src={file.data} alt="" />
+                  {file.name}
+                  <button onClick={() => setImages((current) => current.filter((_, i) => i !== index))}>×</button>
                 </span>
               ))}
             </div>
@@ -443,6 +472,15 @@ export function App() {
             <span className="composer-tools">
               <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
               <button className="ghost" onClick={() => attachInput.current?.click()}>Attach</button>
+              <button className="ghost" onClick={() => imageInput.current?.click()}>Image</button>
+              <input
+                ref={imageInput}
+                type="file"
+                multiple
+                accept="image/*"
+                hidden
+                onChange={(event) => { handleImages(event.target.files); event.target.value = ""; }}
+              />
               <input
                 ref={attachInput}
                 type="file"

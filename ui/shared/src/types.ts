@@ -22,6 +22,7 @@ export type ChatRequest = {
   prompt: string;
   session?: string;
   workspace?: string;
+  attachments?: { name: string; data: string }[];
 };
 
 export type SessionSummary = {

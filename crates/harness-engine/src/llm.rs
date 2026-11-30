@@ -31,25 +31,55 @@ pub struct Message {
     pub tool_calls: Option<Vec<ToolCall>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub images: Option<Vec<String>>,
 }
 
 impl Message {
     pub fn system(text: impl Into<String>) -> Self {
-        Self { role: "system".into(), content: Some(text.into()), tool_calls: None, tool_call_id: None }
+        Self { role: "system".into(), content: Some(text.into()), tool_calls: None, tool_call_id: None, images: None }
     }
 
     pub fn user(text: impl Into<String>) -> Self {
-        Self { role: "user".into(), content: Some(text.into()), tool_calls: None, tool_call_id: None }
+        Self { role: "user".into(), content: Some(text.into()), tool_calls: None, tool_call_id: None, images: None }
+    }
+
+    pub fn user_with_images(text: impl Into<String>, images: Vec<String>) -> Self {
+        let images = if images.is_empty() { None } else { Some(images) };
+        Self { role: "user".into(), content: Some(text.into()), tool_calls: None, tool_call_id: None, images }
     }
 
     pub fn assistant(content: String, tool_calls: Vec<ToolCall>) -> Self {
         let content = if content.is_empty() { None } else { Some(content) };
         let tool_calls = if tool_calls.is_empty() { None } else { Some(tool_calls) };
-        Self { role: "assistant".into(), content, tool_calls, tool_call_id: None }
+        Self { role: "assistant".into(), content, tool_calls, tool_call_id: None, images: None }
+    }
+
+    pub fn to_wire(&self) -> Value {
+        let mut value = json!({ "role": self.role });
+        if let Some(images) = &self.images {
+            let mut content = Vec::new();
+            if let Some(text) = &self.content {
+                content.push(json!({ "type": "text", "text": text }));
+            }
+            for image in images {
+                content.push(json!({ "type": "image_url", "image_url": { "url": image } }));
+            }
+            value["content"] = Value::Array(content);
+        } else if let Some(content) = &self.content {
+            value["content"] = Value::String(content.clone());
+        }
+        if let Some(tool_calls) = &self.tool_calls {
+            value["tool_calls"] = serde_json::to_value(tool_calls).unwrap_or(Value::Null);
+        }
+        if let Some(id) = &self.tool_call_id {
+            value["tool_call_id"] = Value::String(id.clone());
+        }
+        value
     }
 
     pub fn tool(tool_call_id: String, content: String) -> Self {
-        Self { role: "tool".into(), content: Some(content), tool_calls: None, tool_call_id: Some(tool_call_id) }
+        Self { role: "tool".into(), content: Some(content), tool_calls: None, tool_call_id: Some(tool_call_id), images: None }
     }
 }
 
@@ -133,7 +163,7 @@ impl Client {
         }
         let root = self.endpoint.trim_end_matches('/').trim_end_matches("/v1");
         let url = format!("{root}/tokenize");
-        let content = serde_json::to_string(&json!({ "messages": messages, "tools": tools }))
+        let content = serde_json::to_string(&json!({ "messages": messages.iter().map(Message::to_wire).collect::<Vec<_>>(), "tools": tools }))
             .context("serializing prompt for tokenize")?;
         let response = self
             .http
@@ -173,7 +203,7 @@ impl Client {
         }
         let mut body = json!({
             "model": self.model,
-            "messages": messages,
+            "messages": messages.iter().map(Message::to_wire).collect::<Vec<_>>(),
             "max_tokens": max_tokens,
             "temperature": temperature,
             "stream": true,

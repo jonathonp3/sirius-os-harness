@@ -165,7 +165,7 @@ pub async fn run(
             "/api/sessions/{id}",
             get(get_session).patch(patch_session).delete(delete_session),
         )
-        .route("/api/chat", post(chat))
+        .route("/api/chat", post(chat).layer(DefaultBodyLimit::max(40 * 1024 * 1024)))
         .route("/api/approval", post(approval))
         .with_state(state);
 
@@ -1662,7 +1662,14 @@ async fn chat(
             })
         };
         let mut sink = ChannelSink { tx: tx.clone() };
-        match agent::run(config, &session, body.prompt.as_str(), history, &mut sink).await {
+        let images: Vec<String> = body
+            .attachments
+            .iter()
+            .filter(|attachment| attachment.data.starts_with("data:image/"))
+            .take(4)
+            .map(|attachment| attachment.data.clone())
+            .collect();
+        match agent::run_with_images(config, &session, body.prompt.as_str(), history, images, &mut sink).await {
             Ok(outcome) => {
                 let usage = outcome.usage;
                 let cached_tokens = usage
@@ -2135,6 +2142,16 @@ struct ChatBody {
     session: Option<String>,
     #[serde(default)]
     workspace: Option<String>,
+    #[serde(default)]
+    attachments: Vec<ChatAttachment>,
+}
+
+#[derive(Deserialize)]
+struct ChatAttachment {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    data: String,
 }
 
 #[derive(Deserialize)]

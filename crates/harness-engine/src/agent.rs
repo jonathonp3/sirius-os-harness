@@ -72,6 +72,17 @@ pub async fn run(
     history: Vec<Message>,
     sink: &mut dyn EventSink,
 ) -> Result<Outcome> {
+    run_with_images(config, session, prompt, history, Vec::new(), sink).await
+}
+
+pub async fn run_with_images(
+    config: Config,
+    session: &Session,
+    prompt: &str,
+    history: Vec<Message>,
+    images: Vec<String>,
+    sink: &mut dyn EventSink,
+) -> Result<Outcome> {
     let client = Client::new(&config.endpoint, &config.model, config.api_key.as_deref(), config.remote)?;
     let mut tools = ToolSet::new(config.workspace.clone(), config.policy, config.plugins.clone(), config.mcp.clone(), config.scopes.clone(), config.dry_run, config.web, config.allow_downloads, config.hide_tool_result_get, config.automation_mode);
     tools.set_session_path(session.path().to_path_buf());
@@ -109,7 +120,7 @@ pub async fn run(
     let mut messages = history;
     if fresh {
         messages.push(Message::system(system));
-        messages.push(Message::user(prompt));
+        messages.push(Message::user_with_images(prompt, images.clone()));
     } else {
         if messages
             .first()
@@ -120,7 +131,7 @@ pub async fn run(
         } else {
             messages.insert(0, Message::system(system));
         }
-        messages.push(Message::user(prompt));
+        messages.push(Message::user_with_images(prompt, images.clone()));
     }
 
     sink.session(&session.id);
