@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
 import { Markdown } from "./Markdown";
+import altairWordmark from "./assets/altair-wordmark.png";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
@@ -155,7 +156,7 @@ export function App() {
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">Altair</div>
+        <div className="brand"><img className="brand-wordmark" src={altairWordmark} alt="Altair" /></div>
         <button className="new-chat" onClick={() => { setItems([]); session.current = undefined; }}>New chat</button>
         <div className="sidebar-label">Sessions</div>
         <div className="sessions">
