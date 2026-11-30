@@ -83,17 +83,25 @@ jobs:
             cd /workspace
             flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
             flatpak install --user -y flathub org.gnome.Sdk//51 org.gnome.Platform//51
-            SIGN_ARGS=""
-            if [ -n "${GPG_PRIVATE_KEY:-}" ]; then
-              echo "$GPG_PRIVATE_KEY" | gpg --batch --import
-              SIGN_ARGS="--gpg-sign=C3DF0C1C2392163FDF3FD7680CAB45D12A1F9434"
+            if [ -z "${GPG_PRIVATE_KEY:-}" ]; then
+              echo "SIGNING_SECRET is not configured" >&2
+              exit 1
             fi
+            echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+            FPR=$(gpg --with-colons --list-secret-keys | awk -F: '/^fpr:/{print $10; exit}')
+            if [ -z "$FPR" ]; then
+              echo "No signing key imported" >&2
+              exit 1
+            fi
+            echo "Signing with $FPR"
+            SIGN_ARGS="--gpg-sign=$FPR"
             flatpak-builder --user --disable-rofiles-fuse \
               --repo="deploy-repo-${APP}" \
               $SIGN_ARGS \
               --default-branch=stable \
               --force-clean "build-dir-${APP}" "$MANIFEST"
             flatpak build-update-repo $SIGN_ARGS "deploy-repo-${APP}"
+            test -f "deploy-repo-${APP}/summary.sig"
             flatpak build-bundle "deploy-repo-${APP}" "$BUNDLE" "$APP_ID" stable
             cp sirius-os-harness.gpg "deploy-repo-${APP}/key.gpg"
             chmod -R a+rX "deploy-repo-${APP}" "$BUNDLE"
