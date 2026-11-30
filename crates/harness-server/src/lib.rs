@@ -30,14 +30,29 @@ use harness_engine::session::{self, Session};
 use harness_engine::providers;
 use harness_engine::workspaces;
 
-const INDEX: &str = include_str!("index.html");
-const MARKDOWN_JS: &str = include_str!("assets/markdown-it.min.js");
-const HIGHLIGHT_JS: &str = include_str!("assets/highlight.min.js");
-const PURIFY_JS: &str = include_str!("assets/purify.min.js");
-const HIGHLIGHT_CSS: &str = include_str!("assets/highlight.css");
-const TYPO_JS: &str = include_str!("assets/typo.js");
-const EN_AU_AFF: &str = include_str!("assets/en_AU.aff");
-const EN_AU_DIC: &str = include_str!("assets/en_AU.dic");
+#[derive(Clone)]
+pub struct UiAssets {
+    pub index: String,
+    pub assets: std::collections::HashMap<String, Vec<u8>>,
+}
+
+impl UiAssets {
+    pub async fn load(dir: impl AsRef<std::path::Path>) -> Result<Self> {
+        let dir = dir.as_ref();
+        let index = tokio::fs::read_to_string(dir.join("index.html"))
+            .await
+            .with_context(|| format!("reading {}", dir.join("index.html").display()))?;
+        let mut assets = std::collections::HashMap::new();
+        let mut entries = tokio::fs::read_dir(dir.join("assets")).await?;
+        while let Some(entry) = entries.next_entry().await? {
+            if entry.file_type().await?.is_file() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                assets.insert(name, tokio::fs::read(entry.path()).await?);
+            }
+        }
+        Ok(Self { index, assets })
+    }
+}
 
 struct AppState {
     config: agent::Config,
@@ -54,6 +69,7 @@ struct AppState {
     mcp_failures: Arc<Vec<harness_engine::mcp::McpFailure>>,
     automations: Arc<Mutex<Vec<AutomationTask>>>,
     bundles: Arc<Vec<Bundle>>,
+    ui: UiAssets,
 }
 
 fn running_provider(config: &agent::Config) -> &'static str {
@@ -78,6 +94,7 @@ pub async fn run(
     concurrency: usize,
     auto_approve: bool,
     mcp_failures: Arc<Vec<harness_engine::mcp::McpFailure>>,
+    ui: UiAssets,
 ) -> Result<()> {
     let token = match token {
         Some(token) => token,
@@ -100,6 +117,7 @@ pub async fn run(
         mcp_failures,
         automations: Arc::new(Mutex::new(automation_tasks)),
         bundles: Arc::new(bundles::load()),
+        ui,
     });
     tokio::spawn(automation_loop(state.clone()));
     let app = Router::new()
@@ -178,7 +196,9 @@ async fn index(
             bundle.id, bundle.manifest.entry, token
         ));
     }
-    let html = INDEX
+    let html = state
+        .ui
+        .index
         .replace("</head>", &format!("{styles}</head>"))
         .replace("</body>", &format!("{scripts}</body>"));
     Html(html).into_response()
@@ -240,22 +260,23 @@ async fn bundle_asset(
     }
 }
 
-async fn asset(Path(file): Path<String>) -> Response {
-    let (content_type, content) = match file.as_str() {
-        "markdown-it.min.js" => ("application/javascript; charset=utf-8", MARKDOWN_JS),
-        "highlight.min.js" => ("application/javascript; charset=utf-8", HIGHLIGHT_JS),
-        "purify.min.js" => ("application/javascript; charset=utf-8", PURIFY_JS),
-        "highlight.css" => ("text/css; charset=utf-8", HIGHLIGHT_CSS),
-        "typo.js" => ("application/javascript; charset=utf-8", TYPO_JS),
-        "en_AU.aff" => ("text/plain; charset=utf-8", EN_AU_AFF),
-        "en_AU.dic" => ("text/plain; charset=utf-8", EN_AU_DIC),
-        _ => return (StatusCode::NOT_FOUND, "not found").into_response(),
+async fn asset(
+    State(state): State<Arc<AppState>>,
+    Path(file): Path<String>,
+) -> Response {
+    let Some(content) = state.ui.assets.get(&file) else {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
     };
-    let mut response = content.into_response();
-    response.headers_mut().insert(
-        axum::http::header::CONTENT_TYPE,
-        axum::http::HeaderValue::from_static(content_type),
-    );
+    let content_type = match std::path::Path::new(&file).extension().and_then(|value| value.to_str()).unwrap_or_default() {
+        "js" | "mjs" => "application/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "json" => "application/json; charset=utf-8",
+        "aff" | "dic" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    };
+    let mut response = content.clone().into_response();
+    response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
     response.headers_mut().insert(
         axum::http::header::CACHE_CONTROL,
         axum::http::HeaderValue::from_static("public, max-age=3600"),

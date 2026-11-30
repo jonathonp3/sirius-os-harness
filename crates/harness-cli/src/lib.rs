@@ -198,7 +198,7 @@ enum PluginAction {
     Remove { name: String },
 }
 
-pub async fn main() -> Result<()> {
+pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
     reset_sigpipe();
     let cli = Cli::parse();
 
@@ -462,7 +462,7 @@ pub async fn main() -> Result<()> {
                 hide_tool_result_get: false,
                 automation_mode: false,
             };
-            server::run(config, data_dir, port, token, open, concurrency, cli.yes, mcp_failures).await
+            server::run(config, data_dir, port, token, open, concurrency, cli.yes, mcp_failures, ui).await
         }
         Command::Workflow { file, max_steps, max_tokens, allow_write, allow_shell, think, max_depth } => {
             let max_tokens = max_tokens
