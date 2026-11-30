@@ -1,0 +1,45 @@
+export type Provider = {
+  id: string;
+  label: string;
+  model: string;
+  endpoint: string;
+  key_env?: string | null;
+  key_present: boolean;
+};
+
+export type ProviderStatus = {
+  active: string;
+  current_provider: string;
+  current_model: string;
+  current_endpoint: string;
+  current_remote: boolean;
+  restart_required: boolean;
+  providers: Provider[];
+  secrets_path: string;
+};
+
+export type ChatRequest = {
+  prompt: string;
+  session?: string;
+  workspace?: string;
+};
+
+export type SessionSummary = {
+  id: string;
+  title?: string | null;
+  updated?: string | null;
+  pinned?: boolean;
+};
+
+export type HarnessEvent =
+  | { type: "session"; session: string }
+  | { type: "queued"; position: number; slots: number }
+  | { type: "token"; text: string }
+  | { type: "reasoning"; text: string }
+  | { type: "step"; step: number }
+  | { type: "tool_call"; name: string; arguments: string }
+  | { type: "tool_result"; chars: number; preview: string }
+  | { type: "notice"; message: string }
+  | { type: "approval"; id: string; name: string; arguments: string; reason: string }
+  | { type: "done"; session: string; prompt_tokens: number; completion_tokens: number; cached_tokens: number }
+  | { type: "error"; message: string };

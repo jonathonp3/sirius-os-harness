@@ -1,0 +1,201 @@
+import { useEffect, useRef, useState } from "react";
+import { client } from "@sirius/harness-ui";
+import type { HarnessEvent, ProviderStatus } from "@sirius/harness-ui";
+
+type ToolItem = { name: string; arguments: string; preview?: string };
+type Approval = { id: string; name: string; arguments: string; reason: string };
+type Item = {
+  id: string;
+  role: "user" | "assistant" | "notice";
+  text: string;
+  reasoning?: string;
+  tools?: ToolItem[];
+  approval?: Approval | null;
+};
+
+const makeId = () => crypto.randomUUID();
+
+export function App() {
+  const [providers, setProviders] = useState<ProviderStatus | null>(null);
+  const [items, setItems] = useState<Item[]>([]);
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const abort = useRef<AbortController | null>(null);
+  const session = useRef<string | undefined>(undefined);
+
+  async function refresh() {
+    try {
+      setProviders(await client().providers());
+      setError("");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  function update(id: string, patch: (item: Item) => Item) {
+    setItems((current) => current.map((item) => (item.id === id ? patch(item) : item)));
+  }
+
+  function handleEvent(id: string, event: HarnessEvent) {
+    if (event.type === "session") session.current = event.session;
+    if (event.type === "token") update(id, (item) => ({ ...item, text: item.text + event.text }));
+    if (event.type === "reasoning") update(id, (item) => ({ ...item, reasoning: (item.reasoning ?? "") + event.text }));
+    if (event.type === "tool_call") {
+      update(id, (item) => ({ ...item, tools: [...(item.tools ?? []), { name: event.name, arguments: event.arguments }] }));
+    }
+    if (event.type === "tool_result") {
+      update(id, (item) => {
+        const tools = [...(item.tools ?? [])];
+        const last = tools[tools.length - 1];
+        if (last) last.preview = event.preview;
+        return { ...item, tools };
+      });
+    }
+    if (event.type === "approval") update(id, (item) => ({ ...item, approval: event }));
+    if (event.type === "notice") update(id, (item) => ({ ...item, text: `${item.text}\n\n[${event.message}]` }));
+    if (event.type === "error") {
+      setError(event.message);
+      update(id, (item) => ({ ...item, text: `${item.text}\n\nError: ${event.message}` }));
+    }
+    if (event.type === "done") {
+      setBusy(false);
+      session.current = event.session;
+      void refresh();
+    }
+  }
+
+  async function send() {
+    const text = prompt.trim();
+    if (!text || busy) return;
+    setPrompt("");
+    setError("");
+    setBusy(true);
+    const user: Item = { id: makeId(), role: "user", text };
+    const assistant: Item = { id: makeId(), role: "assistant", text: "" };
+    setItems((current) => [...current, user, assistant]);
+    const controller = new AbortController();
+    abort.current = controller;
+    try {
+      await client().chat({ prompt: text, session: session.current }, (event) => handleEvent(assistant.id, event), controller.signal);
+    } catch (err) {
+      if (!controller.signal.aborted) setError(String(err));
+    } finally {
+      setBusy(false);
+      abort.current = null;
+    }
+  }
+
+  async function decide(approval: Approval, decision: boolean) {
+    try {
+      await client().approve(approval.id, decision);
+      setItems((current) => current.map((item) =>
+        item.approval?.id === approval.id ? { ...item, approval: null } : item));
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function selectProvider(id: string) {
+    try {
+      await client().selectProvider(id);
+      await refresh();
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  return (
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand">Altair</div>
+        <button className="new-chat" onClick={() => { setItems([]); session.current = undefined; }}>New chat</button>
+        <div className="sidebar-label">Providers</div>
+        {providers?.providers.map((provider) => (
+          <button
+            key={provider.id}
+            className={`provider ${provider.id === providers.current_provider ? "active" : ""}`}
+            onClick={() => void selectProvider(provider.id)}
+          >
+            <span>{provider.label}</span>
+            <small>{provider.key_present ? "key ready" : "key missing"}</small>
+          </button>
+        ))}
+        {providers?.restart_required && <div className="hint">Restart hermes to apply provider change.</div>}
+      </aside>
+
+      <main className="main">
+        <header className="topbar">
+          <div>
+            <strong>{providers?.current_model ?? "Altair"}</strong>
+            <span className="muted"> · {providers?.current_provider ?? "connecting"}</span>
+          </div>
+          <button className="ghost" onClick={() => void refresh()}>Refresh</button>
+        </header>
+
+        <section className="conversation">
+          {!items.length && (
+            <div className="empty">
+              <h1>Altair</h1>
+              <p>DeepSeek and Kimi harness. Select a provider, then ask.</p>
+            </div>
+          )}
+          {items.map((item) => (
+            <article key={item.id} className={`message ${item.role}`}>
+              <div className="role">{item.role === "assistant" ? "Altair" : item.role}</div>
+              {item.reasoning && <details className="reasoning"><summary>Reasoning</summary><pre>{item.reasoning}</pre></details>}
+              {item.tools?.map((tool, index) => (
+                <details className="tool" key={`${tool.name}-${index}`}>
+                  <summary>{tool.name}</summary>
+                  <pre>{tool.arguments}</pre>
+                  {tool.preview && <pre className="preview">{tool.preview}</pre>}
+                </details>
+              ))}
+              <div className="content">{item.text || (item.approval ? "Approval required." : "…")}</div>
+              {item.approval && (
+                <div className="approval">
+                  <strong>{item.approval.name}</strong>
+                  <p>{item.approval.reason}</p>
+                  <pre>{item.approval.arguments}</pre>
+                  <div className="actions">
+                    <button onClick={() => void decide(item.approval!, false)}>Deny</button>
+                    <button className="primary" onClick={() => void decide(item.approval!, true)}>Allow</button>
+                  </div>
+                </div>
+              )}
+            </article>
+          ))}
+        </section>
+
+        {error && <div className="error">{error}</div>}
+
+        <footer className="composer">
+          <textarea
+            value={prompt}
+            onChange={(event) => setPrompt(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void send();
+              }
+            }}
+            placeholder="Ask Altair…"
+            rows={3}
+          />
+          <div className="composer-actions">
+            <span className="muted">Enter to send · Shift+Enter for newline</span>
+            {busy ? (
+              <button onClick={() => abort.current?.abort()}>Stop</button>
+            ) : (
+              <button className="primary" onClick={() => void send()}>Send</button>
+            )}
+          </div>
+        </footer>
+      </main>
+    </div>
+  );
+}

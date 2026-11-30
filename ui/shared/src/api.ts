@@ -1,0 +1,72 @@
+import { readSse } from "./sse";
+import type { ChatRequest, HarnessEvent, ProviderStatus, SessionSummary } from "./types";
+
+export class HarnessClient {
+  constructor(
+    private readonly base = "",
+    private readonly token = "",
+  ) {}
+
+  private url(path: string): string {
+    const url = new URL(path, window.location.origin);
+    if (this.token) url.searchParams.set("token", this.token);
+    return url.toString();
+  }
+
+  private headers(): HeadersInit {
+    return { "Content-Type": "application/json" };
+  }
+
+  async providers(): Promise<ProviderStatus> {
+    const response = await fetch(this.url("/api/providers"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json() as Promise<ProviderStatus>;
+  }
+
+  async selectProvider(id: string): Promise<void> {
+    const response = await fetch(this.url("/api/providers/select"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ id }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
+  async sessions(): Promise<SessionSummary[]> {
+    const response = await fetch(this.url("/api/sessions"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    const data = (await response.json()) as { sessions?: SessionSummary[] };
+    return data.sessions ?? [];
+  }
+
+  async chat(
+    request: ChatRequest,
+    onEvent: (event: HarnessEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const response = await fetch(this.url("/api/chat"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify(request),
+      signal,
+    });
+    if (!response.ok) throw new Error(await response.text());
+    await readSse(response, onEvent);
+  }
+
+  async approve(id: string, decision: boolean): Promise<void> {
+    const response = await fetch(this.url("/api/approval"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ id, decision }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+}
+
+export function client(): HarnessClient {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get("token") ?? localStorage.getItem("harness-token") ?? "";
+  if (token) localStorage.setItem("harness-token", token);
+  return new HarnessClient("", token);
+}

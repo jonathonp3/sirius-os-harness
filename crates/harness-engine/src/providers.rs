@@ -54,6 +54,9 @@ pub fn spec(id: &str) -> Option<Spec> {
 }
 
 fn config_dir() -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("HARNESS_PROVIDER_DIR") {
+        return Ok(PathBuf::from(dir));
+    }
     if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME") {
         return Ok(PathBuf::from(dir).join("local-harness"));
     }
