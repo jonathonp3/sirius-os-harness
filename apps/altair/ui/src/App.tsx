@@ -36,6 +36,7 @@ export function App() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem("altair-theme") ?? "dark");
+  const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -89,6 +90,25 @@ export function App() {
   useEffect(() => {
     localStorage.setItem("altair-workspace-tabs", JSON.stringify(openWorkspaces));
   }, [openWorkspaces]);
+
+  useEffect(() => {
+    localStorage.setItem("altair-sidebar-width", String(sidebarWidth));
+  }, [sidebarWidth]);
+
+  function startSidebarResize(event: React.PointerEvent) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sidebarWidth;
+    const move = (moveEvent: PointerEvent) => {
+      setSidebarWidth(Math.max(220, Math.min(680, startWidth + moveEvent.clientX - startX)));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -402,7 +422,8 @@ export function App() {
 
   return (
     <div className="shell">
-      <aside className="sidebar">
+      <aside className="sidebar" style={{ width: sidebarWidth }}>
+        <div className="sidebar-resizer" onPointerDown={startSidebarResize} title="Drag to resize sessions" />
         <div className="brand"><img className="brand-wordmark" src={altairWordmark} alt="Altair" /></div>
         <button className="new-chat" onClick={newChat}>New chat <kbd>⌘N</kbd></button>
         <div className="sidebar-label">Sessions</div>

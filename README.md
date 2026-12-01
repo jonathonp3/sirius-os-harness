@@ -45,3 +45,33 @@ apps/local-harness/flatpak/org.jonathonp3.LocalHarness.yml
 ```
 
 GitHub Actions builds both with the GNOME 51 SDK and uploads Flatpak artifacts.
+
+## Altair native AppImage
+
+Download the latest AppImage from
+`https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-desktop`.
+
+Gear Lever update configuration:
+
+```text
+Update source: GitHub Releases
+Repository:    jonathonp3/sirius-os-harness
+Release tag:   latest-desktop
+File name:     Altair-*.AppImage
+```
+
+Full wildcard update URL:
+
+```text
+https://github.com/jonathonp3/sirius-os-harness/releases/download/*/Altair-*.AppImage
+```
+
+The AppImage bundles the Altair backend, UI and models. Use
+**Settings → Check for updates** for the built-in one-click updater.
+
+### DeepSeek 401
+
+`401 Authentication Fails` means the DeepSeek API key was rejected. Verify the
+key against `https://api.deepseek.com/models`, then update
+`~/.config/local-harness/secrets.env` and restart Altair. The native app ignores
+inherited `DEEPSEEK_API_KEY`/`MOONSHOT_API_KEY` values so the secrets file wins.

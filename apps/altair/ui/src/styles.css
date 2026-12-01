@@ -7,7 +7,7 @@ button:disabled { opacity: .5; cursor: default; }
 .primary { background: #3d7dff; border-color: #3d7dff; color: white; }
 .primary:hover { background: #2f6fe8; }
 .ghost { background: transparent; border-color: transparent; color: #9aa3b2; }
-.shell { display: grid; grid-template-columns: 16rem 1fr; min-height: 100vh; }
+.shell { display: grid; grid-template-columns: auto 1fr; min-height: 100vh; }
 .sidebar { border-right: 1px solid #1d222a; background: #0e1115; padding: 1rem; display: flex; flex-direction: column; gap: .75rem; }
 .brand { margin-bottom: .5rem; display: flex; align-items: center; }
 .brand-wordmark { width: 96px; height: auto; display: block; }
@@ -203,3 +203,6 @@ html[data-theme="light"] .workspace-tab { background: #eef2f7; color: #475569; b
 html[data-theme="light"] .workspace-tab.active { background: #ffffff; color: #0f172a; border-color: #94a3b8; }
 html[data-theme="light"] .workspace-add { background: #ffffff; color: #475569; border-color: #cbd5e1; }
 html[data-theme="light"] .session-row.selected { background: #dbeafe; border-color: #93c5fd; }
+.sidebar { position: relative; width: 300px; min-width: 220px; max-width: 680px; overflow: hidden; }
+.sidebar-resizer { position: absolute; top: 0; right: -4px; bottom: 0; width: 8px; cursor: col-resize; z-index: 5; }
+.sidebar-resizer:hover { background: #2f4a70; }
