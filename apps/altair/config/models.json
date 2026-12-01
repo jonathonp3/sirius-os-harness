@@ -1,5 +1,5 @@
 {
-  "default": "deepseek-chat",
+  "default": "deepseek-v4.1-flash",
   "models": {
     "deepseek-chat": {
       "provider": "deepseek",
@@ -29,6 +29,24 @@
       "endpoint": "https://api.moonshot.ai/v1",
       "api_key_env": "MOONSHOT_API_KEY",
       "temperature": 1.0
+    },
+    "deepseek-v4.1-flash": {
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "context_limit": 1048576,
+      "max_tokens": 8192,
+      "tool_policy": "full",
+      "endpoint": "https://api.deepseek.com",
+      "api_key_env": "DEEPSEEK_API_KEY"
+    },
+    "deepseek-v4-pro": {
+      "provider": "deepseek",
+      "model": "deepseek-v4-pro",
+      "context_limit": 1048576,
+      "max_tokens": 8192,
+      "tool_policy": "full",
+      "endpoint": "https://api.deepseek.com",
+      "api_key_env": "DEEPSEEK_API_KEY"
     }
   }
 }
