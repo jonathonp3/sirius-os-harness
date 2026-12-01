@@ -10,6 +10,8 @@ let PORT = 8797;
 const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))]
   .map((value) => value.toString(16).padStart(2, "0"))
   .join("");
+app.disableHardwareAcceleration();
+
 const HOME = homedir();
 const CONFIG = join(HOME, ".config", "altair");
 const SECRETS = join(CONFIG, "secrets.env");
