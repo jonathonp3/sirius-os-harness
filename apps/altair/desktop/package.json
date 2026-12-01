@@ -7,7 +7,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "npm run build && electron .",
-    "dist": "npm run build && electron-builder --linux AppImage && bash scripts/package-appimage.sh"
+    "dist": "npm run build && electron-builder --linux AppImage"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
