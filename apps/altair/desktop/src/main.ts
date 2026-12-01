@@ -1,9 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { spawn, ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { spawn as spawnProcess } from "node:child_process";
 
 const PORT = 8797;
 const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))]
@@ -125,6 +126,32 @@ ipcMain.handle("altair:restart", async () => {
   await restartBackend();
   return true;
 });
+
+async function checkForUpdates(): Promise<{ updated: boolean; message: string }> {
+  if (!process.env.APPIMAGE) return { updated: false, message: "Self-update is available in the AppImage build." };
+  const response = await fetch("https://api.github.com/repos/jonathonp3/sirius-os-harness/releases/tags/latest-desktop", {
+    headers: { "User-Agent": "Altair-Desktop" },
+  });
+  if (!response.ok) return { updated: false, message: `Update check failed: HTTP ${response.status}` };
+  const release = await response.json() as { assets?: { name: string; browser_download_url: string }[] };
+  const asset = release.assets?.find((item) => /^Altair-.*\.AppImage$/.test(item.name));
+  if (!asset) return { updated: false, message: "No AppImage asset found." };
+  const version = asset.name.match(/Altair-(.+)\.AppImage/)?.[1];
+  if (!version || version === app.getVersion()) return { updated: false, message: `Altair ${app.getVersion()} is up to date.` };
+  const download = await fetch(asset.browser_download_url);
+  if (!download.ok) return { updated: false, message: `Download failed: HTTP ${download.status}` };
+  const target = process.env.APPIMAGE;
+  const temp = `${target}.new`;
+  writeFileSync(temp, Buffer.from(await download.arrayBuffer()));
+  chmodSync(temp, 0o755);
+  copyFileSync(temp, target);
+  chmodSync(target, 0o755);
+  spawnProcess(target, [], { detached: true, stdio: "ignore" }).unref();
+  app.quit();
+  return { updated: true, message: `Updated to ${version}; relaunching…` };
+}
+
+ipcMain.handle("altair:update", checkForUpdates);
 
 app.whenReady().then(() => {
   createWindow().catch((error) => {

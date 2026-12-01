@@ -43,9 +43,12 @@ export function App() {
   const [items, setItems] = useState<Item[]>([]);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState("");
   const [error, setError] = useState("");
   const abort = useRef<AbortController | null>(null);
   const session = useRef<string | undefined>(undefined);
+  const approvalMode = useRef<"none" | "count" | "session">("none");
+  const approvalRemaining = useRef(0);
 
   async function refresh() {
     try {
@@ -130,7 +133,15 @@ export function App() {
         return { ...item, tools };
       });
     }
-    if (event.type === "approval") update(id, (item) => ({ ...item, approval: event }));
+    if (event.type === "approval") {
+      if (approvalMode.current === "session" || (approvalMode.current === "count" && approvalRemaining.current > 0)) {
+        if (approvalMode.current === "count") approvalRemaining.current -= 1;
+        void client().approve(event.id, true);
+        update(id, (item) => ({ ...item, text: `${item.text}\n\n[auto-approved: ${event.name}]` }));
+      } else {
+        update(id, (item) => ({ ...item, approval: event }));
+      }
+    }
     if (event.type === "notice") update(id, (item) => ({ ...item, text: `${item.text}\n\n[${event.message}]` }));
     if (event.type === "error") {
       setError(event.message);
@@ -138,6 +149,8 @@ export function App() {
     }
     if (event.type === "done") {
       setBusy(false);
+      approvalMode.current = "none";
+      approvalRemaining.current = 0;
       session.current = event.session;
       setActiveSession(event.session);
       void refresh();
@@ -175,8 +188,14 @@ export function App() {
     }
   }
 
-  async function decide(approval: Approval, decision: boolean) {
+  async function decide(approval: Approval, decision: boolean, mode: "once" | "count" | "session" = "once") {
     try {
+      if (decision && mode === "count") {
+        approvalMode.current = "count";
+        approvalRemaining.current = 5;
+      } else if (decision && mode === "session") {
+        approvalMode.current = "session";
+      }
       await client().approve(approval.id, decision);
       setItems((current) => current.map((item) =>
         item.approval?.id === approval.id ? { ...item, approval: null } : item));
@@ -445,6 +464,8 @@ export function App() {
                   <pre>{item.approval.arguments}</pre>
                   <div className="actions">
                     <button onClick={() => void decide(item.approval!, false)}>Deny</button>
+                    <button onClick={() => void decide(item.approval!, true, "count")}>Allow 6</button>
+                    <button onClick={() => void decide(item.approval!, true, "session")}>Until done</button>
                     <button className="primary" autoFocus onClick={() => void decide(item.approval!, true)}>Allow</button>
                   </div>
                 </div>
@@ -641,8 +662,18 @@ export function App() {
               <div className="setting-row"><span>Registry</span><code>{profiles?.source ?? "—"}</code></div>
               <div className="setting-row"><span>Secrets</span><code>{providers?.secrets_path ?? "—"}</code></div>
               <div className="action-row">
+                <button onClick={() => {
+                  const native = (window as Window & { altairDesktop?: { checkForUpdates?: () => Promise<{ updated: boolean; message: string }> } }).altairDesktop;
+                  if (!native?.checkForUpdates) {
+                    setUpdateStatus("Updates are available in the native AppImage.");
+                    return;
+                  }
+                  setUpdateStatus("Checking for updates…");
+                  void native.checkForUpdates().then((result) => setUpdateStatus(result.message)).catch((error) => setUpdateStatus(String(error)));
+                }}>Check for updates</button>
                 <button onClick={() => void restart()}>Restart Altair</button>
               </div>
+              {updateStatus && <div className="setting-note">{updateStatus}</div>}
             </section>
           </aside>
         </div>
