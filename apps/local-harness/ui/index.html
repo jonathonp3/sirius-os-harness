@@ -1394,7 +1394,17 @@ async function refreshWorkspaces() {
     const data = await response.json();
     workspaceItems = data.workspaces || [];
     renderWorkspaces();
-    if (!currentWorkspaceId && !currentSessionId) showLanding();
+    if (!currentWorkspaceId && !currentSessionId) {
+      const saved = localStorage.getItem('localHarnessWorkspace');
+      const target = workspaceItems.find((workspace) => workspace.id === saved)
+        || workspaceItems.find((workspace) => workspace.id === 'home')
+        || workspaceItems[0];
+      if (target) {
+        selectWorkspace(target.id);
+        return;
+      }
+      showLanding();
+    }
   } catch (error) {
     add('error', String(error));
   }
@@ -1456,6 +1466,7 @@ function selectWorkspace(id) {
     return;
   }
   currentWorkspaceId = id;
+  localStorage.setItem('localHarnessWorkspace', id);
   currentSessionId = null;
   log.innerHTML = '';
   const workspace = currentWorkspace();
