@@ -26,6 +26,30 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|| root.join("profile"));
     std::env::set_var("HARNESS_PROFILE_FILE", &profile_file);
 
+    // The profile path makes the CLI's key resolver use the environment. Load
+    // Altair's own secrets file here so a valid key is always available.
+    if let Ok(text) = std::fs::read_to_string(root.join("secrets.env")) {
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let line = line.strip_prefix("export ").unwrap_or(line);
+            let Some((name, value)) = line.split_once('=') else { continue };
+            let name = name.trim();
+            if name.is_empty()
+                || !name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                continue;
+            }
+            let value = value.trim().trim_matches('"').trim_matches('\'');
+            if !value.is_empty() {
+                std::env::set_var(name, value);
+            }
+        }
+    }
+
     if std::env::var_os("HARNESS_PROFILE").is_none() {
         if let Ok(name) = std::fs::read_to_string(&profile_file) {
             let name = name.trim();
