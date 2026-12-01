@@ -72,7 +72,7 @@ def spawn_direct(port, token):
         "flatpak", "run", "--system", "--die-with-parent",
         "--env=HARNESS_UI_DIR=/app/share/local-harness/ui",
         "--command=harness", APP_ID,
-        "--workspace", str(Path.home()), "--tool-policy", "full", "--allow-web",
+        "--workspace", str(Path.home()), "--tool-policy", "full", "--allow-web", "--allow-downloads",
         "serve", "--max-depth", "1", "--max-children", "2", "--port", str(port), "--token", token,
     ]
     return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

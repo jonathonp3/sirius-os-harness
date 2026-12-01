@@ -49,6 +49,9 @@ struct Cli {
     /// Enable read-only web search/fetch tools (each call asks for approval).
     #[arg(long, global = true, env = "HARNESS_ALLOW_WEB")]
     allow_web: bool,
+    /// Allow web_download for local providers (still requires approval).
+    #[arg(long, global = true, env = "HARNESS_ALLOW_DOWNLOADS")]
+    allow_downloads: bool,
     /// Tool policy: read-only, write, or full.
     #[arg(long, global = true, env = "HARNESS_TOOL_POLICY")]
     tool_policy: Option<String>,
@@ -418,7 +421,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 max_depth,
                 max_children,
                 web: cli.allow_web,
-                allow_downloads: remote,
+                allow_downloads: remote || cli.allow_downloads,
                 hide_tool_result_get: false,
                 automation_mode: false,
             };
@@ -465,7 +468,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 max_depth,
                 max_children,
                 web: cli.allow_web,
-                allow_downloads: remote,
+                allow_downloads: remote || cli.allow_downloads,
                 hide_tool_result_get: false,
                 automation_mode: false,
             };
@@ -508,7 +511,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 max_depth,
                 max_children: 4,
                 web: cli.allow_web,
-                allow_downloads: remote,
+                allow_downloads: remote || cli.allow_downloads,
                 hide_tool_result_get: false,
                 automation_mode: false,
             };

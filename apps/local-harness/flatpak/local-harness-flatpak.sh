@@ -22,4 +22,4 @@ chmod 600 "$HOME/.config/local-harness/flatpak.env"
     --env=DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus" \
     xdg-open "$URL" >/dev/null 2>&1 || true
 ) &
-exec /app/bin/harness --workspace "$HOME" serve --port 8787 --token "$TOKEN"
+exec /app/bin/harness --workspace "$HOME" --tool-policy full --allow-web --allow-downloads serve --port 8787 --token "$TOKEN"
