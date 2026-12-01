@@ -40,11 +40,11 @@ cargo test
 ## Flatpak
 
 ```text
-apps/altair/flatpak/org.siriusos.Altair.yml
+apps/altair/flatpak-native/org.siriusos.Altair.Native.yml
 apps/local-harness/flatpak/org.jonathonp3.LocalHarness.yml
 ```
 
-GitHub Actions builds both with the GNOME 51 SDK and uploads Flatpak artifacts.
+GitHub Actions builds Local Harness with the GNOME 51 SDK and Altair Native with Electron2.BaseApp.
 
 ## Altair native AppImage
 
@@ -95,7 +95,7 @@ does not exist.
 
 ## Altair Native Flatpak
 
-The native Electron build is published separately from the browser Flatpak:
+The native Electron build is published in addition to the AppImage:
 
 ```bash
 flatpak remote-add --if-not-exists altair-native \
