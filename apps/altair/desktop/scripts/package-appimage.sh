@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-OUT=$(ls release/Altair-*.AppImage | head -1)
+OUT=$(ls -t release/Altair-*.AppImage | head -1)
 [ -n "$OUT" ] || { echo "AppImage not found" >&2; exit 1; }
 SOURCE="$PWD/$OUT"
 TMP=$(mktemp -d)

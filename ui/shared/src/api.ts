@@ -206,8 +206,8 @@ export class HarnessClient {
     return url.toString();
   }
 
-  exportUrl(id: string): string {
-    return this.url(`/api/sessions/${encodeURIComponent(id)}/export`);
+  exportUrl(id: string, format = "text"): string {
+    return this.url(`/api/sessions/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`);
   }
 
   async updateSession(id: string, patch: { title?: string; pinned?: boolean }): Promise<SessionSummary> {

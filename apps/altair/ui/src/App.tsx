@@ -43,6 +43,7 @@ export function App() {
   const [effort, setEffort] = useState(() => localStorage.getItem("altair-effort") ?? "high");
   const [spellEnabled, setSpellEnabled] = useState(() => localStorage.getItem("altair-spell") !== "off");
   const [screenSize, setScreenSize] = useState(() => localStorage.getItem("altair-screen-size") ?? "100");
+  const [exportFormat, setExportFormat] = useState(() => localStorage.getItem("altair-export-format") ?? "md");
   const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -121,13 +122,14 @@ export function App() {
     localStorage.setItem("altair-teamwork", teamwork);
     localStorage.setItem("altair-spell", spellEnabled ? "on" : "off");
     localStorage.setItem("altair-screen-size", screenSize);
+    localStorage.setItem("altair-export-format", exportFormat);
     localStorage.setItem("altair-disabled-skills", JSON.stringify(disabledSkills));
     localStorage.setItem("altair-disabled-plugins", JSON.stringify(disabledPlugins));
     const scale = Math.max(0.7, Math.min(1.75, Number(screenSize) / 100 || 1));
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, spellEnabled, screenSize, disabledSkills, disabledPlugins]);
+  }, [effort, teamwork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
 
   function startSidebarResize(event: React.PointerEvent) {
     event.preventDefault();
@@ -198,7 +200,7 @@ export function App() {
   }
 
   async function exportSelected() {
-    for (const id of selected) window.open(client().exportUrl(id), "_blank");
+    for (const id of selected) window.open(client().exportUrl(id, exportFormat), "_blank");
   }
 
   useEffect(() => {
@@ -583,7 +585,7 @@ export function App() {
               <div className="session-actions">
                 <button title={item.pinned ? "Unpin" : "Pin"} onClick={() => void togglePin(item)}>{item.pinned ? "★" : "☆"}</button>
                 <button title="Rename" onClick={() => { setRenaming(item.id); setRenameText(item.title || ""); }}>✎</button>
-                <button title="Download chat" onClick={() => window.open(client().exportUrl(item.id), "_blank")}>⇩</button>
+                <button title={`Download chat as ${exportFormat}`} onClick={() => window.open(client().exportUrl(item.id, exportFormat), "_blank")}>⇩</button>
                 <button title="Delete" onClick={() => void deleteSession(item)}>×</button>
               </div>
             </div>
@@ -924,6 +926,15 @@ export function App() {
                   <option value="solarized">Solarized Dark</option>
                   <option value="kimi">Kimi (Dark Modern)</option>
                   <option value="sweet">Sweet High Contrast</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Export format</span>
+                <select className="profile-select" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}>
+                  <option value="md">Markdown</option>
+                  <option value="json">JSON</option>
+                  <option value="html">HTML</option>
+                  <option value="text">Text</option>
                 </select>
               </label>
               <label className="setting-field">

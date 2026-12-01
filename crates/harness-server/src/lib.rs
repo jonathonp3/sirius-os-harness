@@ -28,6 +28,7 @@ use harness_engine::approval::{self, ApprovalRequest, Approver};
 use harness_engine::bundles::{self, Bundle};
 use harness_engine::automations::{self, AutomationTask};
 use harness_engine::session::{self, Session};
+use harness_engine::llm::Message;
 use harness_engine::providers;
 use harness_engine::registry;
 use harness_engine::workspaces;
@@ -1357,44 +1358,87 @@ async fn delete_workspace(
     }
 }
 
-async fn export_text(data_dir: &std::path::Path, session: &Session) -> Result<String> {
+async fn export_parts(data_dir: &std::path::Path, session: &Session) -> Result<(session::SessionSummary, Vec<Message>)> {
     let index = session::SessionIndex::load(data_dir).await?;
     let summary = session.summary(data_dir, &index).await?;
     let messages = session.load_messages().await?;
-    let mut out = format!(
-        "=== {} ({}) ===\nModel: {}\nWorkspace: {} ({})\nCreated: {}\nUpdated: {}\n\n",
-        summary.title,
-        summary.id,
-        summary.model,
-        summary.workspace_name,
-        summary.workspace,
-        summary.created_at,
-        summary.updated_at,
-    );
+    Ok((summary, messages))
+}
+
+fn html_escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+fn export_markdown(summary: &session::SessionSummary, messages: &[Message]) -> String {
+    let mut out = format!("# {}\n\n- ID: `{}`\n- Model: `{}`\n- Workspace: {} (`{}`)\n\n", summary.title, summary.id, summary.model, summary.workspace_name, summary.workspace);
     for message in messages {
-        if message.role == "system" {
-            continue;
-        }
-        let content = message.content.unwrap_or_default();
-        match message.role.as_str() {
-            "user" => out.push_str(&format!("--- user ---\n{content}\n\n")),
-            "assistant" => {
-                out.push_str(&format!("--- assistant ---\n{content}\n\n"));
-                if let Some(calls) = message.tool_calls {
-                    for call in calls {
-                        out.push_str(&format!(
-                            "[tool call] {} {}\n",
-                            call.function.name, call.function.arguments
-                        ));
-                    }
-                    out.push('\n');
-                }
+        if message.role == "system" { continue; }
+        let content = message.content.as_deref().unwrap_or("");
+        let heading = match message.role.as_str() { "user" => "User", "assistant" => "Altair", "tool" => "Tool result", other => other };
+        out.push_str(&format!("## {heading}\n\n{content}\n\n"));
+        if let Some(calls) = &message.tool_calls {
+            for call in calls {
+                out.push_str(&format!("> Tool call: `{}` `{}`\n\n", call.function.name, call.function.arguments));
             }
-            "tool" => out.push_str(&format!("--- tool result ---\n{content}\n\n")),
-            other => out.push_str(&format!("--- {other} ---\n{content}\n\n")),
         }
     }
-    Ok(out)
+    out
+}
+
+fn export_html(summary: &session::SessionSummary, messages: &[Message]) -> String {
+    let mut body = String::new();
+    for message in messages {
+        if message.role == "system" { continue; }
+        let content = message.content.as_deref().unwrap_or("");
+        body.push_str(&format!("<article class=\"{}\" data-role=\"{}\"><p>{}</p>", html_escape(&message.role), html_escape(&message.role), html_escape(content).replace('\n', "<br>")));
+        if let Some(calls) = &message.tool_calls {
+            for call in calls {
+                body.push_str(&format!("<details><summary>Tool call: {}</summary><pre>{}</pre></details>", html_escape(&call.function.name), html_escape(&call.function.arguments)));
+            }
+        }
+        body.push_str("</article>");
+    }
+    format!("<!doctype html><html><head><meta charset=\"utf-8\"><title>{}</title><style>body{{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#222}}article{{border-top:1px solid #ddd;padding:1rem 0}}pre{{white-space:pre-wrap;background:#f6f8fa;padding:.75rem}}[data-role=user]{{background:#f7f9fc}}[data-role=tool]{{font-family:monospace;font-size:14px}}</style></head><body><h1>{}</h1><p>{} · {}</p>{}</body></html>", html_escape(&summary.title), html_escape(&summary.title), html_escape(&summary.model), html_escape(&summary.workspace_name), body)
+}
+
+fn export_json(summary: &session::SessionSummary, messages: &[Message]) -> String {
+    serde_json::to_string_pretty(&json!({ "session": summary, "messages": messages })).unwrap_or_else(|_| "{}".to_string())
+}
+
+fn export_formatted(format: &str, summary: &session::SessionSummary, messages: &[Message]) -> String {
+    match format {
+        "md" | "markdown" => export_markdown(summary, messages),
+        "html" => export_html(summary, messages),
+        "json" => export_json(summary, messages),
+        _ => {
+            let mut out = format!("=== {} ({}) ===\nModel: {}\nWorkspace: {} ({})\nCreated: {}\nUpdated: {}\n\n", summary.title, summary.id, summary.model, summary.workspace_name, summary.workspace, summary.created_at, summary.updated_at);
+            for message in messages {
+                if message.role == "system" { continue; }
+                let content = message.content.as_deref().unwrap_or("");
+                match message.role.as_str() {
+                    "user" => out.push_str(&format!("--- user ---\n{content}\n\n")),
+                    "assistant" => {
+                        out.push_str(&format!("--- assistant ---\n{content}\n\n"));
+                        if let Some(calls) = &message.tool_calls {
+                            for call in calls { out.push_str(&format!("[tool call] {} {}\n", call.function.name, call.function.arguments)); }
+                            out.push('\n');
+                        }
+                    }
+                    "tool" => out.push_str(&format!("--- tool result ---\n{content}\n\n")),
+                    other => out.push_str(&format!("--- {other} ---\n{content}\n\n")),
+                }
+            }
+            out
+        }
+    }
+}
+
+fn formatted_download(text: String, filename: &str, format: &str) -> Response {
+    let mime = match format { "html" => "text/html; charset=utf-8", "json" => "application/json; charset=utf-8", "md" | "markdown" => "text/markdown; charset=utf-8", _ => "text/plain; charset=utf-8" };
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static(mime));
+    if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) { headers.insert(CONTENT_DISPOSITION, value); }
+    (headers, text).into_response()
 }
 
 fn text_download(text: String, filename: &str) -> Response {
@@ -1410,18 +1454,24 @@ fn text_download(text: String, filename: &str) -> Response {
 async fn export_session(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    Query(query): Query<AuthQuery>,
+    Query(query): Query<ExportQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &query, &headers) {
+    let auth = AuthQuery { token: query.token.clone() };
+    if !authorized(&state, &auth, &headers) {
         return unauthorized();
     }
     let session = match Session::open(&state.data_dir, &id).await {
         Ok(session) => session,
         Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
     };
-    match export_text(&state.data_dir, &session).await {
-        Ok(text) => text_download(text, &format!("local-harness-{}.txt", session.id)),
+    let format = query.format.as_deref().unwrap_or("text");
+    match export_parts(&state.data_dir, &session).await {
+        Ok((summary, messages)) => {
+            let text = export_formatted(format, &summary, &messages);
+            let ext = match format { "html" => "html", "json" => "json", "md" | "markdown" => "md", _ => "txt" };
+            formatted_download(text, &format!("altair-{}.{}", session.id, ext), format)
+        }
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
     }
 }
@@ -1431,7 +1481,7 @@ async fn export_sessions(
     Query(query): Query<ExportQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let ExportQuery { token, workspace, ids } = query;
+    let ExportQuery { token, workspace, ids, format } = query;
     let auth = AuthQuery { token };
     if !authorized(&state, &auth, &headers) {
         return unauthorized();
@@ -1440,31 +1490,28 @@ async fn export_sessions(
         Ok(sessions) => sessions,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
     };
-    let selected: Option<Vec<String>> = ids.map(|ids| {
-        ids.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_string).collect()
-    });
-    let mut output = String::new();
+    let selected: Option<Vec<String>> = ids.map(|ids| ids.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_string).collect());
+    let format = format.as_deref().unwrap_or("text");
+    let mut parts = Vec::new();
     for summary in sessions {
-        if let Some(workspace) = &workspace {
-            if &summary.workspace != workspace {
-                continue;
-            }
-        }
-        if let Some(selected) = &selected {
-            if !selected.iter().any(|id| id == &summary.id) {
-                continue;
-            }
-        }
+        if let Some(workspace) = &workspace { if &summary.workspace != workspace { continue; } }
+        if let Some(selected) = &selected { if !selected.iter().any(|id| id == &summary.id) { continue; } }
         let Ok(session) = Session::open(&state.data_dir, &summary.id).await else { continue };
-        if let Ok(text) = export_text(&state.data_dir, &session).await {
-            output.push_str(&text);
-            output.push_str("\n\n");
+        if let Ok((summary, messages)) = export_parts(&state.data_dir, &session).await {
+            parts.push(export_formatted(format, &summary, &messages));
         }
     }
-    if output.is_empty() {
-        output.push_str("No chats to export.\n");
-    }
-    text_download(output, "local-harness-chats.txt")
+    let output = if parts.is_empty() {
+        "No chats to export.\n".to_string()
+    } else if format == "json" {
+        format!("[{}]", parts.join(","))
+    } else if format == "html" {
+        format!("<!doctype html><html><head><meta charset=\"utf-8\"><title>Altair export</title></head><body>{}</body></html>", parts.join("<hr>"))
+    } else {
+        parts.join("\n\n")
+    };
+    let ext = match format { "html" => "html", "json" => "json", "md" | "markdown" => "md", _ => "txt" };
+    formatted_download(output, &format!("altair-chats.{ext}"), format)
 }
 
 #[derive(Deserialize)]
@@ -1479,6 +1526,7 @@ struct ExportQuery {
     token: Option<String>,
     workspace: Option<String>,
     ids: Option<String>,
+    format: Option<String>,
 }
 
 async fn list_sessions(
