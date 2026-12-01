@@ -30,6 +30,7 @@ export function App() {
   const [activeSession, setActiveSession] = useState<string | undefined>(undefined);
   const [sessionQuery, setSessionQuery] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [theme, setTheme] = useState(() => localStorage.getItem("altair-theme") ?? "dark");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -71,6 +72,11 @@ export function App() {
   useEffect(() => {
     localStorage.setItem("altair-workspace", workspace);
   }, [workspace]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("altair-theme", theme);
+  }, [theme]);
 
   function newChat() {
     setItems([]);
@@ -585,6 +591,16 @@ export function App() {
               <div className="setting-note">
                 Secrets are read from the environment or the configured secrets file. Keys are never stored in profiles.
               </div>
+            </section>
+            <section>
+              <h3>Appearance</h3>
+              <label className="setting-field">
+                <span>Theme</span>
+                <select className="profile-select" value={theme} onChange={(event) => setTheme(event.target.value)}>
+                  <option value="dark">Night</option>
+                  <option value="light">Day</option>
+                </select>
+              </label>
             </section>
             <section>
               <h3>API keys & billing</h3>

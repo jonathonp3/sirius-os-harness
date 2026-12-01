@@ -503,7 +503,13 @@ local-harness-window</pre>
   </div>
   <div class="help-section">
     <h3>API providers are missing</h3>
-    <p>Local Harness is local-only by default. DeepSeek and Kimi are available in Altair. Advanced users can re-enable them with <code>HARNESS_HIDE_REMOTE_PROVIDERS=0</code>.</p>
+    <p>Local Harness is local-only by default. DeepSeek and Kimi are available in Altair.</p>
+    <p>To re-enable them for one native session:</p>
+    <pre data-copy="HARNESS_HIDE_REMOTE_PROVIDERS=0 local-harness-window">HARNESS_HIDE_REMOTE_PROVIDERS=0 local-harness-window</pre>
+    <button class="copy-button" type="button">Copy native command</button>
+    <p>For the Flatpak launcher:</p>
+    <pre data-copy="flatpak run --env=HARNESS_HIDE_REMOTE_PROVIDERS=0 org.jonathonp3.LocalHarness">flatpak run --env=HARNESS_HIDE_REMOTE_PROVIDERS=0 org.jonathonp3.LocalHarness</pre>
+    <button class="copy-button" type="button">Copy Flatpak command</button>
   </div>
   <div class="help-section">
     <h3>Where to find logs</h3>

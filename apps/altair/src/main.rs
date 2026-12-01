@@ -16,6 +16,9 @@ async fn main() -> anyhow::Result<()> {
     if std::env::var_os("HARNESS_HIDE_REMOTE_PROVIDERS").is_none() {
         std::env::set_var("HARNESS_HIDE_REMOTE_PROVIDERS", "0");
     }
+    if std::env::var_os("HARNESS_HIDE_LOCAL_PROVIDER").is_none() {
+        std::env::set_var("HARNESS_HIDE_LOCAL_PROVIDER", "1");
+    }
     let root = config_root();
     std::env::set_var("HARNESS_PROVIDER_DIR", &root);
     let profile_file = std::env::var_os("HARNESS_PROFILE_FILE")

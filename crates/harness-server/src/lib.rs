@@ -411,6 +411,12 @@ fn write_model_tags(state: &AppState, tags: &HashMap<String, Vec<String>>) -> Re
     Ok(())
 }
 
+fn hide_local_provider() -> bool {
+    std::env::var("HARNESS_HIDE_LOCAL_PROVIDER")
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+}
+
 fn hide_remote_providers() -> bool {
     std::env::var("HARNESS_HIDE_REMOTE_PROVIDERS")
         .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
@@ -542,7 +548,7 @@ async fn providers_status(
     };
     let list: Vec<Value> = providers::PROVIDERS
         .iter()
-        .filter(|provider| !hide_remote || provider.id == "local")
+        .filter(|provider| (!hide_remote || provider.id == "local") && (!hide_local_provider() || provider.id != "local"))
         .map(|provider| {
             json!({
                 "id": provider.id,
@@ -619,6 +625,9 @@ async fn select_provider(
     }
     if hide_remote_providers() && body.id != "local" {
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": "remote providers are disabled for this app" }))).into_response();
+    }
+    if hide_local_provider() && body.id == "local" {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "the local provider is disabled for this app" }))).into_response();
     }
     let active = state
         .active_sessions

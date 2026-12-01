@@ -167,3 +167,18 @@ kbd { color: #7d8796; font-size: .68rem; font-weight: 400; float: right; }
 .account-links { display: flex; gap: .75rem; }
 .account-links a { color: #78a9ff; font-size: .78rem; text-decoration: none; }
 .account-links a:hover { text-decoration: underline; }
+
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="light"] body { background: #f4f6f8; color: #1b2028; }
+html[data-theme="light"] .sidebar, html[data-theme="light"] .settings-panel, html[data-theme="light"] .files-panel, html[data-theme="light"] .tools-panel { background: #ffffff; border-color: #d9dee5; }
+html[data-theme="light"] .main { background: #f6f7f9; }
+html[data-theme="light"] .topbar, html[data-theme="light"] .composer, html[data-theme="light"] .message, html[data-theme="light"] .settings-panel section, html[data-theme="light"] .tool-entry, html[data-theme="light"] .file-preview, html[data-theme="light"] .file-editor { border-color: #dde2e8; }
+html[data-theme="light"] .muted, html[data-theme="light"] .session-meta, html[data-theme="light"] .role, html[data-theme="light"] .setting-note { color: #697586; }
+html[data-theme="light"] button { background: #f0f2f5; border-color: #d5dbe3; color: #1b2028; }
+html[data-theme="light"] button:hover { background: #e6eaf0; }
+html[data-theme="light"] textarea, html[data-theme="light"] select, html[data-theme="light"] .profile-select, html[data-theme="light"] .session-search, html[data-theme="light"] .file-editor-text, html[data-theme="light"] .palette input { background: #ffffff; color: #1b2028; border-color: #d5dbe3; }
+html[data-theme="light"] .session-row:hover, html[data-theme="light"] .session-row.active, html[data-theme="light"] .provider.active { background: #eef2f7; border-color: #d5dbe3; }
+html[data-theme="light"] details, html[data-theme="light"] .account-block, html[data-theme="light"] .hunk, html[data-theme="light"] .tool-entry pre, html[data-theme="light"] .file-preview pre, html[data-theme="light"] .diff-view, html[data-theme="light"] .diff-split, html[data-theme="light"] .palette, html[data-theme="light"] .palette input { background: #f8fafc; border-color: #dde2e8; }
+html[data-theme="light"] .content, html[data-theme="light"] .markdown { color: #1b2028; }
+html[data-theme="light"] .error { background: #fff1f2; border-color: #fecdd3; color: #9f1239; }
+html[data-theme="light"] .empty, html[data-theme="light"] .empty h1 { color: #1b2028; }
