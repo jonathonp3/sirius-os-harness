@@ -27,6 +27,14 @@ jobs:
             app_id: org.siriusos.Altair
             bundle: altair-stable.flatpak
             build_ui: true
+          - app: altair-native
+            package: altair
+            binary: altair
+            manifest: apps/altair/flatpak-native/org.siriusos.Altair.Native.yml
+            app_id: org.siriusos.Altair.Native
+            bundle: altair-native-stable.flatpak
+            build_ui: true
+            native_desktop: true
           - app: local-harness
             package: local-harness
             binary: harness
@@ -65,7 +73,16 @@ jobs:
         run: cargo build --release --locked -p ${{ matrix.package }}
 
       - name: Stage Flatpak binary
+        if: matrix.app != 'altair-native'
         run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/flatpak/${{ matrix.binary }}"
+
+      - name: Build native Electron bundle
+        if: matrix.native_desktop
+        run: |
+          cd apps/altair/desktop
+          npm ci
+          npm run build
+          npx electron-builder --linux dir
 
       - name: Stage signing key
         env:
@@ -90,6 +107,9 @@ jobs:
             cd /workspace
             flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
             flatpak install --user -y flathub org.gnome.Sdk//51 org.gnome.Platform//51
+            if [ "$APP" = "altair-native" ]; then
+              flatpak install --user -y flathub org.electronjs.Electron2.BaseApp//25.08 org.freedesktop.Sdk//25.08
+            fi
             test -s .signing-key
             if ! gpg --batch --import .signing-key; then
               base64 -d .signing-key | gpg --batch --import
@@ -145,7 +165,9 @@ jobs:
           mkdir -p public
           cp -a artifacts/altair-flatpak/deploy-repo-altair public/altair
           cp -a artifacts/local-harness-flatpak/deploy-repo-local-harness public/local-harness
+          cp -a artifacts/altair-native-flatpak/deploy-repo-altair-native public/altair-native
           cp artifacts/altair-flatpak/altair-stable.flatpak public/
+          cp artifacts/altair-native-flatpak/altair-native-stable.flatpak public/
           cp artifacts/local-harness-flatpak/local-harness-stable.flatpak public/
           KEY=$(base64 -w0 sirius-os-harness.gpg)
 
@@ -153,6 +175,15 @@ jobs:
           [Flatpak Repo]
           Title=Altair
           Url=https://jonathonp3.github.io/sirius-os-harness/altair/
+          Homepage=https://github.com/jonathonp3/sirius-os-harness
+          RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          GPGKey=${KEY}
+          EOF
+
+          cat > public/altair-native/altair-native.flatpakrepo <<EOF
+          [Flatpak Repo]
+          Title=Altair Native
+          Url=https://jonathonp3.github.io/sirius-os-harness/altair-native/
           Homepage=https://github.com/jonathonp3/sirius-os-harness
           RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
           GPGKey=${KEY}
@@ -187,6 +218,11 @@ jobs:
             https://jonathonp3.github.io/sirius-os-harness/altair/altair.flatpakrepo
           flatpak install altair org.siriusos.Altair</pre>
 
+          <h2>Altair Native</h2>
+          <pre>flatpak remote-add --if-not-exists altair-native \
+            https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
+          flatpak install altair-native org.siriusos.Altair.Native</pre>
+
           <h2>Local Harness</h2>
           <pre>flatpak remote-add --if-not-exists local-harness \
             https://jonathonp3.github.io/sirius-os-harness/local-harness/local-harness.flatpakrepo
@@ -206,6 +242,7 @@ jobs:
           name: "Sirius OS Harness - Latest Flatpaks"
           files: |
             public/altair-stable.flatpak
+            public/altair-native-stable.flatpak
             public/local-harness-stable.flatpak
             sirius-os-harness.gpg
         env:

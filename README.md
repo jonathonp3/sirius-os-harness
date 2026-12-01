@@ -92,3 +92,16 @@ Local Harness keeps its own at:
 
 Keep both at mode `600`. The Altair AppImage creates the Altair file if it
 does not exist.
+
+## Altair Native Flatpak
+
+The native Electron build is published separately from the browser Flatpak:
+
+```bash
+flatpak remote-add --if-not-exists altair-native \
+  https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
+flatpak install altair-native org.siriusos.Altair.Native
+```
+
+It uses `org.electronjs.Electron2.BaseApp`, bundles the Rust backend/UI/models,
+and has home filesystem and host-bridge permissions.

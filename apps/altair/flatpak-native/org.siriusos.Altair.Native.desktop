@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Altair Native
+Comment=Native Electron Altair with DeepSeek and Kimi
+Exec=altair %U
+Icon=org.siriusos.Altair.Native
+Terminal=false
+Categories=Development;
+StartupWMClass=Altair

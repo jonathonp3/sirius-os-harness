@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
 import { spawn, ChildProcess } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
-import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn as spawnProcess } from "node:child_process";
@@ -63,6 +63,18 @@ async function startServer(): Promise<void> {
     writeFileSync(SECRETS, "", { mode: 0o600 });
   }
 
+  let mcpPath = join(CONFIG, "mcp.json");
+  if (process.env.FLATPAK_ID) {
+    try {
+      const raw = JSON.parse(readFileSync(mcpPath, "utf8")) as { servers?: { command?: string; args?: string[] }[] };
+      const servers = (raw.servers ?? []).map((server) => {
+        if (!server.command || server.command === "/usr/bin/flatpak-spawn") return server;
+        return { ...server, command: "/usr/bin/flatpak-spawn", args: ["--host", server.command, ...(server.args ?? [])] };
+      });
+      mcpPath = join(CONFIG, "mcp-flatpak.json");
+      writeFileSync(mcpPath, JSON.stringify({ servers }, null, 2) + "\n", { mode: 0o600 });
+    } catch {}
+  }
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.DEEPSEEK_API_KEY;
   delete env.MOONSHOT_API_KEY;
@@ -71,7 +83,7 @@ async function startServer(): Promise<void> {
     HARNESS_REGISTRY: existsSync(BUNDLED_MODELS) ? BUNDLED_MODELS : "/app/share/altair/models.json",
     HARNESS_PROVIDER_DIR: CONFIG,
     HARNESS_PROFILE_FILE: join(CONFIG, "profile"),
-    HARNESS_MCP: join(CONFIG, "mcp.json"),
+    HARNESS_MCP: mcpPath,
     HARNESS_HIDE_LOCAL_PROVIDER: "1",
     HARNESS_HIDE_REMOTE_PROVIDERS: "0",
   });
