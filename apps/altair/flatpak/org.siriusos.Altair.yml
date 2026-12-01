@@ -33,4 +33,4 @@ modules:
       - type: file
         path: org.siriusos.Altair.metainfo.xml
       - type: file
-        path: ../ui/src/assets/altair-icon.png
+        path: ../ui/src/assets/altair-icon-512.png
