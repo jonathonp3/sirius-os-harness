@@ -11,6 +11,7 @@ finish-args:
   - --share=network
   - --socket=wayland
   - --socket=fallback-x11
+  - --socket=session-bus
   - --device=dri
   - --filesystem=home
   - --talk-name=org.freedesktop.Flatpak

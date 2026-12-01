@@ -1,4 +1,7 @@
 #!/bin/sh
 set -eu
 unset ELECTRON_RUN_AS_NODE
+if [ -x /app/bin/zypak-wrapper ]; then
+  exec /app/bin/zypak-wrapper /app/altair/altair --no-sandbox "$@"
+fi
 exec /app/altair/altair --no-sandbox "$@"
