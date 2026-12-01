@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
 import { spawn, ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
-import { chmodSync, existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn as spawnProcess } from "node:child_process";
@@ -12,7 +12,6 @@ const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))]
   .join("");
 const HOME = homedir();
 const CONFIG = join(HOME, ".config", "altair");
-const LOCAL_SECRETS = join(HOME, ".config", "local-harness", "secrets.env");
 const SECRETS = join(CONFIG, "secrets.env");
 const RESOURCES = process.resourcesPath;
 const BUNDLED_BACKEND = join(RESOURCES, "backend", "altair");
@@ -41,8 +40,8 @@ async function waitForServer(): Promise<boolean> {
 
 async function startServer(): Promise<void> {
   mkdirSync(CONFIG, { recursive: true });
-  if (!existsSync(SECRETS) && existsSync(LOCAL_SECRETS)) {
-    try { symlinkSync(LOCAL_SECRETS, SECRETS); } catch { /* existing */ }
+  if (!existsSync(SECRETS)) {
+    writeFileSync(SECRETS, "", { mode: 0o600 });
   }
 
   const env: NodeJS.ProcessEnv = { ...process.env };

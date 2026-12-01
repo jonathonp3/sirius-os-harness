@@ -75,3 +75,20 @@ The AppImage bundles the Altair backend, UI and models. Use
 key against `https://api.deepseek.com/models`, then update
 `~/.config/local-harness/secrets.env` and restart Altair. The native app ignores
 inherited `DEEPSEEK_API_KEY`/`MOONSHOT_API_KEY` values so the secrets file wins.
+
+### Altair secrets
+
+Altair keeps its own credentials at:
+
+```text
+~/.config/altair/secrets.env
+```
+
+Local Harness keeps its own at:
+
+```text
+~/.config/local-harness/secrets.env
+```
+
+Keep both at mode `600`. The Altair AppImage creates the Altair file if it
+does not exist.

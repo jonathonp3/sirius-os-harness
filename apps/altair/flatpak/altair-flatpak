@@ -11,10 +11,9 @@ export HARNESS_RESTART_UNIT=self
 if [ ! -f "$CONFIG/mcp.json" ]; then
   printf '{"servers":[]}\n' > "$CONFIG/mcp.json"
 fi
-if [ -f "$HOME/.config/local-harness/secrets.env" ]; then
-  set -a
-  . "$HOME/.config/local-harness/secrets.env"
-  set +a
+if [ ! -f "$CONFIG/secrets.env" ]; then
+  umask 077
+  : > "$CONFIG/secrets.env"
 fi
 TOKEN="${HARNESS_TOKEN:-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')}"
 URL="http://127.0.0.1:8792/?token=${TOKEN}"
