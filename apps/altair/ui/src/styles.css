@@ -419,3 +419,48 @@ h2, h3, label { font-size: 14px; line-height: 1.5; }
 html[data-theme="light"] .thinking-terminal { background:#f1f5f9; border-color:#cbd5e1; color:#475569; }
 .session-snippet { display:block; color:#94a3b8; font-size:12px; line-height:1.35; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 html[data-theme="light"] .session-snippet { color:#64748b; }
+html[data-theme="light"] {
+  --dsh-text: #222222;
+  --dsh-secondary: #4b5563;
+}
+html[data-theme="light"] body,
+html[data-theme="light"] .content,
+html[data-theme="light"] .markdown,
+html[data-theme="light"] .message,
+html[data-theme="light"] .markdown p,
+html[data-theme="light"] .markdown li,
+html[data-theme="light"] .markdown h1,
+html[data-theme="light"] .markdown h2,
+html[data-theme="light"] .markdown h3 {
+  color: #222222;
+}
+html[data-theme="light"] .muted,
+html[data-theme="light"] .session-meta,
+html[data-theme="light"] .setting-note,
+html[data-theme="light"] .role,
+html[data-theme="light"] .markdown blockquote,
+html[data-theme="light"] .sidebar-label,
+html[data-theme="light"] .session-snippet {
+  color: #4b5563;
+}
+html[data-theme="light"] .markdown pre {
+  background: #f6f8fa;
+  border-color: #d0d7de;
+}
+html[data-theme="light"] .markdown pre code,
+html[data-theme="light"] .markdown pre .hljs,
+html[data-theme="light"] .markdown pre .hljs * {
+  color: #24292e;
+}
+html[data-theme="light"] .markdown code {
+  background: #f3f4f6;
+  color: #24292e;
+  border-color: #d0d7de;
+}
+html[data-theme="light"] .file-preview pre,
+html[data-theme="light"] .tool-entry pre,
+html[data-theme="light"] .tool pre {
+  background: #f6f8fa;
+  color: #24292e;
+  border-color: #d0d7de;
+}
