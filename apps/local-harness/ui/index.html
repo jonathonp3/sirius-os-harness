@@ -600,6 +600,26 @@ const automationWeekday = document.getElementById('automation-weekday');
 const automationCancel = document.getElementById('automation-cancel');
 const mcpToggle = document.getElementById('mcp-toggle');
 const mcpPanel = document.getElementById('mcp-panel');
+
+function closeUtilityPanels(except) {
+  if (except !== 'model' && !modelPanel.hidden) {
+    modelPanel.hidden = true;
+    stopModelDownloadTimer();
+  }
+  if (except !== 'mcp') mcpPanel.hidden = true;
+  if (except !== 'automation' && !automationPanel.hidden) {
+    automationPanel.hidden = true;
+    if (automationRefreshTimer) {
+      clearInterval(automationRefreshTimer);
+      automationRefreshTimer = null;
+    }
+  }
+  if (except !== 'help') {
+    const help = document.getElementById('help-panel');
+    if (help) help.hidden = true;
+  }
+}
+window.closeUtilityPanels = closeUtilityPanels;
 const mcpClose = document.getElementById('mcp-close');
 const mcpSummary = document.getElementById('mcp-summary');
 const mcpServerList = document.getElementById('mcp-server-list');
@@ -1875,9 +1895,10 @@ historyToggle.addEventListener('click', () => setSidebar(!sidebarVisible));
 historyClose.addEventListener('click', () => setSidebar(false));
 sidebarCollapse.addEventListener('click', () => setSidebar(false));
 modelToggle.addEventListener('click', () => {
-  modelPanel.hidden = !modelPanel.hidden;
-  if (!modelPanel.hidden) {
-    mcpPanel.hidden = true;
+  const open = modelPanel.hidden;
+  if (open) closeUtilityPanels('model');
+  modelPanel.hidden = !open;
+  if (open) {
     refreshProviders().then(() => refreshLocalModels());
     refreshCuratedModels();
     refreshModelDownload();
@@ -1886,11 +1907,10 @@ modelToggle.addEventListener('click', () => {
   }
 });
 mcpToggle.addEventListener('click', () => {
-  mcpPanel.hidden = !mcpPanel.hidden;
-  if (!mcpPanel.hidden) {
-    modelPanel.hidden = true;
-    refreshMcp();
-  }
+  const open = mcpPanel.hidden;
+  if (open) closeUtilityPanels('mcp');
+  mcpPanel.hidden = !open;
+  if (open) refreshMcp();
 });
 mcpClose.addEventListener('click', () => { mcpPanel.hidden = true; });
 mcpRefresh.addEventListener('click', refreshMcp);
@@ -2923,10 +2943,10 @@ function startAutomationRefresh() {
 }
 
 automationToggle.addEventListener('click', () => {
-  automationPanel.hidden = !automationPanel.hidden;
-  if (!automationPanel.hidden) {
-    modelPanel.hidden = true;
-    mcpPanel.hidden = true;
+  const open = automationPanel.hidden;
+  if (open) closeUtilityPanels('automation');
+  automationPanel.hidden = !open;
+  if (open) {
     refreshAutomations();
     startAutomationRefresh();
   } else if (automationRefreshTimer) {
@@ -3402,7 +3422,11 @@ window.LocalHarnessUI = (() => {
   const close = document.getElementById('help-close');
   const reload = document.getElementById('help-reload');
   if (!toggle || !panel) return;
-  toggle.addEventListener('click', () => { panel.hidden = !panel.hidden; });
+  toggle.addEventListener('click', () => {
+    const open = panel.hidden;
+    if (open && window.closeUtilityPanels) window.closeUtilityPanels('help');
+    panel.hidden = !open;
+  });
   close?.addEventListener('click', () => { panel.hidden = true; });
   reload?.addEventListener('click', () => location.reload());
   panel.querySelectorAll('.copy-button').forEach((button) => {
