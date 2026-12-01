@@ -1,0 +1,100 @@
+import { app, BrowserWindow, dialog } from "electron";
+import { spawn, ChildProcess } from "node:child_process";
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+const PORT = 8797;
+const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))]
+  .map((value) => value.toString(16).padStart(2, "0"))
+  .join("");
+const HOME = homedir();
+const CONFIG = join(HOME, ".config", "altair");
+const LOCAL_SECRETS = join(HOME, ".config", "local-harness", "secrets.env");
+const SECRETS = join(CONFIG, "secrets.env");
+let server: ChildProcess | null = null;
+
+function health(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const request = createServer();
+    request.close();
+    fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(300) })
+      .then((response) => resolve(response.ok))
+      .catch(() => resolve(false));
+  });
+}
+
+async function waitForServer(): Promise<boolean> {
+  for (let i = 0; i < 80; i++) {
+    if (await health()) return true;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return false;
+}
+
+async function startServer(): Promise<void> {
+  mkdirSync(CONFIG, { recursive: true });
+  if (!existsSync(SECRETS) && existsSync(LOCAL_SECRETS)) {
+    try { symlinkSync(LOCAL_SECRETS, SECRETS); } catch { /* existing */ }
+  }
+  const args = [
+    "run", "--command=altair",
+    "--env=ALTAIR_UI_DIR=/app/share/altair/ui",
+    "--env=HARNESS_REGISTRY=/app/share/altair/models.json",
+    `--env=HARNESS_PROVIDER_DIR=${CONFIG}`,
+    `--env=HARNESS_PROFILE_FILE=${CONFIG}/profile`,
+    `--env=HARNESS_MCP=${CONFIG}/mcp.json`,
+    "--env=HARNESS_HIDE_LOCAL_PROVIDER=1",
+    "org.siriusos.Altair",
+    "--workspace", HOME,
+    "serve", "--port", String(PORT), "--token", TOKEN,
+  ];
+  server = spawn("flatpak", args, { stdio: ["ignore", "pipe", "pipe"] });
+  server.stderr?.on("data", (chunk) => process.stderr.write(chunk));
+  server.on("exit", (code) => {
+    if (code && code !== 0) process.stderr.write(`altair backend exited: ${code}\n`);
+  });
+}
+
+async function createWindow(): Promise<void> {
+  await startServer();
+  const ready = await waitForServer();
+  const window = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    minWidth: 860,
+    minHeight: 600,
+    title: "Altair",
+    backgroundColor: "#0b0d10",
+    autoHideMenuBar: true,
+    webPreferences: { sandbox: true },
+  });
+  if (!ready) {
+    await window.loadURL("data:text/html,<h1>Altair backend did not start</h1><p>Install the org.siriusos.Altair Flatpak first.</p>");
+    dialog.showErrorBox("Altair backend failed", "The Altair Flatpak backend did not become healthy.");
+    return;
+  }
+  await window.loadURL(`http://127.0.0.1:${PORT}/?token=${TOKEN}`);
+}
+
+app.whenReady().then(() => {
+  createWindow().catch((error) => {
+    dialog.showErrorBox("Altair failed to start", String(error));
+    app.quit();
+  });
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) void createWindow();
+  });
+});
+
+app.on("window-all-closed", () => {
+  server?.kill("SIGTERM");
+  server = null;
+  app.quit();
+});
+
+app.on("before-quit", () => {
+  server?.kill("SIGTERM");
+  server = null;
+});

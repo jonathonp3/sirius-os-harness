@@ -13,3 +13,4 @@ node_modules/
 apps/altair/flatpak/altair
 apps/local-harness/flatpak/harness
 .signing-key
+apps/altair/desktop/release/

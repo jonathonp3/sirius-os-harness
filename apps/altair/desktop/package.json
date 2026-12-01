@@ -1,0 +1,34 @@
+{
+  "name": "@sirius/altair-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Native Altair desktop shell",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --linux AppImage"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.0",
+    "typescript": "^5.7.0"
+  },
+  "build": {
+    "appId": "org.siriusos.Altair.Desktop",
+    "productName": "Altair",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "target": ["AppImage"],
+      "category": "Development",
+      "icon": "../../ui/src/assets/altair-icon-512.png"
+    }
+  }
+}
