@@ -405,7 +405,7 @@ pre code.hljs { background:var(--code-bg); color:var(--code-text); }
       <progress id="model-progress" max="100" value="0"></progress>
       <button id="model-cancel" type="button">Cancel download</button>
     </div>
-  <div class="provider-section">
+  <div class="provider-section" id="provider-section" hidden>
     <div class="model-install-title">Provider</div>
     <div class="model-row">
       <select id="provider-select" aria-label="Model provider">
@@ -557,6 +557,7 @@ const providerSelect = document.getElementById('provider-select');
 const providerStatus = document.getElementById('provider-status');
 const providerHint = document.getElementById('provider-hint');
 const providerRestart = document.getElementById('provider-restart');
+const providerSection = document.getElementById('provider-section');
 const modelSearch = document.getElementById('model-search');
 const modelSearchButton = document.getElementById('model-search-btn');
 const modelSearchResults = document.getElementById('model-search-results');
@@ -1049,6 +1050,14 @@ async function refreshProviders() {
       return;
     }
     providerState = data;
+    providerSection.hidden = !!data.remote_hidden;
+    if (data.remote_hidden) {
+      providerSelect.innerHTML = '';
+      providerStatus.textContent = '';
+      providerHint.textContent = '';
+      providerRestart.hidden = true;
+      return;
+    }
     providerSelect.innerHTML = '';
     const labels = {};
     for (const provider of data.providers || []) {

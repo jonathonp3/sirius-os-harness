@@ -562,7 +562,12 @@ async fn providers_status(
         "current_remote": state.config.remote,
         "restart_required": active != current_provider,
         "providers": list,
-        "secrets_path": providers::secrets_path().map(|path| path.to_string_lossy().to_string()).unwrap_or_default(),
+        "remote_hidden": hide_remote,
+        "secrets_path": if hide_remote {
+            String::new()
+        } else {
+            providers::secrets_path().map(|path| path.to_string_lossy().to_string()).unwrap_or_default()
+        },
     }))
     .into_response()
 }
