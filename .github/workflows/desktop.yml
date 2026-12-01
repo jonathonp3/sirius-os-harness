@@ -43,6 +43,9 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm --filter @sirius/altair-ui build
 
+      - name: Install AppImage metadata tools
+        run: sudo apt-get update && sudo apt-get install -y zsync
+
       - name: Build AppImage
         working-directory: apps/altair/desktop
         run: |
@@ -53,13 +56,17 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: altair-desktop-appimage
-          path: apps/altair/desktop/release/Altair-*.AppImage
+          path: |
+            apps/altair/desktop/release/Altair-*.AppImage
+            apps/altair/desktop/release/Altair-*.AppImage.zsync
 
       - name: Publish desktop release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-desktop
           name: "Altair Desktop - Latest"
-          files: apps/altair/desktop/release/Altair-*.AppImage
+          files: |
+            apps/altair/desktop/release/Altair-*.AppImage
+            apps/altair/desktop/release/Altair-*.AppImage.zsync
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

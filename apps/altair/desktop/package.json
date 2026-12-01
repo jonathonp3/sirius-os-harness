@@ -7,7 +7,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "npm run build && electron .",
-    "dist": "npm run build && electron-builder --linux AppImage"
+    "dist": "npm run build && electron-builder --linux AppImage && bash scripts/package-appimage.sh"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
@@ -30,7 +30,8 @@
         "AppImage"
       ],
       "category": "Development",
-      "icon": "../../ui/src/assets/altair-icon-512.png"
+      "icon": "../../ui/src/assets/altair-icon-512.png",
+      "executableName": "altair"
     },
     "extraResources": [
       {
