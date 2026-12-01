@@ -267,8 +267,8 @@ form { border-top:1px solid var(--border); padding:0; display:flex; flex-directi
 #editor:focus-within { border-color:var(--accent); }
 #editor textarea { position:relative; z-index:1; flex:1; resize:none; background:transparent; color:var(--text); border:0; padding:11px 10px; font:inherit; line-height:1.5; min-height:46px; max-height:70vh; box-sizing:border-box; white-space:pre-wrap; overflow-y:hidden; overflow-wrap:break-word; scrollbar-width:none; }
 #editor textarea::-webkit-scrollbar { display:none; }
-#spell-layer { position:absolute; inset:0; z-index:0; padding:11px 10px; font:inherit; line-height:1.5; white-space:pre-wrap; overflow-wrap:break-word; color:transparent; pointer-events:none; overflow:hidden; }
-#spell-layer mark { background:transparent; color:transparent; border-bottom:2px solid #e5534b; }
+#spell-layer { position:absolute; inset:0; z-index:2; pointer-events:none; padding:11px 10px; font:inherit; line-height:1.5; white-space:pre-wrap; overflow-wrap:break-word; color:transparent; pointer-events:none; overflow:hidden; }
+#spell-layer mark { background:transparent; color:transparent; border-bottom:0; text-decoration: underline wavy #e5534b; text-decoration-thickness:2px; text-underline-offset:2px; }
 #spell-menu { position:fixed; z-index:100; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:4px; min-width:160px; box-shadow:0 8px 24px rgba(0,0,0,.35); }
 #spell-menu button { display:block; width:100%; text-align:left; background:none; color:var(--text); border:0; border-radius:4px; padding:5px 8px; cursor:pointer; }
 #spell-menu button:hover { background:var(--bg); }

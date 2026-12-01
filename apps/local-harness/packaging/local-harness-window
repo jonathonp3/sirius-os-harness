@@ -225,7 +225,7 @@ def main():
         manager.connect("script-message-received::savefile", on_savefile_message)
         # The GTK context menu has no spelling dictionary; the page provides
         # its own menu (spelling + basic edit actions) via the DOM event.
-        webview.connect("context-menu", lambda *args: True)
+        webview.connect("context-menu", lambda *args: False)
         webview.load_uri(url)
 
         reload = Gtk.Button(label="Reload")
