@@ -12,6 +12,11 @@ URL="http://127.0.0.1:8787/?token=${TOKEN}"
     sleep 0.25
     i=$((i + 1))
   done
-  flatpak-spawn --host xdg-open "$URL" >/dev/null 2>&1 || true
+  flatpak-spawn --host \
+    --env=WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
+    --env=DISPLAY="${DISPLAY:-}" \
+    --env=XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" \
+    --env=DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus" \
+    xdg-open "$URL" >/dev/null 2>&1 || true
 ) &
 exec /app/bin/harness --workspace "$HOME" serve --port 8787 --token "$TOKEN"
