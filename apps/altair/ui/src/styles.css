@@ -360,3 +360,5 @@ html[data-theme="sweet"] .workspace-tab.active,
 html[data-theme="sweet"] .workspace-row.active,
 html[data-theme="sweet"] .session-row.active { background:#303548; border-color:#00f5ff; }
 html[data-theme="sweet"] code, html[data-theme="sweet"] pre { color:#00f5ff; }
+.skill-row { font-size: 1.0625rem; }
+.skill-row small { font-size: .8625rem; }

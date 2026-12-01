@@ -801,7 +801,7 @@ export function App() {
             <section>
               <h3>Skills</h3>
               {skills.map((skill) => (
-                <label className="setting-row" key={skill.name}>
+                <label className="setting-row skill-row" key={skill.name}>
                   <span>{skill.name}<small className="muted"> {skill.description}</small></span>
                   <input
                     type="checkbox"
