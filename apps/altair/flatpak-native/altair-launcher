@@ -1,7 +1,12 @@
 #!/bin/sh
 set -eu
 unset ELECTRON_RUN_AS_NODE
-if [ -x /app/bin/zypak-wrapper ]; then
-  exec /app/bin/zypak-wrapper /app/altair/altair --no-sandbox "$@"
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  PLATFORM=wayland
+else
+  PLATFORM=x11
 fi
-exec /app/altair/altair --no-sandbox "$@"
+if [ -x /app/bin/zypak-wrapper ]; then
+  exec /app/bin/zypak-wrapper /app/altair/altair --no-sandbox --ozone-platform="$PLATFORM" "$@"
+fi
+exec /app/altair/altair --no-sandbox --ozone-platform="$PLATFORM" "$@"
