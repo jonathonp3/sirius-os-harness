@@ -411,6 +411,12 @@ fn write_model_tags(state: &AppState, tags: &HashMap<String, Vec<String>>) -> Re
     Ok(())
 }
 
+fn hide_remote_providers() -> bool {
+    std::env::var("HARNESS_HIDE_REMOTE_PROVIDERS")
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+}
+
 fn profile_file() -> Option<PathBuf> {
     std::env::var_os("HARNESS_PROFILE_FILE").map(PathBuf::from)
 }
@@ -455,7 +461,10 @@ async fn profiles_status(
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
     };
     let active = current_profile_name(loaded.default.as_ref());
-    let profiles: Vec<Value> = loaded.models.iter().map(|(name, profile)| json!({
+    let hide_remote = hide_remote_providers();
+    let profiles: Vec<Value> = loaded.models.iter().filter(|(_, profile)| {
+        !hide_remote || profile.provider.as_deref().map(|provider| provider == "local").unwrap_or(true)
+    }).map(|(name, profile)| json!({
         "name": name,
         "model": profile.model,
         "provider": profile.provider,
@@ -514,7 +523,12 @@ async fn providers_status(
     if !authorized(&state, &query, &headers) {
         return unauthorized();
     }
-    let active = providers::active().unwrap_or_else(|_| "local".to_string());
+    let hide_remote = hide_remote_providers();
+    let active = if hide_remote {
+        "local".to_string()
+    } else {
+        providers::active().unwrap_or_else(|_| "local".to_string())
+    };
     let current_provider = running_provider(&state.config);
     let current_model = if state.config.remote {
         state.config.model.clone()
@@ -528,6 +542,7 @@ async fn providers_status(
     };
     let list: Vec<Value> = providers::PROVIDERS
         .iter()
+        .filter(|provider| !hide_remote || provider.id == "local")
         .map(|provider| {
             json!({
                 "id": provider.id,
@@ -596,6 +611,9 @@ async fn select_provider(
 ) -> Response {
     if !authorized(&state, &query, &headers) {
         return unauthorized();
+    }
+    if hide_remote_providers() && body.id != "local" {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "remote providers are disabled for this app" }))).into_response();
     }
     let active = state
         .active_sessions
