@@ -3,6 +3,9 @@ set -eu
 export HARNESS_UI_DIR=/app/share/local-harness/ui
 TOKEN="${HARNESS_TOKEN:-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')}"
 URL="http://127.0.0.1:8787/?token=${TOKEN}"
+mkdir -p "$HOME/.config/local-harness"
+printf 'PORT=8787\nTOKEN=%s\n' "$TOKEN" > "$HOME/.config/local-harness/flatpak.env"
+chmod 600 "$HOME/.config/local-harness/flatpak.env"
 (
   i=0
   while [ "$i" -lt 40 ]; do

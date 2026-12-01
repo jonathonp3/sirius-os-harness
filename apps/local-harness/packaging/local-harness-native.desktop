@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Local Harness (Native)
+Comment=Local-first agent harness in a GTK window
+Exec=%h/.local/bin/local-harness-window
+Icon=org.jonathonp3.LocalHarness
+Terminal=false
+Categories=Development;
+StartupNotify=false
