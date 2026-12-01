@@ -67,6 +67,17 @@ export class HarnessClient {
     return data.workspaces ?? [];
   }
 
+  async createWorkspace(name: string, path: string): Promise<Workspace> {
+    const response = await fetch(this.url("/api/workspaces"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ name, path }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    const data = (await response.json()) as { workspace: Workspace };
+    return data.workspace;
+  }
+
   async files(id: string, path = ""): Promise<{ path: string; entries: WorkspaceEntry[] }> {
     const url = new URL(this.url(`/api/workspaces/${encodeURIComponent(id)}/files`));
     if (path) url.searchParams.set("path", path);

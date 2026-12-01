@@ -3,6 +3,7 @@ import { client } from "@sirius/harness-ui";
 import { Markdown } from "./Markdown";
 import { CommandPalette } from "./CommandPalette";
 import { FileBrowser } from "./FileBrowser";
+import { ImagePanel } from "./ImagePanel";
 import { ToolPanel } from "./ToolPanel";
 import type { Command } from "./CommandPalette";
 import altairWordmark from "./assets/altair-wordmark.png";
@@ -43,6 +44,7 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [imagesOpen, setImagesOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [attachments, setAttachments] = useState<{ name: string; content: string }[]>([]);
   const [images, setImages] = useState<{ name: string; data: string }[]>([]);
@@ -149,6 +151,19 @@ export function App() {
       if (id === workspace) chooseWorkspace(next[Math.max(0, current.indexOf(id) - 1)]);
       return next;
     });
+  }
+
+  async function addWorkspace() {
+    const path = window.prompt("Workspace folder path", "/var/home/jonathon");
+    if (!path?.trim()) return;
+    const name = path.replace(/\/$/, "").split("/").filter(Boolean).pop() || "Workspace";
+    try {
+      const created = await client().createWorkspace(name, path.trim());
+      await refresh();
+      chooseWorkspace(created.id);
+    } catch (err) {
+      setError(String(err));
+    }
   }
 
   async function deleteSelected() {
@@ -555,6 +570,7 @@ export function App() {
           <div className="topbar-actions">
             <button className="ghost" onClick={() => void refresh()}>Refresh</button>
             <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
+            <button className="ghost" onClick={() => setImagesOpen(true)}>Images</button>
             <button className="ghost" onClick={() => setToolsOpen(true)}>Tools</button>
             <button className="ghost" onClick={() => setSettingsOpen(true)}>Settings</button>
             <button className="ghost" onClick={() => setPaletteOpen(true)}>⌘K</button>
@@ -573,12 +589,7 @@ export function App() {
               </button>
             );
           })}
-          <select className="workspace-add" value="" onChange={(event) => { if (event.target.value) chooseWorkspace(event.target.value); }}>
-            <option value="">+ workspace</option>
-            {workspaces.filter((item) => !openWorkspaces.includes(item.id)).map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            ))}
-          </select>
+          <button className="workspace-add" onClick={() => void addWorkspace()}>+ workspace</button>
         </div>
 
         <section className="conversation">
@@ -695,6 +706,13 @@ export function App() {
         open={toolsOpen}
         tools={items.flatMap((item) => item.tools ?? [])}
         onClose={() => setToolsOpen(false)}
+      />
+
+      <ImagePanel
+        open={imagesOpen}
+        workspace={workspace}
+        workspacePath={workspaces.find((item) => item.id === workspace)?.path ?? ""}
+        onClose={() => setImagesOpen(false)}
       />
 
       <FileBrowser

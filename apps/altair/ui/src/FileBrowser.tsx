@@ -178,7 +178,12 @@ export function FileBrowser({
               <a className="button-link" href={binary.url} target="_blank" rel="noreferrer">Open</a>
             </div>
             {/\.(png|jpe?g|gif|webp|svg)$/i.test(binary.path)
-              ? <img className="binary-preview" src={binary.url} alt={binary.path} />
+              ? <img
+                  className="binary-preview"
+                  src={binary.url}
+                  alt={binary.path}
+                  onContextMenu={(event) => { event.preventDefault(); showInFileManager(binary.path); }}
+                />
               : <div className="muted small">Binary file. Use Open to download.</div>}
           </div>
         )}
