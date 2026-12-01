@@ -32,6 +32,7 @@ export type ChatRequest = {
 };
 
 export type SessionSummary = {
+  snippet?: string;
   id: string;
   title?: string | null;
   model?: string;

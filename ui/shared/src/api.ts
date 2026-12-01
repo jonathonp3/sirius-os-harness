@@ -55,6 +55,16 @@ export class HarnessClient {
     return data.sessions ?? [];
   }
 
+  async searchSessions(q: string, workspace?: string): Promise<SessionSummary[]> {
+    const url = new URL(this.url("/api/sessions/search"));
+    url.searchParams.set("q", q);
+    if (workspace) url.searchParams.set("workspace", workspace);
+    const response = await fetch(url.toString(), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    const data = (await response.json()) as { sessions?: SessionSummary[] };
+    return data.sessions ?? [];
+  }
+
   async session(id: string): Promise<SessionDetail> {
     const response = await fetch(this.url(`/api/sessions/${encodeURIComponent(id)}`), { headers: this.headers() });
     if (!response.ok) throw new Error(await response.text());

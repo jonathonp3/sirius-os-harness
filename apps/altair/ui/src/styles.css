@@ -417,3 +417,5 @@ h2, h3, label { font-size: 14px; line-height: 1.5; }
   overflow: auto;
 }
 html[data-theme="light"] .thinking-terminal { background:#f1f5f9; border-color:#cbd5e1; color:#475569; }
+.session-snippet { display:block; color:#94a3b8; font-size:12px; line-height:1.35; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+html[data-theme="light"] .session-snippet { color:#64748b; }

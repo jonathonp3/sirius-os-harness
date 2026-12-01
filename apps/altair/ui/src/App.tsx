@@ -32,6 +32,7 @@ export function App() {
   const [workspace, setWorkspace] = useState(() => localStorage.getItem("altair-workspace") ?? "home");
   const [activeSession, setActiveSession] = useState<string | undefined>(undefined);
   const [sessionQuery, setSessionQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<SessionSummary[]>([]);
   const [openWorkspaces, setOpenWorkspaces] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("altair-workspace-tabs") || "[]"); } catch { return []; }
   });
@@ -494,13 +495,22 @@ export function App() {
     }
   }
 
-  const visibleSessions = sessions
-    .filter((item) => !item.workspace || item.workspace === workspace)
-    .filter((item) => {
-      const query = sessionQuery.trim().toLowerCase();
-      return !query || `${item.title ?? ""} ${item.id}`.toLowerCase().includes(query);
-    })
-    .slice(0, 40);
+  useEffect(() => {
+    const needle = sessionQuery.trim();
+    if (!needle) {
+      setSearchResults([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void client().searchSessions(needle, workspace).then(setSearchResults).catch((err) => setError(String(err)));
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [sessionQuery, workspace]);
+
+  const visibleSessions = (sessionQuery.trim()
+    ? searchResults
+    : sessions.filter((item) => !item.workspace || item.workspace === workspace)
+  ).slice(0, 40);
 
   return (
     <div className="shell">
@@ -567,6 +577,7 @@ export function App() {
                 }) : void openSession(item.id)}>
                   <span className="session-title">{item.title || item.id}</span>
                   <span className="session-meta">{item.message_count ?? 0} msgs · {age(item.updated_at)}</span>
+                  {item.snippet && <span className="session-snippet">{item.snippet}</span>}
                 </button>
               )}
               <div className="session-actions">
@@ -577,7 +588,7 @@ export function App() {
               </div>
             </div>
           ))}
-          {!sessions.length && <div className="muted small">No sessions yet.</div>}
+          {!visibleSessions.length && <div className="muted small">{sessionQuery.trim() ? "No matching messages." : "No sessions yet."}</div>}
         </div>
         <div className="sidebar-label">Providers</div>
         {providers?.providers.map((provider) => (

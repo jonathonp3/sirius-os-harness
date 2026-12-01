@@ -153,6 +153,7 @@ pub async fn run(
         .route("/api/automations/{id}", axum::routing::delete(delete_automation).patch(update_automation))
         .route("/api/artifact", get(artifact))
         .route("/api/sessions", get(list_sessions))
+        .route("/api/sessions/search", get(search_sessions))
         .route("/api/sessions/export", get(export_sessions))
         .route("/api/sessions/{id}/export", get(export_session))
         .route("/api/workspaces", get(list_workspaces).post(create_workspace))
@@ -1497,6 +1498,72 @@ async fn list_sessions(
         )
             .into_response(),
     }
+}
+
+#[derive(Deserialize)]
+struct SessionSearchQuery {
+    #[serde(default)]
+    token: Option<String>,
+    q: String,
+    #[serde(default)]
+    workspace: Option<String>,
+}
+
+async fn search_sessions(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<SessionSearchQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    let needle = query.q.trim().to_lowercase();
+    if needle.is_empty() {
+        return Json(json!({ "sessions": [] })).into_response();
+    }
+    let _guard = state.session_lock.lock().await;
+    let (sessions, _) = match session::list_sessions(&state.data_dir).await {
+        Ok(value) => value,
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    };
+    let mut results = Vec::new();
+    for summary in sessions {
+        if let Some(workspace) = query.workspace.as_deref() {
+            if !workspace.is_empty() && summary.workspace != workspace {
+                continue;
+            }
+        }
+        let title_match = summary.title.to_lowercase().contains(&needle);
+        let session = match Session::open(&state.data_dir, &summary.id).await {
+            Ok(session) => session,
+            Err(_) => continue,
+        };
+        let messages = match session.load_messages().await {
+            Ok(messages) => messages,
+            Err(_) => continue,
+        };
+        let snippet = messages.iter().find_map(|message| {
+            let content = message.content.as_deref()?;
+            let lower = content.to_lowercase();
+            let index = lower.find(&needle)?;
+            let start = lower[..index].char_indices().rev().nth(60).map(|(offset, _)| offset).unwrap_or(0);
+            let end = (index + needle.len() + 80).min(content.len());
+            Some(content[start..end].replace('\n', " "))
+        });
+        if title_match || snippet.is_some() {
+            let mut value = json!(summary);
+            if let Some(snippet) = snippet {
+                value["snippet"] = json!(snippet);
+            }
+            results.push(value);
+        }
+        if results.len() >= 50 {
+            break;
+        }
+    }
+    Json(json!({ "sessions": results })).into_response()
 }
 
 async fn get_session(
