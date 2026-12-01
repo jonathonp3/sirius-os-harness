@@ -855,6 +855,10 @@ export function App() {
                 <select className="profile-select" value={theme} onChange={(event) => setTheme(event.target.value)}>
                   <option value="dark">Night</option>
                   <option value="light">Day</option>
+                  <option value="cobalt">Blue Cobalt</option>
+                  <option value="solarized">Solarized Dark</option>
+                  <option value="kimi">Kimi (Dark Modern)</option>
+                  <option value="sweet">Sweet High Contrast</option>
                 </select>
               </label>
               <label className="setting-field">
