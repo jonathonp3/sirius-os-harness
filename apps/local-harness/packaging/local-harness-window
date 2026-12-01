@@ -70,6 +70,7 @@ def start_unit():
 def spawn_direct(port, token):
     command = [
         "flatpak", "run", "--system", "--die-with-parent",
+        "--env=HARNESS_UI_DIR=/app/share/local-harness/ui",
         "--command=harness", APP_ID,
         "--workspace", str(Path.home()), "--tool-policy", "full", "--allow-web",
         "serve", "--max-depth", "1", "--max-children", "2", "--port", str(port), "--token", token,
