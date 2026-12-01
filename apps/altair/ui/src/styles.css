@@ -182,3 +182,9 @@ html[data-theme="light"] details, html[data-theme="light"] .account-block, html[
 html[data-theme="light"] .content, html[data-theme="light"] .markdown { color: #1b2028; }
 html[data-theme="light"] .error { background: #fff1f2; border-color: #fecdd3; color: #9f1239; }
 html[data-theme="light"] .empty, html[data-theme="light"] .empty h1 { color: #1b2028; }
+
+.restart-box { display: flex; flex-direction: column; gap: .35rem; }
+.restart-button { font-size: .78rem; padding: .35rem .5rem; }
+button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid #3d7dff; outline-offset: 2px; }
+html[data-theme="light"] .workspace-chip { color: #334155; border-color: #cbd5e1; background: #eef2f7; }
+html[data-theme="light"] .empty h1, html[data-theme="light"] .empty { color: #111827; }

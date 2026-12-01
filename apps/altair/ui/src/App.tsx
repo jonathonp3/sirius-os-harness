@@ -373,7 +373,12 @@ export function App() {
             <small>{provider.key_present ? "key ready" : "key missing"}</small>
           </button>
         ))}
-        {providers?.restart_required && <div className="hint">Restart Altair to apply provider change.</div>}
+        {providers?.restart_required && (
+          <div className="restart-box">
+            <div className="hint">Restart Altair to apply provider change.</div>
+            <button className="restart-button" onClick={() => void restart()}>Restart Altair</button>
+          </div>
+        )}
         <div className="sidebar-label">Profiles</div>
         <select
           className="profile-select"
@@ -434,7 +439,7 @@ export function App() {
                   <pre>{item.approval.arguments}</pre>
                   <div className="actions">
                     <button onClick={() => void decide(item.approval!, false)}>Deny</button>
-                    <button className="primary" onClick={() => void decide(item.approval!, true)}>Allow</button>
+                    <button className="primary" autoFocus onClick={() => void decide(item.approval!, true)}>Allow</button>
                   </div>
                 </div>
               )}
@@ -473,6 +478,7 @@ export function App() {
             }}
             placeholder="Ask Altair…"
             rows={3}
+            spellCheck
           />
           <div className="composer-actions">
             <span className="composer-tools">

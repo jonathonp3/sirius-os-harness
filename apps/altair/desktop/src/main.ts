@@ -75,6 +75,14 @@ async function createWindow(): Promise<void> {
     dialog.showErrorBox("Altair backend failed", "The Altair Flatpak backend did not become healthy.");
     return;
   }
+  window.webContents.session.on("will-download", (event, item) => {
+    event.preventDefault();
+    void dialog.showSaveDialog(window, { defaultPath: item.getFilename() }).then((result) => {
+      if (!result.canceled && result.filePath) {
+        item.setSavePath(result.filePath);
+      }
+    });
+  });
   await window.loadURL(`http://127.0.0.1:${PORT}/?token=${TOKEN}`);
 }
 
