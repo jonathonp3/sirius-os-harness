@@ -28,16 +28,25 @@ function health(): Promise<boolean> {
     .catch(() => false);
 }
 
-async function choosePort(): Promise<number> {
+async function probePort(port: number): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createNetServer();
     probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
+    probe.listen(port, "127.0.0.1", () => {
       const address = probe.address();
-      const port = typeof address === "object" && address ? address.port : 8797;
-      probe.close(() => resolve(port));
+      const found = typeof address === "object" && address ? address.port : port;
+      probe.close(() => resolve(found));
     });
   });
+}
+
+async function choosePort(): Promise<number> {
+  try {
+    // A stable origin keeps localStorage preferences (theme, scale, etc.).
+    return await probePort(8797);
+  } catch {
+    return await probePort(0);
+  }
 }
 
 async function waitForServer(): Promise<boolean> {
@@ -194,15 +203,26 @@ ipcMain.handle("altair:file-menu", (event, path: string) => {
   ]).popup({ window });
 });
 
-app.whenReady().then(() => {
-  createWindow().catch((error) => {
-    dialog.showErrorBox("Altair failed to start", String(error));
-    app.quit();
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
   });
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) void createWindow();
+  app.whenReady().then(() => {
+    createWindow().catch((error) => {
+      dialog.showErrorBox("Altair failed to start", String(error));
+      app.quit();
+    });
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) void createWindow();
+    });
   });
-});
+}
 
 app.on("window-all-closed", () => {
   server?.kill("SIGTERM");
