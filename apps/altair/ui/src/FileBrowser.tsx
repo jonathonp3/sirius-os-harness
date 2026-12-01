@@ -7,6 +7,7 @@ export function FileBrowser({
   open,
   workspace,
   workspaces,
+  workspacePath,
   onWorkspaceChange,
   onClose,
   onAttach,
@@ -14,6 +15,7 @@ export function FileBrowser({
   open: boolean;
   workspace: string;
   workspaces: Workspace[];
+  workspacePath: string;
   onWorkspaceChange: (id: string) => void;
   onClose: () => void;
   onAttach: (name: string, content: string) => void;
@@ -92,6 +94,13 @@ export function FileBrowser({
     }
   }
 
+  function showInFileManager(path: string) {
+    const native = (window as Window & { altairDesktop?: { fileMenu?: (path: string) => Promise<void> } }).altairDesktop;
+    if (!native?.fileMenu) return;
+    const full = workspacePath ? `${workspacePath.replace(/\/$/, "")}/${path}` : path;
+    void native.fileMenu(full);
+  }
+
   function isBinary(name: string) {
     return /\.(png|jpe?g|gif|webp|svg|pdf|zip|gz|tar|mp4|webm|mp3|wav|bin)$/i.test(name);
   }
@@ -126,6 +135,10 @@ export function FileBrowser({
             <button
               key={entry.path}
               className="file-row"
+              onContextMenu={(event) => {
+                event.preventDefault();
+                showInFileManager(entry.path);
+              }}
               onClick={() => {
                 if (entry.is_dir) {
                   setPath(entry.path);
@@ -147,7 +160,7 @@ export function FileBrowser({
         {preview && !editing && (
           <div className="file-preview">
             <div className="file-preview-head">
-              <code>{preview.path}</code>
+              <code onContextMenu={(event) => { event.preventDefault(); showInFileManager(preview.path); }}>{preview.path}</code>
               <div className="file-preview-actions">
                 <button onClick={() => { onAttach(preview.path.split("/").pop() || "file", preview.content); setPreview(null); }}>Attach</button>
                 <button onClick={() => setEditing(true)}>Edit</button>
@@ -161,7 +174,7 @@ export function FileBrowser({
         {binary && (
           <div className="file-preview">
             <div className="file-preview-head">
-              <code>{binary.path}</code>
+              <code onContextMenu={(event) => { event.preventDefault(); showInFileManager(binary.path); }}>{binary.path}</code>
               <a className="button-link" href={binary.url} target="_blank" rel="noreferrer">Open</a>
             </div>
             {/\.(png|jpe?g|gif|webp|svg)$/i.test(binary.path)

@@ -188,3 +188,18 @@ html[data-theme="light"] .empty, html[data-theme="light"] .empty h1 { color: #1b
 button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid #3d7dff; outline-offset: 2px; }
 html[data-theme="light"] .workspace-chip { color: #334155; border-color: #cbd5e1; background: #eef2f7; }
 html[data-theme="light"] .empty h1, html[data-theme="light"] .empty { color: #111827; }
+.workspace-tabs { display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid #232a35; overflow-x: auto; background: #0b0d10; }
+.workspace-tab { display: flex; align-items: center; gap: 6px; background: #121720; color: #aab3c0; border: 1px solid #232a35; border-radius: 7px 7px 0 0; padding: .3rem .55rem; font-size: .78rem; cursor: pointer; }
+.workspace-tab.active { background: #1a2230; color: #e8eaee; border-color: #344052; }
+.tab-close { opacity: .6; padding: 0 .15rem; }
+.tab-close:hover { opacity: 1; color: #ffb3b3; }
+.workspace-add { background: #10141a; color: #9aa3b2; border: 1px solid #232a35; border-radius: 6px; font-size: .75rem; padding: .25rem; }
+.session-bulk { display: flex; gap: 4px; padding: 0 0 .35rem; }
+.session-bulk button { font-size: .72rem; padding: .25rem .45rem; }
+.session-check { margin: 0 .1rem; }
+.session-row.selected { background: #152033; border-color: #2f4a70; }
+html[data-theme="light"] .workspace-tabs { background: #f7f9fc; border-color: #dde2e8; }
+html[data-theme="light"] .workspace-tab { background: #eef2f7; color: #475569; border-color: #cbd5e1; }
+html[data-theme="light"] .workspace-tab.active { background: #ffffff; color: #0f172a; border-color: #94a3b8; }
+html[data-theme="light"] .workspace-add { background: #ffffff; color: #475569; border-color: #cbd5e1; }
+html[data-theme="light"] .session-row.selected { background: #dbeafe; border-color: #93c5fd; }

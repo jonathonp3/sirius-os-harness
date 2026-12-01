@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
 import { spawn, ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
 import { chmodSync, existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
@@ -153,6 +153,14 @@ async function checkForUpdates(): Promise<{ updated: boolean; message: string }>
 }
 
 ipcMain.handle("altair:update", checkForUpdates);
+
+ipcMain.handle("altair:file-menu", (event, path: string) => {
+  const window = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+  Menu.buildFromTemplate([
+    { label: "Show in file manager", click: () => shell.showItemInFolder(path) },
+    { label: "Copy path", click: () => clipboard.writeText(path) },
+  ]).popup({ window });
+});
 
 app.whenReady().then(() => {
   createWindow().catch((error) => {

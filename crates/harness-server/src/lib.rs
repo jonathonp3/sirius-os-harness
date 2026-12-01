@@ -578,6 +578,22 @@ async fn providers_status(
     .into_response()
 }
 
+fn spawn_self_restart() -> std::io::Result<tokio::process::Child> {
+    let exe = std::env::current_exe()?;
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let mut command = tokio::process::Command::new("sh");
+    command
+        .arg("-c")
+        .arg("sleep 1; exec \"$0\" \"$@\"")
+        .arg(exe)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(false);
+    command.spawn()
+}
+
 async fn restart_provider(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AuthQuery>,
@@ -588,6 +604,21 @@ async fn restart_provider(
     }
     let unit = std::env::var("HARNESS_RESTART_UNIT")
         .unwrap_or_else(|_| "local-harness-flatpak".to_string());
+    if unit == "self" {
+        return match spawn_self_restart() {
+            Ok(_) => {
+                tokio::spawn(async {
+                    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+                    std::process::exit(0);
+                });
+                Json(json!({
+                    "restarting": true,
+                    "message": "Restarting Altair. The window will reconnect.",
+                })).into_response()
+            }
+            Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("starting self restart: {error}") }))).into_response(),
+        };
+    }
     let mut command = if std::env::var_os("FLATPAK_ID").is_some() {
         let mut command = tokio::process::Command::new("flatpak-spawn");
         command.args(["--host", "sh", "-c", &format!("sleep 1; systemctl --user restart {unit}")]);

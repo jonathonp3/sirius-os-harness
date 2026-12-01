@@ -29,6 +29,11 @@ export function App() {
   const [workspace, setWorkspace] = useState(() => localStorage.getItem("altair-workspace") ?? "home");
   const [activeSession, setActiveSession] = useState<string | undefined>(undefined);
   const [sessionQuery, setSessionQuery] = useState("");
+  const [openWorkspaces, setOpenWorkspaces] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("altair-workspace-tabs") || "[]"); } catch { return []; }
+  });
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem("altair-theme") ?? "dark");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -62,6 +67,11 @@ export function App() {
       if (!nextWorkspaces.some((item) => item.id === workspace)) {
         setWorkspace("home");
       }
+      setOpenWorkspaces((current) => {
+        const valid = current.filter((id) => nextWorkspaces.some((item) => item.id === id));
+        const base = valid.length ? valid : [nextWorkspaces.some((item) => item.id === workspace) ? workspace : "home"];
+        return base.includes(workspace) ? base : [...base, workspace];
+      });
       setError("");
     } catch (err) {
       setError(String(err));
@@ -77,6 +87,10 @@ export function App() {
   }, [workspace]);
 
   useEffect(() => {
+    localStorage.setItem("altair-workspace-tabs", JSON.stringify(openWorkspaces));
+  }, [openWorkspaces]);
+
+  useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("altair-theme", theme);
   }, [theme]);
@@ -85,6 +99,39 @@ export function App() {
     setItems([]);
     session.current = undefined;
     setActiveSession(undefined);
+  }
+
+  function chooseWorkspace(id: string) {
+    setWorkspace(id);
+    setOpenWorkspaces((current) => current.includes(id) ? current : [...current, id]);
+    if (activeSession) newChat();
+  }
+
+  function closeWorkspaceTab(id: string) {
+    setOpenWorkspaces((current) => {
+      if (current.length <= 1) return current;
+      const next = current.filter((item) => item !== id);
+      if (id === workspace) chooseWorkspace(next[Math.max(0, current.indexOf(id) - 1)]);
+      return next;
+    });
+  }
+
+  async function deleteSelected() {
+    if (!selected.size || !window.confirm(`Delete ${selected.size} chat(s)?`)) return;
+    try {
+      for (const id of Array.from(selected)) {
+        await client().deleteSession(id);
+      }
+      setSessions((current) => current.filter((item) => !selected.has(item.id)));
+      setSelected(new Set());
+      setSelectMode(false);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function exportSelected() {
+    for (const id of selected) window.open(client().exportUrl(id), "_blank");
   }
 
   useEffect(() => {
@@ -245,7 +292,7 @@ export function App() {
       session.current = id;
       setActiveSession(id);
       if (detail.session.workspace) {
-        setWorkspace(detail.session.workspace);
+        chooseWorkspace(detail.session.workspace);
       }
       setItems(detail.messages.filter((message) => message.role !== "system").map((message) => ({
         id: makeId(),
@@ -267,7 +314,15 @@ export function App() {
         return;
       }
       await client().restart();
-      setError("Restarting Altair…");
+      setError("Restarting Altair… waiting for the server");
+      for (let i = 0; i < 60; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        try {
+          const health = await fetch("/api/health");
+          if (health.ok) { window.location.reload(); return; }
+        } catch { /* restarting */ }
+      }
+      setError("Restart timed out. Relaunch Altair.");
     } catch (err) {
       setError(String(err));
     }
@@ -337,6 +392,14 @@ export function App() {
     }
   }
 
+  const visibleSessions = sessions
+    .filter((item) => !item.workspace || item.workspace === workspace)
+    .filter((item) => {
+      const query = sessionQuery.trim().toLowerCase();
+      return !query || `${item.title ?? ""} ${item.id}`.toLowerCase().includes(query);
+    })
+    .slice(0, 40);
+
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -349,16 +412,29 @@ export function App() {
           onChange={(event) => setSessionQuery(event.target.value)}
           placeholder="Search sessions…"
         />
+        <div className="session-bulk">
+          <button onClick={() => { setSelectMode((value) => !value); setSelected(new Set()); }}>{selectMode ? "Done" : "Select"}</button>
+          {selectMode && <button onClick={() => setSelected(new Set(visibleSessions.map((item) => item.id)))}>Select all</button>}
+          {selectMode && <button onClick={() => void exportSelected()} disabled={!selected.size}>Export</button>}
+          {selectMode && <button onClick={() => void deleteSelected()} disabled={!selected.size}>Delete</button>}
+        </div>
         <div className="sessions">
-          {sessions
-            .filter((item) => !item.workspace || item.workspace === workspace)
-            .filter((item) => {
-              const query = sessionQuery.trim().toLowerCase();
-              return !query || `${item.title ?? ""} ${item.id}`.toLowerCase().includes(query);
-            })
-            .slice(0, 40)
-            .map((item) => (
-            <div key={item.id} className={`session-row ${item.id === activeSession ? "active" : ""}`}>
+          {visibleSessions.map((item) => (
+            <div key={item.id} className={`session-row ${item.id === activeSession ? "active" : ""} ${selected.has(item.id) ? "selected" : ""}`}>
+              {selectMode && (
+                <input
+                  type="checkbox"
+                  className="session-check"
+                  checked={selected.has(item.id)}
+                  onChange={(event) => {
+                    setSelected((current) => {
+                      const next = new Set(current);
+                      if (event.target.checked) next.add(item.id); else next.delete(item.id);
+                      return next;
+                    });
+                  }}
+                />
+              )}
               {renaming === item.id ? (
                 <input
                   className="session-rename"
@@ -372,7 +448,11 @@ export function App() {
                   }}
                 />
               ) : (
-                <button className="session-open" onClick={() => void openSession(item.id)}>
+                <button className="session-open" onClick={() => selectMode ? setSelected((current) => {
+                  const next = new Set(current);
+                  if (next.has(item.id)) next.delete(item.id); else next.add(item.id);
+                  return next;
+                }) : void openSession(item.id)}>
                   <span className="session-title">{item.title || item.id}</span>
                   <span className="session-meta">{item.message_count ?? 0} msgs · {age(item.updated_at)}</span>
                 </button>
@@ -433,6 +513,26 @@ export function App() {
             <button className="ghost" onClick={() => setPaletteOpen(true)}>⌘K</button>
           </div>
         </header>
+
+        <div className="workspace-tabs">
+          {openWorkspaces.map((id) => {
+            const item = workspaces.find((candidate) => candidate.id === id);
+            return (
+              <button key={id} className={`workspace-tab ${id === workspace ? "active" : ""}`} onClick={() => chooseWorkspace(id)}>
+                {item?.name ?? id}
+                {openWorkspaces.length > 1 && (
+                  <span className="tab-close" onClick={(event) => { event.stopPropagation(); closeWorkspaceTab(id); }}>×</span>
+                )}
+              </button>
+            );
+          })}
+          <select className="workspace-add" value="" onChange={(event) => { if (event.target.value) chooseWorkspace(event.target.value); }}>
+            <option value="">+ workspace</option>
+            {workspaces.filter((item) => !openWorkspaces.includes(item.id)).map((item) => (
+              <option key={item.id} value={item.id}>{item.name}</option>
+            ))}
+          </select>
+        </div>
 
         <section className="conversation">
           {!items.length && (
@@ -549,7 +649,8 @@ export function App() {
         open={filesOpen}
         workspace={workspace}
         workspaces={workspaces}
-        onWorkspaceChange={setWorkspace}
+        workspacePath={workspaces.find((item) => item.id === workspace)?.path ?? ""}
+        onWorkspaceChange={chooseWorkspace}
         onClose={() => setFilesOpen(false)}
         onAttach={addAttachment}
       />

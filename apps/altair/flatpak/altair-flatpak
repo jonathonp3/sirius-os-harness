@@ -7,6 +7,7 @@ export HARNESS_PROFILE_FILE="$CONFIG/profile"
 export HARNESS_REGISTRY=/app/share/altair/models.json
 export HARNESS_MCP="$CONFIG/mcp.json"
 export ALTAIR_UI_DIR=/app/share/altair/ui
+export HARNESS_RESTART_UNIT=self
 if [ ! -f "$CONFIG/mcp.json" ]; then
   printf '{"servers":[]}\n' > "$CONFIG/mcp.json"
 fi
