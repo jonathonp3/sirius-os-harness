@@ -25,6 +25,8 @@ export type ChatRequest = {
   attachments?: { name: string; data: string }[];
   effort?: "off" | "low" | "high" | "max";
   teamwork?: boolean;
+  disabledSkills?: string[];
+  disabled_skills?: string[];
 };
 
 export type SessionSummary = {
@@ -77,6 +79,17 @@ export type SessionMessage = {
 export type SessionDetail = {
   session: SessionSummary;
   messages: SessionMessage[];
+};
+
+export type SkillInfo = { name: string; description: string };
+export type McpStatus = {
+  servers: { name: string; transport: string; tools: { name: string; call_name: string; description: string }[] }[];
+  failures: { name: string; error: string }[];
+  tool_count: number;
+};
+export type AutomationTask = {
+  id: string; title: string; prompt: string; frequency: string; time: string;
+  paused?: boolean; ended?: boolean; next_run?: string | null; last_run?: string | null;
 };
 
 export type Workspace = {

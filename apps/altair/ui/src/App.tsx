@@ -4,10 +4,12 @@ import { Markdown } from "./Markdown";
 import { CommandPalette } from "./CommandPalette";
 import { FileBrowser } from "./FileBrowser";
 import { ImagePanel } from "./ImagePanel";
+import { McpPanel } from "./McpPanel";
+import { TasksPanel } from "./TasksPanel";
 import { ToolPanel } from "./ToolPanel";
 import type { Command } from "./CommandPalette";
 import altairWordmark from "./assets/altair-wordmark.png";
-import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, Workspace } from "@sirius/harness-ui";
+import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
 type Approval = { id: string; name: string; arguments: string; reason: string };
@@ -45,6 +47,12 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [imagesOpen, setImagesOpen] = useState(false);
+  const [mcpOpen, setMcpOpen] = useState(false);
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const [skills, setSkills] = useState<SkillInfo[]>([]);
+  const [disabledSkills, setDisabledSkills] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("altair-disabled-skills") || "[]"); } catch { return []; }
+  });
   const [toolsOpen, setToolsOpen] = useState(false);
   const [attachments, setAttachments] = useState<{ name: string; content: string }[]>([]);
   const [images, setImages] = useState<{ name: string; data: string }[]>([]);
@@ -71,6 +79,7 @@ export function App() {
       setProfiles(nextProfiles);
       setSessions(nextSessions);
       setWorkspaces(nextWorkspaces);
+      setSkills(await client().skills());
       if (!nextWorkspaces.some((item) => item.id === workspace)) {
         setWorkspace("home");
       }
@@ -106,11 +115,12 @@ export function App() {
     localStorage.setItem("altair-teamwork", teamwork);
     localStorage.setItem("altair-spell", spellEnabled ? "on" : "off");
     localStorage.setItem("altair-screen-size", screenSize);
+    localStorage.setItem("altair-disabled-skills", JSON.stringify(disabledSkills));
     const scale = Math.max(0.7, Math.min(1.75, Number(screenSize) / 100 || 1));
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, spellEnabled, screenSize]);
+  }, [effort, teamwork, spellEnabled, screenSize, disabledSkills]);
 
   function startSidebarResize(event: React.PointerEvent) {
     event.preventDefault();
@@ -278,6 +288,7 @@ export function App() {
         attachments: images,
         effort: effort as "off" | "low" | "high" | "max",
         teamwork: teamwork === "on",
+        disabledSkills,
       }, (event) => handleEvent(assistant.id, event), controller.signal);
     } catch (err) {
       if (!controller.signal.aborted) setError(String(err));
@@ -571,6 +582,8 @@ export function App() {
             <button className="ghost" onClick={() => void refresh()}>Refresh</button>
             <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
             <button className="ghost" onClick={() => setImagesOpen(true)}>Images</button>
+            <button className="ghost" onClick={() => setMcpOpen(true)}>MCP</button>
+            <button className="ghost" onClick={() => setTasksOpen(true)}>Tasks</button>
             <button className="ghost" onClick={() => setToolsOpen(true)}>Tools</button>
             <button className="ghost" onClick={() => setSettingsOpen(true)}>Settings</button>
             <button className="ghost" onClick={() => setPaletteOpen(true)}>⌘K</button>
@@ -708,6 +721,9 @@ export function App() {
         onClose={() => setToolsOpen(false)}
       />
 
+      <McpPanel open={mcpOpen} onClose={() => setMcpOpen(false)} />
+      <TasksPanel open={tasksOpen} onClose={() => setTasksOpen(false)} />
+
       <ImagePanel
         open={imagesOpen}
         workspace={workspace}
@@ -781,6 +797,22 @@ export function App() {
                   ))}
                 </select>
               </label>
+            </section>
+            <section>
+              <h3>Skills</h3>
+              {skills.map((skill) => (
+                <label className="setting-row" key={skill.name}>
+                  <span>{skill.name}<small className="muted"> {skill.description}</small></span>
+                  <input
+                    type="checkbox"
+                    checked={!disabledSkills.includes(skill.name)}
+                    onChange={(event) => setDisabledSkills((current) => event.target.checked
+                      ? current.filter((name) => name !== skill.name)
+                      : [...current, skill.name])}
+                  />
+                </label>
+              ))}
+              {!skills.length && <div className="muted small">No skills discovered.</div>}
             </section>
             <section>
               <h3>Agent</h3>

@@ -1720,6 +1720,7 @@ async fn chat(
             config.max_depth = if teamwork { 2 } else { 0 };
             config.max_children = if teamwork { 4 } else { 0 };
         }
+        config.disabled_skills = body.disabled_skills.clone();
         config.approver = if task_state.auto_approve {
             approval::auto()
         } else {
@@ -2218,6 +2219,8 @@ struct ChatBody {
     effort: Option<String>,
     #[serde(default)]
     teamwork: Option<bool>,
+    #[serde(default, alias = "disabledSkills")]
+    disabled_skills: Vec<String>,
 }
 
 #[derive(Deserialize)]

@@ -1,4 +1,5 @@
 import { readSse } from "./sse";
+import type { SkillInfo, McpStatus, AutomationTask } from "./types";
 import type { ChatRequest, HarnessEvent, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 export class HarnessClient {
@@ -65,6 +66,47 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await response.text());
     const data = (await response.json()) as { workspaces?: Workspace[] };
     return data.workspaces ?? [];
+  }
+
+  async skills(): Promise<SkillInfo[]> {
+    const response = await fetch(this.url("/api/skills"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    const data = (await response.json()) as { skills?: SkillInfo[] };
+    return data.skills ?? [];
+  }
+
+  async mcpStatus(): Promise<McpStatus> {
+    const response = await fetch(this.url("/api/mcp/status"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json() as Promise<McpStatus>;
+  }
+
+  async automations(): Promise<AutomationTask[]> {
+    const response = await fetch(this.url("/api/automations"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    const data = (await response.json()) as { tasks?: AutomationTask[] };
+    return data.tasks ?? [];
+  }
+
+  async createAutomation(body: { title: string; prompt: string; frequency: string; time: string }): Promise<void> {
+    const response = await fetch(this.url("/api/automations"), {
+      method: "POST", headers: this.headers(), body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
+  async automationAction(id: string, action: string): Promise<void> {
+    const response = await fetch(this.url(`/api/automations/${encodeURIComponent(id)}`), {
+      method: "PATCH", headers: this.headers(), body: JSON.stringify({ action }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
+  async deleteAutomation(id: string): Promise<void> {
+    const response = await fetch(this.url(`/api/automations/${encodeURIComponent(id)}`), {
+      method: "DELETE", headers: this.headers(),
+    });
+    if (!response.ok) throw new Error(await response.text());
   }
 
   async createWorkspace(name: string, path: string): Promise<Workspace> {

@@ -50,6 +50,7 @@ pub struct Config {
     pub dry_run: bool,
     pub think: bool,
     pub reasoning_effort: Option<String>,
+    pub disabled_skills: Vec<String>,
     pub governor: Governor,
     pub cancel: Option<Arc<AtomicBool>>,
     pub depth: usize,
@@ -95,7 +96,7 @@ pub async fn run_with_images(
         definitions.push(subagent_definition());
         names.push("subagent".to_string());
     }
-    let mut system = system_prompt(&config.workspace, &names, config.depth, config.remote);
+    let mut system = system_prompt(&config.workspace, &names, config.depth, config.remote, &config.disabled_skills);
     if config.dry_run {
         system.push_str(
             "\nDry-run mode is active: tool results beginning with `dry-run:` are previews. Nothing was executed; never claim those actions happened.\n",
@@ -668,7 +669,7 @@ fn explicit_forced_tool(prompt: &str, tools: &[String], config: &Config) -> Opti
     None
 }
 
-fn system_prompt(workspace: &std::path::Path, tools: &[String], depth: usize, remote: bool) -> String {
+fn system_prompt(workspace: &std::path::Path, tools: &[String], depth: usize, remote: bool, disabled_skills: &[String]) -> String {
     let role = if depth == 0 {
         "You are a local coding agent running inside the workspace"
     } else {
@@ -705,6 +706,7 @@ fn system_prompt(workspace: &std::path::Path, tools: &[String], depth: usize, re
             .join("\n")
     };
     let mut skills = load_skills(workspace);
+    skills.retain(|(name, _)| !disabled_skills.iter().any(|disabled| disabled == name));
     skills.sort_by(|a, b| a.0.cmp(&b.0));
     let skill_summary = skills
         .iter()
