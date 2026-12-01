@@ -3058,14 +3058,12 @@ function addApprovalCard(payload) {
     + '<div class="approval-actions">'
     + '<button type="button" data-decision="approve">Approve</button>'
     + '<button type="button" data-decision="deny">Deny</button>'
-    + '<button type="button" data-decision="approve6">Allow 6</button>'
     + '<button type="button" data-decision="approve-turn">Until done</button>'
     + '</div>';
   card.querySelector('.approval-reason').textContent = payload.reason || ('Approval required for ' + (payload.name || 'tool'));
   card.querySelector('code').textContent = prettyJson(payload.arguments || '');
   const approve = card.querySelector('button[data-decision="approve"]');
   const deny = card.querySelector('button[data-decision="deny"]');
-  const approve6 = card.querySelector('button[data-decision="approve6"]');
   const approveTurn = card.querySelector('button[data-decision="approve-turn"]');
   const bind = (button, decision, mode = null) => {
     button.addEventListener('click', async () => {
@@ -3082,7 +3080,6 @@ function addApprovalCard(payload) {
   };
   bind(approve, 'approve');
   bind(deny, 'deny');
-  bind(approve6, 'approve', 'count');
   bind(approveTurn, 'approve', 'turn');
   const bundleActions = window.LocalHarnessUI ? window.LocalHarnessUI.approvalActions() : [];
   for (const action of bundleActions) {
@@ -3119,6 +3116,16 @@ function addApprovalCard(payload) {
     return;
   }
   approve.focus({ preventScroll: true });
+  const onApprovalKey = (event) => {
+    const target = event.target;
+    if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+    if (card.classList.contains('resolved')) return;
+    const key = event.key.toLowerCase();
+    if (event.key === 'Enter' || key === 'a') { event.preventDefault(); approve.click(); }
+    else if (key === 'd') { event.preventDefault(); deny.click(); }
+    else if (key === 'u') { event.preventDefault(); approveTurn.click(); }
+  };
+  document.addEventListener('keydown', onApprovalKey);
   setStatus('waiting for approval');
 }
 

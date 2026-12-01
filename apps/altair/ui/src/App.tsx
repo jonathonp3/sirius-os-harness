@@ -201,6 +201,28 @@ export function App() {
   }
 
   useEffect(() => {
+    const pending = items.find((item) => item.approval)?.approval;
+    if (!pending) return;
+    const onApprovalKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      const key = event.key.toLowerCase();
+      if (key === "enter" || key === "a") {
+        event.preventDefault();
+        void decide(pending, true);
+      } else if (key === "d") {
+        event.preventDefault();
+        void decide(pending, false);
+      } else if (key === "u") {
+        event.preventDefault();
+        void decide(pending, true, "session");
+      }
+    };
+    window.addEventListener("keydown", onApprovalKey);
+    return () => window.removeEventListener("keydown", onApprovalKey);
+  }, [items]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey;
       if (event.key === "Escape") {
@@ -642,7 +664,6 @@ export function App() {
                   <pre>{item.approval.arguments}</pre>
                   <div className="actions">
                     <button onClick={() => void decide(item.approval!, false)}>Deny</button>
-                    <button onClick={() => void decide(item.approval!, true, "count")}>Allow 6</button>
                     <button onClick={() => void decide(item.approval!, true, "session")}>Until done</button>
                     <button className="primary" autoFocus onClick={() => void decide(item.approval!, true)}>Allow</button>
                   </div>
