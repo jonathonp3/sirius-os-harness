@@ -10,6 +10,22 @@ cd "$TMP"
 APPIMAGE_EXTRACT_AND_RUN=1 "$OLDPWD/$OUT" --appimage-extract >/dev/null
 APPDIR="$TMP/squashfs-root"
 install -Dm644 "$OLDPWD/build/org.siriusos.Altair.metainfo.xml" "$APPDIR/usr/share/metainfo/org.siriusos.Altair.metainfo.xml"
+
+# Electron must not inherit ELECTRON_RUN_AS_NODE. The desktop entry asks the
+# AppImage runtime to extract-and-run, which works without FUSE.
+python3 - "$APPDIR" <<'PY'
+from pathlib import Path
+import sys
+app = Path(sys.argv[1])
+apprun = app / "AppRun"
+text = apprun.read_text()
+if "unset ELECTRON_RUN_AS_NODE" not in text:
+    text = text.replace("set -e\n", "set -e\nunset ELECTRON_RUN_AS_NODE\n", 1)
+    apprun.write_text(text)
+for desktop in app.glob("*.desktop"):
+    body = desktop.read_text().replace("Exec=AppRun", "Exec=env APPIMAGE_EXTRACT_AND_RUN=1 AppRun")
+    desktop.write_text(body)
+PY
 chmod -R a+rX "$APPDIR"
 
 TOOL="${APPIMAGETOOL:-}"
