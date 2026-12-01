@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
+  <metadata_license>MIT</metadata_license>
   <id>org.siriusos.Altair</id>
   <name>Altair</name>
   <summary>DeepSeek and Kimi coding harness</summary>
