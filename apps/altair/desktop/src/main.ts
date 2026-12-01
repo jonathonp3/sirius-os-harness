@@ -62,7 +62,6 @@ async function createWindow(): Promise<void> {
   await startServer();
   const ready = await waitForServer();
   const window = new BrowserWindow({
-    preload: join(__dirname, "preload.js"),
     width: 1280,
     height: 860,
     minWidth: 860,
