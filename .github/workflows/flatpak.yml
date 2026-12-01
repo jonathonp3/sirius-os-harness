@@ -20,13 +20,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - app: altair
-            package: altair
-            binary: altair
-            manifest: apps/altair/flatpak/org.siriusos.Altair.yml
-            app_id: org.siriusos.Altair
-            bundle: altair-stable.flatpak
-            build_ui: true
           - app: altair-native
             package: altair
             binary: altair
@@ -163,22 +156,11 @@ jobs:
         run: |
           set -e
           mkdir -p public
-          cp -a artifacts/altair-flatpak/deploy-repo-altair public/altair
           cp -a artifacts/local-harness-flatpak/deploy-repo-local-harness public/local-harness
           cp -a artifacts/altair-native-flatpak/deploy-repo-altair-native public/altair-native
-          cp artifacts/altair-flatpak/altair-stable.flatpak public/
           cp artifacts/altair-native-flatpak/altair-native-stable.flatpak public/
           cp artifacts/local-harness-flatpak/local-harness-stable.flatpak public/
           KEY=$(base64 -w0 sirius-os-harness.gpg)
-
-          cat > public/altair/altair.flatpakrepo <<EOF
-          [Flatpak Repo]
-          Title=Altair
-          Url=https://jonathonp3.github.io/sirius-os-harness/altair/
-          Homepage=https://github.com/jonathonp3/sirius-os-harness
-          RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
-          GPGKey=${KEY}
-          EOF
 
           cat > public/altair-native/altair-native.flatpakrepo <<EOF
           [Flatpak Repo]
@@ -213,11 +195,6 @@ jobs:
           <h1>Sirius OS Harness</h1>
           <p class="muted">Signed Flatpak repositories for Altair and Local Harness.</p>
 
-          <h2>Altair</h2>
-          <pre>flatpak remote-add --if-not-exists altair \
-            https://jonathonp3.github.io/sirius-os-harness/altair/altair.flatpakrepo
-          flatpak install altair org.siriusos.Altair</pre>
-
           <h2>Altair Native</h2>
           <pre>flatpak remote-add --if-not-exists altair-native \
             https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
@@ -241,7 +218,6 @@ jobs:
           tag_name: latest-build
           name: "Sirius OS Harness - Latest Flatpaks"
           files: |
-            public/altair-stable.flatpak
             public/altair-native-stable.flatpak
             public/local-harness-stable.flatpak
             sirius-os-harness.gpg
