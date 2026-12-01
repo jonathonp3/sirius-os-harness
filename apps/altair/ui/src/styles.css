@@ -448,8 +448,7 @@ html[data-theme="light"] .markdown pre {
   border-color: #d0d7de;
 }
 html[data-theme="light"] .markdown pre code,
-html[data-theme="light"] .markdown pre .hljs,
-html[data-theme="light"] .markdown pre .hljs * {
+html[data-theme="light"] .markdown pre .hljs {
   color: #24292e;
 }
 html[data-theme="light"] .markdown code {
