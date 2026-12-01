@@ -642,6 +642,9 @@ const selectCancel = document.getElementById('select-cancel');
 const exportAllButton = document.getElementById('export-all');
 let currentSessionId = null;
 let sessionList = [];
+let sessionSearchResults = [];
+let sessionSearchActive = '';
+let sessionSearchTimer = null;
 let workspaceItems = [];
 let currentWorkspaceId = null;
 let sidebarVisible = false;
@@ -708,11 +711,42 @@ async function refreshSessions() {
   }
 }
 
+async function runSessionSearch() {
+  const query = (historySearch.value || '').trim();
+  if (!query) {
+    sessionSearchResults = [];
+    sessionSearchActive = '';
+    renderHistory();
+    return;
+  }
+  try {
+    const url = '/api/sessions/search?token=' + encodeURIComponent(token)
+      + '&q=' + encodeURIComponent(query)
+      + '&workspace=' + encodeURIComponent(currentWorkspaceId || 'home');
+    const response = await fetch(url);
+    if (!response.ok) {
+      add('error', await response.text());
+      return;
+    }
+    const data = await response.json();
+    if ((historySearch.value || '').trim() !== query) return;
+    sessionSearchResults = (data.sessions || []).filter((session) => (session.workspace || 'home') === currentWorkspaceId);
+    sessionSearchActive = query;
+    renderHistory();
+  } catch (error) {
+    add('error', String(error));
+  }
+}
+
 function visibleSessions() {
   const query = (historySearch.value || '').trim().toLowerCase();
-  return sessionList.filter((session) => {
+  const source = query && sessionSearchActive === (historySearch.value || '').trim()
+    ? sessionSearchResults
+    : sessionList;
+  return source.filter((session) => {
     if ((session.workspace || 'home') !== currentWorkspaceId) return false;
     if (!query) return true;
+    if (source === sessionSearchResults) return true;
     return (session.title || '').toLowerCase().includes(query)
       || (session.model || '').toLowerCase().includes(query)
       || (session.id || '').toLowerCase().includes(query);
@@ -1602,6 +1636,12 @@ function renderHistory() {
     const when = formatSessionTime(session.updated_at);
     const model = session.model ? ' · ' + session.model : '';
     meta.textContent = [when, session.message_count + ' msgs', model.trim()].filter(Boolean).join(' · ');
+    if (session.snippet) {
+      const snippet = document.createElement('div');
+      snippet.className = 'history-snippet';
+      snippet.textContent = session.snippet;
+      item.appendChild(snippet);
+    }
 
     const actions = document.createElement('div');
     actions.className = 'history-actions';
@@ -1934,7 +1974,11 @@ modelRepo.addEventListener('keydown', (event) => {
 });
 modelCancel.addEventListener('click', cancelModelDownload);
 newChatButton.addEventListener('click', newChat);
-historySearch.addEventListener('input', renderHistory);
+historySearch.addEventListener('input', () => {
+  renderHistory();
+  clearTimeout(sessionSearchTimer);
+  sessionSearchTimer = setTimeout(() => { void runSessionSearch(); }, 220);
+});
 workspaceAdd.addEventListener('click', () => {
   workspaceForm.hidden = !workspaceForm.hidden;
   if (!workspaceForm.hidden) workspaceName.focus();
@@ -3460,3 +3504,6 @@ window.LocalHarnessUI = (() => {
 </script>
 </body>
 </html>
+<style>
+.history-snippet { color:var(--muted); font-size:12px; line-height:1.35; margin:2px 0 4px 28px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+</style>
