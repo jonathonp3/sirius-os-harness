@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { spawn, ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn as spawnProcess } from "node:child_process";
@@ -142,10 +142,11 @@ async function checkForUpdates(): Promise<{ updated: boolean; message: string }>
   if (!download.ok) return { updated: false, message: `Download failed: HTTP ${download.status}` };
   const target = process.env.APPIMAGE;
   const temp = `${target}.new`;
+  const old = `${target}.old`;
   writeFileSync(temp, Buffer.from(await download.arrayBuffer()));
   chmodSync(temp, 0o755);
-  copyFileSync(temp, target);
-  chmodSync(target, 0o755);
+  renameSync(target, old);
+  renameSync(temp, target);
   spawnProcess(target, [], { detached: true, stdio: "ignore" }).unref();
   app.quit();
   return { updated: true, message: `Updated to ${version}; relaunching…` };
