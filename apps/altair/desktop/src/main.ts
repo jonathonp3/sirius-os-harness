@@ -64,6 +64,9 @@ async function startServer(): Promise<void> {
   }
 
   let mcpPath = join(CONFIG, "mcp.json");
+  if (!existsSync(mcpPath)) {
+    writeFileSync(mcpPath, "{\"servers\":[]}\n", { mode: 0o600 });
+  }
   if (process.env.FLATPAK_ID) {
     try {
       const raw = JSON.parse(readFileSync(mcpPath, "utf8")) as { servers?: { command?: string; args?: string[] }[] };
