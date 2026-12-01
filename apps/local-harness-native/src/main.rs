@@ -84,6 +84,15 @@ struct NativeApp {
     file_entries: Vec<(String, PathBuf, bool)>,
     file_text: String,
     file_image: Option<egui::TextureHandle>,
+    mcp_path: PathBuf,
+    task_title: String,
+    task_prompt: String,
+    task_time: String,
+    task_frequency: String,
+    file_selected: Option<PathBuf>,
+    file_edit: String,
+    file_prompt: Option<(String, String)>,
+    file_status: String,
 }
 
 impl NativeApp {
@@ -125,6 +134,9 @@ impl NativeApp {
             prompt: String::new(), status: "ready".to_string(), busy: false, rx: Some(rx), tx,
             pending_approval: None, mcp_servers, mcp_failures, tasks, mcp_open: false, tasks_open: false,
             files_open: false, file_dir: workspace.clone(), file_entries: Vec::new(), file_text: String::new(), file_image: None,
+            mcp_path: mcp_path.clone(), task_title: String::new(), task_prompt: String::new(),
+            task_time: "09:00".to_string(), task_frequency: "daily".to_string(),
+            file_selected: None, file_edit: String::new(), file_prompt: None, file_status: String::new(),
         };
         app.refresh_sessions();
         app
@@ -177,6 +189,18 @@ impl NativeApp {
         } else if let Ok(text) = std::fs::read_to_string(path) {
             self.file_text = text;
         }
+    }
+
+    fn reload_mcp(&mut self) {
+        if let Ok(load) = self.runtime.block_on(mcp::load(&self.mcp_path)) {
+            self.mcp_servers = Arc::new(load.servers);
+            self.mcp_failures = load.failures;
+        }
+    }
+
+    fn save_tasks(&mut self) {
+        let path = self.data_dir.join("automations.json");
+        let _ = self.runtime.block_on(automations::save(&path, &self.tasks));
     }
 
     fn send(&mut self) {
@@ -364,7 +388,9 @@ impl eframe::App for NativeApp {
             });
         });
         let mut mcp_open = self.mcp_open;
+        let mut reload_mcp = false;
         egui::Window::new("MCP").open(&mut mcp_open).show(ctx, |ui| {
+            if ui.button("Reload").clicked() { reload_mcp = true; }
             for server in self.mcp_servers.iter() {
                 ui.collapsing(&server.name, |ui| {
                     ui.label(server.transport_name());
@@ -375,26 +401,70 @@ impl eframe::App for NativeApp {
             if self.mcp_servers.is_empty() && self.mcp_failures.is_empty() { ui.label("No MCP servers configured."); }
         });
         self.mcp_open = mcp_open;
+        if reload_mcp { self.reload_mcp(); }
 
         let mut tasks_open = self.tasks_open;
-        egui::Window::new("Tasks").open(&mut tasks_open).show(ctx, |ui| {
-            if self.tasks.is_empty() { ui.label("No automation tasks."); }
-            for task in &self.tasks {
+        let mut task_action: Option<(usize, String)> = None;
+        egui::Window::new("Tasks").open(&mut tasks_open).default_width(520.0).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.text_edit_singleline(&mut self.task_title);
+                ui.add(egui::TextEdit::singleline(&mut self.task_prompt).hint_text("Prompt"));
+                ui.add(egui::TextEdit::singleline(&mut self.task_time).desired_width(60.0));
+                egui::ComboBox::from_id_source("frequency").selected_text(&self.task_frequency).show_ui(ui, |ui| {
+                    for value in ["daily", "weekdays", "weekly"] { ui.selectable_value(&mut self.task_frequency, value.to_string(), value); }
+                });
+                if ui.button("Create").clicked() {
+                    match automations::create(self.task_title.clone(), self.task_prompt.clone(), self.task_frequency.clone(), self.task_time.clone(), None, "prompt".to_string()) {
+                        Ok(task) => { self.tasks.push(task); self.save_tasks(); }
+                        Err(error) => self.status = format!("task error: {error:#}"),
+                    }
+                }
+            });
+            for (index, task) in self.tasks.iter().enumerate() {
                 ui.group(|ui| {
                     ui.strong(&task.title);
-                    ui.label(format!("{} at {}", task.frequency, task.time));
-                    if task.ended { ui.label("ended"); } else if task.paused { ui.label("paused"); } else { ui.label("active"); }
-                    if let Some(result) = &task.last_result { ui.label(result); }
+                    ui.label(format!("{} at {} · {}", task.frequency, task.time, if task.ended { "ended" } else if task.paused { "paused" } else { "active" }));
+                    ui.horizontal(|ui| {
+                        if ui.button(if task.paused { "Resume" } else { "Pause" }).clicked() { task_action = Some((index, if task.paused { "resume" } else { "pause" }.into())); }
+                        if ui.button("End").clicked() { task_action = Some((index, "end".into())); }
+                        if ui.button("Delete").clicked() { task_action = Some((index, "delete".into())); }
+                    });
                 });
             }
         });
         self.tasks_open = tasks_open;
+        if let Some((index, action)) = task_action {
+            if action == "delete" { self.tasks.remove(index); }
+            else if let Some(task) = self.tasks.get_mut(index) {
+                match action.as_str() {
+                    "pause" => task.paused = true,
+                    "resume" => { task.paused = false; task.ended = false; }
+                    "end" => { task.ended = true; task.paused = false; }
+                    _ => {}
+                }
+            }
+            self.save_tasks();
+        }
 
         let mut files_open = self.files_open;
         let mut file_action: Option<(PathBuf, bool)> = None;
         egui::Window::new("Files").open(&mut files_open).default_size([720.0, 520.0]).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 if ui.button("Up").clicked() { if let Some(parent) = self.file_dir.parent() { file_action = Some((parent.to_path_buf(), true)); } }
+                if ui.button("+ File").clicked() { self.file_prompt = Some(("file".into(), String::new())); }
+                if ui.button("+ Folder").clicked() { self.file_prompt = Some(("folder".into(), String::new())); }
+                if ui.button("Rename").clicked() {
+                    if let Some(path) = &self.file_selected {
+                        self.file_prompt = Some(("rename".into(), path.file_name().unwrap_or_default().to_string_lossy().to_string()));
+                    }
+                }
+                if ui.button("Delete").clicked() {
+                    if let Some(path) = self.file_selected.clone() {
+                        let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+                        self.file_selected = None;
+                        self.refresh_files();
+                    }
+                }
                 ui.label(self.file_dir.display().to_string());
             });
             ui.separator();
@@ -409,13 +479,45 @@ impl eframe::App for NativeApp {
                 let size = texture.size_vec2();
                 ui.image((texture.id(), size));
             } else if !self.file_text.is_empty() {
-                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| { ui.monospace(&self.file_text); });
+                egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| { ui.add(egui::TextEdit::multiline(&mut self.file_edit).desired_rows(14)); });
+                if ui.button("Save").clicked() {
+                    if let Some(path) = &self.file_selected {
+                        match std::fs::write(path, &self.file_edit) {
+                            Ok(()) => { self.file_text = self.file_edit.clone(); self.file_status = "saved".into(); }
+                            Err(error) => self.file_status = error.to_string(),
+                        }
+                    }
+                }
+                ui.label(&self.file_status);
             }
         });
         self.files_open = files_open;
         if let Some((path, is_dir)) = file_action {
             if is_dir { self.file_dir = path; self.refresh_files(); }
-            else { self.open_file(&path, ctx); }
+            else { self.file_selected = Some(path.clone()); self.open_file(&path, ctx); self.file_edit = self.file_text.clone(); }
+        }
+        let mut file_apply: Option<(String, String)> = None;
+        if let Some((kind, name)) = &mut self.file_prompt {
+            let mut open = true;
+            egui::Window::new(format!("{kind} name")).open(&mut open).show(ctx, |ui| {
+                ui.text_edit_singleline(name);
+                if ui.button("Apply").clicked() { file_apply = Some((kind.clone(), name.clone())); }
+            });
+            if !open { self.file_prompt = None; }
+        }
+        if let Some((kind, name)) = file_apply {
+            if !name.trim().is_empty() {
+                let target = if kind == "rename" {
+                    self.file_selected.clone().unwrap_or_else(|| self.file_dir.join(&name)).with_file_name(name.trim())
+                } else { self.file_dir.join(name.trim()) };
+                let result = match kind.as_str() {
+                    "folder" => std::fs::create_dir_all(&target),
+                    "rename" => self.file_selected.clone().map(|source| std::fs::rename(source, &target)).unwrap_or_else(|| Err(std::io::Error::new(std::io::ErrorKind::Other, "no file selected"))),
+                    _ => std::fs::write(&target, b""),
+                };
+                if let Err(error) = result { self.file_status = error.to_string(); } else { self.refresh_files(); }
+            }
+            self.file_prompt = None;
         }
         if self.busy { ctx.request_repaint_after(std::time::Duration::from_millis(100)); }
     }
