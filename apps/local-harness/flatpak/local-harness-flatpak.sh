@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+export HARNESS_UI_DIR=/app/share/local-harness/ui
 TOKEN="${HARNESS_TOKEN:-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')}"
 URL="http://127.0.0.1:8787/?token=${TOKEN}"
 (
