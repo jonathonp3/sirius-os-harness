@@ -1,12 +1,12 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
 import { spawn, ChildProcess } from "node:child_process";
-import { createServer } from "node:http";
+import { createServer as createNetServer } from "node:net";
 import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn as spawnProcess } from "node:child_process";
 
-const PORT = 8797;
+let PORT = 8797;
 const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))]
   .map((value) => value.toString(16).padStart(2, "0"))
   .join("");
@@ -21,12 +21,20 @@ let server: ChildProcess | null = null;
 let mainWindow: BrowserWindow | null = null;
 
 function health(): Promise<boolean> {
-  return new Promise((resolve) => {
-    const request = createServer();
-    request.close();
-    fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(300) })
-      .then((response) => resolve(response.ok))
-      .catch(() => resolve(false));
+  return fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(300) })
+    .then((response) => response.ok)
+    .catch(() => false);
+}
+
+async function choosePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createNetServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      const port = typeof address === "object" && address ? address.port : 8797;
+      probe.close(() => resolve(port));
+    });
   });
 }
 
@@ -84,6 +92,7 @@ async function startServer(): Promise<void> {
 }
 
 async function createWindow(): Promise<void> {
+  PORT = await choosePort();
   await startServer();
   const ready = await waitForServer();
   const window = new BrowserWindow({
