@@ -37,6 +37,8 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem("altair-theme") ?? "dark");
   const [effort, setEffort] = useState(() => localStorage.getItem("altair-effort") ?? "high");
+  const [spellEnabled, setSpellEnabled] = useState(() => localStorage.getItem("altair-spell") !== "off");
+  const [screenSize, setScreenSize] = useState(() => localStorage.getItem("altair-screen-size") ?? "100");
   const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -100,7 +102,13 @@ export function App() {
   useEffect(() => {
     localStorage.setItem("altair-effort", effort);
     localStorage.setItem("altair-teamwork", teamwork);
-  }, [effort, teamwork]);
+    localStorage.setItem("altair-spell", spellEnabled ? "on" : "off");
+    localStorage.setItem("altair-screen-size", screenSize);
+    const scale = Math.max(0.7, Math.min(1.75, Number(screenSize) / 100 || 1));
+    document.body.style.zoom = String(scale);
+    document.body.style.width = `calc(100vw / ${scale})`;
+    document.body.style.height = `calc(100vh / ${scale})`;
+  }, [effort, teamwork, spellEnabled, screenSize]);
 
   function startSidebarResize(event: React.PointerEvent) {
     event.preventDefault();
@@ -435,6 +443,15 @@ export function App() {
         <div className="sidebar-resizer" onPointerDown={startSidebarResize} title="Drag to resize sessions" />
         <div className="brand"><img className="brand-wordmark" src={altairWordmark} alt="Altair" /></div>
         <button className="new-chat" onClick={newChat}>New chat <kbd>⌘N</kbd></button>
+        <div className="sidebar-label">Workspaces</div>
+        <div className="workspace-list">
+          {workspaces.map((item) => (
+            <button key={item.id} className={`workspace-row ${item.id === workspace ? "active" : ""}`} onClick={() => chooseWorkspace(item.id)}>
+              <strong>{item.name}</strong>
+              <small>{item.path}</small>
+            </button>
+          ))}
+        </div>
         <div className="sidebar-label">Sessions</div>
         <input
           className="session-search"
@@ -490,7 +507,7 @@ export function App() {
               <div className="session-actions">
                 <button title={item.pinned ? "Unpin" : "Pin"} onClick={() => void togglePin(item)}>{item.pinned ? "★" : "☆"}</button>
                 <button title="Rename" onClick={() => { setRenaming(item.id); setRenameText(item.title || ""); }}>✎</button>
-                <button title="Export" onClick={() => window.open(client().exportUrl(item.id), "_blank")}>↓</button>
+                <button title="Download chat" onClick={() => window.open(client().exportUrl(item.id), "_blank")}>⇩</button>
                 <button title="Delete" onClick={() => void deleteSession(item)}>×</button>
               </div>
             </div>
@@ -635,7 +652,8 @@ export function App() {
             }}
             placeholder="Ask Altair…"
             rows={3}
-            spellCheck
+            spellCheck={spellEnabled}
+            lang="en-AU"
           />
           <div className="composer-actions">
             <span className="composer-tools">
@@ -660,11 +678,15 @@ export function App() {
               />
               <span className="muted">Enter to send · Shift+Enter for newline</span>
             </span>
-            {busy ? (
-              <button onClick={() => abort.current?.abort()}>Stop</button>
-            ) : (
-              <button className="primary" onClick={() => void send()}>Send</button>
-            )}
+            <button
+              className={`spell-toggle ${spellEnabled ? "active" : ""}`}
+              onClick={() => setSpellEnabled((value) => !value)}
+              title="Toggle spellcheck"
+            >
+              {spellEnabled ? "Spell ✓" : "Spell"}
+            </button>
+            <button onClick={() => abort.current?.abort()} disabled={!busy}>Stop</button>
+            <button className="primary" onClick={() => void send()} disabled={busy}>Send</button>
           </div>
         </footer>
       </main>
@@ -783,6 +805,17 @@ export function App() {
                 <select className="profile-select" value={theme} onChange={(event) => setTheme(event.target.value)}>
                   <option value="dark">Night</option>
                   <option value="light">Day</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Screen size</span>
+                <select className="profile-select" value={screenSize} onChange={(event) => setScreenSize(event.target.value)}>
+                  <option value="80">80%</option>
+                  <option value="90">90%</option>
+                  <option value="100">100%</option>
+                  <option value="110">110%</option>
+                  <option value="125">125%</option>
+                  <option value="150">150%</option>
                 </select>
               </label>
             </section>

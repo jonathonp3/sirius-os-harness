@@ -120,6 +120,26 @@ async function createWindow(): Promise<void> {
       }
     });
   });
+  window.webContents.session.setSpellCheckerLanguages(["en-AU"]);
+  window.webContents.session.setSpellCheckerEnabled(true);
+  window.webContents.on("context-menu", (_event, params) => {
+    const template: Electron.MenuItemConstructorOptions[] = [];
+    if (params.misspelledWord) {
+      for (const suggestion of params.dictionarySuggestions.slice(0, 6)) {
+        template.push({ label: suggestion, click: () => window.webContents.replaceMisspelling(suggestion) });
+      }
+      if (params.dictionarySuggestions.length === 0) template.push({ label: "No spelling suggestions", enabled: false });
+      template.push({ type: "separator" });
+    }
+    template.push(
+      { role: "cut", enabled: params.editFlags.canCut },
+      { role: "copy", enabled: params.editFlags.canCopy },
+      { role: "paste", enabled: params.editFlags.canPaste },
+      { type: "separator" },
+      { role: "selectAll" },
+    );
+    Menu.buildFromTemplate(template).popup({ window });
+  });
   mainWindow = window;
   await window.loadURL(`http://127.0.0.1:${PORT}/?token=${TOKEN}`);
 }
