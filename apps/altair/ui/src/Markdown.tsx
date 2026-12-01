@@ -3,7 +3,6 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 import hljs from "highlight.js";
 import "highlight.js/styles/github-dark.css";
-// @ts-expect-error Vite inline CSS import
 import githubLightCss from "highlight.js/styles/github.css?inline";
 
 marked.setOptions({ gfm: true, breaks: true });
