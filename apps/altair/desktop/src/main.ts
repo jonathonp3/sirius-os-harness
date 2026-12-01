@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { spawn, ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, symlinkSync } from "node:fs";
@@ -14,6 +14,7 @@ const CONFIG = join(HOME, ".config", "altair");
 const LOCAL_SECRETS = join(HOME, ".config", "local-harness", "secrets.env");
 const SECRETS = join(CONFIG, "secrets.env");
 let server: ChildProcess | null = null;
+let mainWindow: BrowserWindow | null = null;
 
 function health(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -61,6 +62,7 @@ async function createWindow(): Promise<void> {
   await startServer();
   const ready = await waitForServer();
   const window = new BrowserWindow({
+    preload: join(__dirname, "preload.js"),
     width: 1280,
     height: 860,
     minWidth: 860,
@@ -68,7 +70,7 @@ async function createWindow(): Promise<void> {
     title: "Altair",
     backgroundColor: "#0b0d10",
     autoHideMenuBar: true,
-    webPreferences: { sandbox: true },
+    webPreferences: { preload: join(__dirname, "preload.js"), sandbox: true, contextIsolation: true },
   });
   if (!ready) {
     await window.loadURL("data:text/html,<h1>Altair backend did not start</h1><p>Install the org.siriusos.Altair Flatpak first.</p>");
@@ -83,8 +85,24 @@ async function createWindow(): Promise<void> {
       }
     });
   });
+  mainWindow = window;
   await window.loadURL(`http://127.0.0.1:${PORT}/?token=${TOKEN}`);
 }
+
+async function restartBackend(): Promise<void> {
+  server?.kill("SIGTERM");
+  server = null;
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await startServer();
+  const ready = await waitForServer();
+  if (!ready) throw new Error("Altair backend did not restart");
+  await mainWindow?.loadURL(`http://127.0.0.1:${PORT}/?token=${TOKEN}`);
+}
+
+ipcMain.handle("altair:restart", async () => {
+  await restartBackend();
+  return true;
+});
 
 app.whenReady().then(() => {
   createWindow().catch((error) => {

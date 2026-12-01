@@ -241,6 +241,12 @@ export function App() {
 
   async function restart() {
     try {
+      const native = (window as Window & { altairDesktop?: { restart?: () => Promise<boolean> } }).altairDesktop;
+      if (native?.restart) {
+        setError("Restarting Altair…");
+        await native.restart();
+        return;
+      }
       await client().restart();
       setError("Restarting Altair…");
     } catch (err) {
