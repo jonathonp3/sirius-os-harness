@@ -26,9 +26,25 @@
       "package.json"
     ],
     "linux": {
-      "target": ["AppImage"],
+      "target": [
+        "AppImage"
+      ],
       "category": "Development",
       "icon": "../../ui/src/assets/altair-icon-512.png"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "../../../target/release/altair",
+        "to": "backend/altair"
+      },
+      {
+        "from": "../ui/dist",
+        "to": "ui"
+      },
+      {
+        "from": "../config/models.json",
+        "to": "models.json"
+      }
+    ]
   }
 }

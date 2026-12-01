@@ -1,0 +1,65 @@
+name: Altair Desktop
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/altair/desktop/**"
+      - "apps/altair/ui/**"
+      - "apps/altair/config/**"
+      - "crates/**"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Altair backend
+        run: cargo build --release --locked -p altair
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Build UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @sirius/altair-ui build
+
+      - name: Build AppImage
+        working-directory: apps/altair/desktop
+        run: |
+          npm ci
+          npm run dist
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: altair-desktop-appimage
+          path: apps/altair/desktop/release/Altair-*.AppImage
+
+      - name: Publish desktop release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-desktop
+          name: "Altair Desktop - Latest"
+          files: apps/altair/desktop/release/Altair-*.AppImage
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

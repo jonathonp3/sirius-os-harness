@@ -13,6 +13,10 @@ const HOME = homedir();
 const CONFIG = join(HOME, ".config", "altair");
 const LOCAL_SECRETS = join(HOME, ".config", "local-harness", "secrets.env");
 const SECRETS = join(CONFIG, "secrets.env");
+const RESOURCES = process.resourcesPath;
+const BUNDLED_BACKEND = join(RESOURCES, "backend", "altair");
+const BUNDLED_UI = join(RESOURCES, "ui");
+const BUNDLED_MODELS = join(RESOURCES, "models.json");
 let server: ChildProcess | null = null;
 let mainWindow: BrowserWindow | null = null;
 
@@ -39,19 +43,38 @@ async function startServer(): Promise<void> {
   if (!existsSync(SECRETS) && existsSync(LOCAL_SECRETS)) {
     try { symlinkSync(LOCAL_SECRETS, SECRETS); } catch { /* existing */ }
   }
-  const args = [
-    "run", "--command=altair",
-    "--env=ALTAIR_UI_DIR=/app/share/altair/ui",
-    "--env=HARNESS_REGISTRY=/app/share/altair/models.json",
-    `--env=HARNESS_PROVIDER_DIR=${CONFIG}`,
-    `--env=HARNESS_PROFILE_FILE=${CONFIG}/profile`,
-    `--env=HARNESS_MCP=${CONFIG}/mcp.json`,
-    "--env=HARNESS_HIDE_LOCAL_PROVIDER=1",
-    "org.siriusos.Altair",
-    "--workspace", HOME,
-    "serve", "--port", String(PORT), "--token", TOKEN,
-  ];
-  server = spawn("flatpak", args, { stdio: ["ignore", "pipe", "pipe"] });
+
+  const env = {
+    ...process.env,
+    ALTAIR_UI_DIR: existsSync(BUNDLED_UI) ? BUNDLED_UI : "/app/share/altair/ui",
+    HARNESS_REGISTRY: existsSync(BUNDLED_MODELS) ? BUNDLED_MODELS : "/app/share/altair/models.json",
+    HARNESS_PROVIDER_DIR: CONFIG,
+    HARNESS_PROFILE_FILE: join(CONFIG, "profile"),
+    HARNESS_MCP: join(CONFIG, "mcp.json"),
+    HARNESS_HIDE_LOCAL_PROVIDER: "1",
+    HARNESS_HIDE_REMOTE_PROVIDERS: "0",
+  };
+
+  if (existsSync(BUNDLED_BACKEND)) {
+    server = spawn(BUNDLED_BACKEND, [
+      "--workspace", HOME,
+      "serve", "--port", String(PORT), "--token", TOKEN,
+    ], { env, stdio: ["ignore", "pipe", "pipe"] });
+  } else {
+    const args = [
+      "run", "--command=altair",
+      "--env=ALTAIR_UI_DIR=/app/share/altair/ui",
+      "--env=HARNESS_REGISTRY=/app/share/altair/models.json",
+      `--env=HARNESS_PROVIDER_DIR=${CONFIG}`,
+      `--env=HARNESS_PROFILE_FILE=${CONFIG}/profile`,
+      `--env=HARNESS_MCP=${CONFIG}/mcp.json`,
+      "--env=HARNESS_HIDE_LOCAL_PROVIDER=1",
+      "org.siriusos.Altair",
+      "--workspace", HOME,
+      "serve", "--port", String(PORT), "--token", TOKEN,
+    ];
+    server = spawn("flatpak", args, { stdio: ["ignore", "pipe", "pipe"] });
+  }
   server.stderr?.on("data", (chunk) => process.stderr.write(chunk));
   server.on("exit", (code) => {
     if (code && code !== 0) process.stderr.write(`altair backend exited: ${code}\n`);
