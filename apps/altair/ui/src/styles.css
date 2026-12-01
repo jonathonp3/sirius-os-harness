@@ -362,3 +362,35 @@ html[data-theme="sweet"] .session-row.active { background:#303548; border-color:
 html[data-theme="sweet"] code, html[data-theme="sweet"] pre { color:#00f5ff; }
 .skill-row { font-size: 1rem; }
 .skill-row small { font-size: .8625rem; }
+html[data-theme="light"] .message,
+html[data-theme="light"] .tool,
+html[data-theme="light"] .tool-entry,
+html[data-theme="light"] .reasoning,
+html[data-theme="light"] .approval,
+html[data-theme="light"] .approval-card,
+html[data-theme="light"] .file-preview,
+html[data-theme="light"] .image-preview {
+  background: #f7f9fc;
+  color: #111827;
+}
+html[data-theme="light"] .message.user { background: #eef4ff; }
+html[data-theme="light"] .role,
+html[data-theme="light"] .content,
+html[data-theme="light"] .tool,
+html[data-theme="light"] .tool pre,
+html[data-theme="light"] .approval p,
+html[data-theme="light"] .approval-card,
+html[data-theme="light"] .reasoning,
+html[data-theme="light"] .setting-row,
+html[data-theme="light"] .skill-row,
+html[data-theme="light"] .skill-row small { color: #111827; }
+html[data-theme="light"] pre,
+html[data-theme="light"] code,
+html[data-theme="light"] .tool pre,
+html[data-theme="light"] .file-preview pre {
+  background: #eef2f7;
+  color: #0f172a;
+}
+html[data-theme="light"] .muted,
+html[data-theme="light"] .small,
+html[data-theme="light"] .role { color: #475569; }

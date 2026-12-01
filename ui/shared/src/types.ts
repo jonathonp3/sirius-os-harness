@@ -27,6 +27,8 @@ export type ChatRequest = {
   teamwork?: boolean;
   disabledSkills?: string[];
   disabled_skills?: string[];
+  disabledPlugins?: string[];
+  disabled_plugins?: string[];
 };
 
 export type SessionSummary = {
@@ -82,6 +84,7 @@ export type SessionDetail = {
 };
 
 export type SkillInfo = { name: string; description: string };
+export type PluginInfo = { name: string; description: string };
 export type McpStatus = {
   servers: { name: string; transport: string; tools: { name: string; call_name: string; description: string }[] }[];
   failures: { name: string; error: string }[];

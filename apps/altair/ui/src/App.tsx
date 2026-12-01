@@ -9,7 +9,7 @@ import { TasksPanel } from "./TasksPanel";
 import { ToolPanel } from "./ToolPanel";
 import type { Command } from "./CommandPalette";
 import altairWordmark from "./assets/altair-wordmark.png";
-import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, Workspace } from "@sirius/harness-ui";
+import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
 type Approval = { id: string; name: string; arguments: string; reason: string };
@@ -50,6 +50,10 @@ export function App() {
   const [mcpOpen, setMcpOpen] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);
   const [skills, setSkills] = useState<SkillInfo[]>([]);
+  const [plugins, setPlugins] = useState<PluginInfo[]>([]);
+  const [disabledPlugins, setDisabledPlugins] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("altair-disabled-plugins") || "[]"); } catch { return []; }
+  });
   const [disabledSkills, setDisabledSkills] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("altair-disabled-skills") || "[]"); } catch { return []; }
   });
@@ -80,6 +84,7 @@ export function App() {
       setSessions(nextSessions);
       setWorkspaces(nextWorkspaces);
       setSkills(await client().skills());
+      setPlugins(await client().plugins());
       if (!nextWorkspaces.some((item) => item.id === workspace)) {
         setWorkspace("home");
       }
@@ -116,11 +121,12 @@ export function App() {
     localStorage.setItem("altair-spell", spellEnabled ? "on" : "off");
     localStorage.setItem("altair-screen-size", screenSize);
     localStorage.setItem("altair-disabled-skills", JSON.stringify(disabledSkills));
+    localStorage.setItem("altair-disabled-plugins", JSON.stringify(disabledPlugins));
     const scale = Math.max(0.7, Math.min(1.75, Number(screenSize) / 100 || 1));
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, spellEnabled, screenSize, disabledSkills]);
+  }, [effort, teamwork, spellEnabled, screenSize, disabledSkills, disabledPlugins]);
 
   function startSidebarResize(event: React.PointerEvent) {
     event.preventDefault();
@@ -289,6 +295,7 @@ export function App() {
         effort: effort as "off" | "low" | "high" | "max",
         teamwork: teamwork === "on",
         disabledSkills,
+        disabledPlugins,
       }, (event) => handleEvent(assistant.id, event), controller.signal);
     } catch (err) {
       if (!controller.signal.aborted) setError(String(err));
@@ -813,6 +820,22 @@ export function App() {
                 </label>
               ))}
               {!skills.length && <div className="muted small">No skills discovered.</div>}
+            </section>
+            <section>
+              <h3>Plugins</h3>
+              {plugins.map((plugin) => (
+                <label className="setting-row" key={plugin.name}>
+                  <span>{plugin.name}<small className="muted"> {plugin.description}</small></span>
+                  <input
+                    type="checkbox"
+                    checked={!disabledPlugins.includes(plugin.name)}
+                    onChange={(event) => setDisabledPlugins((current) => event.target.checked
+                      ? current.filter((name) => name !== plugin.name)
+                      : [...current, plugin.name])}
+                  />
+                </label>
+              ))}
+              {!plugins.length && <div className="muted small">No plugin tools discovered.</div>}
             </section>
             <section>
               <h3>Agent</h3>

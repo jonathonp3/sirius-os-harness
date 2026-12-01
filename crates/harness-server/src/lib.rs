@@ -146,6 +146,7 @@ pub async fn run(
         .route("/api/model-catalog/cancel", post(model_catalog_cancel))
         .route("/api/mcp/status", get(mcp_status))
         .route("/api/skills", get(list_skills))
+        .route("/api/plugins", get(list_plugins))
         .route("/api/bundles", get(list_bundles))
         .route("/api/bundle/{id}/{file}", get(bundle_asset))
         .route("/api/automations", get(list_automations).post(create_automation))
@@ -886,6 +887,23 @@ async fn model_catalog_cancel(
         return unauthorized();
     }
     catalog_response(modelctl(&["download-cancel"]).await)
+}
+
+async fn list_plugins(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let plugins = state
+        .config
+        .plugins
+        .iter()
+        .map(|plugin| json!({ "name": plugin.name, "description": plugin.description }))
+        .collect::<Vec<_>>();
+    Json(json!({ "plugins": plugins })).into_response()
 }
 
 async fn list_skills(
@@ -1721,6 +1739,7 @@ async fn chat(
             config.max_children = if teamwork { 4 } else { 0 };
         }
         config.disabled_skills = body.disabled_skills.clone();
+        config.disabled_plugins = body.disabled_plugins.clone();
         config.approver = if task_state.auto_approve {
             approval::auto()
         } else {
@@ -2221,6 +2240,8 @@ struct ChatBody {
     teamwork: Option<bool>,
     #[serde(default, alias = "disabledSkills")]
     disabled_skills: Vec<String>,
+    #[serde(default, alias = "disabledPlugins")]
+    disabled_plugins: Vec<String>,
 }
 
 #[derive(Deserialize)]

@@ -1,5 +1,5 @@
 import { readSse } from "./sse";
-import type { SkillInfo, McpStatus, AutomationTask } from "./types";
+import type { SkillInfo, PluginInfo, McpStatus, AutomationTask } from "./types";
 import type { ChatRequest, HarnessEvent, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 export class HarnessClient {
@@ -73,6 +73,13 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await response.text());
     const data = (await response.json()) as { skills?: SkillInfo[] };
     return data.skills ?? [];
+  }
+
+  async plugins(): Promise<PluginInfo[]> {
+    const response = await fetch(this.url("/api/plugins"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    const data = (await response.json()) as { plugins?: PluginInfo[] };
+    return data.plugins ?? [];
   }
 
   async mcpStatus(): Promise<McpStatus> {
