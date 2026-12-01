@@ -24,6 +24,12 @@ pub struct Profile {
     #[serde(default)]
     pub think: Option<bool>,
     #[serde(default)]
+    pub reasoning_effort: Option<String>,
+    #[serde(default)]
+    pub max_depth: Option<usize>,
+    #[serde(default)]
+    pub max_children: Option<usize>,
+    #[serde(default)]
     pub tool_policy: Option<String>,
     #[serde(default)]
     pub allow_tools: Option<Vec<String>>,

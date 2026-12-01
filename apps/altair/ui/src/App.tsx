@@ -36,6 +36,8 @@ export function App() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState(() => localStorage.getItem("altair-theme") ?? "dark");
+  const [effort, setEffort] = useState(() => localStorage.getItem("altair-effort") ?? "high");
+  const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -94,6 +96,11 @@ export function App() {
   useEffect(() => {
     localStorage.setItem("altair-sidebar-width", String(sidebarWidth));
   }, [sidebarWidth]);
+
+  useEffect(() => {
+    localStorage.setItem("altair-effort", effort);
+    localStorage.setItem("altair-teamwork", teamwork);
+  }, [effort, teamwork]);
 
   function startSidebarResize(event: React.PointerEvent) {
     event.preventDefault();
@@ -246,6 +253,8 @@ export function App() {
         session: session.current,
         workspace,
         attachments: images,
+        effort: effort as "off" | "low" | "high" | "max",
+        teamwork: teamwork === "on",
       }, (event) => handleEvent(assistant.id, event), controller.signal);
     } catch (err) {
       if (!controller.signal.aborted) setError(String(err));
@@ -732,6 +741,26 @@ export function App() {
                   ))}
                 </select>
               </label>
+            </section>
+            <section>
+              <h3>Agent</h3>
+              <label className="setting-field">
+                <span>Effort</span>
+                <select className="profile-select" value={effort} onChange={(event) => setEffort(event.target.value)}>
+                  <option value="off">Off</option>
+                  <option value="low">Low</option>
+                  <option value="high">High</option>
+                  <option value="max">Max</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Agent teamwork</span>
+                <select className="profile-select" value={teamwork} onChange={(event) => setTeamwork(event.target.value)}>
+                  <option value="off">Off</option>
+                  <option value="on">Enabled</option>
+                </select>
+              </label>
+              <div className="setting-note">Effort is sent as reasoning_effort. Teamwork enables the subagent tool.</div>
             </section>
             <section>
               <h3>Keys</h3>

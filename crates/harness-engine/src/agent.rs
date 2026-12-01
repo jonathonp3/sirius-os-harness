@@ -49,6 +49,7 @@ pub struct Config {
     pub approver: Arc<dyn Approver>,
     pub dry_run: bool,
     pub think: bool,
+    pub reasoning_effort: Option<String>,
     pub governor: Governor,
     pub cancel: Option<Arc<AtomicBool>>,
     pub depth: usize,
@@ -225,7 +226,7 @@ pub async fn run_with_images(
                         }
                     };
                     let result = client
-                        .complete(&messages, &definitions, config.max_tokens, config.temperature, config.think, config.cancel.as_ref(), forced_tool, &mut on_delta)
+                        .complete(&messages, &definitions, config.max_tokens, config.temperature, config.think, config.reasoning_effort.as_deref(), config.cancel.as_ref(), forced_tool, &mut on_delta)
                         .await;
                     drop(on_delta);
                     result
@@ -428,7 +429,7 @@ async fn compact(
     let request = vec![Message::system(system), Message::user(transcript)];
     let mut ignore = |_reasoning: bool, _text: &str| {};
     let turn = client
-        .complete(&request, &[], 200, 0.0, false, config.cancel.as_ref(), None, &mut ignore)
+        .complete(&request, &[], 200, 0.0, false, None, config.cancel.as_ref(), None, &mut ignore)
         .await?;
     let summary = turn.content.trim().to_string();
     if summary.is_empty() {

@@ -194,6 +194,7 @@ impl Client {
         max_tokens: u32,
         temperature: f32,
         think: bool,
+        effort: Option<&str>,
         cancel: Option<&Arc<AtomicBool>>,
         forced_tool: Option<&str>,
         on_delta: &mut (dyn FnMut(bool, &str) + Send),
@@ -211,6 +212,13 @@ impl Client {
         });
         if !self.remote {
             body["chat_template_kwargs"] = json!({ "enable_thinking": think });
+        }
+        if let Some(effort) = effort {
+            let effort = match effort {
+                "off" => "none",
+                other => other,
+            };
+            body["reasoning_effort"] = json!(effort);
         }
         if !tools.is_empty() {
             body["tools"] = Value::Array(tools.to_vec());

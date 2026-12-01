@@ -1713,6 +1713,13 @@ async fn chat(
             config.workspace = PathBuf::from(path);
         }
         config.cancel = Some(task_cancel.clone());
+        if let Some(effort) = body.effort.as_deref() {
+            config.reasoning_effort = Some(effort.to_string());
+        }
+        if let Some(teamwork) = body.teamwork {
+            config.max_depth = if teamwork { 2 } else { 0 };
+            config.max_children = if teamwork { 4 } else { 0 };
+        }
         config.approver = if task_state.auto_approve {
             approval::auto()
         } else {
@@ -2207,6 +2214,10 @@ struct ChatBody {
     workspace: Option<String>,
     #[serde(default)]
     attachments: Vec<ChatAttachment>,
+    #[serde(default)]
+    effort: Option<String>,
+    #[serde(default)]
+    teamwork: Option<bool>,
 }
 
 #[derive(Deserialize)]

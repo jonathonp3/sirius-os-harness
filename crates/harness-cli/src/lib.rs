@@ -414,6 +414,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 approver: if cli.yes { approval::auto() } else { approval::stdio() },
                 dry_run: cli.dry_run,
                 think,
+                reasoning_effort: profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()),
                 governor,
                 cancel: None,
                 data_dir: data_dir.clone(),
@@ -445,6 +446,8 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             };
             let governor = load_governor(&endpoint, &model, context_limit, max_tokens, remote).await;
             let concurrency = concurrency.unwrap_or(governor.slots.max(1)).max(1);
+            let max_depth = profile.as_ref().and_then(|profile| profile.max_depth).unwrap_or(max_depth);
+            let max_children = profile.as_ref().and_then(|profile| profile.max_children).unwrap_or(max_children);
             let config = agent::Config {
                 endpoint,
                 model,
@@ -461,6 +464,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 approver: if cli.yes { approval::auto() } else { approval::deny() },
                 dry_run: cli.dry_run,
                 think,
+                reasoning_effort: profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()),
                 governor,
                 cancel: None,
                 data_dir: data_dir.clone(),
@@ -505,6 +509,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 approver: if cli.yes { approval::auto() } else { approval::stdio() },
                 dry_run: cli.dry_run,
                 think,
+                reasoning_effort: profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()),
                 governor,
                 cancel: None,
                 depth: 0,

@@ -23,6 +23,8 @@ export type ChatRequest = {
   session?: string;
   workspace?: string;
   attachments?: { name: string; data: string }[];
+  effort?: "off" | "low" | "high" | "max";
+  teamwork?: boolean;
 };
 
 export type SessionSummary = {
