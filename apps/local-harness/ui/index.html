@@ -3144,6 +3144,7 @@ function handleBlock(block) {
   if (event === 'session') {
     currentSessionId = payload.session;
   } else if (event === 'reasoning') {
+    if (firstToken) return;
     if (!reasoningEl) {
       reasoningEl = document.createElement('details');
       reasoningEl.className = 'reasoning-block';
@@ -3154,7 +3155,12 @@ function handleBlock(block) {
     reasoningEl.querySelector('.reasoning-text').textContent += payload.text;
     if (!firstToken) setStatus('reasoning');
   } else if (event === 'token') {
-    if (!firstToken) { firstToken = true; setStatus('streaming'); }
+    if (!firstToken) {
+      firstToken = true;
+      setStatus('streaming');
+      if (reasoningEl) reasoningEl.remove();
+      reasoningEl = null;
+    }
     if (!assistantEl) assistantEl = add('assistant');
     assistantEl.dataset.raw = (assistantEl.dataset.raw || '') + payload.text;
     assistantEl.innerHTML = renderMarkdown(assistantEl.dataset.raw);
@@ -3164,6 +3170,7 @@ function handleBlock(block) {
   } else if (event === 'step') {
     setStatus('step ' + payload.step);
   } else if (event === 'tool_call') {
+    if (reasoningEl) reasoningEl.remove();
     openTool = addToolCard(payload.name, payload.arguments);
     assistantEl = null;
     reasoningEl = null;
@@ -3185,6 +3192,7 @@ function handleBlock(block) {
     setStatus('ready');
     resetApprovalAuto();
     assistantEl = null;
+    if (reasoningEl) reasoningEl.remove();
     reasoningEl = null;
     openTool = null;
     if (!historyPanel.hidden) refreshSessions();

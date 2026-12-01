@@ -255,8 +255,17 @@ export function App() {
       session.current = event.session;
       setActiveSession(event.session);
     }
-    if (event.type === "token") update(id, (item) => ({ ...item, text: item.text + event.text }));
-    if (event.type === "reasoning") update(id, (item) => ({ ...item, reasoning: (item.reasoning ?? "") + event.text }));
+    if (event.type === "token") {
+      update(id, (item) => ({
+        ...item,
+        text: item.text + event.text,
+        // DSH removes the thinking trace when the final answer starts.
+        reasoning: item.text ? item.reasoning : undefined,
+      }));
+    }
+    if (event.type === "reasoning") {
+      update(id, (item) => item.text ? item : ({ ...item, reasoning: (item.reasoning ?? "") + event.text }));
+    }
     if (event.type === "tool_call") {
       update(id, (item) => ({ ...item, tools: [...(item.tools ?? []), { name: event.name, arguments: event.arguments }] }));
     }
@@ -280,7 +289,7 @@ export function App() {
     if (event.type === "notice") update(id, (item) => ({ ...item, text: `${item.text}\n\n[${event.message}]` }));
     if (event.type === "error") {
       setError(event.message);
-      update(id, (item) => ({ ...item, text: `${item.text}\n\nError: ${event.message}` }));
+      update(id, (item) => ({ ...item, text: `${item.text}\n\nError: ${event.message}`, reasoning: undefined }));
     }
     if (event.type === "done") {
       setBusy(false);
@@ -288,6 +297,7 @@ export function App() {
       approvalRemaining.current = 0;
       session.current = event.session;
       setActiveSession(event.session);
+      update(id, (item) => ({ ...item, reasoning: undefined }));
       void refresh();
     }
   }
@@ -644,7 +654,7 @@ export function App() {
           {items.map((item) => (
             <article key={item.id} className={`message ${item.role}`}>
               <div className="role">{item.role === "assistant" ? "Altair" : item.role}</div>
-              {item.reasoning && <details className="reasoning"><summary>Reasoning</summary><pre>{item.reasoning}</pre></details>}
+              {item.reasoning && <pre className="thinking-terminal">{item.reasoning}</pre>}
               {item.tools?.map((tool, index) => (
                 <details className="tool" key={`${tool.name}-${index}`}>
                   <summary>{tool.name}</summary>
