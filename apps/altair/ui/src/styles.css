@@ -84,7 +84,7 @@ textarea:focus { border-color: #3d7dff; }
 .setting-row code { color: #aab4c4; font-size: .76rem; overflow-wrap: anywhere; text-align: right; }
 .setting-field { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .6rem; font-size: .86rem; }
 .setting-field select { max-width: 12rem; }
-.setting-note { color: #7d8796; font-size: .76rem; line-height: 1.5; margin-top: .6rem; }
+.setting-note { color: #7d8796; font-size: .8225rem; line-height: 1.5; margin-top: .6rem; }
 .ok { color: #79d99a; }
 .warn { color: #d6a84b; }
 .action-row { display: flex; justify-content: flex-end; margin-top: .8rem; }
@@ -360,5 +360,5 @@ html[data-theme="sweet"] .workspace-tab.active,
 html[data-theme="sweet"] .workspace-row.active,
 html[data-theme="sweet"] .session-row.active { background:#303548; border-color:#00f5ff; }
 html[data-theme="sweet"] code, html[data-theme="sweet"] pre { color:#00f5ff; }
-.skill-row { font-size: 1.0625rem; }
+.skill-row { font-size: 1rem; }
 .skill-row small { font-size: .8625rem; }
