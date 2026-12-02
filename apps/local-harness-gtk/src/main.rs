@@ -517,8 +517,8 @@ fn main() -> anyhow::Result<()> {
         split.set_sidebar(Some(&sidebar));
         split.set_content(Some(&main));
         split.set_sidebar_width_fraction(0.26);
-        split.set_min_sidebar_width(220.0);
-        split.set_max_sidebar_width(360.0);
+        split.set_min_sidebar_width(260.0);
+        split.set_max_sidebar_width(260.0);
         split.set_pin_sidebar(true);
         split.set_show_sidebar(true);
         let split_toggle = split.clone();
