@@ -357,6 +357,7 @@ fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
 }
 
 fn apply_font_settings(provider: &Rc<RefCell<Option<gtk::CssProvider>>>, file: &std::path::Path, family: &str, size: u32) {
+    let size = size.clamp(10, 28);
     let family_css = if family == "System" { "inherit".to_string() } else { family.to_string() };
     let css = format!("* {{ font-family: {family_css}; font-size: {size}pt; }}");
     if let Some(display) = gtk::gdk::Display::default() {
@@ -1610,7 +1611,7 @@ fn main() -> anyhow::Result<()> {
             let font_row = adw::ComboRow::new();
             font_row.set_title("Font");
             font_row.set_model(Some(&font_model));
-            let size_spin = gtk::SpinButton::with_range(8.0, 28.0, 1.0);
+            let size_spin = gtk::SpinButton::with_range(10.0, 28.0, 1.0);
             size_spin.set_value(12.0);
             size_spin.set_valign(gtk::Align::Center);
             let size_row = adw::ActionRow::new();
