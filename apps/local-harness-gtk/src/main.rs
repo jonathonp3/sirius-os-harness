@@ -19,6 +19,7 @@ use harness_engine::workspaces::{self, Workspace};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 enum UiEvent {
     Token(String),
@@ -50,6 +51,7 @@ impl Approver for UiApprover {
 struct AppState {
     runtime: Arc<Runtime>,
     data: PathBuf,
+    base: PathBuf,
     workspace: PathBuf,
     workspace_id: String,
     workspaces: Vec<Workspace>,
@@ -66,6 +68,8 @@ struct AppState {
     mcp_servers: Arc<Vec<Arc<McpServer>>>,
     mcp_failures: Vec<McpFailure>,
     tasks: Vec<AutomationTask>,
+    search: String,
+    cancel: Option<Arc<AtomicBool>>,
 }
 
 fn append(view: &gtk::TextView, text: &str) {
@@ -97,7 +101,7 @@ enum Theme { System, Light, Dark, Sepia, Solarized, SolarizedLight }
 fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
-        Theme::SolarizedLight => Some("window { background-color: #F8E7B7; color: #586E75; } headerbar { background-color: #EEE8D5; color: #586E75; } textview, text { background-color: #F8E7B7; color: #586E75; } entry { background-color: #F6EFDC; color: #586E75; border-color: #93A1A1; } button { background-color: #EEE8D5; color: #586E75; } button.suggested-action { background-color: #B58900; color: #F8E7B7; } label.dim-label { color: #657B83; } selection { background-color: #B58900; color: #F8E7B7; }"),
+        Theme::SolarizedLight => Some("window, .background, scrolledwindow, viewport, textview, textview text, list, listview, box { background-color: #F8E7B7; color: #586E75; } headerbar { background-color: #EEE8D5; color: #586E75; } entry { background-color: #F6EFDC; color: #586E75; border-color: #93A1A1; } button { background-color: #EEE8D5; color: #586E75; } button.suggested-action { background-color: #B58900; color: #F8E7B7; } label.dim-label { color: #657B83; } selection { background-color: #B58900; color: #F8E7B7; }"),
         Theme::Sepia => Some("window { background-color: #f4ecd8; color: #3b2f2f; } headerbar { background-color: #e8dcc0; } textview, text { background-color: #f4ecd8; color: #3b2f2f; } entry { background-color: #fffaf0; color: #3b2f2f; }"),
         Theme::Solarized => Some("window { background-color: #002b36; color: #93a1a1; } headerbar { background-color: #073642; color: #93a1a1; } textview, text { background-color: #002b36; color: #93a1a1; } entry { background-color: #073642; color: #93a1a1; }"),
     }
@@ -216,6 +220,36 @@ fn show_preview(parent: &impl IsA<gtk::Window>, path: std::path::PathBuf) {
     panel.present();
 }
 
+
+fn update_session_meta(state: &Rc<RefCell<AppState>>, id: &str, title: Option<String>, pinned: Option<bool>) {
+    let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
+    let _ = runtime.block_on(async {
+        let mut index = session::SessionIndex::load(&data).await?;
+        let mut meta = index.sessions.remove(id).unwrap_or_default();
+        if let Some(title) = title {
+            let title: String = title.trim().chars().take(120).collect();
+            meta.title = if title.is_empty() { None } else { Some(title) };
+        }
+        if let Some(pinned) = pinned { meta.pinned = pinned; }
+        index.sessions.insert(id.to_string(), meta);
+        index.save(&data).await
+    });
+    if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
+        state.borrow_mut().sessions = sessions;
+    }
+}
+
+fn delete_session_file(state: &Rc<RefCell<AppState>>, id: &str) {
+    let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
+    let _ = runtime.block_on(async {
+        if let Ok(session) = Session::open(&data, id).await { let _ = session.trash(&data).await; }
+        if let Ok(mut index) = session::SessionIndex::load(&data).await { index.sessions.remove(id); let _ = index.save(&data).await; }
+    });
+    if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
+        state.borrow_mut().sessions = sessions;
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -256,11 +290,11 @@ fn main() -> anyhow::Result<()> {
     let tasks = runtime.block_on(automations::load(&data.join("automations.json"))).unwrap_or_default();
     let (tx, rx) = unbounded_channel();
     let state = Rc::new(RefCell::new(AppState {
-        runtime, data, workspace, workspace_id, workspaces: ws_list,
+        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list,
         endpoint: std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None,
-        mcp_path, mcp_servers, mcp_failures, tasks,
+        mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None,
     }));
     {
         let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
@@ -282,6 +316,9 @@ fn main() -> anyhow::Result<()> {
         for item in &state.borrow().workspaces { workspace_combo.append(Some(&item.id), &item.name); }
         workspace_combo.set_active_id(Some(&state.borrow().workspace_id));
         header.pack_start(&workspace_combo);
+        let add_workspace = gtk::Button::from_icon_name("folder-new-symbolic");
+        add_workspace.set_tooltip_text(Some("New workspace"));
+        header.pack_start(&add_workspace);
         let new_chat = gtk::Button::from_icon_name("list-add-symbolic");
         new_chat.set_tooltip_text(Some("New chat"));
         header.pack_start(&new_chat);
@@ -319,8 +356,18 @@ fn main() -> anyhow::Result<()> {
         heading.set_margin_start(10);
         heading.set_margin_top(8);
         sidebar.append(&heading);
+        let search = gtk::Entry::builder().placeholder_text("Search chats…").build();
+        search.set_margin_start(8); search.set_margin_end(8); search.set_margin_bottom(4);
+        sidebar.append(&search);
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        let select_all = gtk::Button::with_label("All");
+        let rename_chat = gtk::Button::with_label("Rename");
+        let pin_chat = gtk::Button::with_label("Pin");
+        let delete_chat = gtk::Button::with_label("Delete");
+        for button in [&select_all, &rename_chat, &pin_chat, &delete_chat] { button.add_css_class("flat"); actions.append(button); }
+        sidebar.append(&actions);
         let session_list = gtk::ListBox::new();
-        session_list.set_selection_mode(gtk::SelectionMode::Single);
+        session_list.set_selection_mode(gtk::SelectionMode::Multiple);
         let session_scroll = gtk::ScrolledWindow::builder().child(&session_list).vexpand(true).build();
         sidebar.append(&session_scroll);
 
@@ -336,13 +383,16 @@ fn main() -> anyhow::Result<()> {
         let entry = gtk::Entry::builder().placeholder_text("Ask the local model…").hexpand(true).build();
         let send = gtk::Button::with_label("Send");
         send.add_css_class("suggested-action");
+        let stop = gtk::Button::with_label("Stop");
+        let spell = gtk::Button::with_label("Spell");
+        spell.set_tooltip_text(Some("Check the prompt with Hunspell"));
         let status = gtk::Label::new(Some("ready"));
         status.set_xalign(0.0);
         status.set_margin_start(12);
         status.add_css_class("dim-label");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.set_margin_top(8); row.set_margin_bottom(8); row.set_margin_start(12); row.set_margin_end(12);
-        row.append(&entry); row.append(&send);
+        row.append(&entry); row.append(&send); row.append(&stop); row.append(&spell);
         main.append(&text_scroll); main.append(&tools); main.append(&status); main.append(&row);
 
         let split = gtk::Paned::new(gtk::Orientation::Horizontal);
@@ -354,6 +404,40 @@ fn main() -> anyhow::Result<()> {
         toolbar.set_content(Some(&split));
         window.set_content(Some(&toolbar));
         refresh_sessions(&state, &session_list);
+
+        let state_search = state.clone(); let list_search = session_list.clone();
+        search.connect_changed(move |entry| {
+            state_search.borrow_mut().search = entry.text().to_string();
+            refresh_sessions(&state_search, &list_search);
+        });
+        let list_select = session_list.clone();
+        select_all.connect_clicked(move |_| list_select.select_all());
+        let state_rename = state.clone(); let list_rename = session_list.clone(); let window_rename = window.clone();
+        rename_chat.connect_clicked(move |_| {
+            let Some(row) = list_rename.selected_rows().first().cloned() else { return; };
+            let id = row.widget_name().to_string();
+            let initial = state_rename.borrow().sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_default();
+            let state_prompt = state_rename.clone(); let list_prompt = list_rename.clone();
+            prompt_name(&window_rename, "Rename chat", &initial, move |name| {
+                update_session_meta(&state_prompt, &id, Some(name), None);
+                refresh_sessions(&state_prompt, &list_prompt);
+            });
+        });
+        let state_pin = state.clone(); let list_pin = session_list.clone();
+        pin_chat.connect_clicked(move |_| {
+            let rows = list_pin.selected_rows();
+            if rows.is_empty() { return; }
+            let ids: Vec<String> = rows.iter().map(|row| row.widget_name().to_string()).collect();
+            let target = state_pin.borrow().sessions.iter().find(|item| item.id == ids[0]).map(|item| !item.pinned).unwrap_or(true);
+            for id in ids { update_session_meta(&state_pin, &id, None, Some(target)); }
+            refresh_sessions(&state_pin, &list_pin);
+        });
+        let state_delete = state.clone(); let list_delete_chat = session_list.clone();
+        delete_chat.connect_clicked(move |_| {
+            let ids: Vec<String> = list_delete_chat.selected_rows().iter().map(|row| row.widget_name().to_string()).collect();
+            for id in ids { delete_session_file(&state_delete, &id); }
+            refresh_sessions(&state_delete, &list_delete_chat);
+        });
 
         let state_ws = state.clone();
         let list_ws = session_list.clone();
@@ -373,14 +457,42 @@ fn main() -> anyhow::Result<()> {
             refresh_sessions(&state_ws, &list_ws);
         });
 
+        let state_add_ws = state.clone();
+        let combo_add_ws = workspace_combo.clone();
+        let list_add_ws = session_list.clone();
+        let window_add_ws = window.clone();
+        add_workspace.connect_clicked(move |_| {
+            let state_prompt = state_add_ws.clone();
+            let combo_prompt = combo_add_ws.clone();
+            let list_prompt = list_add_ws.clone();
+            prompt_name(&window_add_ws, "New workspace", "", move |name| {
+                if name.trim().is_empty() { return; }
+                let (runtime, data, base) = { let st = state_prompt.borrow(); (st.runtime.clone(), st.data.clone(), st.base.clone()) };
+                if let Ok(workspace) = runtime.block_on(workspaces::create(&data, &base, &name, "")) {
+                    let mut st = state_prompt.borrow_mut();
+                    st.workspaces.push(workspace.clone());
+                    st.workspace_id = workspace.id.clone();
+                    st.workspace = PathBuf::from(&workspace.path);
+                    st.session = None;
+                    drop(st);
+                    combo_prompt.append(Some(&workspace.id), &workspace.name);
+                    combo_prompt.set_active_id(Some(&workspace.id));
+                    if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
+                        state_prompt.borrow_mut().sessions = sessions;
+                    }
+                    refresh_sessions(&state_prompt, &list_prompt);
+                }
+            });
+        });
+
         let state_open = state.clone();
         let text_open = text.clone();
         let list_open = session_list.clone();
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
-            let st = state_open.borrow();
-            if let Ok(session) = st.runtime.block_on(Session::open(&st.data, &id)) {
-                if let Ok(history) = st.runtime.block_on(session.load_messages()) {
+            let (runtime, data) = { let st = state_open.borrow(); (st.runtime.clone(), st.data.clone()) };
+            if let Ok(session) = runtime.block_on(Session::open(&data, &id)) {
+                if let Ok(history) = runtime.block_on(session.load_messages()) {
                     text_open.buffer().set_text("");
                     for message in history {
                         if message.role == "system" { continue; }
@@ -389,7 +501,6 @@ fn main() -> anyhow::Result<()> {
                 }
                 state_open.borrow_mut().session = Some(id);
             }
-            drop(st);
             list_open.unselect_all();
         });
 
@@ -411,6 +522,8 @@ fn main() -> anyhow::Result<()> {
             let endpoint = st.endpoint.clone(); let model = st.model.clone(); let workspace = st.workspace.clone(); let data = st.data.clone();
             let session_id = st.session.clone();
             let mcp_servers = st.mcp_servers.clone();
+            let cancel = Arc::new(AtomicBool::new(false));
+            st.cancel = Some(cancel.clone());
             let (tx, rx) = unbounded_channel(); st.tx = tx.clone(); st.rx = Some(rx);
             let rt = st.runtime.clone();
             rt.spawn(async move {
@@ -428,7 +541,7 @@ fn main() -> anyhow::Result<()> {
                     approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort: None,
                     disabled_skills: Vec::new(), disabled_plugins: Vec::new(),
                     governor: Governor::new(ModelInfo { model, n_ctx: 16_384, slots: 1 }, 16_384, 512),
-                    cancel: None, depth: 0, max_depth: 0, max_children: 0, web: false, allow_downloads: false,
+                    cancel: Some(cancel), depth: 0, max_depth: 0, max_children: 0, web: false, allow_downloads: false,
                     hide_tool_result_get: true, automation_mode: false,
                 };
                 let mut sink = Sink(tx.clone());
@@ -439,6 +552,38 @@ fn main() -> anyhow::Result<()> {
             drop(st);
             let _ = tools_send;
             let _ = session_list_send;
+        });
+
+        let entry_spell = entry.clone();
+        let status_spell = status.clone();
+        spell.connect_clicked(move |_| {
+            use std::io::Write;
+            let text = entry_spell.text().to_string();
+            if text.trim().is_empty() { status_spell.set_text("spell: nothing to check"); return; }
+            let child = std::process::Command::new("hunspell").arg("-l")
+                .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn();
+            match child {
+                Ok(mut child) => {
+                    if let Some(stdin) = child.stdin.as_mut() { let _ = stdin.write_all(text.as_bytes()); }
+                    match child.wait_with_output() {
+                        Ok(output) => {
+                            let words: Vec<String> = String::from_utf8_lossy(&output.stdout).lines().map(str::to_string).collect();
+                            if words.is_empty() { status_spell.set_text("spell: no issues"); }
+                            else { status_spell.set_text(&format!("spell: {}", words.join(", "))); }
+                        }
+                        Err(error) => status_spell.set_text(&format!("spell error: {error}")),
+                    }
+                }
+                Err(error) => status_spell.set_text(&format!("spell unavailable: {error}")),
+            }
+        });
+
+        let state_stop = state.clone();
+        let status_stop = status.clone();
+        stop.connect_clicked(move |_| {
+            let st = state_stop.borrow();
+            if let Some(cancel) = &st.cancel { cancel.store(true, Ordering::Relaxed); }
+            status_stop.set_text("stopping…");
         });
 
         let state_poll = state.clone();
@@ -481,7 +626,7 @@ fn main() -> anyhow::Result<()> {
                         });
                         dialog.present();
                     }
-                    UiEvent::Done => { st.busy = false; status_poll.set_text("ready"); }
+                    UiEvent::Done => { st.busy = false; st.cancel = None; status_poll.set_text("ready"); }
                     UiEvent::Error(error) => { st.busy = false; status_poll.set_text(&error); append(&text_poll, &format!("\nError: {error}\n")); }
                 }
             }
