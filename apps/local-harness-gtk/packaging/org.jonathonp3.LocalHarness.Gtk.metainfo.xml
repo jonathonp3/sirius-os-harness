@@ -10,6 +10,9 @@
   </description>
   <launchable type="desktop-id">org.jonathonp3.LocalHarness.Gtk.desktop</launchable>
   <releases>
+    <release version="0.2.1" date="2026-12-02">
+      <description><p>Consolidates Settings with themes, fonts, text size, screen size, Help and About. Improves model cards, chat checkboxes, titles, search, export, Enter-to-send, and Agent labels.</p></description>
+    </release>
     <release version="0.2.0" date="2026-12-02">
       <description>
         <p>Adds settings, themes, model management, help, workspace creation, chat search, pinning, bulk delete, stop, and spell check.</p>

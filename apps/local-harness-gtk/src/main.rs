@@ -72,6 +72,15 @@ struct AppState {
     cancel: Option<Arc<AtomicBool>>,
 }
 
+fn append_role(view: &gtk::TextView, role: &str) {
+    let buffer = view.buffer();
+    if buffer.tag_table().lookup("role-bold").is_none() {
+        buffer.create_tag(Some("role-bold"), &[("weight", &700i32), ("scale", &1.05f64)]);
+    }
+    let mut end = buffer.end_iter();
+    buffer.insert_with_tags_by_name(&mut end, &format!("\n{role}\n"), &["role-bold"]);
+}
+
 fn append(view: &gtk::TextView, text: &str) {
     let buffer = view.buffer();
     let mut end = buffer.end_iter();
@@ -126,6 +135,28 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>) {
         gtk::style_context_add_provider_for_display(&display, &css_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         *provider.borrow_mut() = Some(css_provider);
     }
+}
+
+fn checked_session_ids(list: &gtk::ListBox) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut child = list.first_child();
+    while let Some(widget) = child {
+        if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
+            if let Some(content) = row.child().and_then(|child| child.downcast::<gtk::Box>().ok()) {
+                if let Some(check) = content.first_child().and_then(|child| child.downcast::<gtk::CheckButton>().ok()) {
+                    if check.is_active() { ids.push(row.widget_name().to_string()); }
+                }
+            }
+        }
+        child = widget.next_sibling();
+    }
+    ids
+}
+
+fn selected_session_ids(list: &gtk::ListBox) -> Vec<String> {
+    let checked = checked_session_ids(list);
+    if !checked.is_empty() { return checked; }
+    list.selected_rows().iter().map(|row| row.widget_name().to_string()).collect()
 }
 
 fn fill_mcp(list: &gtk::ListBox, servers: &[Arc<McpServer>], failures: &[McpFailure]) {
@@ -321,11 +352,15 @@ fn main() -> anyhow::Result<()> {
         "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Solarized), "solarized-light" => Some(Theme::SolarizedLight), "system" => Some(Theme::System), _ => None,
     }).unwrap_or(Theme::System);
     let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
+    let font_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
     let app = adw::Application::builder().application_id("org.jonathonp3.LocalHarness.Gtk").build();
     app.connect_activate(move |app| {
         let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
         let header = adw::HeaderBar::new();
+        let workspace_label = gtk::Label::new(Some("Workspace"));
+        workspace_label.add_css_class("dim-label");
+        header.pack_start(&workspace_label);
         let workspace_combo = gtk::ComboBoxText::new();
         for item in &state.borrow().workspaces { workspace_combo.append(Some(&item.id), &item.name); }
         workspace_combo.set_active_id(Some(&state.borrow().workspace_id));
@@ -339,56 +374,22 @@ fn main() -> anyhow::Result<()> {
         let mcp_button = gtk::Button::with_label("MCP");
         let tasks_button = gtk::Button::with_label("Tasks");
         let files_button = gtk::Button::with_label("Files");
+        let export_button = gtk::Button::with_label("Export");
         let help_button = gtk::Button::with_label("Help");
         let models_button = gtk::Button::with_label("Models");
         let settings_button = gtk::Button::with_label("Settings");
         header.pack_end(&files_button);
+        header.pack_end(&export_button);
         header.pack_end(&tasks_button);
         header.pack_end(&mcp_button);
         header.pack_end(&models_button);
         header.pack_end(&settings_button);
         header.pack_end(&help_button);
-        let view_button = gtk::MenuButton::new();
-        view_button.set_label("View");
-        let view_popover = gtk::Popover::new();
-        let view_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        for (label, width, height) in [("Small", 900, 620), ("Medium", 1100, 760), ("Large", 1400, 950)] {
-            let button = gtk::Button::with_label(label);
-            button.add_css_class("flat");
-            let window_view = window.clone();
-            button.connect_clicked(move |_| {
-                window_view.set_default_size(width, height);
-                window_view.queue_resize();
-            });
-            view_box.append(&button);
-        }
-        view_popover.set_child(Some(&view_box));
-        view_button.set_popover(Some(&view_popover));
-        header.pack_end(&view_button);
-        let theme_button = gtk::MenuButton::new();
-        theme_button.set_label("Theme");
-        let theme_popover = gtk::Popover::new();
-        let theme_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        for (label, theme) in [("System", Theme::System), ("Light", Theme::Light), ("Dark", Theme::Dark), ("Sepia", Theme::Sepia), ("Solarized Dark", Theme::Solarized), ("Solarized Light (Golden Sand)", Theme::SolarizedLight)] {
-            let button = gtk::Button::with_label(label);
-            button.add_css_class("flat");
-            let provider = theme_provider.clone();
-            let theme_file = theme_file.clone();
-            button.connect_clicked(move |_| {
-                apply_theme(theme, &provider);
-                if let Some(parent) = theme_file.parent() { let _ = std::fs::create_dir_all(parent); }
-                let name = match theme { Theme::System => "system", Theme::Light => "light", Theme::Dark => "dark", Theme::Sepia => "sepia", Theme::Solarized => "solarized", Theme::SolarizedLight => "solarized-light" };
-                let _ = std::fs::write(&theme_file, name);
-            });
-            theme_box.append(&button);
-        }
-        theme_popover.set_child(Some(&theme_box));
-        theme_button.set_popover(Some(&theme_popover));
-        header.pack_end(&theme_button);
+
 
         let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
         sidebar.set_width_request(250);
-        let heading = gtk::Label::new(Some("Sessions"));
+        let heading = gtk::Label::new(Some("Chats"));
         heading.set_xalign(0.0);
         heading.set_margin_start(10);
         heading.set_margin_top(8);
@@ -409,6 +410,10 @@ fn main() -> anyhow::Result<()> {
         sidebar.append(&session_scroll);
 
         let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let chat_title = gtk::Label::new(Some("New chat"));
+        chat_title.set_xalign(0.0); chat_title.add_css_class("title-2");
+        chat_title.set_margin_top(8); chat_title.set_margin_start(12); chat_title.set_margin_end(12);
+        main.append(&chat_title);
         let text = gtk::TextView::new();
         text.set_editable(false);
         text.set_wrap_mode(gtk::WrapMode::WordChar);
@@ -436,6 +441,8 @@ fn main() -> anyhow::Result<()> {
         split.set_start_child(Some(&sidebar));
         split.set_end_child(Some(&main));
         split.set_position(250);
+        split.set_resize_start_child(false);
+        split.set_shrink_start_child(false);
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&split));
@@ -448,11 +455,21 @@ fn main() -> anyhow::Result<()> {
             refresh_sessions(&state_search, &list_search);
         });
         let list_select = session_list.clone();
-        select_all.connect_clicked(move |_| list_select.select_all());
+        select_all.connect_clicked(move |_| {
+            let checked = !checked_session_ids(&list_select).is_empty();
+            let mut child = list_select.first_child();
+            while let Some(widget) = child {
+                if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
+                    if let Some(content) = row.child().and_then(|child| child.downcast::<gtk::Box>().ok()) {
+                        if let Some(check) = content.first_child().and_then(|child| child.downcast::<gtk::CheckButton>().ok()) { check.set_active(!checked); }
+                    }
+                }
+                child = widget.next_sibling();
+            }
+        });
         let state_rename = state.clone(); let list_rename = session_list.clone(); let window_rename = window.clone();
         rename_chat.connect_clicked(move |_| {
-            let Some(row) = list_rename.selected_rows().first().cloned() else { return; };
-            let id = row.widget_name().to_string();
+            let Some(id) = selected_session_ids(&list_rename).into_iter().next() else { return; };
             let initial = state_rename.borrow().sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_default();
             let state_prompt = state_rename.clone(); let list_prompt = list_rename.clone();
             prompt_name(&window_rename, "Rename chat", &initial, move |name| {
@@ -462,16 +479,15 @@ fn main() -> anyhow::Result<()> {
         });
         let state_pin = state.clone(); let list_pin = session_list.clone();
         pin_chat.connect_clicked(move |_| {
-            let rows = list_pin.selected_rows();
-            if rows.is_empty() { return; }
-            let ids: Vec<String> = rows.iter().map(|row| row.widget_name().to_string()).collect();
+            let ids = selected_session_ids(&list_pin);
+            if ids.is_empty() { return; }
             let target = state_pin.borrow().sessions.iter().find(|item| item.id == ids[0]).map(|item| !item.pinned).unwrap_or(true);
             for id in ids { update_session_meta(&state_pin, &id, None, Some(target)); }
             refresh_sessions(&state_pin, &list_pin);
         });
         let state_delete = state.clone(); let list_delete_chat = session_list.clone();
         delete_chat.connect_clicked(move |_| {
-            let ids: Vec<String> = list_delete_chat.selected_rows().iter().map(|row| row.widget_name().to_string()).collect();
+            let ids = selected_session_ids(&list_delete_chat);
             for id in ids { delete_session_file(&state_delete, &id); }
             refresh_sessions(&state_delete, &list_delete_chat);
         });
@@ -524,16 +540,20 @@ fn main() -> anyhow::Result<()> {
 
         let state_open = state.clone();
         let text_open = text.clone();
+        let title_open = chat_title.clone();
         let list_open = session_list.clone();
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
-            let (runtime, data) = { let st = state_open.borrow(); (st.runtime.clone(), st.data.clone()) };
+            let (runtime, data, title) = { let st = state_open.borrow(); (st.runtime.clone(), st.data.clone(), st.sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_else(|| "Chat".into())) };
+            title_open.set_text(&title);
             if let Ok(session) = runtime.block_on(Session::open(&data, &id)) {
                 if let Ok(history) = runtime.block_on(session.load_messages()) {
                     text_open.buffer().set_text("");
                     for message in history {
                         if message.role == "system" { continue; }
-                        append(&text_open, &format!("{}:\n{}\n\n", message.role, message.content.unwrap_or_default()));
+                        let role = if message.role == "assistant" { "Agent" } else { "You" };
+                        append_role(&text_open, role);
+                        append(&text_open, &format!("{}\n", message.content.unwrap_or_default()));
                     }
                 }
                 state_open.borrow_mut().session = Some(id);
@@ -543,6 +563,7 @@ fn main() -> anyhow::Result<()> {
 
         let state_send = state.clone();
         let text_send = text.clone();
+        let title_send = chat_title.clone();
         let status_send = status.clone();
         let entry_send = entry.clone();
         let tools_send = tools.clone();
@@ -553,9 +574,12 @@ fn main() -> anyhow::Result<()> {
             let mut st = state_send.borrow_mut();
             if st.busy { return; }
             entry_send.set_text("");
+            if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(60).collect::<String>()); }
             st.busy = true;
             status_send.set_text("thinking…");
-            append(&text_send, &format!("You:\n{prompt}\n\nAltair:\n"));
+            append_role(&text_send, "You");
+            append(&text_send, &format!("{prompt}\n"));
+            append_role(&text_send, "Agent");
             let endpoint = st.endpoint.clone(); let model = st.model.clone(); let workspace = st.workspace.clone(); let data = st.data.clone();
             let session_id = st.session.clone();
             let mcp_servers = st.mcp_servers.clone();
@@ -614,6 +638,9 @@ fn main() -> anyhow::Result<()> {
                 Err(error) => status_spell.set_text(&format!("spell unavailable: {error}")),
             }
         });
+
+        let send_activate = send.clone();
+        entry.connect_activate(move |_| send_activate.emit_clicked());
 
         let state_stop = state.clone();
         let status_stop = status.clone();
@@ -677,10 +704,12 @@ fn main() -> anyhow::Result<()> {
 
         let state_new = state.clone();
         let text_new = text.clone();
+        let title_new = chat_title.clone();
         let list_new = session_list.clone();
         new_chat.connect_clicked(move |_| {
             state_new.borrow_mut().session = None;
             text_new.buffer().set_text("");
+            title_new.set_text("New chat");
             list_new.unselect_all();
         });
         let window_mcp = window.clone();
@@ -957,38 +986,58 @@ fn main() -> anyhow::Result<()> {
             search_row.append(&search); search_row.append(&search_button);
             let list = gtk::ListBox::new();
             let models_dir = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(".")).join(".local/share/llama.cpp/models");
-            let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&models_dir).into_iter().flatten().flatten()
-                .map(|entry| entry.path()).filter(|path| path.extension().and_then(|value| value.to_str()) == Some("gguf") && !path.file_name().unwrap_or_default().to_string_lossy().starts_with("mmproj")).collect();
-            files.sort();
-            for path in files {
+            let selected_path = std::fs::read_to_string(std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join(".config/local-harness/selected-model.json")).ok()
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+                .and_then(|value| value.get("path").and_then(|path| path.as_str()).map(str::to_string));
+            let mut models = Vec::new();
+            let mut vocab = Vec::new();
+            for entry in std::fs::read_dir(&models_dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|value| value.to_str()) != Some("gguf") { continue; }
                 let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-                let size = std::fs::metadata(&path).map(|meta| format!("{:.1} GB", meta.len() as f64 / 1_073_741_824.0)).unwrap_or_default();
-                let row = gtk::ListBoxRow::new();
-                let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
-                let title = gtk::Label::new(Some(&name)); title.set_xalign(0.0); title.add_css_class("heading"); content.append(&title);
-                let meta = gtk::Label::new(Some(&format!("{size} · {}", path.display()))); meta.set_xalign(0.0); meta.set_wrap(true); meta.add_css_class("dim-label"); content.append(&meta);
-                let controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-                let use_button = gtk::Button::with_label("Use & restart");
-                use_button.add_css_class("suggested-action");
-                let delete_button = gtk::Button::with_label("Delete");
-                controls.append(&use_button); controls.append(&delete_button); content.append(&controls);
-                row.set_child(Some(&content)); list.append(&row);
-                let path_use = path.clone();
-                use_button.connect_clicked(move |_| {
-                    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
-                    let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
-                    let value = serde_json::json!({"path": path_use, "alias": alias, "name": alias});
-                    let config = home.join(".config/local-harness");
-                    let _ = std::fs::create_dir_all(&config);
-                    let _ = std::fs::write(config.join("selected-model.json"), serde_json::to_string_pretty(&value).unwrap_or_default());
-                    if let Ok(exe) = std::env::current_exe() { let _ = std::process::Command::new(exe).spawn(); }
-                    std::process::exit(0);
-                });
-                let path_delete = path.clone(); let row_delete = row.clone(); let list_delete = list.clone();
-                delete_button.connect_clicked(move |_| {
-                    let _ = std::fs::remove_file(&path_delete);
-                    list_delete.remove(&row_delete);
-                });
+                if name.starts_with("mmproj") { continue; }
+                if name.starts_with("ggml-vocab") || name.contains("vocab") { vocab.push(path); } else { models.push(path); }
+            }
+            models.sort(); vocab.sort();
+            for (heading, files, selectable) in [("Installed models", models, true), ("Vocabulary files", vocab, false)] {
+                if files.is_empty() { continue; }
+                let label = gtk::Label::new(Some(heading)); label.set_xalign(0.0); label.add_css_class("title-3"); label.set_margin_start(8); label.set_margin_top(10); label.set_margin_bottom(4); list.append(&label);
+                for path in files {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                    let size = std::fs::metadata(&path).map(|meta| format!("{:.1} GB", meta.len() as f64 / 1_073_741_824.0)).unwrap_or_else(|_| "unknown size".into());
+                    let active = selected_path.as_deref() == Some(path.to_string_lossy().as_ref());
+                    let frame = gtk::Frame::new(None); frame.add_css_class("card"); frame.set_margin_start(8); frame.set_margin_end(8); frame.set_margin_top(4); frame.set_margin_bottom(4);
+                    let content = gtk::Box::new(gtk::Orientation::Vertical, 4); content.set_margin_top(10); content.set_margin_bottom(10); content.set_margin_start(12); content.set_margin_end(12);
+                    let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    let title = gtk::Label::new(Some(&name)); title.set_xalign(0.0); title.set_selectable(true); title.add_css_class("heading"); title_row.append(&title);
+                    if active { let badge = gtk::Label::new(Some("ACTIVE")); badge.add_css_class("accent"); badge.add_css_class("caption"); title_row.append(&badge); }
+                    content.append(&title_row);
+                    let meta = gtk::Label::new(Some(&format!("{size} · {}", path.display()))); meta.set_xalign(0.0); meta.set_wrap(true); meta.set_selectable(true); meta.add_css_class("dim-label"); content.append(&meta);
+                    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+                    let copy = gtk::Button::with_label("Copy name");
+                    let name_copy = name.clone();
+                    copy.connect_clicked(move |_| { if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&name_copy); } });
+                    controls.append(&copy);
+                    if selectable {
+                        let use_button = gtk::Button::with_label("Use & restart"); use_button.add_css_class("suggested-action");
+                        controls.append(&use_button);
+                        let path_use = path.clone();
+                        use_button.connect_clicked(move |_| {
+                            let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
+                            let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                            let value = serde_json::json!({"path": path_use, "alias": alias, "name": alias});
+                            let config = home.join(".config/local-harness");
+                            let _ = std::fs::create_dir_all(&config);
+                            let _ = std::fs::write(config.join("selected-model.json"), serde_json::to_string_pretty(&value).unwrap_or_default());
+                            if let Ok(exe) = std::env::current_exe() { let _ = std::process::Command::new(exe).spawn(); }
+                            std::process::exit(0);
+                        });
+                    }
+                    let delete_button = gtk::Button::with_label("Delete"); controls.append(&delete_button);
+                    content.append(&controls); frame.set_child(Some(&content)); list.append(&frame);
+                    let path_delete = path.clone(); let frame_delete = frame.clone(); let list_delete = list.clone();
+                    delete_button.connect_clicked(move |_| { let _ = std::fs::remove_file(&path_delete); list_delete.remove(&frame_delete); });
+                }
             }
             let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
             let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -1006,11 +1055,40 @@ fn main() -> anyhow::Result<()> {
         });
 
 
+
+        let export_window = window.clone();
+        let export_text = text.clone();
+        let active_export = active_panel.clone();
+        export_button.connect_clicked(move |_| {
+            if let Some(old) = active_export.borrow_mut().take() { old.close(); }
+            let chooser = gtk::FileChooserNative::builder().title("Export chat").transient_for(&export_window)
+                .action(gtk::FileChooserAction::Save).build();
+            let view = export_text.clone();
+            chooser.connect_response(move |chooser, response| {
+                if response == gtk::ResponseType::Accept {
+                    if let Some(file) = chooser.file() {
+                        if let Some(path) = file.path() {
+                            let buffer = view.buffer();
+                            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+                            let body = if path.extension().and_then(|value| value.to_str()) == Some("md") {
+                                format!("# Chat export\n\n{text}")
+                            } else { text.to_string() };
+                            let _ = std::fs::write(path, body);
+                        }
+                    }
+                }
+                chooser.destroy();
+            });
+            chooser.show();
+        });
+
         let window_settings = window.clone();
         let state_settings = state.clone();
         let active_settings = active_panel.clone();
         let provider_settings = theme_provider.clone();
         let file_settings = theme_file.clone();
+        let font_settings = font_provider.clone();
+        let font_file = home.join(".config/local-harness/gtk-font");
         settings_button.connect_clicked(move |_| {
             if let Some(old) = active_settings.borrow_mut().take() { old.close(); }
             let st = state_settings.borrow();
@@ -1040,15 +1118,57 @@ fn main() -> anyhow::Result<()> {
             }
             page.append(&themes);
 
+            let text_title = gtk::Label::new(Some("Text")); text_title.set_xalign(0.0); text_title.add_css_class("title-3"); text_title.set_margin_top(8); page.append(&text_title);
+            let font_combo = gtk::ComboBoxText::new();
+            for value in ["System", "Sans", "Serif", "Monospace"] { font_combo.append_text(value); }
+            font_combo.set_active(Some(0));
+            let size = gtk::SpinButton::with_range(8.0, 28.0, 1.0);
+            size.set_value(12.0);
+            let font_apply = gtk::Button::with_label("Apply text settings");
+            let text_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            text_row.append(&font_combo); text_row.append(&size); text_row.append(&font_apply);
+            page.append(&text_row);
+            let font_provider_apply = font_settings.clone();
+            let font_file_apply = font_file.clone();
+            let window_font = window_settings.clone();
+            font_apply.connect_clicked(move |_| {
+                let family = match font_combo.active_text().as_deref() { Some("Sans") => "Sans", Some("Serif") => "Serif", Some("Monospace") => "Monospace", _ => "System" };
+                let family_css = if family == "System" { "inherit".to_string() } else { family.to_string() };
+                let size_value = size.value().round() as u32;
+                let css = format!("* {{ font-family: {family_css}; font-size: {size_value}pt; }}");
+                if let Some(display) = gtk::gdk::Display::default() {
+                    if let Some(old) = font_provider_apply.borrow_mut().take() { gtk::style_context_remove_provider_for_display(&display, &old); }
+                    let provider = gtk::CssProvider::new();
+                    provider.load_from_data(&css);
+                    gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+                    *font_provider_apply.borrow_mut() = Some(provider);
+                }
+                if let Some(parent) = font_file_apply.parent() { let _ = std::fs::create_dir_all(parent); }
+                let _ = std::fs::write(&font_file_apply, format!("{}|{}", family, size_value));
+                window_font.queue_resize();
+            });
+
+            let screen_title = gtk::Label::new(Some("Screen size")); screen_title.set_xalign(0.0); screen_title.add_css_class("title-3"); screen_title.set_margin_top(8); page.append(&screen_title);
+            let screen_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            for (label, width, height) in [("Small", 900, 620), ("Medium", 1100, 760), ("Large", 1400, 950)] {
+                let button = gtk::Button::with_label(label);
+                let window_size = window_settings.clone();
+                button.connect_clicked(move |_| { window_size.set_default_size(width, height); window_size.queue_resize(); });
+                screen_row.append(&button);
+            }
+            page.append(&screen_row);
+
             let help_title = gtk::Label::new(Some("Help")); help_title.set_xalign(0.0); help_title.add_css_class("title-3"); help_title.set_margin_top(8); page.append(&help_title);
             let help = gtk::Label::new(Some(&format!(
-                "Local model endpoint: {}\nModel: {}\nData: {}\nMCP servers: {} · failures: {}\n\nIf chat does not respond, check the llama.cpp server and the endpoint above.\nIf MCP tools fail, open MCP → Reload and verify host binaries.\nFlatpak needs home filesystem access for files and models.",
+                "<b>Local model</b>\nEndpoint: {}\nModel: {}\nData: {}\nMCP servers: {} · failures: {}\n\n<b>Troubleshooting</b>\nIf chat does not respond, check the llama.cpp server and the endpoint above.\nIf MCP tools fail, open MCP → Reload and verify host binaries.\nFlatpak needs home filesystem access for files and models.",
                 st.endpoint, st.model, st.data.display(), st.mcp_servers.len(), st.mcp_failures.len()
             )));
+            help.set_markup(&help.text());
             help.set_xalign(0.0); help.set_wrap(true); help.set_selectable(true); page.append(&help);
 
             let about_title = gtk::Label::new(Some("About")); about_title.set_xalign(0.0); about_title.add_css_class("title-3"); about_title.set_margin_top(8); page.append(&about_title);
-            let about = gtk::Label::new(Some(&format!("Local Harness GTK\nVersion {}\nApplication ID: org.jonathonp3.LocalHarness.Gtk\nNative GTK4 + libadwaita frontend for the Local Harness engine.", env!("CARGO_PKG_VERSION"))));
+            let about = gtk::Label::new(Some(&format!("<b>Local Harness GTK</b>\nVersion {}\nApplication ID: org.jonathonp3.LocalHarness.Gtk\nNative GTK4 + libadwaita frontend for the Local Harness engine.", env!("CARGO_PKG_VERSION"))));
+            about.set_markup(&about.text());
             about.set_xalign(0.0); about.set_wrap(true); about.set_selectable(true); page.append(&about);
 
             let scroll = gtk::ScrolledWindow::builder().child(&page).vexpand(true).build();
