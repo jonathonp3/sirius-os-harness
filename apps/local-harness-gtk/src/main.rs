@@ -420,11 +420,13 @@ fn main() -> anyhow::Result<()> {
         main.set_widget_name("chat-area");
         let text = gtk::TextView::new();
         text.set_editable(false);
+        text.set_hexpand(true);
         text.set_wrap_mode(gtk::WrapMode::WordChar);
         text.set_top_margin(10);
         text.set_left_margin(12);
         text.set_right_margin(12);
-        let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(true).build();
+        let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(true).hexpand(true).build();
+        text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         let tools = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let entry = gtk::Entry::builder().placeholder_text("Ask the local model…").hexpand(true).build();
         let send = gtk::Button::with_label("Send");
@@ -433,6 +435,8 @@ fn main() -> anyhow::Result<()> {
         stop.add_css_class("suggested-action");
         let spell = gtk::Button::with_label("Spell");
         spell.set_sensitive(false);
+        let spell_available = std::process::Command::new("hunspell").arg("-D").output().map(|output| output.status.success()).unwrap_or(false);
+        if !spell_available { spell.set_tooltip_text(Some("Hunspell dictionary not found")); }
         spell.set_tooltip_text(Some("Check the prompt with Hunspell"));
         let status = gtk::Label::new(Some("ready"));
         status.set_xalign(0.0);
@@ -558,6 +562,7 @@ fn main() -> anyhow::Result<()> {
         let state_open = state.clone();
         let text_open = text.clone();
         let title_open = chat_title.clone();
+        let scroll_open = text_scroll.clone();
         let list_open = session_list.clone();
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
@@ -575,12 +580,14 @@ fn main() -> anyhow::Result<()> {
                 }
                 state_open.borrow_mut().session = Some(id);
             }
+            scroll_open.hadjustment().set_value(0.0);
             list_open.unselect_all();
         });
 
         let state_send = state.clone();
         let text_send = text.clone();
         let title_send = chat_title.clone();
+        let scroll_send = text_scroll.clone();
         let status_send = status.clone();
         let entry_send = entry.clone();
         let tools_send = tools.clone();
@@ -597,6 +604,7 @@ fn main() -> anyhow::Result<()> {
             append_role(&text_send, "You");
             append(&text_send, &format!("{prompt}\n"));
             append_role(&text_send, "Agent");
+            scroll_send.hadjustment().set_value(0.0);
             let endpoint = st.endpoint.clone(); let model = st.model.clone(); let workspace = st.workspace.clone(); let data = st.data.clone();
             let session_id = st.session.clone();
             let mcp_servers = st.mcp_servers.clone();
@@ -637,8 +645,14 @@ fn main() -> anyhow::Result<()> {
         let spell_enable = spell.clone();
         entry.connect_changed(move |entry| {
             let has_text = !entry.text().trim().is_empty();
-            spell_enable.set_sensitive(has_text);
-            if has_text { spell_enable.add_css_class("suggested-action"); } else { spell_enable.remove_css_class("suggested-action"); }
+            spell_enable.set_sensitive(has_text && spell_available);
+            if has_text && spell_available {
+                spell_enable.add_css_class("suggested-action");
+                spell_enable.remove_css_class("destructive-action");
+            } else {
+                spell_enable.remove_css_class("suggested-action");
+                if !spell_available { spell_enable.add_css_class("destructive-action"); }
+            }
         });
         let status_spell = status.clone();
         let spell_state = spell.clone();
