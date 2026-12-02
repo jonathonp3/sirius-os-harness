@@ -1222,7 +1222,11 @@ fn main() -> anyhow::Result<()> {
                     let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
                     let size = std::fs::metadata(&path).map(|meta| format!("{:.1} GB", meta.len() as f64 / 1_073_741_824.0)).unwrap_or_else(|_| "unknown size".into());
                     let stem = path.file_stem().map(|value| value.to_string_lossy().to_string()).unwrap_or_default();
-                    let active = selected_path.as_deref() == Some(path.to_string_lossy().as_ref()) || stem == current_model;
+                    let path_string = path.to_string_lossy().to_string();
+                    let active = match selected_path.as_deref() {
+                        Some(selected) => selected == path_string.as_str(),
+                        None => stem == current_model,
+                    };
                     let frame = gtk::Frame::new(None); frame.add_css_class("card");
                     if active { frame.add_css_class("model-active"); } frame.set_margin_start(8); frame.set_margin_end(8); frame.set_margin_top(4); frame.set_margin_bottom(4);
                     let content = gtk::Box::new(gtk::Orientation::Vertical, 4); content.set_margin_top(10); content.set_margin_bottom(10); content.set_margin_start(12); content.set_margin_end(12);
@@ -1242,6 +1246,7 @@ fn main() -> anyhow::Result<()> {
                         let path_use = path.clone();
                         let state_use = state_models.clone();
                         let status_use = model_status.clone();
+                        let panel_use = panel.clone();
                         use_button.connect_clicked(move |_| {
                             let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
                             let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -1259,9 +1264,18 @@ fn main() -> anyhow::Result<()> {
                                 }
                                 Ok(result) => {
                                     let error = String::from_utf8_lossy(&result.stderr).trim().to_string();
-                                    status_use.set_text(&format!("Switch failed: {}", if error.is_empty() { "llama-server did not restart".to_string() } else { error }));
+                                    let message = if error.is_empty() { "llama-server did not restart".to_string() } else { error };
+                                    status_use.set_text(&format!("Switch failed: {message}"));
+                                    let dialog = adw::MessageDialog::new(Some(&panel_use), Some("Model switch failed"), Some(&message));
+                                    dialog.add_response("close", "Close");
+                                    dialog.present();
                                 }
-                                Err(error) => status_use.set_text(&format!("Switch failed: {error}")),
+                                Err(error) => {
+                                    status_use.set_text(&format!("Switch failed: {error}"));
+                                    let dialog = adw::MessageDialog::new(Some(&panel_use), Some("Model switch failed"), Some(&error.to_string()));
+                                    dialog.add_response("close", "Close");
+                                    dialog.present();
+                                }
                             }
                         });
                     }
