@@ -123,7 +123,7 @@ enum Theme { System, Light, Dark, Sepia, Solarized, SolarizedLight }
 fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
-        Theme::SolarizedLight => Some("window, .background, headerbar { background-color: #F8E7B7; color: #586E75; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #F8E7B7; color: #586E75; } entry { background-color: #F6EFDC; color: #586E75; border-color: #93A1A1; } button.suggested-action { background-color: #B58900; color: #F8E7B7; } label.dim-label { color: #657B83; }"),
+        Theme::SolarizedLight => Some("window, .background, headerbar { background-color: #F8E7B7; color: #586E75; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #F8E7B7; color: #586E75; } entry { background-color: #F6EFDC; color: #586E75; border-color: #93A1A1; } label.dim-label { color: #657B83; }"),
         Theme::Sepia => Some("window { background-color: #f4ecd8; color: #3b2f2f; } headerbar { background-color: #e8dcc0; } textview, text { background-color: #f4ecd8; color: #3b2f2f; } entry { background-color: #fffaf0; color: #3b2f2f; }"),
         Theme::Solarized => Some("window { background-color: #002b36; color: #93a1a1; } headerbar { background-color: #073642; color: #93a1a1; } textview, text { background-color: #002b36; color: #93a1a1; } entry { background-color: #073642; color: #93a1a1; }"),
     }
@@ -153,7 +153,9 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>) {
 fn selected_session_ids(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) -> Vec<String> {
     let selected: Vec<String> = state.borrow().selected.iter().cloned().collect();
     if !selected.is_empty() { return selected; }
-    list.selected_rows().iter().map(|row| row.widget_name().to_string()).collect()
+    let selected_rows: Vec<String> = list.selected_rows().iter().map(|row| row.widget_name().to_string()).collect();
+    if !selected_rows.is_empty() { return selected_rows; }
+    state.borrow().session.iter().cloned().collect()
 }
 
 fn fill_mcp(list: &gtk::ListBox, servers: &[Arc<McpServer>], failures: &[McpFailure]) {
@@ -206,7 +208,7 @@ fn prompt_name<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, titl
     let entry = gtk::Entry::new();
     entry.set_text(initial);
     entry.set_margin_top(12); entry.set_margin_bottom(12); entry.set_margin_start(12); entry.set_margin_end(12);
-    let apply = gtk::Button::with_label("Apply");
+    let apply = gtk::Button::with_label("Save");
     apply.add_css_class("suggested-action");
     let apply_clone = apply.clone();
     let dialog_apply = dialog.clone();
@@ -430,8 +432,8 @@ fn main() -> anyhow::Result<()> {
         let send = gtk::Button::with_label("Send");
         send.add_css_class("suggested-action");
         let stop = gtk::Button::with_label("Stop");
+        stop.add_css_class("suggested-action");
         let spell = gtk::Button::with_label("Spell");
-        spell.add_css_class("suggested-action");
         spell.set_sensitive(false);
         spell.set_tooltip_text(Some("Check the prompt with Hunspell"));
         let status = gtk::Label::new(Some("ready"));
@@ -633,6 +635,7 @@ fn main() -> anyhow::Result<()> {
         });
 
         let entry_spell = entry.clone();
+        let spell_window = window.clone();
         let spell_enable = spell.clone();
         entry.connect_changed(move |entry| {
             let has_text = !entry.text().trim().is_empty();
@@ -649,12 +652,17 @@ fn main() -> anyhow::Result<()> {
                 .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn();
             match child {
                 Ok(mut child) => {
-                    if let Some(stdin) = child.stdin.as_mut() { let _ = stdin.write_all(text.as_bytes()); }
+                    if let Some(mut stdin) = child.stdin.take() { let _ = stdin.write_all(text.as_bytes()); }
                     match child.wait_with_output() {
                         Ok(output) => {
                             let words: Vec<String> = String::from_utf8_lossy(&output.stdout).lines().map(str::to_string).collect();
-                            if words.is_empty() { status_spell.set_text("spell: no issues"); spell_state.add_css_class("suggested-action"); }
-                            else { status_spell.set_text(&format!("spell: {}", words.join(", "))); }
+                            if words.is_empty() { status_spell.set_text("spell: no issues"); }
+                            else {
+                                status_spell.set_text(&format!("spell: {} issue(s)", words.len()));
+                                let dialog = adw::MessageDialog::new(Some(&spell_window), Some("Spell check"), Some(&words.join("\n")));
+                                dialog.add_response("close", "Close");
+                                dialog.present();
+                            }
                         }
                         Err(error) => status_spell.set_text(&format!("spell error: {error}")),
                     }
