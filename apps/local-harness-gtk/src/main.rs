@@ -62,6 +62,7 @@ struct AppState {
     busy: bool,
     tool_rows: Vec<(gtk::Label, gtk::Label)>,
     pending: Option<(ApprovalRequest, oneshot::Sender<bool>)>,
+    mcp_path: PathBuf,
     mcp_servers: Arc<Vec<Arc<McpServer>>>,
     mcp_failures: Vec<McpFailure>,
     tasks: Vec<AutomationTask>,
@@ -123,6 +124,23 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>) {
     }
 }
 
+fn fill_mcp(list: &gtk::ListBox, servers: &[Arc<McpServer>], failures: &[McpFailure]) {
+    while let Some(child) = list.first_child() { list.remove(&child); }
+    for server in servers {
+        let row = gtk::ListBoxRow::new();
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        content.append(&gtk::Label::new(Some(&server.name)));
+        content.append(&gtk::Label::new(Some(server.transport_name())));
+        for tool in &server.tools { content.append(&gtk::Label::new(Some(&format!("{} — {}", tool.call_name, tool.description)))); }
+        row.set_child(Some(&content)); list.append(&row);
+    }
+    for failure in failures {
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&gtk::Label::new(Some(&format!("{}: {}", failure.name, failure.error)))));
+        list.append(&row);
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -167,7 +185,7 @@ fn main() -> anyhow::Result<()> {
         endpoint: std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None,
-        mcp_servers, mcp_failures, tasks,
+        mcp_path, mcp_servers, mcp_failures, tasks,
     }));
     {
         let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
@@ -411,33 +429,43 @@ fn main() -> anyhow::Result<()> {
         let window_mcp = window.clone();
         let state_mcp = state.clone();
         mcp_button.connect_clicked(move |_| {
-            let st = state_mcp.borrow();
             let panel = adw::Window::builder().title("MCP").transient_for(&window_mcp).default_width(560).default_height(480).build();
             let toolbar = adw::ToolbarView::new();
-            toolbar.add_top_bar(&adw::HeaderBar::new());
+            let header = adw::HeaderBar::new();
+            let reload = gtk::Button::with_label("Reload");
+            header.pack_end(&reload);
+            toolbar.add_top_bar(&header);
             let list = gtk::ListBox::new();
-            for server in st.mcp_servers.iter() {
-                let row = gtk::ListBoxRow::new();
-                let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
-                content.append(&gtk::Label::new(Some(&server.name)));
-                content.append(&gtk::Label::new(Some(server.transport_name())));
-                for tool in &server.tools { content.append(&gtk::Label::new(Some(&format!("{} — {}", tool.call_name, tool.description)))); }
-                row.set_child(Some(&content)); list.append(&row);
-            }
-            for failure in &st.mcp_failures {
-                let row = gtk::ListBoxRow::new();
-                row.set_child(Some(&gtk::Label::new(Some(&format!("{}: {}", failure.name, failure.error)))));
-                list.append(&row);
+            {
+                let st = state_mcp.borrow();
+                fill_mcp(&list, &st.mcp_servers, &st.mcp_failures);
             }
             let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
             toolbar.set_content(Some(&scroll));
             panel.set_content(Some(&toolbar));
+            let state_reload = state_mcp.clone();
+            let list_reload = list.clone();
+            reload.connect_clicked(move |_| {
+                let path = state_reload.borrow().mcp_path.clone();
+                let runtime = state_reload.borrow().runtime.clone();
+                if let Ok(load) = runtime.block_on(mcp::load(&path)) {
+                    let servers = Arc::new(load.servers);
+                    let failures = load.failures;
+                    {
+                        let mut st = state_reload.borrow_mut();
+                        st.mcp_servers = servers;
+                        st.mcp_failures = failures;
+                    }
+                    let st = state_reload.borrow();
+                    fill_mcp(&list_reload, &st.mcp_servers, &st.mcp_failures);
+                }
+            });
             panel.present();
         });
         let window_tasks = window.clone();
         let state_tasks = state.clone();
         tasks_button.connect_clicked(move |_| {
-            let panel = adw::Window::builder().title("Tasks").transient_for(&window_tasks).default_width(640).default_height(560).build();
+            let panel = adw::Window::builder().title("Tasks").transient_for(&window_tasks).default_width(680).default_height(560).build();
             let toolbar = adw::ToolbarView::new();
             toolbar.add_top_bar(&adw::HeaderBar::new());
             let list = gtk::ListBox::new();
@@ -446,8 +474,53 @@ fn main() -> anyhow::Result<()> {
                 let row = gtk::ListBoxRow::new();
                 let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
                 content.append(&gtk::Label::new(Some(&task.title)));
-                content.append(&gtk::Label::new(Some(&format!("{} at {} · {}", task.frequency, task.time, if task.ended { "ended" } else if task.paused { "paused" } else { "active" }))));
+                let meta = gtk::Label::new(Some(&format!("{} at {} · {}", task.frequency, task.time, if task.ended { "ended" } else if task.paused { "paused" } else { "active" })));
+                meta.set_xalign(0.0);
+                content.append(&meta);
+                let controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+                let pause = gtk::Button::with_label(if task.paused { "Resume" } else { "Pause" });
+                let end = gtk::Button::with_label("End");
+                let remove = gtk::Button::with_label("Delete");
+                controls.append(&pause); controls.append(&end); controls.append(&remove);
+                content.append(&controls);
                 row.set_child(Some(&content)); list.append(&row);
+                let id = task.id.clone();
+                let state_pause = state_tasks.clone(); let meta_pause = meta.clone(); let pause_clone = pause.clone();
+                pause.connect_clicked(move |_| {
+                    let mut st = state_pause.borrow_mut();
+                    if let Some(task) = st.tasks.iter_mut().find(|task| task.id == id) {
+                        task.paused = !task.paused;
+                        if !task.paused { task.ended = false; }
+                        let paused = task.paused; let ended = task.ended;
+                        meta_pause.set_text(&format!("{} at {} · {}", task.frequency, task.time, if ended { "ended" } else if paused { "paused" } else { "active" }));
+                        pause_clone.set_label(if paused { "Resume" } else { "Pause" });
+                    }
+                    let path = st.data.join("automations.json");
+                    let tasks = st.tasks.clone();
+                    let _ = st.runtime.block_on(automations::save(&path, &tasks));
+                });
+                let id = task.id.clone();
+                let state_end = state_tasks.clone(); let meta_end = meta.clone();
+                end.connect_clicked(move |_| {
+                    let mut st = state_end.borrow_mut();
+                    if let Some(task) = st.tasks.iter_mut().find(|task| task.id == id) {
+                        task.ended = true; task.paused = false;
+                        meta_end.set_text(&format!("{} at {} · ended", task.frequency, task.time));
+                    }
+                    let path = st.data.join("automations.json");
+                    let tasks = st.tasks.clone();
+                    let _ = st.runtime.block_on(automations::save(&path, &tasks));
+                });
+                let id = task.id.clone();
+                let state_remove = state_tasks.clone(); let list_remove = list.clone(); let row_remove = row.clone();
+                remove.connect_clicked(move |_| {
+                    let mut st = state_remove.borrow_mut();
+                    st.tasks.retain(|task| task.id != id);
+                    let path = st.data.join("automations.json");
+                    let tasks = st.tasks.clone();
+                    let _ = st.runtime.block_on(automations::save(&path, &tasks));
+                    list_remove.remove(&row_remove);
+                });
             }
             let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
             toolbar.set_content(Some(&scroll));
@@ -472,10 +545,20 @@ fn main() -> anyhow::Result<()> {
                                 toolbar.set_content(Some(&picture));
                             } else {
                                 let view = gtk::TextView::new();
-                                view.set_editable(false); view.set_monospace(true);
+                                view.set_monospace(true);
                                 if let Ok(text) = std::fs::read_to_string(&path) { view.buffer().set_text(&text); }
-                                let scroll = gtk::ScrolledWindow::builder().child(&view).vexpand(true).build();
-                                toolbar.set_content(Some(&scroll));
+                                let save = gtk::Button::with_label("Save");
+                                save.add_css_class("suggested-action");
+                                let path_save = path.clone(); let view_save = view.clone();
+                                save.connect_clicked(move |_| {
+                                    let buffer = view_save.buffer();
+                                    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+                                    let _ = std::fs::write(&path_save, text.as_str());
+                                });
+                                let boxed = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                                boxed.append(&save);
+                                boxed.append(&gtk::ScrolledWindow::builder().child(&view).vexpand(true).build());
+                                toolbar.set_content(Some(&boxed));
                             }
                             panel.set_content(Some(&toolbar));
                             panel.present();
