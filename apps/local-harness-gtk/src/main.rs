@@ -1235,9 +1235,11 @@ fn main() -> anyhow::Result<()> {
                     copy.connect_clicked(move |_| { if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&name_copy); } });
                     controls.append(&copy);
                     if selectable {
-                        let use_button = gtk::Button::with_label(if active { "Restart model" } else { "Use & restart" }); use_button.add_css_class("suggested-action");
+                        let use_button = gtk::Button::with_label(if active { "Restart model" } else { "Use model" }); use_button.add_css_class("suggested-action");
                         controls.append(&use_button);
                         let path_use = path.clone();
+                        let state_use = state_models.clone();
+                        let active_use = active;
                         use_button.connect_clicked(move |_| {
                             let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
                             let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -1245,11 +1247,11 @@ fn main() -> anyhow::Result<()> {
                             let config = home.join(".config/local-harness");
                             let _ = std::fs::create_dir_all(&config);
                             let _ = std::fs::write(config.join("selected-model.json"), serde_json::to_string_pretty(&value).unwrap_or_default());
+                            state_use.borrow_mut().model = alias.clone();
                             let _ = std::process::Command::new("systemctl")
                                 .args(["--user", "restart", "llama-server"])
                                 .status();
-                            if let Ok(exe) = std::env::current_exe() { let _ = std::process::Command::new(exe).spawn(); }
-                            std::process::exit(0);
+                            let _ = active_use;
                         });
                     }
                     let delete_button = gtk::Button::with_label("Delete"); controls.append(&delete_button);
