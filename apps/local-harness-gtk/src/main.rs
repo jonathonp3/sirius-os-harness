@@ -352,12 +352,20 @@ fn main() -> anyhow::Result<()> {
     }).unwrap_or(Theme::System);
     let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
     let font_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
+    if let Some(display) = gtk::gdk::Display::default() {
+        let provider = gtk::CssProvider::new();
+        provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; }");
+        gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+    }
     let app = adw::Application::builder().application_id("org.jonathonp3.LocalHarness.Gtk").build();
     app.connect_activate(move |app| {
         let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
         let header = adw::HeaderBar::new();
-        let chat_title = adw::WindowTitle::new("New chat", "Local Harness GTK");
+        let chat_title = gtk::Label::new(Some("New chat"));
+        chat_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        chat_title.set_max_width_chars(40);
+        chat_title.set_xalign(0.5);
         header.set_title_widget(Some(&chat_title));
         let sidebar_toggle = gtk::ToggleButton::new();
         sidebar_toggle.set_icon_name("sidebar-show-symbolic");
@@ -430,9 +438,9 @@ fn main() -> anyhow::Result<()> {
         let tools = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let entry = gtk::Entry::builder().placeholder_text("Ask the local model…").hexpand(true).build();
         let send = gtk::Button::with_label("Send");
-        send.add_css_class("suggested-action");
+        send.add_css_class("action-blue");
         let stop = gtk::Button::with_label("Stop");
-        stop.add_css_class("suggested-action");
+        stop.add_css_class("action-blue");
         let spell = gtk::Button::with_label("Spell");
         spell.set_sensitive(false);
         let spell_available = std::process::Command::new("hunspell").arg("-D").output().map(|output| output.status.success()).unwrap_or(false);
@@ -567,7 +575,7 @@ fn main() -> anyhow::Result<()> {
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
             let (runtime, data, title) = { let st = state_open.borrow(); (st.runtime.clone(), st.data.clone(), st.sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_else(|| "Chat".into())) };
-            title_open.set_title(&title);
+            title_open.set_text(&title);
             if let Ok(session) = runtime.block_on(Session::open(&data, &id)) {
                 if let Ok(history) = runtime.block_on(session.load_messages()) {
                     text_open.buffer().set_text("");
@@ -598,7 +606,7 @@ fn main() -> anyhow::Result<()> {
             let mut st = state_send.borrow_mut();
             if st.busy { return; }
             entry_send.set_text("");
-            if title_send.title() == "New chat" { title_send.set_title(&prompt.chars().take(60).collect::<String>()); }
+            if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(60).collect::<String>()); }
             st.busy = true;
             status_send.set_text("thinking…");
             append_role(&text_send, "You");
@@ -647,9 +655,11 @@ fn main() -> anyhow::Result<()> {
             let has_text = !entry.text().trim().is_empty();
             spell_enable.set_sensitive(has_text && spell_available);
             if has_text && spell_available {
-                spell_enable.add_css_class("suggested-action");
+                spell_enable.add_css_class("action-blue");
+                spell_enable.remove_css_class("suggested-action");
                 spell_enable.remove_css_class("destructive-action");
             } else {
+                spell_enable.remove_css_class("action-blue");
                 spell_enable.remove_css_class("suggested-action");
                 if !spell_available { spell_enable.add_css_class("destructive-action"); }
             }
@@ -670,11 +680,13 @@ fn main() -> anyhow::Result<()> {
                             let words: Vec<String> = String::from_utf8_lossy(&output.stdout).lines().map(str::to_string).collect();
                             if !output.status.success() {
                                 status_spell.set_text("spell: no dictionary installed");
+                                spell_state.remove_css_class("action-blue");
                                 spell_state.remove_css_class("suggested-action");
                                 spell_state.add_css_class("destructive-action");
                             } else {
                                 spell_state.remove_css_class("destructive-action");
-                                spell_state.add_css_class("suggested-action");
+                                spell_state.remove_css_class("suggested-action");
+                                spell_state.add_css_class("action-blue");
                                 if words.is_empty() { status_spell.set_text("spell: no issues"); }
                                 else {
                                     status_spell.set_text(&format!("spell: {} issue(s)", words.len()));
@@ -689,6 +701,7 @@ fn main() -> anyhow::Result<()> {
                 }
                 Err(error) => {
                     status_spell.set_text(&format!("spell unavailable: {error}"));
+                    spell_state.remove_css_class("action-blue");
                     spell_state.remove_css_class("suggested-action");
                     spell_state.add_css_class("destructive-action");
                 }
@@ -765,7 +778,7 @@ fn main() -> anyhow::Result<()> {
         new_chat.connect_clicked(move |_| {
             state_new.borrow_mut().session = None;
             text_new.buffer().set_text("");
-            title_new.set_title("New chat");
+            title_new.set_text("New chat");
             list_new.unselect_all();
         });
         let window_mcp = window.clone();
