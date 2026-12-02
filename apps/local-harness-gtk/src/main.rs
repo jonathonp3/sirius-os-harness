@@ -89,16 +89,19 @@ fn append(view: &gtk::TextView, text: &str) {
 
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
     while let Some(child) = list.first_child() { list.remove(&child); }
-    let sessions = state.borrow().sessions.clone();
-    for summary in sessions {
+    let query = state.borrow().search.to_lowercase();
+    let mut sessions = state.borrow().sessions.clone();
+    sessions.sort_by_key(|session| (!session.pinned, std::cmp::Reverse(session.updated_at)));
+    for summary in sessions.into_iter().filter(|session| query.is_empty() || session.title.to_lowercase().contains(&query)) {
         let label = gtk::Label::new(Some(&summary.title));
         label.set_xalign(0.0);
-        label.set_margin_top(6);
-        label.set_margin_bottom(6);
-        label.set_margin_start(10);
-        label.set_margin_end(10);
+        label.set_hexpand(true);
+        let check = gtk::CheckButton::new();
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        content.set_margin_top(5); content.set_margin_bottom(5); content.set_margin_start(8); content.set_margin_end(8);
+        content.append(&check); content.append(&label);
         let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&label));
+        row.set_child(Some(&content));
         row.set_widget_name(&summary.id);
         list.append(&row);
     }
@@ -427,6 +430,7 @@ fn main() -> anyhow::Result<()> {
         send.add_css_class("suggested-action");
         let stop = gtk::Button::with_label("Stop");
         let spell = gtk::Button::with_label("Spell");
+        spell.add_css_class("suggested-action");
         spell.set_tooltip_text(Some("Check the prompt with Hunspell"));
         let status = gtk::Label::new(Some("ready"));
         status.set_xalign(0.0);
@@ -617,6 +621,7 @@ fn main() -> anyhow::Result<()> {
 
         let entry_spell = entry.clone();
         let status_spell = status.clone();
+        let spell_state = spell.clone();
         spell.connect_clicked(move |_| {
             use std::io::Write;
             let text = entry_spell.text().to_string();
@@ -629,7 +634,7 @@ fn main() -> anyhow::Result<()> {
                     match child.wait_with_output() {
                         Ok(output) => {
                             let words: Vec<String> = String::from_utf8_lossy(&output.stdout).lines().map(str::to_string).collect();
-                            if words.is_empty() { status_spell.set_text("spell: no issues"); }
+                            if words.is_empty() { status_spell.set_text("spell: no issues"); spell_state.add_css_class("suggested-action"); }
                             else { status_spell.set_text(&format!("spell: {}", words.join(", "))); }
                         }
                         Err(error) => status_spell.set_text(&format!("spell error: {error}")),
