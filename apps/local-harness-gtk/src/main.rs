@@ -460,7 +460,7 @@ fn show_hf_files(parent: &impl IsA<gtk::Window>, repo: &str) {
     dialog.present();
     match modelctl_json(&["files", repo]) {
         Ok(data) => {
-            status.set_text("");
+            status.set_text("Choose a GGUF file, then click Download.");
             for file in data.get("files").and_then(|value| value.as_array()).into_iter().flatten() {
                 let name = file.get("name").and_then(|value| value.as_str()).unwrap_or("").to_string();
                 let size = file.get("size").and_then(|value| value.as_u64()).unwrap_or(0);
@@ -468,7 +468,7 @@ fn show_hf_files(parent: &impl IsA<gtk::Window>, repo: &str) {
                 let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                 let label = gtk::Label::new(Some(&format!("{name}  ·  {:.1} GB", size as f64 / 1_073_741_824.0)));
                 label.set_xalign(0.0); label.set_hexpand(true); label.set_selectable(true);
-                let install = gtk::Button::with_label("Install");
+                let install = gtk::Button::with_label("Download");
                 install.add_css_class("suggested-action");
                 let repo_name = repo.to_string();
                 let file_name = name.clone();
