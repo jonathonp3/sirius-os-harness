@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -70,6 +71,7 @@ struct AppState {
     tasks: Vec<AutomationTask>,
     search: String,
     cancel: Option<Arc<AtomicBool>>,
+    selected: HashSet<String>,
 }
 
 fn append_role(view: &gtk::TextView, role: &str) {
@@ -97,6 +99,13 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
         label.set_xalign(0.0);
         label.set_hexpand(true);
         let check = gtk::CheckButton::new();
+        check.set_active(state.borrow().selected.contains(&summary.id));
+        let state_check = state.clone();
+        let id_check = summary.id.clone();
+        check.connect_toggled(move |check| {
+            let mut st = state_check.borrow_mut();
+            if check.is_active() { st.selected.insert(id_check.clone()); } else { st.selected.remove(&id_check); }
+        });
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         content.set_margin_top(5); content.set_margin_bottom(5); content.set_margin_start(8); content.set_margin_end(8);
         content.append(&check); content.append(&label);
@@ -140,25 +149,9 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>) {
     }
 }
 
-fn checked_session_ids(list: &gtk::ListBox) -> Vec<String> {
-    let mut ids = Vec::new();
-    let mut child = list.first_child();
-    while let Some(widget) = child {
-        if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
-            if let Some(content) = row.child().and_then(|child| child.downcast::<gtk::Box>().ok()) {
-                if let Some(check) = content.first_child().and_then(|child| child.downcast::<gtk::CheckButton>().ok()) {
-                    if check.is_active() { ids.push(row.widget_name().to_string()); }
-                }
-            }
-        }
-        child = widget.next_sibling();
-    }
-    ids
-}
-
-fn selected_session_ids(list: &gtk::ListBox) -> Vec<String> {
-    let checked = checked_session_ids(list);
-    if !checked.is_empty() { return checked; }
+fn selected_session_ids(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) -> Vec<String> {
+    let selected: Vec<String> = state.borrow().selected.iter().cloned().collect();
+    if !selected.is_empty() { return selected; }
     list.selected_rows().iter().map(|row| row.widget_name().to_string()).collect()
 }
 
@@ -341,7 +334,7 @@ fn main() -> anyhow::Result<()> {
         endpoint: std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None,
-        mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None,
+        mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, selected: HashSet::new(),
     }));
     {
         let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
@@ -438,6 +431,7 @@ fn main() -> anyhow::Result<()> {
         let stop = gtk::Button::with_label("Stop");
         let spell = gtk::Button::with_label("Spell");
         spell.add_css_class("suggested-action");
+        spell.set_sensitive(false);
         spell.set_tooltip_text(Some("Check the prompt with Hunspell"));
         let status = gtk::Label::new(Some("ready"));
         status.set_xalign(0.0);
@@ -478,21 +472,20 @@ fn main() -> anyhow::Result<()> {
             refresh_sessions(&state_search, &list_search);
         });
         let list_select = session_list.clone();
+        let state_select = state.clone();
         select_all.connect_clicked(move |_| {
-            let checked = !checked_session_ids(&list_select).is_empty();
-            let mut child = list_select.first_child();
-            while let Some(widget) = child {
-                if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
-                    if let Some(content) = row.child().and_then(|child| child.downcast::<gtk::Box>().ok()) {
-                        if let Some(check) = content.first_child().and_then(|child| child.downcast::<gtk::CheckButton>().ok()) { check.set_active(!checked); }
-                    }
-                }
-                child = widget.next_sibling();
+            let all: Vec<String> = state_select.borrow().sessions.iter().map(|session| session.id.clone()).collect();
+            let should_select = state_select.borrow().selected.len() != all.len();
+            {
+                let mut st = state_select.borrow_mut();
+                st.selected.clear();
+                if should_select { st.selected.extend(all); }
             }
+            refresh_sessions(&state_select, &list_select);
         });
         let state_rename = state.clone(); let list_rename = session_list.clone(); let window_rename = window.clone();
         rename_chat.connect_clicked(move |_| {
-            let Some(id) = selected_session_ids(&list_rename).into_iter().next() else { return; };
+            let Some(id) = selected_session_ids(&state_rename, &list_rename).into_iter().next() else { return; };
             let initial = state_rename.borrow().sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_default();
             let state_prompt = state_rename.clone(); let list_prompt = list_rename.clone();
             prompt_name(&window_rename, "Rename chat", &initial, move |name| {
@@ -502,7 +495,7 @@ fn main() -> anyhow::Result<()> {
         });
         let state_pin = state.clone(); let list_pin = session_list.clone();
         pin_chat.connect_clicked(move |_| {
-            let ids = selected_session_ids(&list_pin);
+            let ids = selected_session_ids(&state_pin, &list_pin);
             if ids.is_empty() { return; }
             let target = state_pin.borrow().sessions.iter().find(|item| item.id == ids[0]).map(|item| !item.pinned).unwrap_or(true);
             for id in ids { update_session_meta(&state_pin, &id, None, Some(target)); }
@@ -510,7 +503,7 @@ fn main() -> anyhow::Result<()> {
         });
         let state_delete = state.clone(); let list_delete_chat = session_list.clone();
         delete_chat.connect_clicked(move |_| {
-            let ids = selected_session_ids(&list_delete_chat);
+            let ids = selected_session_ids(&state_delete, &list_delete_chat);
             for id in ids { delete_session_file(&state_delete, &id); }
             refresh_sessions(&state_delete, &list_delete_chat);
         });
@@ -639,6 +632,12 @@ fn main() -> anyhow::Result<()> {
         });
 
         let entry_spell = entry.clone();
+        let spell_enable = spell.clone();
+        entry.connect_changed(move |entry| {
+            let has_text = !entry.text().trim().is_empty();
+            spell_enable.set_sensitive(has_text);
+            if has_text { spell_enable.add_css_class("suggested-action"); } else { spell_enable.remove_css_class("suggested-action"); }
+        });
         let status_spell = status.clone();
         let spell_state = spell.clone();
         spell.connect_clicked(move |_| {
