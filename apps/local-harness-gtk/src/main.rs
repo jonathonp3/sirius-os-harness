@@ -107,6 +107,8 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
         let label = gtk::Label::new(Some(&summary.title));
         label.set_xalign(0.0);
         label.set_hexpand(true);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_max_width_chars(26);
         let check = gtk::CheckButton::new();
         check.set_active(state.borrow().selected.contains(&summary.id));
         let state_check = state.clone();
@@ -427,7 +429,9 @@ fn main() -> anyhow::Result<()> {
 
 
         let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        sidebar.set_width_request(250);
+        sidebar.set_width_request(270);
+        sidebar.set_size_request(270, -1);
+        sidebar.set_hexpand(false);
         let heading = gtk::Label::new(Some("Chats"));
         heading.set_xalign(0.0);
         heading.set_margin_start(10);
