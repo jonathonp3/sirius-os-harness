@@ -69,6 +69,10 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm --filter @sirius/altair-ui build
 
+      - name: Install GTK build dependencies
+        if: matrix.app == 'local-harness-gtk'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
+
       - name: Build Rust binary
         run: cargo build --release --locked -p ${{ matrix.package }}
 
@@ -80,9 +84,6 @@ jobs:
         if: matrix.app == 'local-harness-gtk'
         run: cp "target/release/${{ matrix.binary }}" "apps/local-harness-gtk/packaging/${{ matrix.binary }}"
 
-      - name: Install GTK build dependencies
-        if: matrix.app == 'local-harness-gtk'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
 
       - name: Build native Electron bundle
         if: matrix.native_desktop
