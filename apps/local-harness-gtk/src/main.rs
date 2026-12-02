@@ -1697,6 +1697,7 @@ fn main() -> anyhow::Result<()> {
                 let row = adw::ActionRow::new();
                 row.set_title(title);
                 row.set_subtitle(&subtitle);
+                row.set_subtitle_selectable(true);
                 diagnostics_group.add(&row);
             }
             page.add(&diagnostics_group);
@@ -1712,6 +1713,7 @@ fn main() -> anyhow::Result<()> {
                 let row = adw::ActionRow::new();
                 row.set_title(title);
                 row.set_subtitle(subtitle);
+                row.set_subtitle_selectable(true);
                 help_group.add(&row);
             }
             page.add(&help_group);
@@ -1721,6 +1723,7 @@ fn main() -> anyhow::Result<()> {
             let about = adw::ActionRow::new();
             about.set_title("Local Harness GTK");
             about.set_subtitle(&format!("Version {}\nApplication ID: org.jonathonp3.LocalHarness.Gtk", env!("CARGO_PKG_VERSION")));
+            about.set_subtitle_selectable(true);
             about_group.add(&about);
             page.add(&about_group);
 
