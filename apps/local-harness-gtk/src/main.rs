@@ -361,14 +361,15 @@ fn main() -> anyhow::Result<()> {
     }).unwrap_or(Theme::System);
     let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
     let font_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
-    if let Some(display) = gtk::gdk::Display::default() {
-        let provider = gtk::CssProvider::new();
-        provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; }");
-        gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
-    }
+
     let app = adw::Application::builder().application_id("org.jonathonp3.LocalHarness.Gtk").build();
     app.connect_activate(move |app| {
         let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
+        if let Some(display) = gtk::gdk::Display::default() {
+            let provider = gtk::CssProvider::new();
+            provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; }");
+            gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+        }
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
         let header = adw::HeaderBar::new();
         let chat_title = gtk::Label::new(Some("New chat"));
@@ -454,7 +455,8 @@ fn main() -> anyhow::Result<()> {
         entry.set_buffer(Some(&source_buffer));
         entry.set_wrap_mode(gtk::WrapMode::WordChar);
         entry.set_hexpand(true);
-        entry.set_size_request(-1, 80);
+        entry.set_size_request(-1, 52);
+        entry.set_valign(gtk::Align::Start);
         entry.set_tooltip_text(Some("Ask the local model…"));
         let send = gtk::Button::with_label("Send");
         send.add_css_class("action-blue");
@@ -464,6 +466,9 @@ fn main() -> anyhow::Result<()> {
         spell.set_active(spell_available);
         if spell_available { spell.add_css_class("action-blue"); }
         if !spell_available { spell.set_sensitive(false); spell.set_tooltip_text(Some("No libspelling dictionary is available")); }
+        send.set_valign(gtk::Align::Center);
+        stop.set_valign(gtk::Align::Center);
+        spell.set_valign(gtk::Align::Center);
         let status = gtk::Label::new(Some("ready"));
         status.set_xalign(0.0);
         status.set_margin_start(12);
@@ -673,21 +678,8 @@ fn main() -> anyhow::Result<()> {
             if button.is_active() { spell_toggle_button.add_css_class("action-blue"); } else { spell_toggle_button.remove_css_class("action-blue"); }
         });
 
-        // libspelling's menu model supplies suggestions and Add to Dictionary.
-        let spell_menu = spell_adapter.menu_model();
-        let spell_popover = gtk::PopoverMenu::from_model(Some(&spell_menu));
-        spell_popover.set_parent(&entry);
-        spell_popover.set_has_arrow(false);
-        let context = gtk::GestureClick::new();
-        context.set_button(3);
-        let context_entry = entry.clone();
-        let context_popover = spell_popover.clone();
-        context.connect_pressed(move |_, _, x, y| {
-            let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-            context_popover.set_pointing_to(Some(&rect));
-            context_popover.popup();
-        });
-        context_entry.add_controller(context);
+        // The source view's built-in context menu uses libspelling's model.
+        entry.set_extra_menu(Some(&spell_adapter.menu_model()));
 
         let input_changed_button = spell.clone();
         let input_changed_available = spell_available;
