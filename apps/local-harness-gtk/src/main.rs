@@ -113,7 +113,7 @@ enum Theme { System, Light, Dark, Sepia, Solarized, SolarizedLight }
 fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
-        Theme::SolarizedLight => Some("window, .background, scrolledwindow, viewport, textview, textview text, list, listview, box { background-color: #F8E7B7; color: #586E75; } headerbar { background-color: #EEE8D5; color: #586E75; } entry { background-color: #F6EFDC; color: #586E75; border-color: #93A1A1; } button { background-color: #EEE8D5; color: #586E75; } button.suggested-action { background-color: #B58900; color: #F8E7B7; } label.dim-label { color: #657B83; } selection { background-color: #B58900; color: #F8E7B7; }"),
+        Theme::SolarizedLight => Some("window, .background, headerbar { background-color: #F8E7B7; color: #586E75; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #F8E7B7; color: #586E75; } entry { background-color: #F6EFDC; color: #586E75; border-color: #93A1A1; } button.suggested-action { background-color: #B58900; color: #F8E7B7; } label.dim-label { color: #657B83; }"),
         Theme::Sepia => Some("window { background-color: #f4ecd8; color: #3b2f2f; } headerbar { background-color: #e8dcc0; } textview, text { background-color: #f4ecd8; color: #3b2f2f; } entry { background-color: #fffaf0; color: #3b2f2f; }"),
         Theme::Solarized => Some("window { background-color: #002b36; color: #93a1a1; } headerbar { background-color: #073642; color: #93a1a1; } textview, text { background-color: #002b36; color: #93a1a1; } entry { background-color: #073642; color: #93a1a1; }"),
     }
@@ -361,6 +361,11 @@ fn main() -> anyhow::Result<()> {
         let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
         let header = adw::HeaderBar::new();
+        let sidebar_toggle = gtk::ToggleButton::new();
+        sidebar_toggle.set_icon_name("sidebar-show-symbolic");
+        sidebar_toggle.set_active(true);
+        sidebar_toggle.set_tooltip_text(Some("Toggle chat sidebar (F9)"));
+        header.pack_start(&sidebar_toggle);
         let workspace_label = gtk::Label::new(Some("Workspace"));
         workspace_label.add_css_class("dim-label");
         header.pack_start(&workspace_label);
@@ -408,11 +413,13 @@ fn main() -> anyhow::Result<()> {
         for button in [&select_all, &rename_chat, &pin_chat, &delete_chat] { button.add_css_class("flat"); actions.append(button); }
         sidebar.append(&actions);
         let session_list = gtk::ListBox::new();
+        session_list.add_css_class("navigation-sidebar");
         session_list.set_selection_mode(gtk::SelectionMode::Multiple);
         let session_scroll = gtk::ScrolledWindow::builder().child(&session_list).vexpand(true).build();
         sidebar.append(&session_scroll);
 
         let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        main.set_widget_name("chat-area");
         let chat_title = gtk::Label::new(Some("New chat"));
         chat_title.set_xalign(0.0); chat_title.add_css_class("title-2");
         chat_title.set_margin_top(8); chat_title.set_margin_start(12); chat_title.set_margin_end(12);
@@ -441,12 +448,24 @@ fn main() -> anyhow::Result<()> {
         row.append(&entry); row.append(&send); row.append(&stop); row.append(&spell);
         main.append(&text_scroll); main.append(&tools); main.append(&status); main.append(&row);
 
-        let split = gtk::Paned::new(gtk::Orientation::Horizontal);
-        split.set_start_child(Some(&sidebar));
-        split.set_end_child(Some(&main));
-        split.set_position(250);
-        split.set_resize_start_child(false);
-        split.set_shrink_start_child(false);
+        let split = adw::OverlaySplitView::new();
+        split.set_sidebar(Some(&sidebar));
+        split.set_content(Some(&main));
+        split.set_sidebar_width_fraction(0.26);
+        split.set_min_sidebar_width(220.0);
+        split.set_max_sidebar_width(360.0);
+        split.set_pin_sidebar(true);
+        split.set_show_sidebar(true);
+        let split_toggle = split.clone();
+        sidebar_toggle.connect_toggled(move |button| split_toggle.set_show_sidebar(button.is_active()));
+        let toggle_sync = sidebar_toggle.clone();
+        split.connect_show_sidebar_notify(move |split| toggle_sync.set_active(split.shows_sidebar()));
+        let key = gtk::EventControllerKey::new();
+        let toggle_key = sidebar_toggle.clone();
+        key.connect_key_pressed(move |_, keyval, _, _| {
+            if keyval == gtk::gdk::Key::F9 { toggle_key.set_active(!toggle_key.is_active()); gtk::glib::Propagation::Stop } else { gtk::glib::Propagation::Proceed }
+        });
+        window.add_controller(key);
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&split));
