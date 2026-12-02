@@ -133,14 +133,19 @@ fn fill_mcp(list: &gtk::ListBox, servers: &[Arc<McpServer>], failures: &[McpFail
     for server in servers {
         let row = gtk::ListBoxRow::new();
         let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        content.append(&gtk::Label::new(Some(&server.name)));
-        content.append(&gtk::Label::new(Some(server.transport_name())));
-        for tool in &server.tools { content.append(&gtk::Label::new(Some(&format!("{} — {}", tool.call_name, tool.description)))); }
+        let title = gtk::Label::new(Some(&server.name)); title.set_xalign(0.0); title.add_css_class("heading"); content.append(&title);
+        let transport = gtk::Label::new(Some(server.transport_name())); transport.set_xalign(0.0); transport.add_css_class("dim-label"); content.append(&transport);
+        for tool in &server.tools {
+            let line = gtk::Label::new(Some(&format!("{} — {}", tool.call_name, tool.description)));
+            line.set_xalign(0.0); line.set_wrap(true); line.set_selectable(true); content.append(&line);
+        }
         row.set_child(Some(&content)); list.append(&row);
     }
     for failure in failures {
         let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&gtk::Label::new(Some(&format!("{}: {}", failure.name, failure.error)))));
+        let error = gtk::Label::new(Some(&format!("{}: {}", failure.name, failure.error)));
+        error.set_xalign(0.0); error.set_wrap(true); error.set_selectable(true);
+        row.set_child(Some(&error));
         list.append(&row);
     }
 }
@@ -250,6 +255,14 @@ fn delete_session_file(state: &Rc<RefCell<AppState>>, id: &str) {
     }
 }
 
+fn urlencoding(value: &str) -> String {
+    value.chars().map(|character| match character {
+        'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' => character.to_string(),
+        ' ' => "+".to_string(),
+        other => format!("%{:02X}", other as u32),
+    }).collect()
+}
+
 fn main() -> anyhow::Result<()> {
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -311,6 +324,7 @@ fn main() -> anyhow::Result<()> {
     let app = adw::Application::builder().application_id("org.jonathonp3.LocalHarness.Gtk").build();
     app.connect_activate(move |app| {
         let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
+        let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
         let header = adw::HeaderBar::new();
         let workspace_combo = gtk::ComboBoxText::new();
         for item in &state.borrow().workspaces { workspace_combo.append(Some(&item.id), &item.name); }
@@ -325,9 +339,30 @@ fn main() -> anyhow::Result<()> {
         let mcp_button = gtk::Button::with_label("MCP");
         let tasks_button = gtk::Button::with_label("Tasks");
         let files_button = gtk::Button::with_label("Files");
+        let help_button = gtk::Button::with_label("Help");
+        let models_button = gtk::Button::with_label("Models");
         header.pack_end(&files_button);
         header.pack_end(&tasks_button);
         header.pack_end(&mcp_button);
+        header.pack_end(&models_button);
+        header.pack_end(&help_button);
+        let view_button = gtk::MenuButton::new();
+        view_button.set_label("View");
+        let view_popover = gtk::Popover::new();
+        let view_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        for (label, width, height) in [("Small", 900, 620), ("Medium", 1100, 760), ("Large", 1400, 950)] {
+            let button = gtk::Button::with_label(label);
+            button.add_css_class("flat");
+            let window_view = window.clone();
+            button.connect_clicked(move |_| {
+                window_view.set_default_size(width, height);
+                window_view.queue_resize();
+            });
+            view_box.append(&button);
+        }
+        view_popover.set_child(Some(&view_box));
+        view_button.set_popover(Some(&view_popover));
+        header.pack_end(&view_button);
         let theme_button = gtk::MenuButton::new();
         theme_button.set_label("Theme");
         let theme_popover = gtk::Popover::new();
@@ -648,10 +683,13 @@ fn main() -> anyhow::Result<()> {
         });
         let window_mcp = window.clone();
         let state_mcp = state.clone();
+        let active_mcp = active_panel.clone();
         mcp_button.connect_clicked(move |_| {
+            if let Some(old) = active_mcp.borrow_mut().take() { old.close(); }
             let panel = adw::Window::builder().title("MCP").transient_for(&window_mcp).default_width(560).default_height(480).build();
             let toolbar = adw::ToolbarView::new();
-            let header = adw::HeaderBar::new();
+            let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
+        let header = adw::HeaderBar::new();
             let reload = gtk::Button::with_label("Reload");
             header.pack_end(&reload);
             toolbar.add_top_bar(&header);
@@ -680,11 +718,14 @@ fn main() -> anyhow::Result<()> {
                     fill_mcp(&list_reload, &st.mcp_servers, &st.mcp_failures);
                 }
             });
+            *active_mcp.borrow_mut() = Some(panel.clone());
             panel.present();
         });
         let window_tasks = window.clone();
         let state_tasks = state.clone();
+        let active_tasks = active_panel.clone();
         tasks_button.connect_clicked(move |_| {
+            if let Some(old) = active_tasks.borrow_mut().take() { old.close(); }
             let panel = adw::Window::builder().title("Tasks").transient_for(&window_tasks).default_width(680).default_height(560).build();
             let toolbar = adw::ToolbarView::new();
             toolbar.add_top_bar(&adw::HeaderBar::new());
@@ -779,16 +820,20 @@ fn main() -> anyhow::Result<()> {
             content.append(&create); content.append(&scroll);
             toolbar.set_content(Some(&content));
             panel.set_content(Some(&toolbar));
+            *active_tasks.borrow_mut() = Some(panel.clone());
             panel.present();
         });
         let window_files = window.clone();
         let state_files = state.clone();
+        let active_files = active_panel.clone();
         files_button.connect_clicked(move |_| {
+            if let Some(old) = active_files.borrow_mut().take() { old.close(); }
             let browser = adw::Window::builder().title("Files").transient_for(&window_files).default_width(760).default_height(640).build();
             let current = Rc::new(RefCell::new(state_files.borrow().workspace.clone()));
             let list = gtk::ListBox::new();
             let toolbar = adw::ToolbarView::new();
-            let header = adw::HeaderBar::new();
+            let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
+        let header = adw::HeaderBar::new();
             let up = gtk::Button::with_label("Up");
             let new_file = gtk::Button::with_label("New File");
             let new_folder = gtk::Button::with_label("New Folder");
@@ -865,8 +910,99 @@ fn main() -> anyhow::Result<()> {
                 let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
                 refresh_file_rows(&list_delete, &current_delete.borrow());
             });
+            *active_files.borrow_mut() = Some(browser.clone());
             browser.present();
         });
+
+        let window_help = window.clone();
+        let state_help = state.clone();
+        let active_help = active_panel.clone();
+        help_button.connect_clicked(move |_| {
+            if let Some(old) = active_help.borrow_mut().take() { old.close(); }
+            let st = state_help.borrow();
+            let panel = adw::Window::builder().title("Help").transient_for(&window_help).default_width(620).default_height(560).build();
+            let toolbar = adw::ToolbarView::new();
+            toolbar.add_top_bar(&adw::HeaderBar::new());
+            let view = gtk::TextView::new();
+            view.set_editable(false); view.set_wrap_mode(gtk::WrapMode::WordChar);
+            view.set_left_margin(16); view.set_right_margin(16); view.set_top_margin(12);
+            let failures = st.mcp_failures.iter().map(|failure| format!("{}: {}", failure.name, failure.error)).collect::<Vec<_>>().join("\n");
+            let text = format!(
+                "Local Harness GTK\n\nVersion 0.1.0\nData: {}\nWorkspace: {}\nModel: {}\nEndpoint: {}\nMCP servers: {}\nTasks: {}\n\nTroubleshooting\n\n• Local model not responding: check that the llama.cpp server is running at the endpoint above.\n• MCP tool errors: open MCP and use Reload; verify host binaries exist.\n• Flatpak file access: the app needs home filesystem access.\n• Theme looks wrong: switch Theme → System, then choose a theme.\n\nMCP failures:\n{}\n",
+                st.data.display(), st.workspace.display(), st.model, st.endpoint, st.mcp_servers.len(), st.tasks.len(), if failures.is_empty() { "none".to_string() } else { failures }
+            );
+            view.buffer().set_text(&text);
+            let scroll = gtk::ScrolledWindow::builder().child(&view).vexpand(true).build();
+            toolbar.set_content(Some(&scroll));
+            panel.set_content(Some(&toolbar));
+            *active_help.borrow_mut() = Some(panel.clone());
+            panel.present();
+        });
+
+        let window_models = window.clone();
+        let state_models = state.clone();
+        let active_models = active_panel.clone();
+        models_button.connect_clicked(move |_| {
+            if let Some(old) = active_models.borrow_mut().take() { old.close(); }
+            let panel = adw::Window::builder().title("Models").transient_for(&window_models).default_width(720).default_height(620).build();
+            let toolbar = adw::ToolbarView::new();
+            let header = adw::HeaderBar::new();
+            toolbar.add_top_bar(&header);
+            let search = gtk::Entry::builder().placeholder_text("Search Hugging Face GGUF models…").hexpand(true).build();
+            let search_button = gtk::Button::with_label("Hugging Face");
+            let search_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            search_row.set_margin_top(8); search_row.set_margin_start(12); search_row.set_margin_end(12);
+            search_row.append(&search); search_row.append(&search_button);
+            let list = gtk::ListBox::new();
+            let models_dir = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(".")).join(".local/share/llama.cpp/models");
+            let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&models_dir).into_iter().flatten().flatten()
+                .map(|entry| entry.path()).filter(|path| path.extension().and_then(|value| value.to_str()) == Some("gguf") && !path.file_name().unwrap_or_default().to_string_lossy().starts_with("mmproj")).collect();
+            files.sort();
+            for path in files {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                let size = std::fs::metadata(&path).map(|meta| format!("{:.1} GB", meta.len() as f64 / 1_073_741_824.0)).unwrap_or_default();
+                let row = gtk::ListBoxRow::new();
+                let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                let title = gtk::Label::new(Some(&name)); title.set_xalign(0.0); title.add_css_class("heading"); content.append(&title);
+                let meta = gtk::Label::new(Some(&format!("{size} · {}", path.display()))); meta.set_xalign(0.0); meta.set_wrap(true); meta.add_css_class("dim-label"); content.append(&meta);
+                let controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+                let use_button = gtk::Button::with_label("Use & restart");
+                use_button.add_css_class("suggested-action");
+                let delete_button = gtk::Button::with_label("Delete");
+                controls.append(&use_button); controls.append(&delete_button); content.append(&controls);
+                row.set_child(Some(&content)); list.append(&row);
+                let path_use = path.clone();
+                use_button.connect_clicked(move |_| {
+                    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
+                    let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
+                    let value = serde_json::json!({"path": path_use, "alias": alias, "name": alias});
+                    let config = home.join(".config/local-harness");
+                    let _ = std::fs::create_dir_all(&config);
+                    let _ = std::fs::write(config.join("selected-model.json"), serde_json::to_string_pretty(&value).unwrap_or_default());
+                    if let Ok(exe) = std::env::current_exe() { let _ = std::process::Command::new(exe).spawn(); }
+                    std::process::exit(0);
+                });
+                let path_delete = path.clone(); let row_delete = row.clone(); let list_delete = list.clone();
+                delete_button.connect_clicked(move |_| {
+                    let _ = std::fs::remove_file(&path_delete);
+                    list_delete.remove(&row_delete);
+                });
+            }
+            let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+            let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            content.append(&search_row); content.append(&scroll);
+            toolbar.set_content(Some(&content));
+            panel.set_content(Some(&toolbar));
+            let search_button_clone = search_button.clone();
+            let search_entry = search.clone();
+            search_button_clone.connect_clicked(move |_| {
+                let query = urlencoding(&search_entry.text());
+                let _ = std::process::Command::new("xdg-open").arg(format!("https://huggingface.co/models?search={query}&filter=gguf")).spawn();
+            });
+            *active_models.borrow_mut() = Some(panel.clone());
+            panel.present();
+        });
+
         apply_theme(initial_theme, &theme_provider);
         window.present();
     });

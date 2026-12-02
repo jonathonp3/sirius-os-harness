@@ -257,6 +257,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Settle Pages artifact
+        run: sleep 20
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
