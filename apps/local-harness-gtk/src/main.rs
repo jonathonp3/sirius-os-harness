@@ -66,6 +66,7 @@ struct AppState {
     busy: bool,
     tool_rows: Vec<(gtk::Label, gtk::Label)>,
     pending: Option<(ApprovalRequest, oneshot::Sender<bool>)>,
+    approval_session: bool,
     mcp_path: PathBuf,
     mcp_servers: Arc<Vec<Arc<McpServer>>>,
     mcp_failures: Vec<McpFailure>,
@@ -615,7 +616,7 @@ fn main() -> anyhow::Result<()> {
         runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list,
         endpoint: std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
-        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None,
+        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false,
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file,
     }));
@@ -1105,20 +1106,29 @@ fn main() -> anyhow::Result<()> {
                     }
                     UiEvent::ToolResult(result) => { if let Some((_, label)) = st.tool_rows.last() { label.set_text(&result); } }
                     UiEvent::Approval { request, responder } => {
-                        let dialog = adw::MessageDialog::new(Some(&window_poll), Some("Approval required"), Some(&format!("{} {}\n\n{}", request.name, request.arguments, request.reason)));
-                        dialog.add_response("deny", "Deny");
-                        dialog.add_response("approve", "Approve");
-                        dialog.set_response_appearance("approve", adw::ResponseAppearance::Suggested);
-                        dialog.set_response_appearance("deny", adw::ResponseAppearance::Destructive);
-                        let pending = Rc::new(RefCell::new(Some((request, responder))));
-                        let pending_click = pending.clone();
-                        dialog.connect_response(None, move |_, response| {
-                            if let Some((_, responder)) = pending_click.borrow_mut().take() { let _ = responder.send(response == "approve"); }
-                        });
-                        dialog.present();
+                        if st.approval_session {
+                            let _ = responder.send(true);
+                            append(&text_poll, &format!("\n[auto-approved: {}]\n", request.name));
+                        } else {
+                            let dialog = adw::MessageDialog::new(Some(&window_poll), Some("Approval required"), Some(&format!("{} {}\n\n{}", request.name, request.arguments, request.reason)));
+                            dialog.add_response("deny", "Deny");
+                            dialog.add_response("session", "Until done");
+                            dialog.add_response("approve", "Approve");
+                            dialog.set_response_appearance("approve", adw::ResponseAppearance::Suggested);
+                            dialog.set_response_appearance("deny", adw::ResponseAppearance::Destructive);
+                            let pending = Rc::new(RefCell::new(Some((request, responder))));
+                            let pending_click = pending.clone();
+                            let state_approval = state_poll.clone();
+                            dialog.connect_response(None, move |_, response| {
+                                let approved = response == "approve" || response == "session";
+                                if response == "session" { state_approval.borrow_mut().approval_session = true; }
+                                if let Some((_, responder)) = pending_click.borrow_mut().take() { let _ = responder.send(approved); }
+                            });
+                            dialog.present();
+                        }
                     }
-                    UiEvent::Done => { st.busy = false; st.cancel = None; status_poll.set_text("ready"); }
-                    UiEvent::Error(error) => { st.busy = false; status_poll.set_text(&error); append(&text_poll, &format!("\nError: {error}\n")); }
+                    UiEvent::Done => { st.busy = false; st.cancel = None; st.approval_session = false; status_poll.set_text("ready"); }
+                    UiEvent::Error(error) => { st.busy = false; st.approval_session = false; status_poll.set_text(&error); append(&text_poll, &format!("\nError: {error}\n")); }
                 }
             }
             drop(st);
@@ -1135,6 +1145,7 @@ fn main() -> anyhow::Result<()> {
         let list_new = session_list.clone();
         new_chat.connect_clicked(move |_| {
             state_new.borrow_mut().session = None;
+            state_new.borrow_mut().approval_session = false;
             text_new.buffer().set_text("");
             title_new.set_text("New chat");
             list_new.unselect_all();
