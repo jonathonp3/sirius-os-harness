@@ -513,18 +513,15 @@ fn main() -> anyhow::Result<()> {
         row.append(&entry); row.append(&send); row.append(&stop); row.append(&emoji); row.append(&spell);
         main.append(&text_scroll); main.append(&tools); main.append(&status); main.append(&row);
 
-        let split = adw::OverlaySplitView::new();
-        split.set_sidebar(Some(&sidebar));
-        split.set_content(Some(&main));
-        split.set_sidebar_width_fraction(0.26);
-        split.set_min_sidebar_width(260.0);
-        split.set_max_sidebar_width(260.0);
-        split.set_pin_sidebar(true);
-        split.set_show_sidebar(true);
-        let split_toggle = split.clone();
-        sidebar_toggle.connect_toggled(move |button| split_toggle.set_show_sidebar(button.is_active()));
-        let toggle_sync = sidebar_toggle.clone();
-        split.connect_show_sidebar_notify(move |split| toggle_sync.set_active(split.shows_sidebar()));
+        let split = gtk::Paned::new(gtk::Orientation::Horizontal);
+        split.set_start_child(Some(&sidebar));
+        split.set_end_child(Some(&main));
+        split.set_position(270);
+        split.set_wide_handle(true);
+        split.set_resize_start_child(true);
+        split.set_shrink_start_child(false);
+        let sidebar_toggle_pane = sidebar.clone();
+        sidebar_toggle.connect_toggled(move |button| sidebar_toggle_pane.set_visible(button.is_active()));
         let key = gtk::EventControllerKey::new();
         let toggle_key = sidebar_toggle.clone();
         key.connect_key_pressed(move |_, keyval, _, _| {
