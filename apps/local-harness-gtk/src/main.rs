@@ -427,7 +427,7 @@ fn main() -> anyhow::Result<()> {
         let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
         if let Some(display) = gtk::gdk::Display::default() {
             let provider = gtk::CssProvider::new();
-            provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; } window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; }");
+            provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; } window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; } frame.model-active { border: 2px solid #3584e4; border-radius: 10px; background-color: alpha(#3584e4, 0.12); } label.active-badge { background-color: #3584e4; color: #ffffff; border-radius: 6px; padding: 2px 6px; }");
             gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
         }
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
@@ -1199,6 +1199,7 @@ fn main() -> anyhow::Result<()> {
             search_row.append(&search); search_row.append(&search_button);
             let list = gtk::ListBox::new();
             let models_dir = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(".")).join(".local/share/llama.cpp/models");
+            let current_model = state_models.borrow().model.clone();
             let selected_path = std::fs::read_to_string(std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join(".config/local-harness/selected-model.json")).ok()
                 .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
                 .and_then(|value| value.get("path").and_then(|path| path.as_str()).map(str::to_string));
@@ -1218,12 +1219,14 @@ fn main() -> anyhow::Result<()> {
                 for path in files {
                     let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
                     let size = std::fs::metadata(&path).map(|meta| format!("{:.1} GB", meta.len() as f64 / 1_073_741_824.0)).unwrap_or_else(|_| "unknown size".into());
-                    let active = selected_path.as_deref() == Some(path.to_string_lossy().as_ref());
-                    let frame = gtk::Frame::new(None); frame.add_css_class("card"); frame.set_margin_start(8); frame.set_margin_end(8); frame.set_margin_top(4); frame.set_margin_bottom(4);
+                    let stem = path.file_stem().map(|value| value.to_string_lossy().to_string()).unwrap_or_default();
+                    let active = selected_path.as_deref() == Some(path.to_string_lossy().as_ref()) || stem == current_model;
+                    let frame = gtk::Frame::new(None); frame.add_css_class("card");
+                    if active { frame.add_css_class("model-active"); } frame.set_margin_start(8); frame.set_margin_end(8); frame.set_margin_top(4); frame.set_margin_bottom(4);
                     let content = gtk::Box::new(gtk::Orientation::Vertical, 4); content.set_margin_top(10); content.set_margin_bottom(10); content.set_margin_start(12); content.set_margin_end(12);
                     let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                     let title = gtk::Label::new(Some(&name)); title.set_xalign(0.0); title.set_selectable(true); title.add_css_class("heading"); title_row.append(&title);
-                    if active { let badge = gtk::Label::new(Some("ACTIVE")); badge.add_css_class("accent"); badge.add_css_class("caption"); title_row.append(&badge); }
+                    if active { let badge = gtk::Label::new(Some("ACTIVE")); badge.add_css_class("active-badge"); badge.add_css_class("caption"); title_row.append(&badge); }
                     content.append(&title_row);
                     let meta = gtk::Label::new(Some(&format!("{size} · {}", path.display()))); meta.set_xalign(0.0); meta.set_wrap(true); meta.set_selectable(true); meta.add_css_class("dim-label"); content.append(&meta);
                     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
