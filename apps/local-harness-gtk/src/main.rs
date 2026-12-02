@@ -1197,6 +1197,8 @@ fn main() -> anyhow::Result<()> {
             let search_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             search_row.set_margin_top(8); search_row.set_margin_start(12); search_row.set_margin_end(12);
             search_row.append(&search); search_row.append(&search_button);
+            let model_status = gtk::Label::new(Some(""));
+            model_status.set_xalign(0.0); model_status.set_margin_start(12); model_status.set_margin_end(12); model_status.add_css_class("dim-label");
             let list = gtk::ListBox::new();
             let models_dir = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(".")).join(".local/share/llama.cpp/models");
             let current_model = state_models.borrow().model.clone();
@@ -1239,19 +1241,28 @@ fn main() -> anyhow::Result<()> {
                         controls.append(&use_button);
                         let path_use = path.clone();
                         let state_use = state_models.clone();
-                        let active_use = active;
+                        let status_use = model_status.clone();
                         use_button.connect_clicked(move |_| {
                             let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
                             let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
-                            let value = serde_json::json!({"path": path_use, "alias": alias, "name": alias});
-                            let config = home.join(".config/local-harness");
-                            let _ = std::fs::create_dir_all(&config);
-                            let _ = std::fs::write(config.join("selected-model.json"), serde_json::to_string_pretty(&value).unwrap_or_default());
-                            state_use.borrow_mut().model = alias.clone();
-                            let _ = std::process::Command::new("systemctl")
-                                .args(["--user", "restart", "llama-server"])
-                                .status();
-                            let _ = active_use;
+                            status_use.set_text(&format!("Switching to {alias}… waiting for llama-server"));
+                            let modelctl = home.join(".local/bin/local-harness-modelctl");
+                            let output = if modelctl.is_file() {
+                                std::process::Command::new(&modelctl).args(["select", &path_use.to_string_lossy()]).output()
+                            } else {
+                                std::process::Command::new("systemctl").args(["--user", "restart", "llama-server"]).output()
+                            };
+                            match output {
+                                Ok(result) if result.status.success() => {
+                                    state_use.borrow_mut().model = alias.clone();
+                                    status_use.set_text(&format!("Switched to {alias}"));
+                                }
+                                Ok(result) => {
+                                    let error = String::from_utf8_lossy(&result.stderr).trim().to_string();
+                                    status_use.set_text(&format!("Switch failed: {}", if error.is_empty() { "llama-server did not restart".to_string() } else { error }));
+                                }
+                                Err(error) => status_use.set_text(&format!("Switch failed: {error}")),
+                            }
                         });
                     }
                     let delete_button = gtk::Button::with_label("Delete"); controls.append(&delete_button);
@@ -1262,7 +1273,7 @@ fn main() -> anyhow::Result<()> {
             }
             let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
             let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
-            content.append(&search_row); content.append(&scroll);
+            content.append(&search_row); content.append(&model_status); content.append(&scroll);
             toolbar.set_content(Some(&content));
             panel.set_content(Some(&toolbar));
             let search_button_clone = search_button.clone();
