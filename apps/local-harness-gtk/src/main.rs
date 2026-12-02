@@ -1243,6 +1243,10 @@ fn main() -> anyhow::Result<()> {
                     if selectable {
                         let use_button = gtk::Button::with_label(if active { "Restart model" } else { "Use model" }); use_button.add_css_class("suggested-action");
                         controls.append(&use_button);
+                        let title_click = gtk::GestureClick::new();
+                        let title_button = use_button.clone();
+                        title_click.connect_pressed(move |_, _, _, _| { title_button.emit_clicked(); });
+                        title_row.add_controller(title_click);
                         let path_use = path.clone();
                         let state_use = state_models.clone();
                         let status_use = model_status.clone();
