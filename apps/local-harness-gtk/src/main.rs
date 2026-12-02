@@ -1254,6 +1254,13 @@ fn main() -> anyhow::Result<()> {
                         let panel_use = panel.clone();
                         let models_refresh_use = models_refresh.clone();
                         use_button.connect_clicked(move |_| {
+                            let wait_dialog = adw::MessageDialog::new(
+                                Some(&panel_use),
+                                Some("Switching model"),
+                                Some("llama-server is restarting. This can take up to two minutes while the new model loads."),
+                            );
+                            wait_dialog.add_response("close", "Close");
+                            wait_dialog.present();
                             let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
                             let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
                             status_use.set_text(&format!("Switching to {alias}… waiting for llama-server"));
@@ -1276,6 +1283,7 @@ fn main() -> anyhow::Result<()> {
                             let state_poll = state_use.clone();
                             let status_poll = status_use.clone();
                             let panel_poll = panel_use.clone();
+                            let wait_poll = wait_dialog.clone();
                             let refresh_poll = models_refresh_use.clone();
                             let alias_poll = alias.clone();
                             gtk::glib::timeout_add_local(Duration::from_millis(250), move || {
@@ -1283,6 +1291,7 @@ fn main() -> anyhow::Result<()> {
                                     Ok(Ok(())) => {
                                         state_poll.borrow_mut().model = alias_poll.clone();
                                         status_poll.set_text(&format!("Switched to {alias_poll}"));
+                                        wait_poll.close();
                                         panel_poll.close();
                                         refresh_poll.emit_clicked();
                                         gtk::glib::ControlFlow::Break
@@ -1290,6 +1299,7 @@ fn main() -> anyhow::Result<()> {
                                     Ok(Err(error)) => {
                                         let message = if error.is_empty() { "llama-server did not restart".to_string() } else { error };
                                         status_poll.set_text(&format!("Switch failed: {message}"));
+                                        wait_poll.close();
                                         let dialog = adw::MessageDialog::new(Some(&panel_poll), Some("Model switch failed"), Some(&message));
                                         dialog.add_response("close", "Close");
                                         dialog.present();
