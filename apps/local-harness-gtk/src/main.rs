@@ -77,6 +77,7 @@ struct AppState {
     tasks: Vec<AutomationTask>,
     search: String,
     cancel: Option<Arc<AtomicBool>>,
+    task: Option<tokio::task::JoinHandle<()>>,
     selected: HashSet<String>,
     plugins: Arc<Vec<Plugin>>,
     skills: Vec<(String, String)>,
@@ -721,7 +722,7 @@ fn main() -> anyhow::Result<()> {
         endpoint: std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, response_start: None,
-        mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, selected: HashSet::new(),
+        mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file,
     }));
     {
@@ -1103,7 +1104,7 @@ fn main() -> anyhow::Result<()> {
             st.cancel = Some(cancel.clone());
             let (tx, rx) = unbounded_channel(); st.tx = tx.clone(); st.rx = Some(rx);
             let rt = st.runtime.clone();
-            rt.spawn(async move {
+            let handle = rt.spawn(async move {
                 let (session, history) = match session_id {
                     Some(id) => match Session::open(&data, &id).await {
                         Ok(session) => match session.load_messages().await { Ok(history) => (session, history), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
@@ -1126,6 +1127,7 @@ fn main() -> anyhow::Result<()> {
                     let _ = tx.send(UiEvent::Error(format!("{error:#}")));
                 }
             });
+            st.task = Some(handle);
             drop(st);
             let _ = tools_send;
             let _ = session_list_send;
@@ -1180,10 +1182,16 @@ fn main() -> anyhow::Result<()> {
 
         let state_stop = state.clone();
         let status_stop = status.clone();
+        let text_stop = text.clone();
         stop.connect_clicked(move |_| {
-            let st = state_stop.borrow();
+            let mut st = state_stop.borrow_mut();
             if let Some(cancel) = &st.cancel { cancel.store(true, Ordering::Relaxed); }
-            status_stop.set_text("stopping…");
+            if let Some(task) = st.task.take() { task.abort(); }
+            if let Some(mark) = st.response_start.take() { render_markdown_response(&text_stop, &mark); }
+            st.busy = false;
+            st.cancel = None;
+            st.approval_session = false;
+            status_stop.set_text("stopped");
         });
 
         let state_poll = state.clone();
@@ -1258,9 +1266,9 @@ fn main() -> anyhow::Result<()> {
                                 if let Some(parent) = parent.downcast_ref::<gtk::Box>() { parent.remove(&expander); }
                             }
                         }
-                        st.busy = false; st.cancel = None; st.approval_session = false; status_poll.set_text("ready");
+                        st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; status_poll.set_text("ready");
                     }
-                    UiEvent::Error(error) => { st.busy = false; st.approval_session = false; status_poll.set_text(&error); append(&text_poll, &format!("\nError: {error}\n")); }
+                    UiEvent::Error(error) => { st.busy = false; st.task = None; st.approval_session = false; status_poll.set_text(&error); append(&text_poll, &format!("\nError: {error}\n")); }
                 }
             }
             drop(st);
