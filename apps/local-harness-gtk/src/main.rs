@@ -316,6 +316,20 @@ fn urlencoding(value: &str) -> String {
     }).collect()
 }
 
+fn apply_font_settings(provider: &Rc<RefCell<Option<gtk::CssProvider>>>, file: &std::path::Path, family: &str, size: u32) {
+    let family_css = if family == "System" { "inherit".to_string() } else { family.to_string() };
+    let css = format!("* {{ font-family: {family_css}; font-size: {size}pt; }}");
+    if let Some(display) = gtk::gdk::Display::default() {
+        if let Some(old) = provider.borrow_mut().take() { gtk::style_context_remove_provider_for_display(&display, &old); }
+        let css_provider = gtk::CssProvider::new();
+        css_provider.load_from_data(&css);
+        gtk::style_context_add_provider_for_display(&display, &css_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+        *provider.borrow_mut() = Some(css_provider);
+    }
+    if let Some(parent) = file.parent() { let _ = std::fs::create_dir_all(parent); }
+    let _ = std::fs::write(file, format!("{family}|{size}"));
+}
+
 fn main() -> anyhow::Result<()> {
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -381,7 +395,7 @@ fn main() -> anyhow::Result<()> {
         let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
         if let Some(display) = gtk::gdk::Display::default() {
             let provider = gtk::CssProvider::new();
-            provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; }");
+            provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; } window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; }");
             gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
         }
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
@@ -1217,86 +1231,97 @@ fn main() -> anyhow::Result<()> {
             if let Some(old) = active_settings.borrow_mut().take() { old.close(); }
             let st = state_settings.borrow();
             let panel = adw::Window::builder().title("Settings").transient_for(&window_settings).default_width(700).default_height(720).build();
+            panel.add_css_class("settings-window");
             let toolbar = adw::ToolbarView::new();
             toolbar.add_top_bar(&adw::HeaderBar::new());
-            let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
-            page.set_margin_top(16); page.set_margin_bottom(16); page.set_margin_start(20); page.set_margin_end(20);
+            let page = adw::PreferencesPage::new();
+            page.add_css_class("settings-page");
 
-            let appearance = gtk::Label::new(Some("Appearance")); appearance.set_xalign(0.0); appearance.add_css_class("title-3"); page.append(&appearance);
-            let themes = gtk::Box::new(gtk::Orientation::Vertical, 4);
-            for (label, theme, key) in [
-                ("System", Theme::System, "system"), ("Light", Theme::Light, "light"),
-                ("Dark", Theme::Dark, "dark"), ("Sepia", Theme::Sepia, "sepia"),
-                ("Solarized Dark", Theme::Solarized, "solarized"),
-                ("Solarized Light (Golden Sand)", Theme::SolarizedLight, "solarized-light"),
-            ] {
-                let button = gtk::Button::with_label(label);
-                button.set_halign(gtk::Align::Start);
-                let provider = provider_settings.clone(); let file = file_settings.clone();
-                button.connect_clicked(move |_| {
-                    apply_theme(theme, &provider);
-                    if let Some(parent) = file.parent() { let _ = std::fs::create_dir_all(parent); }
-                    let _ = std::fs::write(&file, key);
-                });
-                themes.append(&button);
-            }
-            page.append(&themes);
-
-            let text_title = gtk::Label::new(Some("Text")); text_title.set_xalign(0.0); text_title.add_css_class("title-3"); text_title.set_margin_top(8); page.append(&text_title);
-            let font_combo = gtk::ComboBoxText::new();
-            for value in ["System", "Sans", "Serif", "Monospace"] { font_combo.append_text(value); }
-            font_combo.set_active(Some(0));
-            let size = gtk::SpinButton::with_range(8.0, 28.0, 1.0);
-            size.set_value(12.0);
-            let font_apply = gtk::Button::with_label("Apply text settings");
-            let text_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-            text_row.append(&font_combo); text_row.append(&size); text_row.append(&font_apply);
-            page.append(&text_row);
-            let font_provider_apply = font_settings.clone();
-            let font_file_apply = font_file.clone();
-            let window_font = window_settings.clone();
-            font_apply.connect_clicked(move |_| {
-                let family = match font_combo.active_text().as_deref() { Some("Sans") => "Sans", Some("Serif") => "Serif", Some("Monospace") => "Monospace", _ => "System" };
-                let family_css = if family == "System" { "inherit".to_string() } else { family.to_string() };
-                let size_value = size.value().round() as u32;
-                let css = format!("* {{ font-family: {family_css}; font-size: {size_value}pt; }}");
-                if let Some(display) = gtk::gdk::Display::default() {
-                    if let Some(old) = font_provider_apply.borrow_mut().take() { gtk::style_context_remove_provider_for_display(&display, &old); }
-                    let provider = gtk::CssProvider::new();
-                    provider.load_from_data(&css);
-                    gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
-                    *font_provider_apply.borrow_mut() = Some(provider);
-                }
-                if let Some(parent) = font_file_apply.parent() { let _ = std::fs::create_dir_all(parent); }
-                let _ = std::fs::write(&font_file_apply, format!("{}|{}", family, size_value));
-                window_font.queue_resize();
+            let appearance = adw::PreferencesGroup::new();
+            appearance.set_title("Appearance");
+            let theme_model = gtk::StringList::new(&["System", "Light", "Dark", "Sepia", "Solarized Dark", "Solarized Light (Golden Sand)"]);
+            let theme_row = adw::ComboRow::new();
+            theme_row.set_title("Theme");
+            theme_row.set_model(Some(&theme_model));
+            let theme_index = match initial_theme { Theme::System => 0, Theme::Light => 1, Theme::Dark => 2, Theme::Sepia => 3, Theme::Solarized => 4, Theme::SolarizedLight => 5 };
+            theme_row.set_selected(theme_index);
+            let provider_theme = provider_settings.clone();
+            let file_theme = file_settings.clone();
+            theme_row.connect_selected_notify(move |row| {
+                let (theme, key) = match row.selected() {
+                    1 => (Theme::Light, "light"), 2 => (Theme::Dark, "dark"), 3 => (Theme::Sepia, "sepia"),
+                    4 => (Theme::Solarized, "solarized"), 5 => (Theme::SolarizedLight, "solarized-light"), _ => (Theme::System, "system"),
+                };
+                apply_theme(theme, &provider_theme);
+                if let Some(parent) = file_theme.parent() { let _ = std::fs::create_dir_all(parent); }
+                let _ = std::fs::write(&file_theme, key);
             });
+            appearance.add(&theme_row);
 
-            let screen_title = gtk::Label::new(Some("Screen size")); screen_title.set_xalign(0.0); screen_title.add_css_class("title-3"); screen_title.set_margin_top(8); page.append(&screen_title);
-            let screen_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-            for (label, width, height) in [("Small", 900, 620), ("Medium", 1100, 760), ("Large", 1400, 950)] {
-                let button = gtk::Button::with_label(label);
-                let window_size = window_settings.clone();
-                button.connect_clicked(move |_| { window_size.set_default_size(width, height); window_size.queue_resize(); });
-                screen_row.append(&button);
-            }
-            page.append(&screen_row);
+            let font_model = gtk::StringList::new(&["System", "Sans", "Serif", "Monospace"]);
+            let font_row = adw::ComboRow::new();
+            font_row.set_title("Font");
+            font_row.set_model(Some(&font_model));
+            let size_spin = gtk::SpinButton::with_range(8.0, 28.0, 1.0);
+            size_spin.set_value(12.0);
+            size_spin.set_valign(gtk::Align::Center);
+            let size_row = adw::ActionRow::new();
+            size_row.set_title("Text size");
+            size_row.add_suffix(&size_spin);
+            let provider_font = font_settings.clone();
+            let file_font = font_file.clone();
+            let font_provider_apply = provider_font.clone();
+            let font_file_apply = file_font.clone();
+            let font_row_clone = font_row.clone();
+            size_spin.connect_value_changed(move |spin| {
+                let family = match font_row_clone.selected() { 1 => "Sans", 2 => "Serif", 3 => "Monospace", _ => "System" };
+                apply_font_settings(&font_provider_apply, &font_file_apply, family, spin.value().round() as u32);
+            });
+            let provider_font = font_settings.clone();
+            let file_font = font_file.clone();
+            let size_spin_clone = size_spin.clone();
+            font_row.connect_selected_notify(move |row| {
+                let family = match row.selected() { 1 => "Sans", 2 => "Serif", 3 => "Monospace", _ => "System" };
+                apply_font_settings(&provider_font, &file_font, family, size_spin_clone.value().round() as u32);
+            });
+            appearance.add(&font_row);
+            appearance.add(&size_row);
 
-            let help_title = gtk::Label::new(Some("Help")); help_title.set_xalign(0.0); help_title.add_css_class("title-3"); help_title.set_margin_top(8); page.append(&help_title);
-            let help = gtk::Label::new(Some(&format!(
-                "<b>Local model</b>\nEndpoint: {}\nModel: {}\nData: {}\nMCP servers: {} · failures: {}\n\n<b>Troubleshooting</b>\nIf chat does not respond, check the llama.cpp server and the endpoint above.\nIf MCP tools fail, open MCP → Reload and verify host binaries.\nFlatpak needs home filesystem access for files and models.",
-                st.endpoint, st.model, st.data.display(), st.mcp_servers.len(), st.mcp_failures.len()
-            )));
-            help.set_markup(&help.text());
-            help.set_xalign(0.0); help.set_wrap(true); help.set_selectable(true); page.append(&help);
+            let screen_model = gtk::StringList::new(&["Small", "Medium", "Large"]);
+            let screen_row = adw::ComboRow::new();
+            screen_row.set_title("Screen size");
+            screen_row.set_model(Some(&screen_model));
+            screen_row.set_selected(1);
+            let window_size = window_settings.clone();
+            screen_row.connect_selected_notify(move |row| {
+                let (width, height) = match row.selected() { 0 => (900, 620), 2 => (1400, 950), _ => (1100, 760) };
+                window_size.set_default_size(width, height);
+                window_size.queue_resize();
+            });
+            appearance.add(&screen_row);
+            page.add(&appearance);
 
-            let about_title = gtk::Label::new(Some("About")); about_title.set_xalign(0.0); about_title.add_css_class("title-3"); about_title.set_margin_top(8); page.append(&about_title);
-            let about = gtk::Label::new(Some(&format!("<b>Local Harness GTK</b>\nVersion {}\nApplication ID: org.jonathonp3.LocalHarness.Gtk\nNative GTK4 + libadwaita frontend for the Local Harness engine.", env!("CARGO_PKG_VERSION"))));
-            about.set_markup(&about.text());
-            about.set_xalign(0.0); about.set_wrap(true); about.set_selectable(true); page.append(&about);
+            let help_group = adw::PreferencesGroup::new();
+            help_group.set_title("Help");
+            let diagnostics = adw::ActionRow::new();
+            diagnostics.set_title("Diagnostics");
+            diagnostics.set_subtitle(&format!("Endpoint: {}\nModel: {}\nData: {}", st.endpoint, st.model, st.data.display()));
+            help_group.add(&diagnostics);
+            let troubleshooting = adw::ActionRow::new();
+            troubleshooting.set_title("Troubleshooting");
+            troubleshooting.set_subtitle("If chat does not respond, check the llama.cpp endpoint. If spelling fails, ensure libspelling has a dictionary. MCP failures are listed in the MCP panel.");
+            help_group.add(&troubleshooting);
+            page.add(&help_group);
 
-            let scroll = gtk::ScrolledWindow::builder().child(&page).vexpand(true).build();
-            toolbar.set_content(Some(&scroll));
+            let about_group = adw::PreferencesGroup::new();
+            about_group.set_title("About");
+            let about = adw::ActionRow::new();
+            about.set_title("Local Harness GTK");
+            about.set_subtitle(&format!("Version {}\nApplication ID: org.jonathonp3.LocalHarness.Gtk", env!("CARGO_PKG_VERSION")));
+            about_group.add(&about);
+            page.add(&about_group);
+
+            toolbar.set_content(Some(&page));
             panel.set_content(Some(&toolbar));
             *active_settings.borrow_mut() = Some(panel.clone());
             panel.present();
