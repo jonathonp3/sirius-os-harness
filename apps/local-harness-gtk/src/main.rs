@@ -10,6 +10,7 @@ use adw::prelude::*;
 use gtk4 as gtk;
 use gtk::prelude::*;
 use harness_engine::agent::{self, Config, EventSink};
+use harness_engine::plugins::{self, Plugin};
 use harness_engine::approval::{ApprovalRequest, Approver};
 use harness_engine::governor::{Governor, ModelInfo};
 use harness_engine::session::{self, Session, SessionSummary};
@@ -72,6 +73,11 @@ struct AppState {
     search: String,
     cancel: Option<Arc<AtomicBool>>,
     selected: HashSet<String>,
+    plugins: Arc<Vec<Plugin>>,
+    skills: Vec<(String, String)>,
+    disabled_skills: HashSet<String>,
+    disabled_plugins: HashSet<String>,
+    disabled_file: PathBuf,
 }
 
 fn input_text(view: &sourceview5::View) -> String {
@@ -328,6 +334,15 @@ fn urlencoding(value: &str) -> String {
     }).collect()
 }
 
+fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
+    let (skills, plugins, path) = {
+        let st = state.borrow();
+        (st.disabled_skills.iter().cloned().collect::<Vec<_>>(), st.disabled_plugins.iter().cloned().collect::<Vec<_>>(), st.disabled_file.clone())
+    };
+    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+    let _ = std::fs::write(path, serde_json::to_string_pretty(&serde_json::json!({"skills": skills, "plugins": plugins})).unwrap_or_default());
+}
+
 fn apply_font_settings(provider: &Rc<RefCell<Option<gtk::CssProvider>>>, file: &std::path::Path, family: &str, size: u32) {
     let family_css = if family == "System" { "inherit".to_string() } else { family.to_string() };
     let css = format!("* {{ font-family: {family_css}; font-size: {size}pt; }}");
@@ -573,6 +588,14 @@ fn main() -> anyhow::Result<()> {
     let loaded_mcp = if mcp_path.is_file() { runtime.block_on(mcp::load(&mcp_path)).ok() } else { None };
     let (mcp_servers, mcp_failures) = match loaded_mcp { Some(load) => (Arc::new(load.servers), load.failures), None => (Arc::new(Vec::new()), Vec::new()) };
     let tasks = runtime.block_on(automations::load(&data.join("automations.json"))).unwrap_or_default();
+    let skills = agent::load_skills(&workspace);
+    let plugins = Arc::new(plugins::load_installed().unwrap_or_default());
+    let disabled_file = home.join(".config/local-harness/gtk-disabled.json");
+    let disabled_value = std::fs::read_to_string(&disabled_file).ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let disabled_skills: HashSet<String> = disabled_value.get("skills").and_then(|value| value.as_array()).into_iter().flatten().filter_map(|value| value.as_str().map(str::to_string)).collect();
+    let disabled_plugins: HashSet<String> = disabled_value.get("plugins").and_then(|value| value.as_array()).into_iter().flatten().filter_map(|value| value.as_str().map(str::to_string)).collect();
     let (tx, rx) = unbounded_channel();
     let state = Rc::new(RefCell::new(AppState {
         runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list,
@@ -580,6 +603,7 @@ fn main() -> anyhow::Result<()> {
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None,
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, selected: HashSet::new(),
+        plugins, skills, disabled_skills, disabled_plugins, disabled_file,
     }));
     {
         let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
@@ -949,6 +973,9 @@ fn main() -> anyhow::Result<()> {
             let endpoint = st.endpoint.clone(); let model = st.model.clone(); let workspace = st.workspace.clone(); let data = st.data.clone();
             let session_id = st.session.clone();
             let mcp_servers = st.mcp_servers.clone();
+            let plugins = st.plugins.clone();
+            let disabled_skills: Vec<String> = st.disabled_skills.iter().cloned().collect();
+            let disabled_plugins: Vec<String> = st.disabled_plugins.iter().cloned().collect();
             let cancel = Arc::new(AtomicBool::new(false));
             st.cancel = Some(cancel.clone());
             let (tx, rx) = unbounded_channel(); st.tx = tx.clone(); st.rx = Some(rx);
@@ -964,9 +991,9 @@ fn main() -> anyhow::Result<()> {
                 let config = Config {
                     endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
                     max_steps: 12, max_tokens: 512, temperature: 0.0, policy: ToolPolicy::Full,
-                    plugins: Arc::new(Vec::new()), mcp: mcp_servers, scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
+                    plugins: plugins, mcp: mcp_servers, scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
                     approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort: None,
-                    disabled_skills: Vec::new(), disabled_plugins: Vec::new(),
+                    disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
                     governor: Governor::new(ModelInfo { model, n_ctx: 16_384, slots: 1 }, 16_384, 512),
                     cancel: Some(cancel), depth: 0, max_depth: 0, max_children: 0, web: false, allow_downloads: false,
                     hide_tool_result_get: true, automation_mode: false,
@@ -1608,6 +1635,56 @@ fn main() -> anyhow::Result<()> {
             });
             appearance.add(&screen_row);
             page.add(&appearance);
+
+            let skills_group = adw::PreferencesGroup::new();
+            skills_group.set_title("Skills");
+            if st.skills.is_empty() {
+                let row = adw::ActionRow::new(); row.set_title("No skills found");
+                skills_group.add(&row);
+            }
+            for (name, description) in st.skills.clone() {
+                let row = adw::SwitchRow::new();
+                row.set_title(&name);
+                row.set_subtitle(&description);
+                row.set_active(!st.disabled_skills.contains(&name));
+                let state_toggle = state_settings.clone();
+                let name_toggle = name.clone();
+                row.connect_active_notify(move |row| {
+                    {
+                        let mut state = state_toggle.borrow_mut();
+                        if row.is_active() { state.disabled_skills.remove(&name_toggle); }
+                        else { state.disabled_skills.insert(name_toggle.clone()); }
+                    }
+                    save_disabled_settings(&state_toggle);
+                });
+                skills_group.add(&row);
+            }
+            page.add(&skills_group);
+
+            let plugins_group = adw::PreferencesGroup::new();
+            plugins_group.set_title("Plugins");
+            if st.plugins.is_empty() {
+                let row = adw::ActionRow::new(); row.set_title("No plugins installed");
+                plugins_group.add(&row);
+            }
+            for plugin in st.plugins.iter() {
+                let row = adw::SwitchRow::new();
+                row.set_title(&plugin.name);
+                row.set_subtitle(&plugin.description);
+                row.set_active(!st.disabled_plugins.contains(&plugin.name));
+                let state_toggle = state_settings.clone();
+                let name_toggle = plugin.name.clone();
+                row.connect_active_notify(move |row| {
+                    {
+                        let mut state = state_toggle.borrow_mut();
+                        if row.is_active() { state.disabled_plugins.remove(&name_toggle); }
+                        else { state.disabled_plugins.insert(name_toggle.clone()); }
+                    }
+                    save_disabled_settings(&state_toggle);
+                });
+                plugins_group.add(&row);
+            }
+            page.add(&plugins_group);
 
             let diagnostics_group = adw::PreferencesGroup::new();
             diagnostics_group.set_title("Diagnostics");
