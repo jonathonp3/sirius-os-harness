@@ -330,6 +330,38 @@ fn apply_font_settings(provider: &Rc<RefCell<Option<gtk::CssProvider>>>, file: &
     let _ = std::fs::write(file, format!("{family}|{size}"));
 }
 
+fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &std::path::Path, id: &str, markdown: bool) {
+    let session = match runtime.block_on(Session::open(data, id)) { Ok(session) => session, Err(_) => return };
+    let messages = match runtime.block_on(session.load_messages()) { Ok(messages) => messages, Err(_) => return };
+    let mut body = String::new();
+    let mut title = "Chat".to_string();
+    for message in &messages {
+        if message.role == "system" { continue; }
+        let role = if message.role == "assistant" { "Agent" } else { "You" };
+        if title == "Chat" && message.role == "user" {
+            if let Some(content) = &message.content { title = content.lines().next().unwrap_or("Chat").chars().take(60).collect(); }
+        }
+        body.push_str(&format!("{role}:\n{}\n\n", message.content.clone().unwrap_or_default()));
+    }
+    let content = if markdown { format!("# {title}\n\n{body}") } else { format!("{title}\n\n{body}") };
+    let chooser = gtk::FileChooserNative::builder()
+        .title(if markdown { "Export chat as Markdown" } else { "Export chat as text" })
+        .transient_for(parent)
+        .action(gtk::FileChooserAction::Save)
+        .build();
+    let suggested = format!("{}.{}", title.replace(['/', '\\'], "-"), if markdown { "md" } else { "txt" });
+    chooser.set_current_name(&suggested);
+    chooser.connect_response(move |chooser, response| {
+        if response == gtk::ResponseType::Accept {
+            if let Some(file) = chooser.file() {
+                if let Some(path) = file.path() { let _ = std::fs::write(path, &content); }
+            }
+        }
+        chooser.destroy();
+    });
+    chooser.show();
+}
+
 fn main() -> anyhow::Result<()> {
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -429,12 +461,10 @@ fn main() -> anyhow::Result<()> {
         let mcp_button = gtk::Button::with_label("MCP");
         let tasks_button = gtk::Button::with_label("Tasks");
         let files_button = gtk::Button::with_label("Files");
-        let export_button = gtk::Button::with_label("Export");
         let help_button = gtk::Button::with_label("Help");
         let models_button = gtk::Button::with_label("Models");
         let settings_button = gtk::Button::with_label("Settings");
         header.pack_end(&files_button);
-        header.pack_end(&export_button);
         header.pack_end(&tasks_button);
         header.pack_end(&mcp_button);
         header.pack_end(&models_button);
@@ -563,6 +593,51 @@ fn main() -> anyhow::Result<()> {
         toolbar.set_content(Some(&split));
         window.set_content(Some(&toolbar));
         refresh_sessions(&state, &session_list);
+
+        let chat_context = gtk::GestureClick::new();
+        chat_context.set_button(3);
+        let state_context_chat = state.clone();
+        let list_context_chat = session_list.clone();
+        let window_context_chat = window.clone();
+        chat_context.connect_pressed(move |_, _, _, y| {
+            let Some(row) = list_context_chat.row_at_y(y as i32) else { return; };
+            let id = row.widget_name().to_string();
+            list_context_chat.select_row(Some(&row));
+            let popover = gtk::Popover::new();
+            popover.set_parent(&row);
+            popover.set_has_arrow(false);
+            let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            let rename = gtk::Button::with_label("Rename");
+            let pin = gtk::Button::with_label("Pin / unpin");
+            let delete = gtk::Button::with_label("Delete");
+            let export_md = gtk::Button::with_label("Export Markdown");
+            let export_txt = gtk::Button::with_label("Export text");
+            for button in [&rename, &pin, &delete, &export_md, &export_txt] { button.add_css_class("flat"); button.set_halign(gtk::Align::Start); menu.append(button); }
+            popover.set_child(Some(&menu));
+
+            let state_rename = state_context_chat.clone(); let list_rename = list_context_chat.clone(); let window_rename = window_context_chat.clone(); let id_rename = id.clone(); let pop_rename = popover.clone();
+            rename.connect_clicked(move |_| {
+                pop_rename.popdown();
+                let initial = state_rename.borrow().sessions.iter().find(|item| item.id == id_rename).map(|item| item.title.clone()).unwrap_or_default();
+                let state_prompt = state_rename.clone(); let list_prompt = list_rename.clone(); let id_prompt = id_rename.clone();
+                prompt_name(&window_rename, "Rename chat", &initial, move |name| { update_session_meta(&state_prompt, &id_prompt, Some(name), None); refresh_sessions(&state_prompt, &list_prompt); });
+            });
+            let state_pin = state_context_chat.clone(); let list_pin = list_context_chat.clone(); let id_pin = id.clone(); let pop_pin = popover.clone();
+            pin.connect_clicked(move |_| {
+                pop_pin.popdown();
+                let target = state_pin.borrow().sessions.iter().find(|item| item.id == id_pin).map(|item| !item.pinned).unwrap_or(true);
+                update_session_meta(&state_pin, &id_pin, None, Some(target));
+                refresh_sessions(&state_pin, &list_pin);
+            });
+            let state_delete = state_context_chat.clone(); let list_delete = list_context_chat.clone(); let id_delete = id.clone(); let pop_delete = popover.clone();
+            delete.connect_clicked(move |_| { pop_delete.popdown(); delete_session_file(&state_delete, &id_delete); refresh_sessions(&state_delete, &list_delete); });
+            let state_md = state_context_chat.clone(); let window_md = window_context_chat.clone(); let id_md = id.clone(); let pop_md = popover.clone();
+            export_md.connect_clicked(move |_| { pop_md.popdown(); let (runtime, data) = { let st = state_md.borrow(); (st.runtime.clone(), st.data.clone()) }; export_session(&window_md, &runtime, &data, &id_md, true); });
+            let state_txt = state_context_chat.clone(); let window_txt = window_context_chat.clone(); let id_txt = id.clone(); let pop_txt = popover.clone();
+            export_txt.connect_clicked(move |_| { pop_txt.popdown(); let (runtime, data) = { let st = state_txt.borrow(); (st.runtime.clone(), st.data.clone()) }; export_session(&window_txt, &runtime, &data, &id_txt, false); });
+            popover.popup();
+        });
+        session_list.add_controller(chat_context);
 
         let state_search = state.clone(); let list_search = session_list.clone();
         search.connect_changed(move |entry| {
@@ -1193,32 +1268,6 @@ fn main() -> anyhow::Result<()> {
         });
 
 
-
-        let export_window = window.clone();
-        let export_text = text.clone();
-        let active_export = active_panel.clone();
-        export_button.connect_clicked(move |_| {
-            if let Some(old) = active_export.borrow_mut().take() { old.close(); }
-            let chooser = gtk::FileChooserNative::builder().title("Export chat").transient_for(&export_window)
-                .action(gtk::FileChooserAction::Save).build();
-            let view = export_text.clone();
-            chooser.connect_response(move |chooser, response| {
-                if response == gtk::ResponseType::Accept {
-                    if let Some(file) = chooser.file() {
-                        if let Some(path) = file.path() {
-                            let buffer = view.buffer();
-                            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
-                            let body = if path.extension().and_then(|value| value.to_str()) == Some("md") {
-                                format!("# Chat export\n\n{text}")
-                            } else { text.to_string() };
-                            let _ = std::fs::write(path, body);
-                        }
-                    }
-                }
-                chooser.destroy();
-            });
-            chooser.show();
-        });
 
         let window_settings = window.clone();
         let state_settings = state.clone();
