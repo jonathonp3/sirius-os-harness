@@ -374,7 +374,9 @@ fn main() -> anyhow::Result<()> {
         let header = adw::HeaderBar::new();
         let chat_title = gtk::Label::new(Some("New chat"));
         chat_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        chat_title.set_max_width_chars(40);
+        chat_title.set_max_width_chars(32);
+        chat_title.set_width_chars(32);
+        chat_title.set_hexpand(false);
         chat_title.set_xalign(0.0);
         chat_title.set_halign(gtk::Align::Start);
         header.set_title_widget(Some(&chat_title));
