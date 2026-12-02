@@ -217,8 +217,16 @@ fn prompt_name<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, titl
     let entry = gtk::Entry::new();
     entry.set_text(initial);
     entry.set_margin_top(12); entry.set_margin_bottom(12); entry.set_margin_start(12); entry.set_margin_end(12);
-    let apply = gtk::Button::with_label("Save");
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(12); content.set_margin_bottom(12); content.set_margin_start(12); content.set_margin_end(12);
+    content.append(&entry);
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    buttons.set_halign(gtk::Align::End);
+    let cancel = gtk::Button::with_label("Cancel");
+    let apply = gtk::Button::with_label("OK");
     apply.add_css_class("suggested-action");
+    let dialog_cancel = dialog.clone();
+    cancel.connect_clicked(move |_| dialog_cancel.close());
     let apply_clone = apply.clone();
     let dialog_apply = dialog.clone();
     let entry_apply = entry.clone();
@@ -229,7 +237,11 @@ fn prompt_name<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, titl
         dialog_apply.close();
     });
     entry.connect_activate(move |_| { apply_clone.emit_clicked(); });
-    dialog.set_child(Some(&entry));
+    buttons.append(&cancel);
+    buttons.append(&apply);
+    content.append(&buttons);
+    dialog.set_default_widget(Some(&apply));
+    dialog.set_child(Some(&content));
     dialog.present();
 }
 
