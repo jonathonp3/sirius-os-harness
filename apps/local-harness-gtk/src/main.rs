@@ -447,10 +447,21 @@ fn main() -> anyhow::Result<()> {
         text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         let tools = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let source_buffer = sourceview5::Buffer::new(None);
-        let spell_checker = libspelling::Checker::new(None, None);
+        let spell_checker = libspelling::Checker::default();
+        if spell_checker.language().is_none() {
+            let provider = libspelling::Provider::default();
+            for code in ["en_US", "en_GB", "en"] {
+                if provider.supports_language(code) { spell_checker.set_language(code); break; }
+            }
+        }
         let spell_available = spell_checker.language().is_some();
         let spell_adapter = libspelling::TextBufferAdapter::new(&source_buffer, &spell_checker);
+        if let Some(tag) = spell_adapter.tag() {
+            tag.set_underline(gtk::pango::Underline::Error);
+            tag.set_underline_rgba(Some(&gtk::gdk::RGBA::new(0.93, 0.36, 0.36, 1.0)));
+        }
         spell_adapter.set_enabled(spell_available);
+        spell_adapter.invalidate_all();
         let entry = sourceview5::View::new();
         entry.set_buffer(Some(&source_buffer));
         entry.set_extra_menu(Some(&spell_adapter.menu_model()));
@@ -464,6 +475,24 @@ fn main() -> anyhow::Result<()> {
         send.add_css_class("action-blue");
         let stop = gtk::Button::with_label("Stop");
         stop.add_css_class("action-blue");
+        let emoji = gtk::MenuButton::new();
+        emoji.set_label("Emoji");
+        let emoji_popover = gtk::Popover::new();
+        let emoji_box = gtk::Grid::new();
+        for (index, value) in ["😀", "😄", "😁", "😂", "🤣", "😊", "😍", "🤔", "👍", "👎", "👏", "🙏", "❤️", "🔥", "✅", "❌", "⚠️", "💡", "📌", "🚀", "🎉", "👀", "💬", "📎"].into_iter().enumerate() {
+            let button = gtk::Button::with_label(value);
+            button.add_css_class("flat");
+            let buffer = source_buffer.clone();
+            let popover = emoji_popover.clone();
+            button.connect_clicked(move |_| {
+                let mut iter = buffer.iter_at_mark(&buffer.get_insert());
+                buffer.insert(&mut iter, value);
+                popover.popdown();
+            });
+            emoji_box.attach(&button, (index % 8) as i32, (index / 8) as i32, 1, 1);
+        }
+        emoji_popover.set_child(Some(&emoji_box));
+        emoji.set_popover(Some(&emoji_popover));
         let spell = gtk::ToggleButton::with_label("Spell");
         spell.set_active(spell_available);
         if spell_available { spell.add_css_class("action-blue"); }
@@ -477,7 +506,7 @@ fn main() -> anyhow::Result<()> {
         status.add_css_class("dim-label");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.set_margin_top(8); row.set_margin_bottom(8); row.set_margin_start(12); row.set_margin_end(12);
-        row.append(&entry); row.append(&send); row.append(&stop); row.append(&spell);
+        row.append(&entry); row.append(&send); row.append(&stop); row.append(&emoji); row.append(&spell);
         main.append(&text_scroll); main.append(&tools); main.append(&status); main.append(&row);
 
         let split = adw::OverlaySplitView::new();
