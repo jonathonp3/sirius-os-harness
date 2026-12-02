@@ -1,0 +1,29 @@
+app-id: org.jonathonp3.LocalHarness.Gtk
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+command: local-harness-gtk
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home
+  - --talk-name=org.freedesktop.Flatpak
+
+modules:
+  - name: local-harness-gtk
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 local-harness-gtk /app/bin/local-harness-gtk
+      - install -Dm644 org.jonathonp3.LocalHarness.Gtk.desktop /app/share/applications/org.jonathonp3.LocalHarness.Gtk.desktop
+      - install -Dm644 org.jonathonp3.LocalHarness.Gtk.png /app/share/icons/hicolor/512x512/apps/org.jonathonp3.LocalHarness.Gtk.png
+    sources:
+      - type: file
+        path: packaging/local-harness-gtk
+      - type: file
+        path: packaging/org.jonathonp3.LocalHarness.Gtk.desktop
+      - type: file
+        path: packaging/org.jonathonp3.LocalHarness.Gtk.png

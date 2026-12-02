@@ -12,6 +12,8 @@ use harness_engine::agent::{self, Config, EventSink};
 use harness_engine::approval::{ApprovalRequest, Approver};
 use harness_engine::governor::{Governor, ModelInfo};
 use harness_engine::session::{self, Session, SessionSummary};
+use harness_engine::mcp::{self, McpFailure, McpServer};
+use harness_engine::automations::{self, AutomationTask};
 use harness_engine::tools::{ToolPolicy, ToolScopes};
 use harness_engine::workspaces::{self, Workspace};
 use tokio::runtime::Runtime;
@@ -60,6 +62,9 @@ struct AppState {
     busy: bool,
     tool_rows: Vec<(gtk::Label, gtk::Label)>,
     pending: Option<(ApprovalRequest, oneshot::Sender<bool>)>,
+    mcp_servers: Arc<Vec<Arc<McpServer>>>,
+    mcp_failures: Vec<McpFailure>,
+    tasks: Vec<AutomationTask>,
 }
 
 fn append(view: &gtk::TextView, text: &str) {
@@ -95,12 +100,41 @@ fn main() -> anyhow::Result<()> {
     let (workspace_id, workspace) = ws_list.iter().find(|item| item.id == home_ws.id)
         .map(|item| (item.id.clone(), PathBuf::from(&item.path)))
         .unwrap_or((home_ws.id, PathBuf::from(&home_ws.path)));
+    let mcp_path = home.join(".harness/mcp.json");
+    let native_mcp = home.join(".harness/mcp-native.json");
+    if let Ok(text) = std::fs::read_to_string(&mcp_path) {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+            if let Some(servers) = value.get("servers").and_then(|value| value.as_array()) {
+                let converted: Vec<serde_json::Value> = servers.iter().map(|server| {
+                    if server.get("command").and_then(|value| value.as_str()) == Some("/usr/bin/flatpak-spawn") {
+                        if let Some(args) = server.get("args").and_then(|value| value.as_array()) {
+                            if let Some(host) = args.iter().position(|value| value.as_str() == Some("--host")) {
+                                if let Some(binary) = args.get(host + 1).and_then(|value| value.as_str()) {
+                                    let mut copy = server.clone();
+                                    copy["command"] = serde_json::Value::String(binary.to_string());
+                                    copy["args"] = serde_json::Value::Array(args.iter().skip(host + 2).cloned().collect());
+                                    return copy;
+                                }
+                            }
+                        }
+                    }
+                    server.clone()
+                }).collect();
+                let _ = std::fs::write(&native_mcp, serde_json::to_string_pretty(&serde_json::json!({"servers": converted})).unwrap_or_default());
+            }
+        }
+    }
+    let mcp_path = if native_mcp.is_file() { native_mcp } else { mcp_path };
+    let loaded_mcp = if mcp_path.is_file() { runtime.block_on(mcp::load(&mcp_path)).ok() } else { None };
+    let (mcp_servers, mcp_failures) = match loaded_mcp { Some(load) => (Arc::new(load.servers), load.failures), None => (Arc::new(Vec::new()), Vec::new()) };
+    let tasks = runtime.block_on(automations::load(&data.join("automations.json"))).unwrap_or_default();
     let (tx, rx) = unbounded_channel();
     let state = Rc::new(RefCell::new(AppState {
         runtime, data, workspace, workspace_id, workspaces: ws_list,
         endpoint: std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None,
+        mcp_servers, mcp_failures, tasks,
     }));
     {
         let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
@@ -120,7 +154,12 @@ fn main() -> anyhow::Result<()> {
         let new_chat = gtk::Button::from_icon_name("list-add-symbolic");
         new_chat.set_tooltip_text(Some("New chat"));
         header.pack_start(&new_chat);
-
+        let mcp_button = gtk::Button::with_label("MCP");
+        let tasks_button = gtk::Button::with_label("Tasks");
+        let files_button = gtk::Button::with_label("Files");
+        header.pack_end(&files_button);
+        header.pack_end(&tasks_button);
+        header.pack_end(&mcp_button);
 
         let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
         sidebar.set_width_request(250);
@@ -220,6 +259,7 @@ fn main() -> anyhow::Result<()> {
             append(&text_send, &format!("You:\n{prompt}\n\nAltair:\n"));
             let endpoint = st.endpoint.clone(); let model = st.model.clone(); let workspace = st.workspace.clone(); let data = st.data.clone();
             let session_id = st.session.clone();
+            let mcp_servers = st.mcp_servers.clone();
             let (tx, rx) = unbounded_channel(); st.tx = tx.clone(); st.rx = Some(rx);
             let rt = st.runtime.clone();
             rt.spawn(async move {
@@ -233,7 +273,7 @@ fn main() -> anyhow::Result<()> {
                 let config = Config {
                     endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
                     max_steps: 12, max_tokens: 512, temperature: 0.0, policy: ToolPolicy::Full,
-                    plugins: Arc::new(Vec::new()), mcp: Arc::new(Vec::new()), scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
+                    plugins: Arc::new(Vec::new()), mcp: mcp_servers, scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
                     approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort: None,
                     disabled_skills: Vec::new(), disabled_plugins: Vec::new(),
                     governor: Governor::new(ModelInfo { model, n_ctx: 16_384, slots: 1 }, 16_384, 512),
@@ -309,6 +349,84 @@ fn main() -> anyhow::Result<()> {
             state_new.borrow_mut().session = None;
             text_new.buffer().set_text("");
             list_new.unselect_all();
+        });
+        let window_mcp = window.clone();
+        let state_mcp = state.clone();
+        mcp_button.connect_clicked(move |_| {
+            let st = state_mcp.borrow();
+            let panel = adw::Window::builder().title("MCP").transient_for(&window_mcp).default_width(560).default_height(480).build();
+            let toolbar = adw::ToolbarView::new();
+            toolbar.add_top_bar(&adw::HeaderBar::new());
+            let list = gtk::ListBox::new();
+            for server in st.mcp_servers.iter() {
+                let row = gtk::ListBoxRow::new();
+                let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                content.append(&gtk::Label::new(Some(&server.name)));
+                content.append(&gtk::Label::new(Some(server.transport_name())));
+                for tool in &server.tools { content.append(&gtk::Label::new(Some(&format!("{} — {}", tool.call_name, tool.description)))); }
+                row.set_child(Some(&content)); list.append(&row);
+            }
+            for failure in &st.mcp_failures {
+                let row = gtk::ListBoxRow::new();
+                row.set_child(Some(&gtk::Label::new(Some(&format!("{}: {}", failure.name, failure.error)))));
+                list.append(&row);
+            }
+            let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+            toolbar.set_content(Some(&scroll));
+            panel.set_content(Some(&toolbar));
+            panel.present();
+        });
+        let window_tasks = window.clone();
+        let state_tasks = state.clone();
+        tasks_button.connect_clicked(move |_| {
+            let panel = adw::Window::builder().title("Tasks").transient_for(&window_tasks).default_width(640).default_height(560).build();
+            let toolbar = adw::ToolbarView::new();
+            toolbar.add_top_bar(&adw::HeaderBar::new());
+            let list = gtk::ListBox::new();
+            let tasks = state_tasks.borrow().tasks.clone();
+            for task in tasks {
+                let row = gtk::ListBoxRow::new();
+                let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                content.append(&gtk::Label::new(Some(&task.title)));
+                content.append(&gtk::Label::new(Some(&format!("{} at {} · {}", task.frequency, task.time, if task.ended { "ended" } else if task.paused { "paused" } else { "active" }))));
+                row.set_child(Some(&content)); list.append(&row);
+            }
+            let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+            toolbar.set_content(Some(&scroll));
+            panel.set_content(Some(&toolbar));
+            panel.present();
+        });
+        let window_files = window.clone();
+        files_button.connect_clicked(move |_| {
+            let chooser = gtk::FileChooserNative::builder().title("Open workspace file").transient_for(&window_files).action(gtk::FileChooserAction::Open).build();
+            let window_file = window_files.clone();
+            chooser.connect_response(move |chooser, response| {
+                if response == gtk::ResponseType::Accept {
+                    if let Some(file) = chooser.file() {
+                        if let Some(path) = file.path() {
+                            let panel = adw::Window::builder().title(path.file_name().unwrap_or_default().to_string_lossy()).transient_for(&window_file).default_width(800).default_height(600).build();
+                            let toolbar = adw::ToolbarView::new();
+                            toolbar.add_top_bar(&adw::HeaderBar::new());
+                            let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+                            if ["png", "jpg", "jpeg", "gif", "webp"].contains(&ext.as_str()) {
+                                let picture = gtk::Picture::for_filename(&path);
+                                picture.set_can_shrink(true);
+                                toolbar.set_content(Some(&picture));
+                            } else {
+                                let view = gtk::TextView::new();
+                                view.set_editable(false); view.set_monospace(true);
+                                if let Ok(text) = std::fs::read_to_string(&path) { view.buffer().set_text(&text); }
+                                let scroll = gtk::ScrolledWindow::builder().child(&view).vexpand(true).build();
+                                toolbar.set_content(Some(&scroll));
+                            }
+                            panel.set_content(Some(&toolbar));
+                            panel.present();
+                        }
+                    }
+                }
+                chooser.destroy();
+            });
+            chooser.show();
         });
         window.present();
     });
