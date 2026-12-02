@@ -1235,7 +1235,7 @@ fn main() -> anyhow::Result<()> {
                     copy.connect_clicked(move |_| { if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&name_copy); } });
                     controls.append(&copy);
                     if selectable {
-                        let use_button = gtk::Button::with_label("Use & restart"); use_button.add_css_class("suggested-action");
+                        let use_button = gtk::Button::with_label(if active { "Restart model" } else { "Use & restart" }); use_button.add_css_class("suggested-action");
                         controls.append(&use_button);
                         let path_use = path.clone();
                         use_button.connect_clicked(move |_| {
@@ -1245,6 +1245,9 @@ fn main() -> anyhow::Result<()> {
                             let config = home.join(".config/local-harness");
                             let _ = std::fs::create_dir_all(&config);
                             let _ = std::fs::write(config.join("selected-model.json"), serde_json::to_string_pretty(&value).unwrap_or_default());
+                            let _ = std::process::Command::new("systemctl")
+                                .args(["--user", "restart", "llama-server"])
+                                .status();
                             if let Ok(exe) = std::env::current_exe() { let _ = std::process::Command::new(exe).spawn(); }
                             std::process::exit(0);
                         });
