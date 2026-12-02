@@ -1,0 +1,60 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSION="${VERSION:-0.2.3}"
+OUT="${OUT:-$PWD/LocalHarnessGtk-${VERSION}.AppImage}"
+BIN="${BIN:-$PWD/../../target/release/local-harness-gtk}"
+PACKAGING="$PWD/packaging"
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+[ -x "$BIN" ] || { echo "missing binary: $BIN" >&2; exit 1; }
+[ -f "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.desktop" ] || { echo "missing desktop file" >&2; exit 1; }
+[ -f "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.png" ] || { echo "missing icon" >&2; exit 1; }
+[ -f "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.metainfo.xml" ] || { echo "missing metainfo" >&2; exit 1; }
+
+APPDIR="$WORK/AppDir"
+mkdir -p "$APPDIR/usr/bin" \
+  "$APPDIR/usr/share/applications" \
+  "$APPDIR/usr/share/icons/hicolor/256x256/apps" \
+  "$APPDIR/usr/share/metainfo"
+
+install -Dm755 "$BIN" "$APPDIR/usr/bin/local-harness-gtk"
+install -Dm644 "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.desktop" "$APPDIR/usr/share/applications/org.jonathonp3.LocalHarness.Gtk.desktop"
+install -Dm644 "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/org.jonathonp3.LocalHarness.Gtk.png"
+install -Dm644 "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.metainfo.xml" "$APPDIR/usr/share/metainfo/org.jonathonp3.LocalHarness.Gtk.metainfo.xml"
+install -Dm644 "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.metainfo.xml" "$APPDIR/usr/share/metainfo/org.jonathonp3.LocalHarness.Gtk.appdata.xml"
+
+cp "$APPDIR/usr/share/applications/org.jonathonp3.LocalHarness.Gtk.desktop" "$APPDIR/"
+cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/org.jonathonp3.LocalHarness.Gtk.png" "$APPDIR/"
+ln -sf org.jonathonp3.LocalHarness.Gtk.png "$APPDIR/.DirIcon"
+cp "$APPDIR/usr/share/metainfo/org.jonathonp3.LocalHarness.Gtk.appdata.xml" "$APPDIR/"
+
+cat > "$APPDIR/AppRun" <<'EOF'
+#!/bin/sh
+exec "$APPDIR/usr/bin/local-harness-gtk" "$@"
+EOF
+chmod +x "$APPDIR/AppRun"
+chmod -R a+rX "$APPDIR"
+
+TOOL="${APPIMAGETOOL:-}"
+if [ -z "$TOOL" ] || [ ! -x "$TOOL" ]; then
+  TOOL="$WORK/appimagetool"
+  curl -fsSL -o "$TOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+  chmod +x "$TOOL"
+fi
+
+UPDATE_INFO="gh-releases-zsync|jonathonp3|sirius-os-harness|latest-gtk|LocalHarnessGtk-*.AppImage.zsync"
+cd "$WORK"
+ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" -n -u "$UPDATE_INFO" "$APPDIR" "$OUT"
+ZSYNC="$WORK/$(basename "$OUT").zsync"
+if [ -f "$ZSYNC" ]; then
+  cp "$ZSYNC" "$OUT.zsync"
+elif [ -f "$OUT.zsync" ]; then
+  :
+elif command -v zsyncmake >/dev/null 2>&1; then
+  zsyncmake -u "$OUT" -o "$OUT.zsync"
+fi
+echo "built $OUT"
+[ -f "$OUT.zsync" ] && echo "built $OUT.zsync" || echo "warning: zsyncmake unavailable; .zsync not generated"

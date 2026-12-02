@@ -10,6 +10,9 @@
   </description>
   <launchable type="desktop-id">org.jonathonp3.LocalHarness.Gtk.desktop</launchable>
   <releases>
+    <release version="0.2.3" date="2026-12-02">
+      <description><p>Adds Markdown chat rendering, temporary reasoning, Hugging Face downloads, skill and plugin toggles, session approvals, and AppImage automatic updates.</p></description>
+    </release>
     <release version="0.2.2" date="2026-12-02">
       <description><p>Adopts a GNOME Text Editor-style collapsible sidebar with F9 toggle, scoped theme colors, and updated chat/settings layout.</p></description>
     </release>

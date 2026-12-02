@@ -1,0 +1,65 @@
+name: Local Harness GTK AppImage
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/local-harness-gtk/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/gtk-appimage.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install GTK dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev \
+            libspelling-1-dev pkg-config zsync
+
+      - name: Build GTK binary
+        run: cargo build --release --locked -p local-harness-gtk
+
+      - name: Build update-enabled AppImage
+        env:
+          APPIMAGETOOL: ${{ github.workspace }}/.appimage-tool/appimagetool
+        run: |
+          mkdir -p .appimage-tool
+          curl -fsSL -o "$APPIMAGETOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$APPIMAGETOOL"
+          apps/local-harness-gtk/packaging/package-appimage.sh
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-harness-gtk-appimage
+          path: |
+            apps/local-harness-gtk/LocalHarnessGtk-*.AppImage
+            apps/local-harness-gtk/LocalHarnessGtk-*.AppImage.zsync
+
+      - name: Publish GTK AppImage release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-gtk
+          name: "Local Harness GTK - Latest"
+          files: |
+            apps/local-harness-gtk/LocalHarnessGtk-*.AppImage
+            apps/local-harness-gtk/LocalHarnessGtk-*.AppImage.zsync
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
