@@ -21,6 +21,7 @@ modules:
       - install -Dm644 org.jonathonp3.LocalHarness.Gtk.desktop /app/share/applications/org.jonathonp3.LocalHarness.Gtk.desktop
       - install -Dm644 org.jonathonp3.LocalHarness.Gtk.png /app/share/icons/hicolor/512x512/apps/org.jonathonp3.LocalHarness.Gtk.png
       - install -Dm644 org.jonathonp3.LocalHarness.Gtk.metainfo.xml /app/share/metainfo/org.jonathonp3.LocalHarness.Gtk.metainfo.xml
+      - install -Dm644 org.jonathonp3.LocalHarness.Gtk.metainfo.xml /app/share/metainfo/org.jonathonp3.LocalHarness.Gtk.appdata.xml
     sources:
       - type: file
         path: packaging/local-harness-gtk
