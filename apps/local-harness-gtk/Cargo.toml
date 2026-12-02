@@ -1,0 +1,10 @@
+[package]
+name = "local-harness-gtk"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+harness-engine = { path = "../../crates/harness-engine" }
+gtk4 = "0.9"
+tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
+anyhow = "1"
