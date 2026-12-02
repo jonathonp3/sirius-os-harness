@@ -374,6 +374,58 @@ fn modelctl_json(args: &[&str]) -> Result<serde_json::Value, String> {
     serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())
 }
 
+fn start_download_monitor(
+    dialog: adw::Window,
+    status: gtk::Label,
+    progress: gtk::ProgressBar,
+    cancel: gtk::Button,
+) {
+    gtk::glib::timeout_add_seconds_local(1, move || {
+        if !dialog.is_visible() { return gtk::glib::ControlFlow::Break; }
+        match modelctl_json(&["download-status"]) {
+            Ok(data) => {
+                let state = data.get("state").and_then(|value| value.as_str()).unwrap_or("idle");
+                let downloaded = data.get("downloaded").and_then(|value| value.as_u64()).unwrap_or(0);
+                let total = data.get("total").and_then(|value| value.as_u64()).unwrap_or(0);
+                let file = data.get("file").and_then(|value| value.as_str()).unwrap_or("model");
+                let fraction = if total > 0 { downloaded as f64 / total as f64 } else { 0.0 };
+                progress.set_fraction(fraction.clamp(0.0, 1.0));
+                progress.set_text(Some(&format!("{:.1}%", fraction * 100.0)));
+                match state {
+                    "downloading" => {
+                        status.set_text(&format!("Downloading {file} — {:.2} GB / {:.2} GB", downloaded as f64 / 1_073_741_824.0, total as f64 / 1_073_741_824.0));
+                        gtk::glib::ControlFlow::Continue
+                    }
+                    "complete" => {
+                        status.set_text(&format!("Installed {file}. It is not loaded automatically."));
+                        progress.set_fraction(1.0);
+                        progress.set_text(Some("100%"));
+                        cancel.set_visible(false);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    "cancelled" => {
+                        status.set_text("Download cancelled.");
+                        progress.set_fraction(0.0);
+                        cancel.set_visible(false);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    "error" => {
+                        let error = data.get("error").and_then(|value| value.as_str()).unwrap_or("download failed");
+                        status.set_text(&format!("Download failed: {error}"));
+                        cancel.set_visible(false);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    _ => gtk::glib::ControlFlow::Continue,
+                }
+            }
+            Err(error) => {
+                status.set_text(&format!("Download status error: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
 fn show_hf_files(parent: &impl IsA<gtk::Window>, repo: &str) {
     let dialog = adw::Window::builder().title(format!("Files — {repo}")).transient_for(parent).default_width(650).default_height(540).build();
     let toolbar = adw::ToolbarView::new();
@@ -381,6 +433,25 @@ fn show_hf_files(parent: &impl IsA<gtk::Window>, repo: &str) {
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
     content.set_margin_top(10); content.set_margin_bottom(10); content.set_margin_start(12); content.set_margin_end(12);
     let status = gtk::Label::new(Some("Loading files…")); status.set_xalign(0.0); content.append(&status);
+    let progress = gtk::ProgressBar::new();
+    progress.set_show_text(true);
+    progress.set_visible(false);
+    content.append(&progress);
+    let cancel = gtk::Button::with_label("Cancel download");
+    cancel.add_css_class("destructive-action");
+    cancel.set_visible(false);
+    content.append(&cancel);
+    let status_cancel = status.clone();
+    let progress_cancel = progress.clone();
+    let cancel_clone = cancel.clone();
+    cancel.connect_clicked(move |_| {
+        match modelctl_json(&["download-cancel"]) {
+            Ok(_) => status_cancel.set_text("Download cancelled."),
+            Err(error) => status_cancel.set_text(&format!("Cancel failed: {error}")),
+        }
+        progress_cancel.set_fraction(0.0);
+        cancel_clone.set_visible(false);
+    });
     let list = gtk::ListBox::new();
     let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
     content.append(&scroll);
@@ -402,10 +473,20 @@ fn show_hf_files(parent: &impl IsA<gtk::Window>, repo: &str) {
                 let repo_name = repo.to_string();
                 let file_name = name.clone();
                 let status_install = status.clone();
+                let progress_install = progress.clone();
+                let cancel_install = cancel.clone();
+                let dialog_install = dialog.clone();
                 install.connect_clicked(move |_| {
                     status_install.set_text(&format!("Starting download of {file_name}…"));
                     match modelctl_json(&["install", &repo_name, &file_name]) {
-                        Ok(_) => status_install.set_text("Download started. It will not be loaded automatically."),
+                        Ok(_) => {
+                            progress_install.set_visible(true);
+                            progress_install.set_fraction(0.0);
+                            progress_install.set_text(Some("0%"));
+                            cancel_install.set_visible(true);
+                            status_install.set_text("Download started.");
+                            start_download_monitor(dialog_install.clone(), status_install.clone(), progress_install.clone(), cancel_install.clone());
+                        }
                         Err(error) => status_install.set_text(&format!("Install failed: {error}")),
                     }
                 });
