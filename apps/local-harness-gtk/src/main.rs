@@ -1252,31 +1252,44 @@ fn main() -> anyhow::Result<()> {
                             let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
                             status_use.set_text(&format!("Switching to {alias}… waiting for llama-server"));
                             let modelctl = home.join(".local/bin/local-harness-modelctl");
-                            let output = if modelctl.is_file() {
-                                std::process::Command::new(&modelctl).args(["select", &path_use.to_string_lossy()]).output()
-                            } else {
-                                std::process::Command::new("systemctl").args(["--user", "restart", "llama-server"]).output()
-                            };
-                            match output {
-                                Ok(result) if result.status.success() => {
-                                    state_use.borrow_mut().model = alias.clone();
-                                    status_use.set_text(&format!("Switched to {alias}"));
+                            let path_string = path_use.to_string_lossy().to_string();
+                            let (sender, receiver) = std::sync::mpsc::channel();
+                            std::thread::spawn(move || {
+                                let output = if modelctl.is_file() {
+                                    std::process::Command::new(&modelctl).args(["select", &path_string]).output()
+                                } else {
+                                    std::process::Command::new("systemctl").args(["--user", "restart", "llama-server"]).output()
+                                };
+                                let result = match output {
+                                    Ok(result) if result.status.success() => Ok(()),
+                                    Ok(result) => Err(String::from_utf8_lossy(&result.stderr).trim().to_string()),
+                                    Err(error) => Err(error.to_string()),
+                                };
+                                let _ = sender.send(result);
+                            });
+                            let state_poll = state_use.clone();
+                            let status_poll = status_use.clone();
+                            let panel_poll = panel_use.clone();
+                            let alias_poll = alias.clone();
+                            gtk::glib::timeout_add_local(Duration::from_millis(250), move || {
+                                match receiver.try_recv() {
+                                    Ok(Ok(())) => {
+                                        state_poll.borrow_mut().model = alias_poll.clone();
+                                        status_poll.set_text(&format!("Switched to {alias_poll}"));
+                                        gtk::glib::ControlFlow::Break
+                                    }
+                                    Ok(Err(error)) => {
+                                        let message = if error.is_empty() { "llama-server did not restart".to_string() } else { error };
+                                        status_poll.set_text(&format!("Switch failed: {message}"));
+                                        let dialog = adw::MessageDialog::new(Some(&panel_poll), Some("Model switch failed"), Some(&message));
+                                        dialog.add_response("close", "Close");
+                                        dialog.present();
+                                        gtk::glib::ControlFlow::Break
+                                    }
+                                    Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                                    Err(std::sync::mpsc::TryRecvError::Disconnected) => gtk::glib::ControlFlow::Break,
                                 }
-                                Ok(result) => {
-                                    let error = String::from_utf8_lossy(&result.stderr).trim().to_string();
-                                    let message = if error.is_empty() { "llama-server did not restart".to_string() } else { error };
-                                    status_use.set_text(&format!("Switch failed: {message}"));
-                                    let dialog = adw::MessageDialog::new(Some(&panel_use), Some("Model switch failed"), Some(&message));
-                                    dialog.add_response("close", "Close");
-                                    dialog.present();
-                                }
-                                Err(error) => {
-                                    status_use.set_text(&format!("Switch failed: {error}"));
-                                    let dialog = adw::MessageDialog::new(Some(&panel_use), Some("Model switch failed"), Some(&error.to_string()));
-                                    dialog.add_response("close", "Close");
-                                    dialog.present();
-                                }
-                            }
+                            });
                         });
                     }
                     let delete_button = gtk::Button::with_label("Delete"); controls.append(&delete_button);
