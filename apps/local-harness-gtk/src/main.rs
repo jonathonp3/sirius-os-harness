@@ -91,11 +91,12 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Theme { System, Light, Dark, Sepia, Solarized }
+enum Theme { System, Light, Dark, Sepia, Solarized, SolarizedLight }
 
 fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
+        Theme::SolarizedLight => Some("window { background-color: #F8E7B7; color: #586E75; } headerbar { background-color: #EEE8D5; color: #586E75; } textview, text { background-color: #F8E7B7; color: #586E75; } entry { background-color: #F6EFDC; color: #586E75; border-color: #93A1A1; } button { background-color: #EEE8D5; color: #586E75; } button.suggested-action { background-color: #B58900; color: #F8E7B7; } label.dim-label { color: #657B83; } selection { background-color: #B58900; color: #F8E7B7; }"),
         Theme::Sepia => Some("window { background-color: #f4ecd8; color: #3b2f2f; } headerbar { background-color: #e8dcc0; } textview, text { background-color: #f4ecd8; color: #3b2f2f; } entry { background-color: #fffaf0; color: #3b2f2f; }"),
         Theme::Solarized => Some("window { background-color: #002b36; color: #93a1a1; } headerbar { background-color: #073642; color: #93a1a1; } textview, text { background-color: #002b36; color: #93a1a1; } entry { background-color: #073642; color: #93a1a1; }"),
     }
@@ -111,7 +112,7 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>) {
     let manager = adw::StyleManager::default();
     match theme {
         Theme::System => { manager.set_color_scheme(adw::ColorScheme::Default); }
-        Theme::Light | Theme::Sepia => { manager.set_color_scheme(adw::ColorScheme::ForceLight); }
+        Theme::Light | Theme::Sepia | Theme::SolarizedLight => { manager.set_color_scheme(adw::ColorScheme::ForceLight); }
         Theme::Dark | Theme::Solarized => { manager.set_color_scheme(adw::ColorScheme::ForceDark); }
     }
     if let (Some(css), Some(display)) = (theme_css(theme), display) {
@@ -177,7 +178,7 @@ fn main() -> anyhow::Result<()> {
 
     let theme_file = home.join(".config/local-harness/gtk-theme");
     let initial_theme = std::fs::read_to_string(&theme_file).ok().and_then(|value| match value.trim() {
-        "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Solarized), "system" => Some(Theme::System), _ => None,
+        "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Solarized), "solarized-light" => Some(Theme::SolarizedLight), "system" => Some(Theme::System), _ => None,
     }).unwrap_or(Theme::System);
     let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
     let app = adw::Application::builder().application_id("org.jonathonp3.LocalHarness.Gtk").build();
@@ -201,7 +202,7 @@ fn main() -> anyhow::Result<()> {
         theme_button.set_label("Theme");
         let theme_popover = gtk::Popover::new();
         let theme_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        for (label, theme) in [("System", Theme::System), ("Light", Theme::Light), ("Dark", Theme::Dark), ("Sepia", Theme::Sepia), ("Solarized", Theme::Solarized)] {
+        for (label, theme) in [("System", Theme::System), ("Light", Theme::Light), ("Dark", Theme::Dark), ("Sepia", Theme::Sepia), ("Solarized Dark", Theme::Solarized), ("Solarized Light (Golden Sand)", Theme::SolarizedLight)] {
             let button = gtk::Button::with_label(label);
             button.add_css_class("flat");
             let provider = theme_provider.clone();
@@ -209,7 +210,7 @@ fn main() -> anyhow::Result<()> {
             button.connect_clicked(move |_| {
                 apply_theme(theme, &provider);
                 if let Some(parent) = theme_file.parent() { let _ = std::fs::create_dir_all(parent); }
-                let name = match theme { Theme::System => "system", Theme::Light => "light", Theme::Dark => "dark", Theme::Sepia => "sepia", Theme::Solarized => "solarized" };
+                let name = match theme { Theme::System => "system", Theme::Light => "light", Theme::Dark => "dark", Theme::Sepia => "sepia", Theme::Solarized => "solarized", Theme::SolarizedLight => "solarized-light" };
                 let _ = std::fs::write(&theme_file, name);
             });
             theme_box.append(&button);
