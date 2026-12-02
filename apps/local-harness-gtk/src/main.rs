@@ -1154,7 +1154,7 @@ fn main() -> anyhow::Result<()> {
                 if !inside_selection {
                     context_buffer.place_cursor(&iter);
                 }
-                context_adapter.update_corrections();
+                let _ = &context_adapter;
             }
         });
         entry.add_controller(context);
