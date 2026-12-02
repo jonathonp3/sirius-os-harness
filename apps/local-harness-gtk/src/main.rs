@@ -1246,7 +1246,8 @@ fn main() -> anyhow::Result<()> {
                             dialog.add_response("deny", "Deny");
                             dialog.add_response("session", "Until done");
                             dialog.add_response("approve", "Approve");
-                            dialog.set_response_appearance("approve", adw::ResponseAppearance::Suggested);
+                            dialog.set_default_response(Some("session"));
+                            dialog.set_response_appearance("session", adw::ResponseAppearance::Suggested);
                             dialog.set_response_appearance("deny", adw::ResponseAppearance::Destructive);
                             let pending = Rc::new(RefCell::new(Some((request, responder))));
                             let pending_click = pending.clone();

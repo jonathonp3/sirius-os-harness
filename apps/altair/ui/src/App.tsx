@@ -687,8 +687,8 @@ export function App() {
                   <pre>{item.approval.arguments}</pre>
                   <div className="actions">
                     <button onClick={() => void decide(item.approval!, false)}>Deny</button>
-                    <button onClick={() => void decide(item.approval!, true, "session")}>Until done</button>
-                    <button className="primary" autoFocus onClick={() => void decide(item.approval!, true)}>Allow</button>
+                    <button className="primary" autoFocus onClick={() => void decide(item.approval!, true, "session")}>Until done</button>
+                    <button onClick={() => void decide(item.approval!, true)}>Allow</button>
                   </div>
                 </div>
               )}
