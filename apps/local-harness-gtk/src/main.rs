@@ -362,6 +362,86 @@ fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &std:
     chooser.show();
 }
 
+
+fn modelctl_json(args: &[&str]) -> Result<serde_json::Value, String> {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
+    let modelctl = home.join(".local/bin/local-harness-modelctl");
+    if !modelctl.is_file() { return Err("local-harness-modelctl is not installed".to_string()); }
+    let output = std::process::Command::new(modelctl).args(args).output().map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())
+}
+
+fn show_hf_files(parent: &impl IsA<gtk::Window>, repo: &str) {
+    let dialog = adw::Window::builder().title(format!("Files — {repo}")).transient_for(parent).default_width(650).default_height(540).build();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.set_margin_top(10); content.set_margin_bottom(10); content.set_margin_start(12); content.set_margin_end(12);
+    let status = gtk::Label::new(Some("Loading files…")); status.set_xalign(0.0); content.append(&status);
+    let list = gtk::ListBox::new();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    content.append(&scroll);
+    toolbar.set_content(Some(&content));
+    dialog.set_content(Some(&toolbar));
+    dialog.present();
+    match modelctl_json(&["files", repo]) {
+        Ok(data) => {
+            status.set_text("");
+            for file in data.get("files").and_then(|value| value.as_array()).into_iter().flatten() {
+                let name = file.get("name").and_then(|value| value.as_str()).unwrap_or("").to_string();
+                let size = file.get("size").and_then(|value| value.as_u64()).unwrap_or(0);
+                let row = gtk::ListBoxRow::new();
+                let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                let label = gtk::Label::new(Some(&format!("{name}  ·  {:.1} GB", size as f64 / 1_073_741_824.0)));
+                label.set_xalign(0.0); label.set_hexpand(true); label.set_selectable(true);
+                let install = gtk::Button::with_label("Install");
+                install.add_css_class("suggested-action");
+                let repo_name = repo.to_string();
+                let file_name = name.clone();
+                let status_install = status.clone();
+                install.connect_clicked(move |_| {
+                    status_install.set_text(&format!("Starting download of {file_name}…"));
+                    match modelctl_json(&["install", &repo_name, &file_name]) {
+                        Ok(_) => status_install.set_text("Download started. It will not be loaded automatically."),
+                        Err(error) => status_install.set_text(&format!("Install failed: {error}")),
+                    }
+                });
+                line.append(&label); line.append(&install);
+                row.set_child(Some(&line)); list.append(&row);
+            }
+        }
+        Err(error) => status.set_text(&format!("Files error: {error}")),
+    }
+}
+
+fn show_hf_search(parent: &impl IsA<gtk::Window>, data: &serde_json::Value) {
+    let dialog = adw::Window::builder().title("Hugging Face GGUF").transient_for(parent).default_width(700).default_height(560).build();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    let list = gtk::ListBox::new();
+    for item in data.get("results").and_then(|value| value.as_array()).into_iter().flatten() {
+        let repo = item.get("id").and_then(|value| value.as_str()).unwrap_or("").to_string();
+        let downloads = item.get("downloads").and_then(|value| value.as_u64()).unwrap_or(0);
+        let row = gtk::ListBoxRow::new();
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let label = gtk::Label::new(Some(&format!("{repo}  ·  {downloads} downloads")));
+        label.set_xalign(0.0); label.set_hexpand(true); label.set_selectable(true);
+        let files = gtk::Button::with_label("Files");
+        let dialog_files = dialog.clone();
+        let repo_files = repo.clone();
+        files.connect_clicked(move |_| show_hf_files(&dialog_files, &repo_files));
+        line.append(&label); line.append(&files);
+        row.set_child(Some(&line)); list.append(&row);
+    }
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    toolbar.set_content(Some(&scroll));
+    dialog.set_content(Some(&toolbar));
+    dialog.present();
+}
+
 fn main() -> anyhow::Result<()> {
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -1326,9 +1406,28 @@ fn main() -> anyhow::Result<()> {
             panel.set_content(Some(&toolbar));
             let search_button_clone = search_button.clone();
             let search_entry = search.clone();
+            let search_status = model_status.clone();
+            let search_parent = window_models.clone();
             search_button_clone.connect_clicked(move |_| {
-                let query = urlencoding(&search_entry.text());
-                let _ = std::process::Command::new("xdg-open").arg(format!("https://huggingface.co/models?search={query}&filter=gguf")).spawn();
+                let query = search_entry.text().trim().to_string();
+                if query.is_empty() { search_status.set_text("Enter a Hugging Face search query"); return; }
+                search_status.set_text("Searching Hugging Face…");
+                let (sender, receiver) = std::sync::mpsc::channel();
+                std::thread::spawn(move || { let _ = sender.send(modelctl_json(&["search", &query])); });
+                let status_poll = search_status.clone();
+                let parent_poll = search_parent.clone();
+                gtk::glib::timeout_add_local(Duration::from_millis(250), move || {
+                    match receiver.try_recv() {
+                        Ok(Ok(data)) => {
+                            status_poll.set_text("");
+                            show_hf_search(&parent_poll, &data);
+                            gtk::glib::ControlFlow::Break
+                        }
+                        Ok(Err(error)) => { status_poll.set_text(&format!("Search failed: {error}")); gtk::glib::ControlFlow::Break }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => gtk::glib::ControlFlow::Break,
+                    }
+                });
             });
             *active_models.borrow_mut() = Some(panel.clone());
             panel.present();
