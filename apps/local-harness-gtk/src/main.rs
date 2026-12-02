@@ -1186,6 +1186,7 @@ fn main() -> anyhow::Result<()> {
         let window_models = window.clone();
         let state_models = state.clone();
         let active_models = active_panel.clone();
+        let models_refresh = models_button.clone();
         models_button.connect_clicked(move |_| {
             if let Some(old) = active_models.borrow_mut().take() { old.close(); }
             let panel = adw::Window::builder().title("Models").transient_for(&window_models).default_width(720).default_height(620).build();
@@ -1251,6 +1252,7 @@ fn main() -> anyhow::Result<()> {
                         let state_use = state_models.clone();
                         let status_use = model_status.clone();
                         let panel_use = panel.clone();
+                        let models_refresh_use = models_refresh.clone();
                         use_button.connect_clicked(move |_| {
                             let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
                             let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -1274,12 +1276,15 @@ fn main() -> anyhow::Result<()> {
                             let state_poll = state_use.clone();
                             let status_poll = status_use.clone();
                             let panel_poll = panel_use.clone();
+                            let refresh_poll = models_refresh_use.clone();
                             let alias_poll = alias.clone();
                             gtk::glib::timeout_add_local(Duration::from_millis(250), move || {
                                 match receiver.try_recv() {
                                     Ok(Ok(())) => {
                                         state_poll.borrow_mut().model = alias_poll.clone();
                                         status_poll.set_text(&format!("Switched to {alias_poll}"));
+                                        panel_poll.close();
+                                        refresh_poll.emit_clicked();
                                         gtk::glib::ControlFlow::Break
                                     }
                                     Ok(Err(error)) => {
