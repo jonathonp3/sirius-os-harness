@@ -1261,6 +1261,8 @@ fn main() -> anyhow::Result<()> {
                             );
                             wait_dialog.add_response("close", "Close");
                             wait_dialog.present();
+                            let wait_auto_close = wait_dialog.clone();
+                            gtk::glib::timeout_add_local_once(std::time::Duration::from_secs(8), move || wait_auto_close.close());
                             let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
                             let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
                             status_use.set_text(&format!("Switching to {alias}… waiting for llama-server"));
