@@ -70,6 +70,7 @@ struct AppState {
     pending: Option<(ApprovalRequest, oneshot::Sender<bool>)>,
     approval_session: bool,
     reasoning_row: Option<(gtk::Expander, gtk::Label)>,
+    response_start: Option<gtk::TextMark>,
     mcp_path: PathBuf,
     mcp_servers: Arc<Vec<Arc<McpServer>>>,
     mcp_failures: Vec<McpFailure>,
@@ -106,6 +107,106 @@ fn append(view: &gtk::TextView, text: &str) {
     let buffer = view.buffer();
     let mut end = buffer.end_iter();
     buffer.insert(&mut end, text);
+}
+
+fn ensure_markdown_tags(buffer: &gtk::TextBuffer) {
+    if buffer.tag_table().lookup("md-h1").is_some() { return; }
+    buffer.create_tag(Some("md-h1"), &[("weight", &800i32), ("scale", &1.7f64), ("foreground", &"#B58900"), ("pixels-above", &10i32), ("pixels-below", &4i32)]);
+    buffer.create_tag(Some("md-h2"), &[("weight", &700i32), ("scale", &1.4f64), ("foreground", &"#B58900"), ("pixels-above", &8i32), ("pixels-below", &3i32)]);
+    buffer.create_tag(Some("md-h3"), &[("weight", &700i32), ("scale", &1.2f64), ("foreground", &"#CB4B16"), ("pixels-above", &6i32)]);
+    buffer.create_tag(Some("md-bold"), &[("weight", &700i32)]);
+    buffer.create_tag(Some("md-code"), &[("family", &"monospace"), ("foreground", &"#268BD2"), ("background", &"#EEE8D5")]);
+    buffer.create_tag(Some("md-inline-code"), &[("family", &"monospace"), ("foreground", &"#268BD2"), ("background", &"#EEE8D5")]);
+    buffer.create_tag(Some("md-link"), &[("foreground", &"#268BD2"), ("underline", &gtk::pango::Underline::Single)]);
+    buffer.create_tag(Some("md-quote"), &[("foreground", &"#657B83"), ("style", &gtk::pango::Style::Italic)]);
+    buffer.create_tag(Some("md-list"), &[("foreground", &"#586E75")]);
+}
+
+fn append_markdown_inline(buffer: &gtk::TextBuffer, text: &str) {
+    let mut rest = text;
+    while !rest.is_empty() {
+        if let Some(start) = rest.find("**") {
+            if let Some(end) = rest[start + 2..].find("**") {
+                if start > 0 { let mut iter = buffer.end_iter(); buffer.insert(&mut iter, &rest[..start]); }
+                let bold = &rest[start + 2..start + 2 + end];
+                let mut iter = buffer.end_iter();
+                buffer.insert_with_tags_by_name(&mut iter, bold, &["md-bold"]);
+                rest = &rest[start + 2 + end + 2..];
+                continue;
+            }
+        }
+        if let Some(start) = rest.find('`') {
+            if let Some(end) = rest[start + 1..].find('`') {
+                if start > 0 { let mut iter = buffer.end_iter(); buffer.insert(&mut iter, &rest[..start]); }
+                let code = &rest[start + 1..start + 1 + end];
+                let mut iter = buffer.end_iter();
+                buffer.insert_with_tags_by_name(&mut iter, code, &["md-inline-code"]);
+                rest = &rest[start + 1 + end + 1..];
+                continue;
+            }
+        }
+        if let Some(start) = rest.find('[') {
+            if let Some(mid) = rest[start..].find("](") {
+                if let Some(end) = rest[start + mid + 2..].find(')') {
+                    if start > 0 { let mut iter = buffer.end_iter(); buffer.insert(&mut iter, &rest[..start]); }
+                    let label = &rest[start + 1..start + mid];
+                    let mut iter = buffer.end_iter();
+                    buffer.insert_with_tags_by_name(&mut iter, label, &["md-link"]);
+                    rest = &rest[start + mid + 2 + end + 1..];
+                    continue;
+                }
+            }
+        }
+        let mut iter = buffer.end_iter();
+        buffer.insert(&mut iter, rest);
+        break;
+    }
+}
+
+fn append_markdown(view: &gtk::TextView, text: &str) {
+    let buffer = view.buffer();
+    ensure_markdown_tags(&buffer);
+    let mut in_code = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") { in_code = !in_code; continue; }
+        if in_code {
+            let mut iter = buffer.end_iter();
+            buffer.insert_with_tags_by_name(&mut iter, &format!("{line}\n"), &["md-code"]);
+            continue;
+        }
+        let (tag, content) = if let Some(value) = trimmed.strip_prefix("### ") { (Some("md-h3"), value) }
+            else if let Some(value) = trimmed.strip_prefix("## ") { (Some("md-h2"), value) }
+            else if let Some(value) = trimmed.strip_prefix("# ") { (Some("md-h1"), value) }
+            else if let Some(value) = trimmed.strip_prefix("> ") { (Some("md-quote"), value) }
+            else if trimmed == "---" || trimmed == "***" { (None, "────────") }
+            else if let Some(value) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+                let mut iter = buffer.end_iter();
+                buffer.insert_with_tags_by_name(&mut iter, "• ", &["md-list"]);
+                (Some("md-list"), value)
+            }
+            else { (None, line) };
+        if let Some(tag) = tag {
+            let mut iter = buffer.end_iter();
+            buffer.insert_with_tags_by_name(&mut iter, &format!("{content}\n"), &[tag]);
+        } else {
+            append_markdown_inline(&buffer, content);
+            let mut end = buffer.end_iter();
+            buffer.insert(&mut end, "\n");
+        }
+    }
+}
+
+fn render_markdown_response(view: &gtk::TextView, mark: &gtk::TextMark) {
+    let buffer = view.buffer();
+    let mut start = buffer.iter_at_mark(mark);
+    let mut end = buffer.end_iter();
+    if start < end {
+        let text = buffer.text(&start, &end, false).to_string();
+        buffer.delete(&mut start, &mut end);
+        append_markdown(view, &text);
+    }
+    buffer.delete_mark(mark);
 }
 
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
@@ -619,7 +720,7 @@ fn main() -> anyhow::Result<()> {
         runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list,
         endpoint: std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
-        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None,
+        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, response_start: None,
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file,
     }));
@@ -958,7 +1059,9 @@ fn main() -> anyhow::Result<()> {
                         if message.role == "system" { continue; }
                         let role = if message.role == "assistant" { "Agent" } else { "You" };
                         append_role(&text_open, role);
-                        append(&text_open, &format!("{}\n", message.content.unwrap_or_default()));
+                        let content = message.content.unwrap_or_default();
+                        if role == "Agent" { append_markdown(&text_open, &format!("{content}\n")); }
+                        else { append(&text_open, &format!("{content}\n")); }
                     }
                 }
                 state_open.borrow_mut().session = Some(id);
@@ -987,6 +1090,8 @@ fn main() -> anyhow::Result<()> {
             append_role(&text_send, "You");
             append(&text_send, &format!("{prompt}\n"));
             append_role(&text_send, "Agent");
+            let response_mark = text_send.buffer().create_mark(None, &text_send.buffer().end_iter(), true);
+            st.response_start = Some(response_mark);
             scroll_send.hadjustment().set_value(0.0);
             let endpoint = st.endpoint.clone(); let model = st.model.clone(); let workspace = st.workspace.clone(); let data = st.data.clone();
             let session_id = st.session.clone();
@@ -1147,6 +1252,7 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
                     UiEvent::Done => {
+                        if let Some(mark) = st.response_start.take() { render_markdown_response(&text_poll, &mark); }
                         if let Some((expander, _)) = st.reasoning_row.take() {
                             if let Some(parent) = expander.parent() {
                                 if let Some(parent) = parent.downcast_ref::<gtk::Box>() { parent.remove(&expander); }
@@ -1172,6 +1278,7 @@ fn main() -> anyhow::Result<()> {
         new_chat.connect_clicked(move |_| {
             state_new.borrow_mut().session = None;
             state_new.borrow_mut().approval_session = false;
+            state_new.borrow_mut().response_start = None;
             text_new.buffer().set_text("");
             title_new.set_text("New chat");
             list_new.unselect_all();
