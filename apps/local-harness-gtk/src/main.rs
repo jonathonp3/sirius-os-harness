@@ -334,6 +334,19 @@ fn urlencoding(value: &str) -> String {
     }).collect()
 }
 
+fn copy_button(text: &str) -> gtk::Button {
+    let button = gtk::Button::from_icon_name("edit-copy-symbolic");
+    button.add_css_class("flat");
+    button.set_tooltip_text(Some("Copy"));
+    let value = text.to_string();
+    button.connect_clicked(move |_| {
+        if let Some(display) = gtk::gdk::Display::default() {
+            display.clipboard().set_text(&value);
+        }
+    });
+    button
+}
+
 fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
     let (skills, plugins, path) = {
         let st = state.borrow();
@@ -1698,6 +1711,7 @@ fn main() -> anyhow::Result<()> {
                 row.set_title(title);
                 row.set_subtitle(&subtitle);
                 row.set_subtitle_selectable(true);
+                row.add_suffix(&copy_button(&subtitle));
                 diagnostics_group.add(&row);
             }
             page.add(&diagnostics_group);
@@ -1714,6 +1728,7 @@ fn main() -> anyhow::Result<()> {
                 row.set_title(title);
                 row.set_subtitle(subtitle);
                 row.set_subtitle_selectable(true);
+                row.add_suffix(&copy_button(subtitle));
                 help_group.add(&row);
             }
             page.add(&help_group);
@@ -1722,8 +1737,10 @@ fn main() -> anyhow::Result<()> {
             about_group.set_title("About");
             let about = adw::ActionRow::new();
             about.set_title("Local Harness GTK");
-            about.set_subtitle(&format!("Version {}\nApplication ID: org.jonathonp3.LocalHarness.Gtk", env!("CARGO_PKG_VERSION")));
+            let about_text = format!("Version {}\nApplication ID: org.jonathonp3.LocalHarness.Gtk", env!("CARGO_PKG_VERSION"));
+            about.set_subtitle(&about_text);
             about.set_subtitle_selectable(true);
+            about.add_suffix(&copy_button(&about_text));
             about_group.add(&about);
             page.add(&about_group);
 
