@@ -172,22 +172,34 @@ fn selected_session_ids(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) -> V
 fn fill_mcp(list: &gtk::ListBox, servers: &[Arc<McpServer>], failures: &[McpFailure]) {
     while let Some(child) = list.first_child() { list.remove(&child); }
     for server in servers {
-        let row = gtk::ListBoxRow::new();
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        let title = gtk::Label::new(Some(&server.name)); title.set_xalign(0.0); title.add_css_class("heading"); content.append(&title);
+        let frame = gtk::Frame::new(None);
+        frame.add_css_class("card");
+        frame.set_margin_top(8); frame.set_margin_bottom(8); frame.set_margin_start(12); frame.set_margin_end(12);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        content.set_margin_top(12); content.set_margin_bottom(12); content.set_margin_start(14); content.set_margin_end(14);
+        let title = gtk::Label::new(Some(&server.name)); title.set_xalign(0.0); title.add_css_class("title-3"); content.append(&title);
         let transport = gtk::Label::new(Some(server.transport_name())); transport.set_xalign(0.0); transport.add_css_class("dim-label"); content.append(&transport);
         for tool in &server.tools {
             let line = gtk::Label::new(Some(&format!("{} — {}", tool.call_name, tool.description)));
-            line.set_xalign(0.0); line.set_wrap(true); line.set_selectable(true); content.append(&line);
+            line.set_xalign(0.0); line.set_wrap(true); line.set_selectable(true); line.set_margin_top(4); content.append(&line);
         }
-        row.set_child(Some(&content)); list.append(&row);
+        frame.set_child(Some(&content));
+        list.append(&frame);
+    }
+    if !failures.is_empty() {
+        let heading = gtk::Label::new(Some("Failures")); heading.set_xalign(0.0); heading.add_css_class("title-3");
+        heading.set_margin_top(16); heading.set_margin_bottom(4); heading.set_margin_start(14);
+        list.append(&heading);
     }
     for failure in failures {
-        let row = gtk::ListBoxRow::new();
+        let frame = gtk::Frame::new(None);
+        frame.add_css_class("card");
+        frame.set_margin_top(6); frame.set_margin_bottom(6); frame.set_margin_start(12); frame.set_margin_end(12);
         let error = gtk::Label::new(Some(&format!("{}: {}", failure.name, failure.error)));
-        error.set_xalign(0.0); error.set_wrap(true); error.set_selectable(true);
-        row.set_child(Some(&error));
-        list.append(&row);
+        error.set_xalign(0.0); error.set_wrap(true); error.set_selectable(true); error.add_css_class("error");
+        error.set_margin_top(10); error.set_margin_bottom(10); error.set_margin_start(14); error.set_margin_end(14);
+        frame.set_child(Some(&error));
+        list.append(&frame);
     }
 }
 
@@ -1597,16 +1609,34 @@ fn main() -> anyhow::Result<()> {
             appearance.add(&screen_row);
             page.add(&appearance);
 
+            let diagnostics_group = adw::PreferencesGroup::new();
+            diagnostics_group.set_title("Diagnostics");
+            for (title, subtitle) in [
+                ("Endpoint", st.endpoint.clone()),
+                ("Model", st.model.clone()),
+                ("Data directory", st.data.display().to_string()),
+                ("MCP servers", format!("{} connected · {} failed", st.mcp_servers.len(), st.mcp_failures.len())),
+            ] {
+                let row = adw::ActionRow::new();
+                row.set_title(title);
+                row.set_subtitle(&subtitle);
+                diagnostics_group.add(&row);
+            }
+            page.add(&diagnostics_group);
+
             let help_group = adw::PreferencesGroup::new();
-            help_group.set_title("Help");
-            let diagnostics = adw::ActionRow::new();
-            diagnostics.set_title("Diagnostics");
-            diagnostics.set_subtitle(&format!("Endpoint: {}\nModel: {}\nData: {}", st.endpoint, st.model, st.data.display()));
-            help_group.add(&diagnostics);
-            let troubleshooting = adw::ActionRow::new();
-            troubleshooting.set_title("Troubleshooting");
-            troubleshooting.set_subtitle("If chat does not respond, check the llama.cpp endpoint. If spelling fails, ensure libspelling has a dictionary. MCP failures are listed in the MCP panel.");
-            help_group.add(&troubleshooting);
+            help_group.set_title("Troubleshooting");
+            for (title, subtitle) in [
+                ("Chat does not respond", "Check that llama-server is running on the configured endpoint."),
+                ("MCP tools fail", "Open MCP → Reload and verify the host binaries are installed."),
+                ("Spelling does not work", "Ensure libspelling has a dictionary such as hunspell-en installed."),
+                ("Model switch fails", "Use the Models panel and check the llama-server service log."),
+            ] {
+                let row = adw::ActionRow::new();
+                row.set_title(title);
+                row.set_subtitle(subtitle);
+                help_group.add(&row);
+            }
             page.add(&help_group);
 
             let about_group = adw::PreferencesGroup::new();
