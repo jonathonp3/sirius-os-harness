@@ -444,7 +444,8 @@ fn main() -> anyhow::Result<()> {
         text.set_left_margin(12);
         text.set_right_margin(12);
         let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(true).hexpand(true).build();
-        text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Always);
+        text_scroll.set_overlay_scrolling(false);
         let tools = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let source_buffer = sourceview5::Buffer::new(None);
         let spell_checker = libspelling::Checker::default();
