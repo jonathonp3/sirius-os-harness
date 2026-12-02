@@ -453,6 +453,8 @@ fn main() -> anyhow::Result<()> {
         spell_adapter.set_enabled(spell_available);
         let entry = sourceview5::View::new();
         entry.set_buffer(Some(&source_buffer));
+        entry.set_extra_menu(Some(&spell_adapter.menu_model()));
+        entry.insert_action_group("spelling", Some(&spell_adapter));
         entry.set_wrap_mode(gtk::WrapMode::WordChar);
         entry.set_hexpand(true);
         entry.set_size_request(-1, 52);
@@ -678,104 +680,22 @@ fn main() -> anyhow::Result<()> {
             if button.is_active() { spell_toggle_button.add_css_class("action-blue"); } else { spell_toggle_button.remove_css_class("action-blue"); }
         });
 
-        let suggestion_popover = gtk::Popover::new();
-        suggestion_popover.set_parent(&entry);
-        suggestion_popover.set_has_arrow(false);
-        let suggestion_menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        suggestion_popover.set_child(Some(&suggestion_menu));
         let context = gtk::GestureClick::new();
         context.set_button(3);
         context.set_propagation_phase(gtk::PropagationPhase::Capture);
         let context_entry = entry.clone();
         let context_buffer = source_buffer.clone();
-        let context_checker = spell_checker.clone();
         let context_adapter = spell_adapter.clone();
         context.connect_pressed(move |_, _, x, y| {
-            suggestion_popover.popdown();
-            while let Some(child) = suggestion_menu.first_child() { suggestion_menu.remove(&child); }
-
-            let append_action = |label: &str, action: Box<dyn Fn()>| {
-                let button = gtk::Button::with_label(label);
-                button.add_css_class("flat");
-                button.set_halign(gtk::Align::Start);
-                button.connect_clicked(move |_| action());
-                suggestion_menu.append(&button);
-            };
-            let buffer_undo = context_buffer.clone();
-            append_action("Undo", Box::new(move || { buffer_undo.undo(); }));
-            let buffer_redo = context_buffer.clone();
-            append_action("Redo", Box::new(move || { buffer_redo.redo(); }));
-            suggestion_menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-            let buffer_cut = context_buffer.clone();
-            append_action("Cut", Box::new(move || {
-                if let Some(display) = gtk::gdk::Display::default() { buffer_cut.cut_clipboard(&display.clipboard(), true); }
-            }));
-            let buffer_copy = context_buffer.clone();
-            append_action("Copy", Box::new(move || {
-                if let Some(display) = gtk::gdk::Display::default() { buffer_copy.copy_clipboard(&display.clipboard()); }
-            }));
-            let buffer_paste = context_buffer.clone();
-            append_action("Paste", Box::new(move || {
-                if let Some(display) = gtk::gdk::Display::default() { buffer_paste.paste_clipboard(&display.clipboard(), None, true); }
-            }));
-            let buffer_select = context_buffer.clone();
-            append_action("Select All", Box::new(move || {
-                let start = buffer_select.start_iter();
-                let end = buffer_select.end_iter();
-                buffer_select.select_range(&start, &end);
-            }));
-            suggestion_menu.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-
-            if let Some(mut start) = context_entry.iter_at_location(x as i32, y as i32) {
-                if !start.inside_word() { start.backward_word_start(); }
-                let mut end = start;
-                if end.forward_word_end() {
-                    let word = context_buffer.text(&start, &end, true).trim().to_string();
-                    if !word.is_empty() {
-                        let start_offset = start.offset();
-                        let end_offset = end.offset();
-                        let word_label = gtk::Label::new(None);
-                        word_label.set_markup(&format!("<b>{word}</b>"));
-                        word_label.set_xalign(0.0);
-                        suggestion_menu.append(&word_label);
-                        for correction in context_checker.list_corrections(&word).iter().take(8).map(|value| value.to_string()).collect::<Vec<_>>() {
-                            let button = gtk::Button::with_label(&correction);
-                            button.add_css_class("flat");
-                            button.set_halign(gtk::Align::Start);
-                            let buffer = context_buffer.clone();
-                            let popover = suggestion_popover.clone();
-                            button.connect_clicked(move |_| {
-                                let mut delete_start = buffer.iter_at_offset(start_offset);
-                                let mut delete_end = buffer.iter_at_offset(end_offset);
-                                buffer.delete(&mut delete_start, &mut delete_end);
-                                let mut insert_at = buffer.iter_at_offset(start_offset);
-                                buffer.insert(&mut insert_at, &correction);
-                                popover.popdown();
-                            });
-                            suggestion_menu.append(&button);
-                        }
-                        let add = gtk::Button::with_label("Add to Dictionary");
-                        add.set_halign(gtk::Align::Start);
-                        let checker = context_checker.clone();
-                        let adapter = context_adapter.clone();
-                        let popover = suggestion_popover.clone();
-                        let add_word = word.clone();
-                        add.connect_clicked(move |_| { checker.add_word(&add_word); adapter.invalidate_all(); popover.popdown(); });
-                        suggestion_menu.append(&add);
-                        let ignore = gtk::Button::with_label("Ignore");
-                        ignore.set_halign(gtk::Align::Start);
-                        let checker = context_checker.clone();
-                        let adapter = context_adapter.clone();
-                        let popover = suggestion_popover.clone();
-                        let ignore_word = word.clone();
-                        ignore.connect_clicked(move |_| { checker.ignore_word(&ignore_word); adapter.invalidate_all(); popover.popdown(); });
-                        suggestion_menu.append(&ignore);
-                    }
+            if let Some(iter) = context_entry.iter_at_location(x as i32, y as i32) {
+                let inside_selection = context_buffer.selection_bounds()
+                    .map(|(start, end)| iter.offset() >= start.offset() && iter.offset() <= end.offset())
+                    .unwrap_or(false);
+                if !inside_selection {
+                    context_buffer.place_cursor(&iter);
                 }
+                context_adapter.update_corrections();
             }
-            let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
-            suggestion_popover.set_pointing_to(Some(&rect));
-            suggestion_popover.popup();
         });
         entry.add_controller(context);
 
