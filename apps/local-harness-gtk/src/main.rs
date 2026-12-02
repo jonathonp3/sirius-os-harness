@@ -109,6 +109,7 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         content.set_margin_top(5); content.set_margin_bottom(5); content.set_margin_start(8); content.set_margin_end(8);
         content.append(&check); content.append(&label);
+        if summary.pinned { let pin = gtk::Label::new(Some("PIN")); pin.add_css_class("accent"); pin.add_css_class("caption"); content.append(&pin); }
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&content));
         row.set_widget_name(&summary.id);
@@ -1203,6 +1204,22 @@ fn main() -> anyhow::Result<()> {
 
         apply_theme(initial_theme, &theme_provider);
         window.present();
+        let state_idle = state.clone();
+        let list_idle = session_list.clone();
+        gtk::glib::idle_add_local_once(move || { refresh_sessions(&state_idle, &list_idle); });
+        let state_tick = state.clone();
+        let list_tick = session_list.clone();
+        gtk::glib::timeout_add_seconds_local(2, move || {
+            let (runtime, data) = { let st = state_tick.borrow(); (st.runtime.clone(), st.data.clone()) };
+            if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
+                let changed = {
+                    let current = &state_tick.borrow().sessions;
+                    current.len() != sessions.len() || current.iter().zip(sessions.iter()).any(|(a, b)| a.id != b.id || a.title != b.title || a.pinned != b.pinned || a.updated_at != b.updated_at)
+                };
+                if changed { state_tick.borrow_mut().sessions = sessions; refresh_sessions(&state_tick, &list_tick); }
+            }
+            gtk::glib::ControlFlow::Continue
+        });
     });
     app.run();
     Ok(())
