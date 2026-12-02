@@ -357,6 +357,8 @@ fn main() -> anyhow::Result<()> {
         let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
         let header = adw::HeaderBar::new();
+        let chat_title = adw::WindowTitle::new("New chat", "Local Harness GTK");
+        header.set_title_widget(Some(&chat_title));
         let sidebar_toggle = gtk::ToggleButton::new();
         sidebar_toggle.set_icon_name("sidebar-show-symbolic");
         sidebar_toggle.set_active(true);
@@ -416,10 +418,6 @@ fn main() -> anyhow::Result<()> {
 
         let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
         main.set_widget_name("chat-area");
-        let chat_title = gtk::Label::new(Some("New chat"));
-        chat_title.set_xalign(0.0); chat_title.add_css_class("title-2");
-        chat_title.set_margin_top(8); chat_title.set_margin_start(12); chat_title.set_margin_end(12);
-        main.append(&chat_title);
         let text = gtk::TextView::new();
         text.set_editable(false);
         text.set_wrap_mode(gtk::WrapMode::WordChar);
@@ -564,7 +562,7 @@ fn main() -> anyhow::Result<()> {
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
             let (runtime, data, title) = { let st = state_open.borrow(); (st.runtime.clone(), st.data.clone(), st.sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_else(|| "Chat".into())) };
-            title_open.set_text(&title);
+            title_open.set_title(&title);
             if let Ok(session) = runtime.block_on(Session::open(&data, &id)) {
                 if let Ok(history) = runtime.block_on(session.load_messages()) {
                     text_open.buffer().set_text("");
@@ -593,7 +591,7 @@ fn main() -> anyhow::Result<()> {
             let mut st = state_send.borrow_mut();
             if st.busy { return; }
             entry_send.set_text("");
-            if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(60).collect::<String>()); }
+            if title_send.title() == "New chat" { title_send.set_title(&prompt.chars().take(60).collect::<String>()); }
             st.busy = true;
             status_send.set_text("thinking…");
             append_role(&text_send, "You");
@@ -656,18 +654,30 @@ fn main() -> anyhow::Result<()> {
                     match child.wait_with_output() {
                         Ok(output) => {
                             let words: Vec<String> = String::from_utf8_lossy(&output.stdout).lines().map(str::to_string).collect();
-                            if words.is_empty() { status_spell.set_text("spell: no issues"); }
-                            else {
-                                status_spell.set_text(&format!("spell: {} issue(s)", words.len()));
-                                let dialog = adw::MessageDialog::new(Some(&spell_window), Some("Spell check"), Some(&words.join("\n")));
-                                dialog.add_response("close", "Close");
-                                dialog.present();
+                            if !output.status.success() {
+                                status_spell.set_text("spell: no dictionary installed");
+                                spell_state.remove_css_class("suggested-action");
+                                spell_state.add_css_class("destructive-action");
+                            } else {
+                                spell_state.remove_css_class("destructive-action");
+                                spell_state.add_css_class("suggested-action");
+                                if words.is_empty() { status_spell.set_text("spell: no issues"); }
+                                else {
+                                    status_spell.set_text(&format!("spell: {} issue(s)", words.len()));
+                                    let dialog = adw::MessageDialog::new(Some(&spell_window), Some("Spell check"), Some(&words.join("\n")));
+                                    dialog.add_response("close", "Close");
+                                    dialog.present();
+                                }
                             }
                         }
                         Err(error) => status_spell.set_text(&format!("spell error: {error}")),
                     }
                 }
-                Err(error) => status_spell.set_text(&format!("spell unavailable: {error}")),
+                Err(error) => {
+                    status_spell.set_text(&format!("spell unavailable: {error}"));
+                    spell_state.remove_css_class("suggested-action");
+                    spell_state.add_css_class("destructive-action");
+                }
             }
         });
 
@@ -741,7 +751,7 @@ fn main() -> anyhow::Result<()> {
         new_chat.connect_clicked(move |_| {
             state_new.borrow_mut().session = None;
             text_new.buffer().set_text("");
-            title_new.set_text("New chat");
+            title_new.set_title("New chat");
             list_new.unselect_all();
         });
         let window_mcp = window.clone();
