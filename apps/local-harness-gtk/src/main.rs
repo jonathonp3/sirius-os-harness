@@ -141,6 +141,81 @@ fn fill_mcp(list: &gtk::ListBox, servers: &[Arc<McpServer>], failures: &[McpFail
     }
 }
 
+
+fn refresh_file_rows(list: &gtk::ListBox, dir: &std::path::Path) {
+    while let Some(child) = list.first_child() { list.remove(&child); }
+    let mut entries: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten()
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .collect();
+    entries.sort_by_key(|entry| (!entry.path().is_dir(), entry.file_name().to_string_lossy().to_lowercase()));
+    for entry in entries {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        let label_text = if path.is_dir() { format!("▸ {name}") } else { name.clone() };
+        let label = gtk::Label::new(Some(&label_text));
+        label.set_xalign(0.0);
+        label.set_margin_top(5); label.set_margin_bottom(5); label.set_margin_start(10); label.set_margin_end(10);
+        let row = gtk::ListBoxRow::new();
+        row.set_widget_name(&path.to_string_lossy());
+        row.set_child(Some(&label));
+        list.append(&row);
+    }
+}
+
+fn prompt_name<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, title: &str, initial: &str, callback: F) {
+    let dialog = gtk::Window::builder().title(title).transient_for(parent).modal(true).default_width(380).build();
+    let bar = gtk::HeaderBar::new();
+    dialog.set_titlebar(Some(&bar));
+    let entry = gtk::Entry::new();
+    entry.set_text(initial);
+    entry.set_margin_top(12); entry.set_margin_bottom(12); entry.set_margin_start(12); entry.set_margin_end(12);
+    let apply = gtk::Button::with_label("Apply");
+    apply.add_css_class("suggested-action");
+    let apply_clone = apply.clone();
+    let dialog_apply = dialog.clone();
+    let entry_apply = entry.clone();
+    let callback = Rc::new(RefCell::new(Some(callback)));
+    apply.connect_clicked(move |_| {
+        let name = entry_apply.text().to_string();
+        if let Some(callback) = callback.borrow_mut().take() { callback(name); }
+        dialog_apply.close();
+    });
+    entry.connect_activate(move |_| { apply_clone.emit_clicked(); });
+    dialog.set_child(Some(&entry));
+    dialog.present();
+}
+
+fn show_preview(parent: &impl IsA<gtk::Window>, path: std::path::PathBuf) {
+    let title = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let panel = adw::Window::builder().title(&title).transient_for(parent).default_width(800).default_height(600).build();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ["png", "jpg", "jpeg", "gif", "webp"].contains(&ext.as_str()) {
+        let picture = gtk::Picture::for_filename(&path);
+        picture.set_can_shrink(true);
+        toolbar.set_content(Some(&picture));
+    } else {
+        let view = gtk::TextView::new();
+        view.set_monospace(true);
+        if let Ok(text) = std::fs::read_to_string(&path) { view.buffer().set_text(&text); }
+        let save = gtk::Button::with_label("Save");
+        save.add_css_class("suggested-action");
+        let path_save = path.clone(); let view_save = view.clone();
+        save.connect_clicked(move |_| {
+            let buffer = view_save.buffer();
+            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+            let _ = std::fs::write(&path_save, text.as_str());
+        });
+        let boxed = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        boxed.append(&save);
+        boxed.append(&gtk::ScrolledWindow::builder().child(&view).vexpand(true).build());
+        toolbar.set_content(Some(&boxed));
+    }
+    panel.set_content(Some(&toolbar));
+    panel.present();
+}
+
 fn main() -> anyhow::Result<()> {
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -468,6 +543,20 @@ fn main() -> anyhow::Result<()> {
             let panel = adw::Window::builder().title("Tasks").transient_for(&window_tasks).default_width(680).default_height(560).build();
             let toolbar = adw::ToolbarView::new();
             toolbar.add_top_bar(&adw::HeaderBar::new());
+            let create = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            create.set_margin_top(8); create.set_margin_bottom(8); create.set_margin_start(12); create.set_margin_end(12);
+            let task_title = gtk::Entry::builder().placeholder_text("Task title").build();
+            let task_prompt = gtk::Entry::builder().placeholder_text("Prompt").build();
+            let task_time = gtk::Entry::builder().placeholder_text("09:00").build();
+            let task_frequency = gtk::ComboBoxText::new();
+            for value in ["daily", "weekdays", "weekly"] { task_frequency.append_text(value); }
+            task_frequency.set_active(Some(0));
+            let create_button = gtk::Button::with_label("Create task");
+            create_button.add_css_class("suggested-action");
+            create.append(&task_title); create.append(&task_prompt);
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            line.append(&task_time); line.append(&task_frequency); line.append(&create_button);
+            create.append(&line);
             let list = gtk::ListBox::new();
             let tasks = state_tasks.borrow().tasks.clone();
             for task in tasks {
@@ -522,52 +611,116 @@ fn main() -> anyhow::Result<()> {
                     list_remove.remove(&row_remove);
                 });
             }
+            let state_create = state_tasks.clone();
+            let title_create = task_title.clone(); let prompt_create = task_prompt.clone(); let time_create = task_time.clone();
+            let frequency_create = task_frequency.clone(); let panel_create = panel.clone();
+            create_button.connect_clicked(move |_| {
+                let frequency = frequency_create.active_text().map(|value| value.to_string()).unwrap_or_else(|| "daily".into());
+                match automations::create(title_create.text().to_string(), prompt_create.text().to_string(), frequency, time_create.text().to_string(), None, "prompt".into()) {
+                    Ok(task) => {
+                        let mut st = state_create.borrow_mut();
+                        st.tasks.push(task);
+                        let path = st.data.join("automations.json");
+                        let tasks = st.tasks.clone();
+                        let _ = st.runtime.block_on(automations::save(&path, &tasks));
+                        drop(st);
+                        panel_create.close();
+                    }
+                    Err(error) => eprintln!("task create: {error:#}"),
+                }
+            });
             let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
-            toolbar.set_content(Some(&scroll));
+            let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            content.append(&create); content.append(&scroll);
+            toolbar.set_content(Some(&content));
             panel.set_content(Some(&toolbar));
             panel.present();
         });
         let window_files = window.clone();
+        let state_files = state.clone();
         files_button.connect_clicked(move |_| {
-            let chooser = gtk::FileChooserNative::builder().title("Open workspace file").transient_for(&window_files).action(gtk::FileChooserAction::Open).build();
-            let window_file = window_files.clone();
-            chooser.connect_response(move |chooser, response| {
-                if response == gtk::ResponseType::Accept {
-                    if let Some(file) = chooser.file() {
-                        if let Some(path) = file.path() {
-                            let panel = adw::Window::builder().title(path.file_name().unwrap_or_default().to_string_lossy()).transient_for(&window_file).default_width(800).default_height(600).build();
-                            let toolbar = adw::ToolbarView::new();
-                            toolbar.add_top_bar(&adw::HeaderBar::new());
-                            let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
-                            if ["png", "jpg", "jpeg", "gif", "webp"].contains(&ext.as_str()) {
-                                let picture = gtk::Picture::for_filename(&path);
-                                picture.set_can_shrink(true);
-                                toolbar.set_content(Some(&picture));
-                            } else {
-                                let view = gtk::TextView::new();
-                                view.set_monospace(true);
-                                if let Ok(text) = std::fs::read_to_string(&path) { view.buffer().set_text(&text); }
-                                let save = gtk::Button::with_label("Save");
-                                save.add_css_class("suggested-action");
-                                let path_save = path.clone(); let view_save = view.clone();
-                                save.connect_clicked(move |_| {
-                                    let buffer = view_save.buffer();
-                                    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
-                                    let _ = std::fs::write(&path_save, text.as_str());
-                                });
-                                let boxed = gtk::Box::new(gtk::Orientation::Vertical, 0);
-                                boxed.append(&save);
-                                boxed.append(&gtk::ScrolledWindow::builder().child(&view).vexpand(true).build());
-                                toolbar.set_content(Some(&boxed));
-                            }
-                            panel.set_content(Some(&toolbar));
-                            panel.present();
-                        }
-                    }
+            let browser = adw::Window::builder().title("Files").transient_for(&window_files).default_width(760).default_height(640).build();
+            let current = Rc::new(RefCell::new(state_files.borrow().workspace.clone()));
+            let list = gtk::ListBox::new();
+            let toolbar = adw::ToolbarView::new();
+            let header = adw::HeaderBar::new();
+            let up = gtk::Button::with_label("Up");
+            let new_file = gtk::Button::with_label("New File");
+            let new_folder = gtk::Button::with_label("New Folder");
+            let rename = gtk::Button::with_label("Rename");
+            let delete = gtk::Button::with_label("Delete");
+            for button in [&up, &new_file, &new_folder, &rename, &delete] { header.pack_start(button); }
+            toolbar.add_top_bar(&header);
+            let path_label = gtk::Label::new(Some(&current.borrow().display().to_string()));
+            path_label.set_xalign(0.0);
+            path_label.set_margin_start(12); path_label.set_margin_end(12);
+            let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+            let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            content.append(&path_label); content.append(&scroll);
+            toolbar.set_content(Some(&content));
+            browser.set_content(Some(&toolbar));
+            refresh_file_rows(&list, &current.borrow());
+
+            let browser_open = browser.clone();
+            let current_open = current.clone();
+            let list_open = list.clone();
+            list.connect_row_activated(move |_, row| {
+                let path = std::path::PathBuf::from(row.widget_name().to_string());
+                if path.is_dir() {
+                    *current_open.borrow_mut() = path;
+                    refresh_file_rows(&list_open, &current_open.borrow());
+                } else {
+                    show_preview(&browser_open, path);
                 }
-                chooser.destroy();
             });
-            chooser.show();
+
+            let current_up = current.clone(); let list_up = list.clone();
+            up.connect_clicked(move |_| {
+                if let Some(parent) = current_up.borrow().parent().map(|path| path.to_path_buf()) {
+                    *current_up.borrow_mut() = parent;
+                    refresh_file_rows(&list_up, &current_up.borrow());
+                }
+            });
+            let browser_new_file = browser.clone(); let current_new_file = current.clone(); let list_new_file = list.clone();
+            new_file.connect_clicked(move |_| {
+                let dir = current_new_file.borrow().clone();
+                let browser = browser_new_file.clone();
+                let list_prompt = list_new_file.clone();
+                let dir_prompt = dir.clone();
+                prompt_name(&browser, "New file", "", move |name| {
+                    if !name.trim().is_empty() { let _ = std::fs::write(dir_prompt.join(name.trim()), b""); refresh_file_rows(&list_prompt, &dir_prompt); }
+                });
+            });
+            let browser_new_folder = browser.clone(); let current_new_folder = current.clone(); let list_new_folder = list.clone();
+            new_folder.connect_clicked(move |_| {
+                let dir = current_new_folder.borrow().clone();
+                let browser = browser_new_folder.clone();
+                let list_prompt = list_new_folder.clone();
+                let dir_prompt = dir.clone();
+                prompt_name(&browser, "New folder", "", move |name| {
+                    if !name.trim().is_empty() { let _ = std::fs::create_dir_all(dir_prompt.join(name.trim())); refresh_file_rows(&list_prompt, &dir_prompt); }
+                });
+            });
+            let browser_rename = browser.clone(); let current_rename = current.clone(); let list_rename = list.clone();
+            rename.connect_clicked(move |_| {
+                let Some(row) = list_rename.selected_row() else { return; };
+                let source = std::path::PathBuf::from(row.widget_name().to_string());
+                let initial = source.file_name().unwrap_or_default().to_string_lossy().to_string();
+                let browser = browser_rename.clone();
+                let list_prompt = list_rename.clone();
+                let current_prompt = current_rename.clone();
+                prompt_name(&browser, "Rename", &initial, move |name| {
+                    if !name.trim().is_empty() { let _ = std::fs::rename(&source, source.with_file_name(name.trim())); refresh_file_rows(&list_prompt, &current_prompt.borrow()); }
+                });
+            });
+            let current_delete = current.clone(); let list_delete = list.clone();
+            delete.connect_clicked(move |_| {
+                let Some(row) = list_delete.selected_row() else { return; };
+                let path = std::path::PathBuf::from(row.widget_name().to_string());
+                let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+                refresh_file_rows(&list_delete, &current_delete.borrow());
+            });
+            browser.present();
         });
         apply_theme(initial_theme, &theme_provider);
         window.present();
