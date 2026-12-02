@@ -375,7 +375,8 @@ fn main() -> anyhow::Result<()> {
         let chat_title = gtk::Label::new(Some("New chat"));
         chat_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
         chat_title.set_max_width_chars(40);
-        chat_title.set_xalign(0.5);
+        chat_title.set_xalign(0.0);
+        chat_title.set_halign(gtk::Align::Start);
         header.set_title_widget(Some(&chat_title));
         let sidebar_toggle = gtk::ToggleButton::new();
         sidebar_toggle.set_icon_name("sidebar-show-symbolic");
