@@ -341,10 +341,12 @@ fn main() -> anyhow::Result<()> {
         let files_button = gtk::Button::with_label("Files");
         let help_button = gtk::Button::with_label("Help");
         let models_button = gtk::Button::with_label("Models");
+        let settings_button = gtk::Button::with_label("Settings");
         header.pack_end(&files_button);
         header.pack_end(&tasks_button);
         header.pack_end(&mcp_button);
         header.pack_end(&models_button);
+        header.pack_end(&settings_button);
         header.pack_end(&help_button);
         let view_button = gtk::MenuButton::new();
         view_button.set_label("View");
@@ -1000,6 +1002,59 @@ fn main() -> anyhow::Result<()> {
                 let _ = std::process::Command::new("xdg-open").arg(format!("https://huggingface.co/models?search={query}&filter=gguf")).spawn();
             });
             *active_models.borrow_mut() = Some(panel.clone());
+            panel.present();
+        });
+
+
+        let window_settings = window.clone();
+        let state_settings = state.clone();
+        let active_settings = active_panel.clone();
+        let provider_settings = theme_provider.clone();
+        let file_settings = theme_file.clone();
+        settings_button.connect_clicked(move |_| {
+            if let Some(old) = active_settings.borrow_mut().take() { old.close(); }
+            let st = state_settings.borrow();
+            let panel = adw::Window::builder().title("Settings").transient_for(&window_settings).default_width(700).default_height(720).build();
+            let toolbar = adw::ToolbarView::new();
+            toolbar.add_top_bar(&adw::HeaderBar::new());
+            let page = gtk::Box::new(gtk::Orientation::Vertical, 12);
+            page.set_margin_top(16); page.set_margin_bottom(16); page.set_margin_start(20); page.set_margin_end(20);
+
+            let appearance = gtk::Label::new(Some("Appearance")); appearance.set_xalign(0.0); appearance.add_css_class("title-3"); page.append(&appearance);
+            let themes = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            for (label, theme, key) in [
+                ("System", Theme::System, "system"), ("Light", Theme::Light, "light"),
+                ("Dark", Theme::Dark, "dark"), ("Sepia", Theme::Sepia, "sepia"),
+                ("Solarized Dark", Theme::Solarized, "solarized"),
+                ("Solarized Light (Golden Sand)", Theme::SolarizedLight, "solarized-light"),
+            ] {
+                let button = gtk::Button::with_label(label);
+                button.set_halign(gtk::Align::Start);
+                let provider = provider_settings.clone(); let file = file_settings.clone();
+                button.connect_clicked(move |_| {
+                    apply_theme(theme, &provider);
+                    if let Some(parent) = file.parent() { let _ = std::fs::create_dir_all(parent); }
+                    let _ = std::fs::write(&file, key);
+                });
+                themes.append(&button);
+            }
+            page.append(&themes);
+
+            let help_title = gtk::Label::new(Some("Help")); help_title.set_xalign(0.0); help_title.add_css_class("title-3"); help_title.set_margin_top(8); page.append(&help_title);
+            let help = gtk::Label::new(Some(&format!(
+                "Local model endpoint: {}\nModel: {}\nData: {}\nMCP servers: {} · failures: {}\n\nIf chat does not respond, check the llama.cpp server and the endpoint above.\nIf MCP tools fail, open MCP → Reload and verify host binaries.\nFlatpak needs home filesystem access for files and models.",
+                st.endpoint, st.model, st.data.display(), st.mcp_servers.len(), st.mcp_failures.len()
+            )));
+            help.set_xalign(0.0); help.set_wrap(true); help.set_selectable(true); page.append(&help);
+
+            let about_title = gtk::Label::new(Some("About")); about_title.set_xalign(0.0); about_title.add_css_class("title-3"); about_title.set_margin_top(8); page.append(&about_title);
+            let about = gtk::Label::new(Some(&format!("Local Harness GTK\nVersion {}\nApplication ID: org.jonathonp3.LocalHarness.Gtk\nNative GTK4 + libadwaita frontend for the Local Harness engine.", env!("CARGO_PKG_VERSION"))));
+            about.set_xalign(0.0); about.set_wrap(true); about.set_selectable(true); page.append(&about);
+
+            let scroll = gtk::ScrolledWindow::builder().child(&page).vexpand(true).build();
+            toolbar.set_content(Some(&scroll));
+            panel.set_content(Some(&toolbar));
+            *active_settings.borrow_mut() = Some(panel.clone());
             panel.present();
         });
 

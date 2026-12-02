@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.jonathonp3.LocalHarness.Gtk</id>
+  <name>Local Harness GTK</name>
+  <summary>Native GTK4 frontend for Local Harness</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Local Harness GTK is a native GTK4 and libadwaita interface for the Local Harness engine.</p>
+  </description>
+  <launchable type="desktop-id">org.jonathonp3.LocalHarness.Gtk.desktop</launchable>
+  <releases>
+    <release version="0.2.0" date="2026-12-02">
+      <description>
+        <p>Adds settings, themes, model management, help, workspace creation, chat search, pinning, bulk delete, stop, and spell check.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-01"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>
