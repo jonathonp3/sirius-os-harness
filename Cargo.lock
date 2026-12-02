@@ -2936,6 +2936,7 @@ dependencies = [
  "libadwaita",
  "libspelling",
  "serde_json",
+ "sourceview5",
  "tokio",
  "tokio-util",
 ]

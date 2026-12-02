@@ -74,6 +74,15 @@ struct AppState {
     selected: HashSet<String>,
 }
 
+fn input_text(view: &sourceview5::View) -> String {
+    let buffer = view.buffer();
+    buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string()
+}
+
+fn input_clear(view: &sourceview5::View) {
+    view.buffer().set_text("");
+}
+
 fn append_role(view: &gtk::TextView, role: &str) {
     let buffer = view.buffer();
     if buffer.tag_table().lookup("role-bold").is_none() {
@@ -436,17 +445,25 @@ fn main() -> anyhow::Result<()> {
         let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(true).hexpand(true).build();
         text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         let tools = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        let entry = gtk::Entry::builder().placeholder_text("Ask the local model…").hexpand(true).build();
+        let source_buffer = sourceview5::Buffer::new(None);
+        let spell_checker = libspelling::Checker::new(None, None);
+        let spell_available = spell_checker.language().is_some();
+        let spell_adapter = libspelling::TextBufferAdapter::new(&source_buffer, &spell_checker);
+        spell_adapter.set_enabled(spell_available);
+        let entry = sourceview5::View::new();
+        entry.set_buffer(Some(&source_buffer));
+        entry.set_wrap_mode(gtk::WrapMode::WordChar);
+        entry.set_hexpand(true);
+        entry.set_size_request(-1, 80);
+        entry.set_tooltip_text(Some("Ask the local model…"));
         let send = gtk::Button::with_label("Send");
         send.add_css_class("action-blue");
         let stop = gtk::Button::with_label("Stop");
         stop.add_css_class("action-blue");
-        let spell = gtk::Button::with_label("Spell");
-        spell.set_sensitive(false);
-        let spell_checker = libspelling::Checker::new(None, None);
-        let spell_available = spell_checker.language().is_some();
-        if !spell_available { spell.set_tooltip_text(Some("No libspelling dictionary is available")); }
-        spell.set_tooltip_text(Some("Check the prompt with Hunspell"));
+        let spell = gtk::ToggleButton::with_label("Spell");
+        spell.set_active(spell_available);
+        if spell_available { spell.add_css_class("action-blue"); }
+        if !spell_available { spell.set_sensitive(false); spell.set_tooltip_text(Some("No libspelling dictionary is available")); }
         let status = gtk::Label::new(Some("ready"));
         status.set_xalign(0.0);
         status.set_margin_start(12);
@@ -602,11 +619,11 @@ fn main() -> anyhow::Result<()> {
         let tools_send = tools.clone();
         let session_list_send = session_list.clone();
         send.connect_clicked(move |_| {
-            let prompt = entry_send.text().to_string();
+            let prompt = input_text(&entry_send);
             if prompt.trim().is_empty() { return; }
             let mut st = state_send.borrow_mut();
             if st.busy { return; }
-            entry_send.set_text("");
+            input_clear(&entry_send);
             if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(60).collect::<String>()); }
             st.busy = true;
             status_send.set_text("thinking…");
@@ -649,89 +666,49 @@ fn main() -> anyhow::Result<()> {
             let _ = session_list_send;
         });
 
-        let entry_spell = entry.clone();
-        let spell_window = window.clone();
-        let spell_enable = spell.clone();
-        entry.connect_changed(move |entry| {
-            let has_text = !entry.text().trim().is_empty();
-            spell_enable.set_sensitive(has_text && spell_available);
-            if has_text && spell_available {
-                spell_enable.add_css_class("action-blue");
-                spell_enable.remove_css_class("suggested-action");
-                spell_enable.remove_css_class("destructive-action");
-            } else {
-                spell_enable.remove_css_class("action-blue");
-                spell_enable.remove_css_class("suggested-action");
-                if !spell_available { spell_enable.add_css_class("destructive-action"); }
-            }
-        });
-        let status_spell = status.clone();
-        let spell_state = spell.clone();
-        spell.connect_clicked(move |_| {
-            let text = entry_spell.text().to_string();
-            if text.trim().is_empty() { status_spell.set_text("spell: nothing to check"); return; }
-            let mut issues: Vec<(String, Vec<String>)> = Vec::new();
-            for word in text.split(|character: char| !character.is_alphabetic() && character != '\'') {
-                if word.is_empty() { continue; }
-                if !spell_checker.check_word(word) {
-                    let corrections: Vec<String> = spell_checker.list_corrections(word).iter().take(5).map(|value| value.to_string()).collect();
-                    issues.push((word.to_string(), corrections));
-                }
-            }
-            if issues.is_empty() {
-                status_spell.set_text("spell: no issues");
-                spell_state.remove_css_class("destructive-action");
-                spell_state.add_css_class("action-blue");
-                return;
-            }
-            status_spell.set_text(&format!("spell: {} issue(s)", issues.len()));
-            spell_state.remove_css_class("destructive-action");
-            spell_state.add_css_class("action-blue");
-
-            let dialog = adw::Window::builder().title("Spell check").transient_for(&spell_window).modal(true).default_width(520).default_height(420).build();
-            let toolbar = adw::ToolbarView::new();
-            toolbar.add_top_bar(&adw::HeaderBar::new());
-            let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-            content.set_margin_top(12); content.set_margin_bottom(12); content.set_margin_start(16); content.set_margin_end(16);
-            for (word, corrections) in issues {
-                let row = gtk::Box::new(gtk::Orientation::Vertical, 4);
-                let label = gtk::Label::new(None);
-                label.set_markup(&format!("<b>{word}</b>"));
-                label.set_xalign(0.0);
-                row.append(&label);
-                if corrections.is_empty() {
-                    row.append(&gtk::Label::new(Some("No suggestions")));
-                } else {
-                    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-                    for correction in corrections {
-                        let button = gtk::Button::with_label(&correction);
-                        let entry = entry_spell.clone();
-                        let word = word.clone();
-                        let correction_value = correction.clone();
-                        let dialog_close = dialog.clone();
-                        button.connect_clicked(move |_| {
-                            let current = entry.text().to_string();
-                            entry.set_text(&current.replacen(&word, &correction_value, 1));
-                            dialog_close.close();
-                        });
-                        buttons.append(&button);
-                    }
-                    row.append(&buttons);
-                }
-                content.append(&row);
-            }
-            let close = gtk::Button::with_label("Close");
-            let dialog_close = dialog.clone();
-            close.connect_clicked(move |_| dialog_close.close());
-            content.append(&close);
-            let scroll = gtk::ScrolledWindow::builder().child(&content).vexpand(true).build();
-            toolbar.set_content(Some(&scroll));
-            dialog.set_content(Some(&toolbar));
-            dialog.present();
+        let spell_toggle_adapter = spell_adapter.clone();
+        let spell_toggle_button = spell.clone();
+        spell.connect_toggled(move |button| {
+            spell_toggle_adapter.set_enabled(button.is_active());
+            if button.is_active() { spell_toggle_button.add_css_class("action-blue"); } else { spell_toggle_button.remove_css_class("action-blue"); }
         });
 
-        let send_activate = send.clone();
-        entry.connect_activate(move |_| send_activate.emit_clicked());
+        // libspelling's menu model supplies suggestions and Add to Dictionary.
+        let spell_menu = spell_adapter.menu_model();
+        let spell_popover = gtk::PopoverMenu::from_model(Some(&spell_menu));
+        spell_popover.set_parent(&entry);
+        spell_popover.set_has_arrow(false);
+        let context = gtk::GestureClick::new();
+        context.set_button(3);
+        let context_entry = entry.clone();
+        let context_popover = spell_popover.clone();
+        context.connect_pressed(move |_, _, x, y| {
+            let rect = gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+            context_popover.set_pointing_to(Some(&rect));
+            context_popover.popup();
+        });
+        context_entry.add_controller(context);
+
+        let input_changed_button = spell.clone();
+        let input_changed_available = spell_available;
+        entry.buffer().connect_changed(move |buffer| {
+            let has_text = !buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).trim().is_empty();
+            input_changed_button.set_sensitive(has_text && input_changed_available);
+            if has_text && input_changed_available { input_changed_button.add_css_class("action-blue"); }
+            else { input_changed_button.remove_css_class("action-blue"); }
+        });
+
+        let send_key = send.clone();
+        let key = gtk::EventControllerKey::new();
+        let input_key = entry.clone();
+        key.connect_key_pressed(move |_, keyval, _, state| {
+            if keyval == gtk::gdk::Key::Return && !state.contains(gtk::gdk::ModifierType::SHIFT_MASK) {
+                let _ = input_key;
+                send_key.emit_clicked();
+                gtk::glib::Propagation::Stop
+            } else { gtk::glib::Propagation::Proceed }
+        });
+        entry.add_controller(key);
 
         let state_stop = state.clone();
         let status_stop = status.clone();
