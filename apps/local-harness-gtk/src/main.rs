@@ -113,13 +113,15 @@ fn main() -> anyhow::Result<()> {
         let status_poll = status.clone();
         gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
             let mut st = state_poll.borrow_mut();
+            let mut events = Vec::new();
             if let Some(rx) = &mut st.rx {
-                while let Ok(event) = rx.try_recv() {
-                    match event {
-                        UiEvent::Token(text) => append(&text_poll, &text),
-                        UiEvent::Done => { st.busy = false; status_poll.set_text("ready"); }
-                        UiEvent::Error(error) => { st.busy = false; status_poll.set_text(&error); append(&text_poll, &format!("\nError: {error}\n")); }
-                    }
+                while let Ok(event) = rx.try_recv() { events.push(event); }
+            }
+            for event in events {
+                match event {
+                    UiEvent::Token(text) => append(&text_poll, &text),
+                    UiEvent::Done => { st.busy = false; status_poll.set_text("ready"); }
+                    UiEvent::Error(error) => { st.busy = false; status_poll.set_text(&error); append(&text_poll, &format!("\nError: {error}\n")); }
                 }
             }
             gtk::glib::ControlFlow::Continue
