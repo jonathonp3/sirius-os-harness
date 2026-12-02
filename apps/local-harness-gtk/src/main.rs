@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 enum UiEvent {
     Token(String),
+    Reasoning(String),
     ToolCall { name: String, arguments: String },
     ToolResult(String),
     Approval { request: ApprovalRequest, responder: oneshot::Sender<bool> },
@@ -35,6 +36,7 @@ enum UiEvent {
 struct Sink(UnboundedSender<UiEvent>);
 impl EventSink for Sink {
     fn token(&mut self, text: &str) { let _ = self.0.send(UiEvent::Token(text.to_string())); }
+    fn reasoning(&mut self, text: &str) { let _ = self.0.send(UiEvent::Reasoning(text.to_string())); }
     fn tool_call(&mut self, name: &str, arguments: &str) { let _ = self.0.send(UiEvent::ToolCall { name: name.to_string(), arguments: arguments.to_string() }); }
     fn tool_result(&mut self, result: &str) { let _ = self.0.send(UiEvent::ToolResult(result.to_string())); }
     fn finish(&mut self) { let _ = self.0.send(UiEvent::Done); }
@@ -67,6 +69,7 @@ struct AppState {
     tool_rows: Vec<(gtk::Label, gtk::Label)>,
     pending: Option<(ApprovalRequest, oneshot::Sender<bool>)>,
     approval_session: bool,
+    reasoning_row: Option<(gtk::Expander, gtk::Label)>,
     mcp_path: PathBuf,
     mcp_servers: Arc<Vec<Arc<McpServer>>>,
     mcp_failures: Vec<McpFailure>,
@@ -616,7 +619,7 @@ fn main() -> anyhow::Result<()> {
         runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list,
         endpoint: std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
-        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false,
+        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None,
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file,
     }));
@@ -1091,6 +1094,22 @@ fn main() -> anyhow::Result<()> {
             for event in events {
                 match event {
                     UiEvent::Token(text) => append(&text_poll, &text),
+                    UiEvent::Reasoning(text) => {
+                        if let Some((_, label)) = &st.reasoning_row {
+                            let mut current = label.text().to_string();
+                            current.push_str(&text);
+                            label.set_text(&current);
+                        } else {
+                            let label = gtk::Label::new(Some(&text));
+                            label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
+                            let expander = gtk::Expander::new(Some("Thinking…"));
+                            expander.set_expanded(true);
+                            expander.set_child(Some(&label));
+                            expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
+                            tools_poll.append(&expander);
+                            st.reasoning_row = Some((expander, label));
+                        }
+                    }
                     UiEvent::ToolCall { name, arguments } => {
                         let args = gtk::Label::new(Some(&arguments));
                         args.set_xalign(0.0); args.set_wrap(true); args.set_selectable(true);
@@ -1127,7 +1146,14 @@ fn main() -> anyhow::Result<()> {
                             dialog.present();
                         }
                     }
-                    UiEvent::Done => { st.busy = false; st.cancel = None; st.approval_session = false; status_poll.set_text("ready"); }
+                    UiEvent::Done => {
+                        if let Some((expander, _)) = st.reasoning_row.take() {
+                            if let Some(parent) = expander.parent() {
+                                if let Some(parent) = parent.downcast_ref::<gtk::Box>() { parent.remove(&expander); }
+                            }
+                        }
+                        st.busy = false; st.cancel = None; st.approval_session = false; status_poll.set_text("ready");
+                    }
                     UiEvent::Error(error) => { st.busy = false; st.approval_session = false; status_poll.set_text(&error); append(&text_poll, &format!("\nError: {error}\n")); }
                 }
             }
