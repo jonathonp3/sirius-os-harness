@@ -90,6 +90,38 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Theme { System, Light, Dark, Sepia, Solarized }
+
+fn theme_css(theme: Theme) -> Option<&'static str> {
+    match theme {
+        Theme::System | Theme::Light | Theme::Dark => None,
+        Theme::Sepia => Some("window { background-color: #f4ecd8; color: #3b2f2f; } headerbar { background-color: #e8dcc0; } textview, text { background-color: #f4ecd8; color: #3b2f2f; } entry { background-color: #fffaf0; color: #3b2f2f; }"),
+        Theme::Solarized => Some("window { background-color: #002b36; color: #93a1a1; } headerbar { background-color: #073642; color: #93a1a1; } textview, text { background-color: #002b36; color: #93a1a1; } entry { background-color: #073642; color: #93a1a1; }"),
+    }
+}
+
+fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>) {
+    let display = gtk::gdk::Display::default();
+    if let Some(display) = &display {
+        if let Some(old) = provider.borrow_mut().take() {
+            gtk::style_context_remove_provider_for_display(display, &old);
+        }
+    }
+    let manager = adw::StyleManager::default();
+    match theme {
+        Theme::System => { manager.set_color_scheme(adw::ColorScheme::Default); }
+        Theme::Light | Theme::Sepia => { manager.set_color_scheme(adw::ColorScheme::ForceLight); }
+        Theme::Dark | Theme::Solarized => { manager.set_color_scheme(adw::ColorScheme::ForceDark); }
+    }
+    if let (Some(css), Some(display)) = (theme_css(theme), display) {
+        let css_provider = gtk::CssProvider::new();
+        css_provider.load_from_data(css);
+        gtk::style_context_add_provider_for_display(&display, &css_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        *provider.borrow_mut() = Some(css_provider);
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -143,6 +175,11 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    let theme_file = home.join(".config/local-harness/gtk-theme");
+    let initial_theme = std::fs::read_to_string(&theme_file).ok().and_then(|value| match value.trim() {
+        "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Solarized), "system" => Some(Theme::System), _ => None,
+    }).unwrap_or(Theme::System);
+    let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
     let app = adw::Application::builder().application_id("org.jonathonp3.LocalHarness.Gtk").build();
     app.connect_activate(move |app| {
         let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
@@ -160,6 +197,26 @@ fn main() -> anyhow::Result<()> {
         header.pack_end(&files_button);
         header.pack_end(&tasks_button);
         header.pack_end(&mcp_button);
+        let theme_button = gtk::MenuButton::new();
+        theme_button.set_label("Theme");
+        let theme_popover = gtk::Popover::new();
+        let theme_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        for (label, theme) in [("System", Theme::System), ("Light", Theme::Light), ("Dark", Theme::Dark), ("Sepia", Theme::Sepia), ("Solarized", Theme::Solarized)] {
+            let button = gtk::Button::with_label(label);
+            button.add_css_class("flat");
+            let provider = theme_provider.clone();
+            let theme_file = theme_file.clone();
+            button.connect_clicked(move |_| {
+                apply_theme(theme, &provider);
+                if let Some(parent) = theme_file.parent() { let _ = std::fs::create_dir_all(parent); }
+                let name = match theme { Theme::System => "system", Theme::Light => "light", Theme::Dark => "dark", Theme::Sepia => "sepia", Theme::Solarized => "solarized" };
+                let _ = std::fs::write(&theme_file, name);
+            });
+            theme_box.append(&button);
+        }
+        theme_popover.set_child(Some(&theme_box));
+        theme_button.set_popover(Some(&theme_popover));
+        header.pack_end(&theme_button);
 
         let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
         sidebar.set_width_request(250);
@@ -428,6 +485,7 @@ fn main() -> anyhow::Result<()> {
             });
             chooser.show();
         });
+        apply_theme(initial_theme, &theme_provider);
         window.present();
     });
     app.run();
