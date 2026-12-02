@@ -443,8 +443,9 @@ fn main() -> anyhow::Result<()> {
         stop.add_css_class("action-blue");
         let spell = gtk::Button::with_label("Spell");
         spell.set_sensitive(false);
-        let spell_available = std::process::Command::new("hunspell").arg("-D").output().map(|output| output.status.success()).unwrap_or(false);
-        if !spell_available { spell.set_tooltip_text(Some("Hunspell dictionary not found")); }
+        let spell_checker = libspelling::Checker::new(None, None);
+        let spell_available = spell_checker.language().is_some();
+        if !spell_available { spell.set_tooltip_text(Some("No libspelling dictionary is available")); }
         spell.set_tooltip_text(Some("Check the prompt with Hunspell"));
         let status = gtk::Label::new(Some("ready"));
         status.set_xalign(0.0);
@@ -667,44 +668,28 @@ fn main() -> anyhow::Result<()> {
         let status_spell = status.clone();
         let spell_state = spell.clone();
         spell.connect_clicked(move |_| {
-            use std::io::Write;
             let text = entry_spell.text().to_string();
             if text.trim().is_empty() { status_spell.set_text("spell: nothing to check"); return; }
-            let child = std::process::Command::new("hunspell").arg("-l")
-                .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn();
-            match child {
-                Ok(mut child) => {
-                    if let Some(mut stdin) = child.stdin.take() { let _ = stdin.write_all(text.as_bytes()); }
-                    match child.wait_with_output() {
-                        Ok(output) => {
-                            let words: Vec<String> = String::from_utf8_lossy(&output.stdout).lines().map(str::to_string).collect();
-                            if !output.status.success() {
-                                status_spell.set_text("spell: no dictionary installed");
-                                spell_state.remove_css_class("action-blue");
-                                spell_state.remove_css_class("suggested-action");
-                                spell_state.add_css_class("destructive-action");
-                            } else {
-                                spell_state.remove_css_class("destructive-action");
-                                spell_state.remove_css_class("suggested-action");
-                                spell_state.add_css_class("action-blue");
-                                if words.is_empty() { status_spell.set_text("spell: no issues"); }
-                                else {
-                                    status_spell.set_text(&format!("spell: {} issue(s)", words.len()));
-                                    let dialog = adw::MessageDialog::new(Some(&spell_window), Some("Spell check"), Some(&words.join("\n")));
-                                    dialog.add_response("close", "Close");
-                                    dialog.present();
-                                }
-                            }
-                        }
-                        Err(error) => status_spell.set_text(&format!("spell error: {error}")),
-                    }
+            let mut issues = Vec::new();
+            for word in text.split(|character: char| !character.is_alphabetic() && character != '\'') {
+                if word.is_empty() { continue; }
+                if !spell_checker.check_word(word) {
+                    let corrections = spell_checker.list_corrections(word);
+                    if corrections.is_empty() { issues.push(word.to_string()); }
+                    else { issues.push(format!("{} → {}", word, corrections.iter().take(4).map(|value| value.to_string()).collect::<Vec<_>>().join(", "))); }
                 }
-                Err(error) => {
-                    status_spell.set_text(&format!("spell unavailable: {error}"));
-                    spell_state.remove_css_class("action-blue");
-                    spell_state.remove_css_class("suggested-action");
-                    spell_state.add_css_class("destructive-action");
-                }
+            }
+            if issues.is_empty() {
+                status_spell.set_text("spell: no issues");
+                spell_state.remove_css_class("destructive-action");
+                spell_state.add_css_class("action-blue");
+            } else {
+                status_spell.set_text(&format!("spell: {} issue(s)", issues.len()));
+                spell_state.remove_css_class("destructive-action");
+                spell_state.add_css_class("action-blue");
+                let dialog = adw::MessageDialog::new(Some(&spell_window), Some("Spell check"), Some(&issues.join("\n")));
+                dialog.add_response("close", "Close");
+                dialog.present();
             }
         });
 
