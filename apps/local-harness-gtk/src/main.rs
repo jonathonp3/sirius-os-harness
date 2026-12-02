@@ -288,7 +288,6 @@ fn main() -> anyhow::Result<()> {
                         dialog.connect_response(None, move |_, response| {
                             if let Some((_, responder)) = pending_click.borrow_mut().take() { let _ = responder.send(response == "approve"); }
                         });
-                        st.pending = pending.borrow_mut().take();
                         dialog.present();
                     }
                     UiEvent::Done => { st.busy = false; status_poll.set_text("ready"); }
