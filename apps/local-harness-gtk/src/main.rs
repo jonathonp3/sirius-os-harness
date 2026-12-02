@@ -670,27 +670,64 @@ fn main() -> anyhow::Result<()> {
         spell.connect_clicked(move |_| {
             let text = entry_spell.text().to_string();
             if text.trim().is_empty() { status_spell.set_text("spell: nothing to check"); return; }
-            let mut issues = Vec::new();
+            let mut issues: Vec<(String, Vec<String>)> = Vec::new();
             for word in text.split(|character: char| !character.is_alphabetic() && character != '\'') {
                 if word.is_empty() { continue; }
                 if !spell_checker.check_word(word) {
-                    let corrections = spell_checker.list_corrections(word);
-                    if corrections.is_empty() { issues.push(word.to_string()); }
-                    else { issues.push(format!("{} → {}", word, corrections.iter().take(4).map(|value| value.to_string()).collect::<Vec<_>>().join(", "))); }
+                    let corrections: Vec<String> = spell_checker.list_corrections(word).iter().take(5).map(|value| value.to_string()).collect();
+                    issues.push((word.to_string(), corrections));
                 }
             }
             if issues.is_empty() {
                 status_spell.set_text("spell: no issues");
                 spell_state.remove_css_class("destructive-action");
                 spell_state.add_css_class("action-blue");
-            } else {
-                status_spell.set_text(&format!("spell: {} issue(s)", issues.len()));
-                spell_state.remove_css_class("destructive-action");
-                spell_state.add_css_class("action-blue");
-                let dialog = adw::MessageDialog::new(Some(&spell_window), Some("Spell check"), Some(&issues.join("\n")));
-                dialog.add_response("close", "Close");
-                dialog.present();
+                return;
             }
+            status_spell.set_text(&format!("spell: {} issue(s)", issues.len()));
+            spell_state.remove_css_class("destructive-action");
+            spell_state.add_css_class("action-blue");
+
+            let dialog = adw::Window::builder().title("Spell check").transient_for(&spell_window).modal(true).default_width(520).default_height(420).build();
+            let toolbar = adw::ToolbarView::new();
+            toolbar.add_top_bar(&adw::HeaderBar::new());
+            let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+            content.set_margin_top(12); content.set_margin_bottom(12); content.set_margin_start(16); content.set_margin_end(16);
+            for (word, corrections) in issues {
+                let row = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                let label = gtk::Label::new(None);
+                label.set_markup(&format!("<b>{word}</b>"));
+                label.set_xalign(0.0);
+                row.append(&label);
+                if corrections.is_empty() {
+                    row.append(&gtk::Label::new(Some("No suggestions")));
+                } else {
+                    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+                    for correction in corrections {
+                        let button = gtk::Button::with_label(&correction);
+                        let entry = entry_spell.clone();
+                        let word = word.clone();
+                        let correction_value = correction.clone();
+                        let dialog_close = dialog.clone();
+                        button.connect_clicked(move |_| {
+                            let current = entry.text().to_string();
+                            entry.set_text(&current.replacen(&word, &correction_value, 1));
+                            dialog_close.close();
+                        });
+                        buttons.append(&button);
+                    }
+                    row.append(&buttons);
+                }
+                content.append(&row);
+            }
+            let close = gtk::Button::with_label("Close");
+            let dialog_close = dialog.clone();
+            close.connect_clicked(move |_| dialog_close.close());
+            content.append(&close);
+            let scroll = gtk::ScrolledWindow::builder().child(&content).vexpand(true).build();
+            toolbar.set_content(Some(&scroll));
+            dialog.set_content(Some(&toolbar));
+            dialog.present();
         });
 
         let send_activate = send.clone();
