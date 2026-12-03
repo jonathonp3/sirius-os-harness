@@ -8,7 +8,7 @@ import { McpPanel } from "./McpPanel";
 import { TasksPanel } from "./TasksPanel";
 import { ToolPanel } from "./ToolPanel";
 import type { Command } from "./CommandPalette";
-import altairWordmark from "./assets/altair-wordmark.png";
+import denebIcon from "./assets/deneb-icon-512.png";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
@@ -521,7 +521,7 @@ export function App() {
     <div className="shell">
       <aside className="sidebar" style={{ width: sidebarWidth }}>
         <div className="sidebar-resizer" onPointerDown={startSidebarResize} title="Drag to resize sessions" />
-        <div className="brand"><img className="brand-wordmark" src={altairWordmark} alt="Deneb" /></div>
+        <div className="brand"><img className="brand-wordmark brand-icon" src={denebIcon} alt="Deneb Electron" /></div>
         <button className="new-chat" onClick={newChat}>New chat <kbd>⌘N</kbd></button>
         <div className="sidebar-label">Workspaces</div>
         <div className="workspace-list">

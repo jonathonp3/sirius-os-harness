@@ -12,6 +12,7 @@ button:disabled { opacity: .5; cursor: default; }
 .sidebar { border-right: 1px solid #1d222a; background: #0e1115; padding: 1rem; display: flex; flex-direction: column; gap: .75rem; }
 .brand { margin-bottom: .5rem; display: flex; align-items: center; }
 .brand-wordmark { width: 96px; height: auto; display: block; }
+.brand-icon { width: 40px; height: 40px; border-radius: 10px; }
 .new-chat { text-align: left; }
 .sidebar-label { color: #7d8796; font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; margin-top: .75rem; }
 .provider { text-align: left; display: flex; flex-direction: column; gap: .15rem; background: transparent; border-color: transparent; }
