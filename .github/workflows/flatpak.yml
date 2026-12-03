@@ -178,6 +178,7 @@ jobs:
       contents: write
       pages: write
       id-token: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
 
