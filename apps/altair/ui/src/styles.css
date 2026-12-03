@@ -540,3 +540,38 @@ html[data-theme="light"] .tool pre {
   color: #24292e;
   border-color: #d0d7de;
 }
+
+/* Keep composer controls quiet and consistent across every theme. */
+html body .composer textarea {
+  background: rgba(127,127,127,.06);
+  border-color: rgba(127,127,127,.35);
+  color: inherit;
+}
+html body .composer textarea:focus { border-color: #3d7dff; }
+html body .composer-actions button {
+  background: rgba(127,127,127,.12);
+  border-color: rgba(127,127,127,.28);
+  color: inherit;
+}
+html body .composer-actions button:hover { background: rgba(127,127,127,.2); }
+html body .composer-actions button.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+html body .composer-actions button.ghost:hover { background: rgba(127,127,127,.12); }
+html body .composer-actions button.primary {
+  background: #3d7dff;
+  border-color: #3d7dff;
+  color: #fff;
+}
+html body .composer-actions button.primary:hover { background: #2f6fe8; }
+html body .composer-actions .spell-toggle {
+  background: rgba(127,127,127,.12);
+  border-color: rgba(127,127,127,.28);
+  color: inherit;
+}
+html body .composer-actions .spell-toggle.active {
+  background: #3d7dff;
+  border-color: #3d7dff;
+  color: #fff;
+}
