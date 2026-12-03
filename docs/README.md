@@ -16,5 +16,5 @@ They describe the two current apps:
 
 ```text
 Altair Native          DeepSeek/Kimi desktop app
-Local Harness GTK      native llama.cpp desktop app
+Vega GTK      native llama.cpp desktop app
 ```

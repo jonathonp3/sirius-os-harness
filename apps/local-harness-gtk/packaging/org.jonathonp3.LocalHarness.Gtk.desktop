@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Local Harness GTK
-Comment=Native GTK4 Local Harness
-Exec=local-harness-gtk
-Icon=local-harness-gtk
-Terminal=false
-Categories=Development;
-StartupWMClass=local-harness-gtk

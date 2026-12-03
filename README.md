@@ -5,7 +5,7 @@ Two native harness apps built on one shared Rust engine:
 | App | Best for | Distribution |
 | --- | --- | --- |
 | **Altair Native** | DeepSeek and Kimi API chats | Flatpak, AppImage |
-| **Local Harness GTK** | Local GGUF models through llama.cpp | Flatpak, AppImage |
+| **Vega GTK** | Local GGUF models through llama.cpp | Flatpak, AppImage |
 
 The shared engine lives in `crates/harness-engine`. Apps own their UI, provider
 selection, branding, and packaging.
@@ -48,7 +48,7 @@ rm /tmp/sirius-os-harness.gpg
 
 ---
 
-## Install Local Harness GTK
+## Install Vega GTK
 
 ### 1. Add the Flathub remote
 
@@ -69,13 +69,13 @@ wget2 -q -O /tmp/sirius-os-harness.gpg https://raw.githubusercontent.com/jonatho
 ```bash
 sudo flatpak remote-add --system --if-not-exists \
   --gpg-import=/tmp/sirius-os-harness.gpg \
-  local-harness-gtk https://jonathonp3.github.io/sirius-os-harness/local-harness-gtk/local-harness-gtk.flatpakrepo
+  vega-gtk https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
 ```
 
-### 4. Install Local Harness GTK
+### 4. Install Vega GTK
 
 ```bash
-flatpak install --system -y local-harness-gtk org.jonathonp3.LocalHarness.Gtk
+flatpak install --system -y vega-gtk org.jonathonp3.Vega.Gtk
 ```
 
 ### 5. Clean up
@@ -102,7 +102,7 @@ metadata is included in each Flatpak.
 - Built-in check-for-updates flow.
 - Flatpak and AppImage builds.
 
-### Local Harness GTK
+### Vega GTK
 
 - Native GTK4 and libadwaita app; no local web server required.
 - Local llama.cpp GGUF models, active-model highlighting, and model restart.
@@ -142,12 +142,12 @@ Release tag: latest-desktop
 File:        Altair-*.AppImage
 ```
 
-### Local Harness GTK
+### Vega GTK
 
 Latest release:
 
 ```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-gtk
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk
 ```
 
 Gearlever update source:
@@ -155,8 +155,8 @@ Gearlever update source:
 ```text
 Type:        GitHub Releases
 Repository:  jonathonp3/sirius-os-harness
-Release tag: latest-gtk
-File:        LocalHarnessGtk-*.AppImage
+Release tag: latest-vega-gtk
+File:        VegaGtk-*.AppImage
 ```
 
 Both AppImages embed GitHub zsync update information and publish matching
@@ -167,11 +167,11 @@ Both AppImages embed GitHub zsync update information and publish matching
 ## Requirements
 
 - **Altair Native:** a DeepSeek or Kimi API key.
-- **Local Harness GTK:** a configured `llama-server` on `127.0.0.1:8080` with
+- **Vega GTK:** a configured `llama-server` on `127.0.0.1:8080` with
   GGUF models under `~/.local/share/llama.cpp/models`.
 - Both Flatpaks use the GNOME 51 runtime and the shared signing key above.
 
-Model switching in Local Harness GTK uses
+Model switching in Vega GTK uses
 `~/.local/bin/local-harness-modelctl`, which restarts the user
 `llama-server` service and waits for `/health`.
 
@@ -189,20 +189,20 @@ Model switching in Local Harness GTK uses
 ```bash
 cargo check
 cargo test
-cargo build --release -p local-harness-gtk
+cargo build --release -p vega-gtk
 ```
 
 Flatpak manifests:
 
 ```text
 apps/altair/flatpak-native/org.siriusos.Altair.Native.yml
-apps/local-harness-gtk/flatpak.yml
+apps/vega-gtk/flatpak.yml
 ```
 
 AppImage packaging:
 
 ```text
-apps/local-harness-gtk/packaging/package-appimage.sh
+apps/vega-gtk/packaging/package-appimage.sh
 apps/altair/desktop/scripts/package-appimage.sh
 ```
 
@@ -212,7 +212,7 @@ apps/altair/desktop/scripts/package-appimage.sh
 crates/harness-engine/   shared engine primitives
 crates/harness-server/   optional web/API host
 apps/altair/             Altair desktop app
-apps/local-harness-gtk/  native GTK app
+apps/vega-gtk/  native GTK app
 apps/local-harness/      legacy local web app
 docs/                    current install and usage docs
 ```

@@ -1,10 +1,10 @@
-name: Local Harness GTK AppImage
+name: Vega GTK AppImage
 
 on:
   push:
     branches: [main]
     paths:
-      - "apps/local-harness-gtk/**"
+      - "apps/vega-gtk/**"
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -34,7 +34,7 @@ jobs:
             libspelling-1-dev pkg-config zsync
 
       - name: Build GTK binary
-        run: cargo build --release --locked -p local-harness-gtk
+        run: cargo build --release --locked -p vega-gtk
 
       - name: Build update-enabled AppImage
         env:
@@ -43,23 +43,23 @@ jobs:
           mkdir -p .appimage-tool
           curl -fsSL -o "$APPIMAGETOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x "$APPIMAGETOOL"
-          apps/local-harness-gtk/packaging/package-appimage.sh
+          apps/vega-gtk/packaging/package-appimage.sh
 
       - name: Upload AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: local-harness-gtk-appimage
+          name: vega-gtk-appimage
           path: |
-            apps/local-harness-gtk/LocalHarnessGtk-*.AppImage
-            apps/local-harness-gtk/LocalHarnessGtk-*.AppImage.zsync
+            apps/vega-gtk/VegaGtk-*.AppImage
+            apps/vega-gtk/VegaGtk-*.AppImage.zsync
 
-      - name: Publish GTK AppImage release
+      - name: Publish Vega GTK AppImage release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-gtk
-          name: "Local Harness GTK - Latest"
+          tag_name: latest-vega-gtk
+          name: "Vega GTK - Latest"
           files: |
-            apps/local-harness-gtk/LocalHarnessGtk-*.AppImage
-            apps/local-harness-gtk/LocalHarnessGtk-*.AppImage.zsync
+            apps/vega-gtk/VegaGtk-*.AppImage
+            apps/vega-gtk/VegaGtk-*.AppImage.zsync
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

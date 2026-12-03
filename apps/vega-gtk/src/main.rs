@@ -764,9 +764,9 @@ fn main() -> anyhow::Result<()> {
     let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
     let font_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
 
-    let app = adw::Application::builder().application_id("org.jonathonp3.LocalHarness.Gtk").build();
+    let app = adw::Application::builder().application_id("org.jonathonp3.Vega.Gtk").build();
     app.connect_activate(move |app| {
-        let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
+        let window = adw::ApplicationWindow::builder().application(app).title("Vega GTK").default_width(1100).default_height(760).build();
         if let Some(display) = gtk::gdk::Display::default() {
             let provider = gtk::CssProvider::new();
             provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; } window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; } window.settings-window headerbar { background-color: #ffffff; color: #202020; border-bottom: 1px solid #e0e0e0; box-shadow: none; } window.settings-window headerbar label, window.settings-window headerbar button { color: #202020; } .settings-page label, .settings-page .title, .settings-page .subtitle, .settings-page .heading, .settings-page .dim-label { color: #202020; } .settings-page entry, .settings-page spinbutton, .settings-page button { color: #202020; } popover, popover.background, popover contents, popover list, popover row { background-color: #ffffff; color: #202020; } popover label, popover button { color: #202020; } frame.model-active { border: 2px solid #3584e4; border-radius: 10px; background-color: alpha(#3584e4, 0.12); } label.active-badge { background-color: #3584e4; color: #ffffff; border-radius: 6px; padding: 2px 6px; } expander.tool-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; padding: 4px 8px; margin: 4px 12px; } frame.file-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; } expander.analysis-complete { border-bottom: 1px solid #dddddd; margin: 4px 12px 8px 12px; }");
@@ -1611,7 +1611,7 @@ fn main() -> anyhow::Result<()> {
             view.set_left_margin(16); view.set_right_margin(16); view.set_top_margin(12);
             let failures = st.mcp_failures.iter().map(|failure| format!("{}: {}", failure.name, failure.error)).collect::<Vec<_>>().join("\n");
             let text = format!(
-                "Local Harness GTK\n\nVersion 0.1.0\nData: {}\nWorkspace: {}\nModel: {}\nEndpoint: {}\nMCP servers: {}\nTasks: {}\n\nTroubleshooting\n\n• Local model not responding: check that the llama.cpp server is running at the endpoint above.\n• MCP tool errors: open MCP and use Reload; verify host binaries exist.\n• Flatpak file access: the app needs home filesystem access.\n• Theme looks wrong: switch Theme → System, then choose a theme.\n\nMCP failures:\n{}\n",
+                "Vega GTK\n\nVersion 0.3.0\nData: {}\nWorkspace: {}\nModel: {}\nEndpoint: {}\nMCP servers: {}\nTasks: {}\n\nTroubleshooting\n\n• Local model not responding: check that the llama.cpp server is running at the endpoint above.\n• MCP tool errors: open MCP and use Reload; verify host binaries exist.\n• Flatpak file access: the app needs home filesystem access.\n• Theme looks wrong: switch Theme → System, then choose a theme.\n\nMCP failures:\n{}\n",
                 st.data.display(), st.workspace.display(), st.model, st.endpoint, st.mcp_servers.len(), st.tasks.len(), if failures.is_empty() { "none".to_string() } else { failures }
             );
             view.buffer().set_text(&text);
@@ -1964,8 +1964,8 @@ fn main() -> anyhow::Result<()> {
             let about_group = adw::PreferencesGroup::new();
             about_group.set_title("About");
             let about = adw::ActionRow::new();
-            about.set_title("Local Harness GTK");
-            let about_text = format!("Version {}\nApplication ID: org.jonathonp3.LocalHarness.Gtk", env!("CARGO_PKG_VERSION"));
+            about.set_title("Vega GTK");
+            let about_text = format!("Version {}\nApplication ID: org.jonathonp3.Vega.Gtk", env!("CARGO_PKG_VERSION"));
             about.set_subtitle(&about_text);
             about.set_subtitle_selectable(true);
             about.add_suffix(&copy_button(&about_text));

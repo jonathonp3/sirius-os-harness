@@ -23,9 +23,9 @@ Altair is the API-backed harness for DeepSeek and Kimi.
 - Built-in update check.
 - Native AppImage and Flatpak releases.
 
-## Local Harness GTK
+## Vega GTK
 
-Local Harness GTK is the native desktop app for local llama.cpp models.
+Vega GTK is the native desktop app for local llama.cpp models.
 
 ### Chat
 

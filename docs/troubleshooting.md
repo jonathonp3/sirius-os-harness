@@ -8,16 +8,16 @@ Re-add the remote with the current public key:
 wget2 -q -O /tmp/sirius-os-harness.gpg https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/sirius-os-harness.gpg
 
 sudo flatpak remote-delete --system altair-native 2>/dev/null || true
-sudo flatpak remote-delete --system local-harness-gtk 2>/dev/null || true
+sudo flatpak remote-delete --system vega-gtk 2>/dev/null || true
 
 sudo flatpak remote-add --system --if-not-exists \
   --gpg-import=/tmp/sirius-os-harness.gpg \
-  local-harness-gtk https://jonathonp3.github.io/sirius-os-harness/local-harness-gtk/local-harness-gtk.flatpakrepo
+  vega-gtk https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
 ```
 
 Use the same pattern for `altair-native` and its repository URL.
 
-## Local Harness GTK cannot reach a model
+## Vega GTK cannot reach a model
 
 ```bash
 systemctl --user status llama-server
@@ -61,7 +61,7 @@ is restored if health checks fail.
 ## Spelling does not work
 
 Install a Hunspell dictionary such as `hunspell-en` on the host, then restart
-Local Harness GTK. The app uses libspelling and falls back through `en_US`,
+Vega GTK. The app uses libspelling and falls back through `en_US`,
 `en_GB`, and `en`.
 
 ## MCP tools fail
@@ -81,14 +81,14 @@ The AppImages use GitHub Releases:
 
 ```text
 Altair:            latest-desktop
-Local Harness:     latest-gtk
+Local Harness:     latest-vega-gtk
 ```
 
 Gearlever update source:
 
 ```text
 Repository:  jonathonp3/sirius-os-harness
-File:        LocalHarnessGtk-*.AppImage
+File:        VegaGtk-*.AppImage
 ```
 
 Both releases publish:
@@ -99,7 +99,7 @@ Both releases publish:
 ```
 
 If an update does not appear, confirm the installed AppImage is the one from the
-current `latest-gtk` or `latest-desktop` release, not an older local copy.
+current `latest-vega-gtk` or `latest-desktop` release, not an older local copy.
 
 ## GNOME Software
 
@@ -114,13 +114,13 @@ If the app is missing, confirm the remote is present:
 
 ```bash
 flatpak remotes --system
-flatpak remote-ls --system local-harness-gtk
+flatpak remote-ls --system vega-gtk
 ```
 
 ## Logs
 
 ```bash
-flatpak run org.jonathonp3.LocalHarness.Gtk
+flatpak run org.jonathonp3.Vega.Gtk
 flatpak run org.siriusos.Altair.Native
 ```
 

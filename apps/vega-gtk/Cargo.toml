@@ -1,6 +1,6 @@
 [package]
-name = "local-harness-gtk"
-version = "0.2.3"
+name = "vega-gtk"
+version = "0.3.0"
 edition = "2021"
 
 [dependencies]

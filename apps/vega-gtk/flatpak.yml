@@ -1,0 +1,47 @@
+app-id: org.jonathonp3.Vega.Gtk
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+command: vega-gtk
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=home
+  - --talk-name=org.freedesktop.Flatpak
+
+modules:
+  - name: vega-gtk
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 vega-gtk /app/bin/vega-gtk-bin
+      - install -Dm755 vega-gtk-wrapper /app/bin/vega-gtk
+      - install -Dm755 libspelling-1.so.1 /app/lib/libspelling-1.so.1
+      - install -Dm755 libicuuc.so.74 /app/lib/libicuuc.so.74
+      - install -Dm755 libicudata.so.74 /app/lib/libicudata.so.74
+      - install -Dm755 libicui18n.so.74 /app/lib/libicui18n.so.74
+      - install -Dm644 org.jonathonp3.Vega.Gtk.desktop /app/share/applications/org.jonathonp3.Vega.Gtk.desktop
+      - install -Dm644 org.jonathonp3.Vega.Gtk.png /app/share/icons/hicolor/512x512/apps/org.jonathonp3.Vega.Gtk.png
+      - install -Dm644 org.jonathonp3.Vega.Gtk.metainfo.xml /app/share/metainfo/org.jonathonp3.Vega.Gtk.metainfo.xml
+    sources:
+      - type: file
+        path: packaging/vega-gtk
+      - type: file
+        path: packaging/vega-gtk-wrapper
+      - type: file
+        path: packaging/libspelling-1.so.1
+      - type: file
+        path: packaging/libicuuc.so.74
+      - type: file
+        path: packaging/libicudata.so.74
+      - type: file
+        path: packaging/libicui18n.so.74
+      - type: file
+        path: packaging/org.jonathonp3.Vega.Gtk.desktop
+      - type: file
+        path: packaging/org.jonathonp3.Vega.Gtk.png
+      - type: file
+        path: packaging/org.jonathonp3.Vega.Gtk.metainfo.xml

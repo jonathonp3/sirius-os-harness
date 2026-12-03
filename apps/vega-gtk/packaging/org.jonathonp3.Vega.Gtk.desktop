@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Vega GTK
+Comment=Native GTK4 frontend for local models
+Exec=vega-gtk
+Icon=vega-gtk
+Terminal=false
+Categories=Development;
+StartupWMClass=vega-gtk
+StartupNotify=true

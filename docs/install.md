@@ -10,7 +10,7 @@ Two apps are published:
 
 ```text
 Altair Native          org.siriusos.Altair.Native
-Local Harness GTK      org.jonathonp3.LocalHarness.Gtk
+Vega GTK      org.jonathonp3.Vega.Gtk
 ```
 
 ## Flatpak
@@ -32,14 +32,14 @@ sudo flatpak remote-add --system --if-not-exists \
 flatpak install --system -y altair-native org.siriusos.Altair.Native
 ```
 
-### Local Harness GTK
+### Vega GTK
 
 ```bash
 sudo flatpak remote-add --system --if-not-exists \
   --gpg-import=/tmp/sirius-os-harness.gpg \
-  local-harness-gtk https://jonathonp3.github.io/sirius-os-harness/local-harness-gtk/local-harness-gtk.flatpakrepo
+  vega-gtk https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
 
-flatpak install --system -y local-harness-gtk org.jonathonp3.LocalHarness.Gtk
+flatpak install --system -y vega-gtk org.jonathonp3.Vega.Gtk
 ```
 
 ### Clean up
@@ -54,14 +54,14 @@ Both remotes are signed and expose AppStream metadata to GNOME Software.
 
 ```bash
 flatpak update --system org.siriusos.Altair.Native
-flatpak update --system org.jonathonp3.LocalHarness.Gtk
+flatpak update --system org.jonathonp3.Vega.Gtk
 ```
 
 ### Uninstall
 
 ```bash
 flatpak uninstall --system org.siriusos.Altair.Native
-flatpak uninstall --system org.jonathonp3.LocalHarness.Gtk
+flatpak uninstall --system org.jonathonp3.Vega.Gtk
 ```
 
 ## AppImage
@@ -72,10 +72,10 @@ flatpak uninstall --system org.jonathonp3.LocalHarness.Gtk
 https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-desktop
 ```
 
-### Local Harness GTK
+### Vega GTK
 
 ```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-gtk
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk
 ```
 
 Both AppImages embed GitHub zsync update information and publish a matching
@@ -88,8 +88,8 @@ Use:
 ```text
 Type:        GitHub Releases
 Repository:  jonathonp3/sirius-os-harness
-Release tag: latest-desktop | latest-gtk
-File:        Altair-*.AppImage | LocalHarnessGtk-*.AppImage
+Release tag: latest-desktop | latest-vega-gtk
+File:        Altair-*.AppImage | VegaGtk-*.AppImage
 ```
 
 ### Local AppImage
@@ -97,14 +97,14 @@ File:        Altair-*.AppImage | LocalHarnessGtk-*.AppImage
 After downloading:
 
 ```bash
-chmod +x ~/Downloads/LocalHarnessGtk-*.AppImage
-~/Downloads/LocalHarnessGtk-*.AppImage
+chmod +x ~/Downloads/VegaGtk-*.AppImage
+~/Downloads/VegaGtk-*.AppImage
 ```
 
 ## Requirements
 
 - **Altair Native:** DeepSeek or Kimi API access.
-- **Local Harness GTK:** a running `llama-server` at
+- **Vega GTK:** a running `llama-server` at
   `http://127.0.0.1:8080`, GGUF files in
   `~/.local/share/llama.cpp/models`, and
   `~/.local/bin/local-harness-modelctl`.
@@ -119,7 +119,7 @@ curl -sS http://127.0.0.1:8080/health
 ## Source build
 
 ```bash
-cargo build --release -p local-harness-gtk
+cargo build --release -p vega-gtk
 ```
 
 The GTK build needs development headers for GTK4, libadwaita, GtkSourceView 5,

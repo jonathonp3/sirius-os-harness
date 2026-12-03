@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>org.jonathonp3.LocalHarness.Gtk</id>
-  <name>Local Harness GTK</name>
-  <summary>Native GTK4 frontend for Local Harness</summary>
+  <id>org.jonathonp3.Vega.Gtk</id>
+  <name>Vega GTK</name>
+  <summary>Native GTK4 frontend for local models</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
   <developer id="org.jonathonp3">
     <name>Jonathon</name>
   </developer>
   <description>
-    <p>Local Harness GTK is a native GTK4 and libadwaita interface for the Local Harness engine.</p>
+    <p>Vega GTK is a native GTK4 and libadwaita interface for local models running on the Local Harness engine within Sirius OS.</p>
   </description>
-  <launchable type="desktop-id">org.jonathonp3.LocalHarness.Gtk.desktop</launchable>
+  <launchable type="desktop-id">org.jonathonp3.Vega.Gtk.desktop</launchable>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-harness</url>
   <url type="bugtracker">https://github.com/jonathonp3/sirius-os-harness/issues</url>
   <url type="vcs-browser">https://github.com/jonathonp3/sirius-os-harness</url>
@@ -19,9 +19,12 @@
     <category>Development</category>
   </categories>
   <provides>
-    <binary>local-harness-gtk</binary>
+    <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.0" date="2026-12-03">
+      <description><p>Rebrands Local Harness GTK as Vega GTK while preserving existing chats and settings.</p></description>
+    </release>
     <release version="0.2.3" date="2026-12-02">
       <description><p>Adds Markdown chat rendering, temporary reasoning, Hugging Face downloads, skill and plugin toggles, session approvals, and AppImage automatic updates.</p></description>
     </release>

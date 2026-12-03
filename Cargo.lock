@@ -2951,23 +2951,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "local-harness-gtk"
-version = "0.2.3"
-dependencies = [
- "anyhow",
- "async-trait",
- "gtk4",
- "harness-engine",
- "harness-gtk",
- "libadwaita",
- "libspelling",
- "serde_json",
- "sourceview5",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
 name = "local-harness-native"
 version = "0.1.0"
 dependencies = [
@@ -5062,6 +5045,23 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
+
+[[package]]
+name = "vega-gtk"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "gtk4",
+ "harness-engine",
+ "harness-gtk",
+ "libadwaita",
+ "libspelling",
+ "serde_json",
+ "sourceview5",
+ "tokio",
+ "tokio-util",
+]
 
 [[package]]
 name = "version-compare"

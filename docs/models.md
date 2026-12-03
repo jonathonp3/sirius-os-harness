@@ -1,8 +1,8 @@
 # Models and providers
 
-## Local Harness GTK
+## Vega GTK
 
-Local Harness GTK talks to a llama.cpp server:
+Vega GTK talks to a llama.cpp server:
 
 ```text
 http://127.0.0.1:8080

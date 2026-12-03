@@ -35,12 +35,12 @@ jobs:
             app_id: org.siriusos.Altair.Gtk
             bundle: altair-gtk-stable.flatpak
             build_ui: false
-          - app: local-harness-gtk
-            package: local-harness-gtk
-            binary: local-harness-gtk
-            manifest: apps/local-harness-gtk/flatpak.yml
-            app_id: org.jonathonp3.LocalHarness.Gtk
-            bundle: local-harness-gtk-stable.flatpak
+          - app: vega-gtk
+            package: vega-gtk
+            binary: vega-gtk
+            manifest: apps/vega-gtk/flatpak.yml
+            app_id: org.jonathonp3.Vega.Gtk
+            bundle: vega-gtk-stable.flatpak
             build_ui: false
           - app: local-harness
             package: local-harness
@@ -77,30 +77,30 @@ jobs:
           pnpm --filter @sirius/altair-ui build
 
       - name: Install GTK build dependencies
-        if: matrix.app == 'local-harness-gtk' || matrix.app == 'altair-gtk'
+        if: matrix.app == 'vega-gtk' || matrix.app == 'altair-gtk'
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev libspelling-1-dev
 
       - name: Stage GTK runtime library
-        if: matrix.app == 'local-harness-gtk'
+        if: matrix.app == 'vega-gtk'
         run: |
           LIB=$(find /usr/lib -name 'libspelling-1.so.1' -print -quit)
           test -n "$LIB"
-          cp -L "$LIB" apps/local-harness-gtk/packaging/libspelling-1.so.1
+          cp -L "$LIB" apps/vega-gtk/packaging/libspelling-1.so.1
           for lib in libicuuc.so.74 libicudata.so.74 libicui18n.so.74; do
             SRC=$(find /usr/lib -name "$lib" -print -quit)
             test -n "$SRC"
-            cp -L "$SRC" "apps/local-harness-gtk/packaging/$lib"
+            cp -L "$SRC" "apps/vega-gtk/packaging/$lib"
           done
 
       - name: Build Rust binary
         run: cargo build --release --locked -p ${{ matrix.package }}
 
       - name: Stage Flatpak binary
-        if: matrix.app != 'altair-native' && matrix.app != 'local-harness-gtk' && matrix.app != 'altair-gtk'
+        if: matrix.app != 'altair-native' && matrix.app != 'vega-gtk' && matrix.app != 'altair-gtk'
         run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/flatpak/${{ matrix.binary }}"
 
       - name: Stage GTK binary
-        if: matrix.app == 'local-harness-gtk' || matrix.app == 'altair-gtk'
+        if: matrix.app == 'vega-gtk' || matrix.app == 'altair-gtk'
         run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/packaging/${{ matrix.binary }}"
 
 
@@ -192,13 +192,13 @@ jobs:
         run: |
           set -e
           mkdir -p public
-          cp -a artifacts/local-harness-gtk-flatpak/deploy-repo-local-harness-gtk public/local-harness-gtk
+          cp -a artifacts/vega-gtk-flatpak/deploy-repo-vega-gtk public/vega-gtk
           cp -a artifacts/altair-gtk-flatpak/deploy-repo-altair-gtk public/altair-gtk
           cp -a artifacts/local-harness-flatpak/deploy-repo-local-harness public/local-harness
           cp -a artifacts/altair-native-flatpak/deploy-repo-altair-native public/altair-native
           cp artifacts/altair-native-flatpak/altair-native-stable.flatpak public/
           cp artifacts/altair-gtk-flatpak/altair-gtk-stable.flatpak public/
-          cp artifacts/local-harness-gtk-flatpak/local-harness-gtk-stable.flatpak public/
+          cp artifacts/vega-gtk-flatpak/vega-gtk-stable.flatpak public/
           cp artifacts/local-harness-flatpak/local-harness-stable.flatpak public/
           KEY=$(base64 -w0 sirius-os-harness.gpg)
 
@@ -220,10 +220,10 @@ jobs:
           GPGKey=${KEY}
           EOF
 
-          cat > public/local-harness-gtk/local-harness-gtk.flatpakrepo <<EOF
+          cat > public/vega-gtk/vega-gtk.flatpakrepo <<EOF
           [Flatpak Repo]
-          Title=Local Harness GTK
-          Url=https://jonathonp3.github.io/sirius-os-harness/local-harness-gtk/
+          Title=Vega GTK
+          Url=https://jonathonp3.github.io/sirius-os-harness/vega-gtk/
           Homepage=https://github.com/jonathonp3/sirius-os-harness
           RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
           GPGKey=${KEY}
@@ -251,7 +251,7 @@ jobs:
             .muted { color: #999; }
           </style>
           <h1>Sirius OS Harness</h1>
-          <p class="muted">Signed Flatpak repositories for Altair and Local Harness.</p>
+          <p class="muted">Signed Flatpak repositories for Altair, Vega, and Sirius OS.</p>
 
           <h2>Altair Native</h2>
           <pre>flatpak remote-add --if-not-exists altair-native \
@@ -263,10 +263,10 @@ jobs:
             https://jonathonp3.github.io/sirius-os-harness/altair-gtk/altair-gtk.flatpakrepo
           flatpak install altair-gtk org.siriusos.Altair.Gtk</pre>
 
-          <h2>Local Harness GTK</h2>
-          <pre>flatpak remote-add --if-not-exists local-harness-gtk \
-            https://jonathonp3.github.io/sirius-os-harness/local-harness-gtk/local-harness-gtk.flatpakrepo
-          flatpak install local-harness-gtk org.jonathonp3.LocalHarness.Gtk</pre>
+          <h2>Vega GTK</h2>
+          <pre>flatpak remote-add --if-not-exists vega-gtk \
+            https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
+          flatpak install vega-gtk org.jonathonp3.Vega.Gtk</pre>
 
           <h2>Local Harness</h2>
           <pre>flatpak remote-add --if-not-exists local-harness \
@@ -288,7 +288,7 @@ jobs:
           files: |
             public/altair-native-stable.flatpak
             public/altair-gtk-stable.flatpak
-            public/local-harness-gtk-stable.flatpak
+            public/vega-gtk-stable.flatpak
             public/local-harness-stable.flatpak
             sirius-os-harness.gpg
         env:
