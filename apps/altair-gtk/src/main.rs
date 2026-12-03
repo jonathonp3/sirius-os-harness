@@ -574,7 +574,7 @@ fn show_tasks_panel(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &st
 }
 
 fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
-    let window = gtk::Window::builder().title("Altair settings").transient_for(parent).modal(true).default_width(680).default_height(680).build();
+    let window = gtk::Window::builder().title("Altair Native settings").transient_for(parent).modal(true).default_width(680).default_height(680).build();
     let header = adw::HeaderBar::new();
     let close = gtk::Button::with_label("Close");
     header.pack_end(&close);
@@ -695,7 +695,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         }
     }
 
-    page.add(&appearance); page.add(&account); page.add(&behavior); page.add(&skills); page.add(&plugins_group); page.add(&mcp);
+    page.add(&account); page.add(&appearance); page.add(&behavior); page.add(&skills); page.add(&plugins_group); page.add(&mcp);
     let scroll = gtk::ScrolledWindow::builder().child(&page).vexpand(true).build();
     let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
     window.set_child(Some(&toolbar));
@@ -734,6 +734,8 @@ fn main() -> anyhow::Result<()> {
         theme: parse_theme(saved.theme.as_deref()),
     }));
 
+    gtk::glib::set_application_name("Altair Native");
+    gtk::glib::set_prgname(Some("altair-native"));
     let app = adw::Application::builder().application_id("org.siriusos.Altair.Native").build();
     app.connect_activate(move |app| {
         let window = adw::ApplicationWindow::builder().application(app).title("Altair Native").default_width(1100).default_height(740).build();
