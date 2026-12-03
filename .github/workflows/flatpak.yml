@@ -73,6 +73,13 @@ jobs:
         if: matrix.app == 'local-harness-gtk'
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev libspelling-1-dev
 
+      - name: Stage GTK runtime library
+        if: matrix.app == 'local-harness-gtk'
+        run: |
+          LIB=$(find /usr/lib -name 'libspelling-1.so.1' -print -quit)
+          test -n "$LIB"
+          cp -L "$LIB" apps/local-harness-gtk/packaging/libspelling-1.so.1
+
       - name: Build Rust binary
         run: cargo build --release --locked -p ${{ matrix.package }}
 

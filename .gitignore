@@ -16,3 +16,4 @@ apps/local-harness/flatpak/harness
 apps/altair/desktop/release/
 apps/local-harness-gtk/*.AppImage
 apps/local-harness-gtk/*.AppImage.zsync
+apps/local-harness-gtk/packaging/libspelling-1.so.1
