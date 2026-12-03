@@ -96,7 +96,7 @@ jobs:
         run: cargo build --release --locked -p ${{ matrix.package }}
 
       - name: Stage Flatpak binary
-        if: matrix.app != 'altair-native' && matrix.app != 'local-harness-gtk'
+        if: matrix.app != 'altair-native' && matrix.app != 'local-harness-gtk' && matrix.app != 'altair-gtk'
         run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/flatpak/${{ matrix.binary }}"
 
       - name: Stage GTK binary
