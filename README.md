@@ -4,8 +4,8 @@ Three harness apps built on one shared Rust engine:
 
 | App | Best for | Runtime | Distribution |
 | --- | --- | --- | --- |
-| **Altair Native** | DeepSeek and Kimi API chats | Native GTK4 | Flatpak, AppImage |
-| **Deneb Electron** | DeepSeek and Kimi API chats | Electron shell | Flatpak, AppImage |
+| **Altair Native** | DeepSeek, Kimi, and OpenAI ChatGPT API chats | Native GTK4 | Flatpak, AppImage |
+| **Deneb Electron** | DeepSeek, Kimi, and OpenAI ChatGPT API chats | Electron shell | Flatpak, AppImage |
 | **Vega GTK** | Local GGUF models through llama.cpp | Native GTK4 | Flatpak, AppImage |
 
 The shared engine lives in `crates/harness-engine`. Apps own their UI, provider
@@ -98,7 +98,7 @@ metadata is included in each Flatpak.
 
 ### Altair Native
 
-- Native GTK4 and libadwaita API client for DeepSeek and Kimi.
+- Native GTK4 and libadwaita API client for DeepSeek, Kimi, and OpenAI ChatGPT.
 - Profiles, workspaces, searchable sessions, attachments, and exports.
 - Streaming Markdown, inline tool cards, approvals, and MCP panels.
 - Flatpak and AppImage builds.
@@ -106,7 +106,7 @@ metadata is included in each Flatpak.
 ### Deneb Electron
 
 - Electron shell over the bundled Harness backend and API providers.
-- DeepSeek and Kimi profiles, sessions, workspaces, and attachments.
+- DeepSeek, Kimi, and OpenAI ChatGPT profiles, sessions, workspaces, and attachments.
 - Markdown chat, tool cards, approvals, MCP panels, and exports.
 - Flatpak and AppImage builds, kept separate from the native GTK clients.
 
@@ -190,8 +190,8 @@ All AppImages embed GitHub zsync update information and publish matching
 
 ## Requirements
 
-- **Altair Native:** a DeepSeek or Kimi API key.
-- **Deneb Electron:** a DeepSeek or Kimi API key. The Harness backend is bundled.
+- **Altair Native:** a DeepSeek, Kimi, or OpenAI API key.
+- **Deneb Electron:** a DeepSeek, Kimi, or OpenAI API key. The Harness backend is bundled.
 - **Vega GTK:** a configured `llama-server` on `127.0.0.1:8080` with
   GGUF models under `~/.local/share/llama.cpp/models`.
 - All Flatpaks use the shared signing key above; the GTK apps use GNOME 51.
