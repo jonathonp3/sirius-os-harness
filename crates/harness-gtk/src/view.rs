@@ -177,6 +177,7 @@ impl ChatView {
                 else { (None, line) };
             if let Some(tag) = tag {
                 let mut iter = buffer.end_iter();
+                if tag == "md-list" { buffer.insert_with_tags_by_name(&mut iter, "• ", &[tag]); }
                 buffer.insert_with_tags_by_name(&mut iter, &format!("{content}\n"), &[tag]);
             } else {
                 self.append_inline(content);
@@ -234,8 +235,12 @@ impl ChatView {
 
     fn insert_inline(&self, widget: &impl IsA<gtk::Widget>) -> gtk::TextChildAnchor {
         let buffer = self.text.buffer();
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+        if !text.ends_with('\n') {
+            let mut end = buffer.end_iter();
+            buffer.insert(&mut end, "\n");
+        }
         let mut end = buffer.end_iter();
-        buffer.insert(&mut end, "\n");
         let anchor = buffer.create_child_anchor(&mut end);
         self.text.add_child_at_anchor(widget, &anchor);
         let mut end = buffer.end_iter();

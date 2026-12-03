@@ -758,7 +758,7 @@ fn main() -> anyhow::Result<()> {
 
     let theme_file = home.join(".config/local-harness/gtk-theme");
     let initial_theme = std::fs::read_to_string(&theme_file).ok().and_then(|value| match value.trim() {
-        "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Xterm), "solarized-light" => Some(Theme::SolarizedLight), "xterm" => Some(Theme::Xterm), "system" => Some(Theme::System), _ => None,
+        "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Xterm), "solarized-light" | "golden-sand" | "golden_sand" => Some(Theme::SolarizedLight), "xterm" => Some(Theme::Xterm), "system" => Some(Theme::System), _ => None,
     }).unwrap_or(Theme::System);
     state.borrow_mut().theme = initial_theme;
     let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
@@ -1813,7 +1813,7 @@ fn main() -> anyhow::Result<()> {
 
             let appearance = adw::PreferencesGroup::new();
             appearance.set_title("Appearance");
-            let theme_model = gtk::StringList::new(&["System", "Light", "Dark", "Sepia", "Solarized Light (Golden Sand)", "Xterm"]);
+            let theme_model = gtk::StringList::new(&["System", "Light", "Dark", "Sepia", "Golden Sand", "Xterm"]);
             let theme_row = adw::ComboRow::new();
             theme_row.set_title("Theme");
             theme_row.set_model(Some(&theme_model));
@@ -1825,7 +1825,7 @@ fn main() -> anyhow::Result<()> {
             theme_row.connect_selected_notify(move |row| {
                 let (theme, key) = match row.selected() {
                     1 => (Theme::Light, "light"), 2 => (Theme::Dark, "dark"), 3 => (Theme::Sepia, "sepia"),
-                    4 => (Theme::SolarizedLight, "solarized-light"), 5 => (Theme::Xterm, "xterm"), _ => (Theme::System, "system"),
+                    4 => (Theme::SolarizedLight, "golden-sand"), 5 => (Theme::Xterm, "xterm"), _ => (Theme::System, "system"),
                 };
                 state_theme.borrow_mut().theme = theme;
                 apply_theme(theme, &provider_theme);
