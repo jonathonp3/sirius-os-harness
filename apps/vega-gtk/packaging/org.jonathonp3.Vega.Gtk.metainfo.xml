@@ -22,6 +22,9 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.0.0" date="2026-12-03">
+      <description><p>Vega GTK 1.0: stable local-model client with inline tool cards, Golden Sand, and the shared Sirius OS engine.</p></description>
+    </release>
     <release version="0.3.0" date="2026-12-03">
       <description><p>Rebrands Local Harness GTK as Vega GTK while preserving existing chats and settings.</p></description>
     </release>

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="${VERSION:-0.3.0}"
+VERSION="${VERSION:-1.0.0}"
 OUT="${OUT:-$PWD/VegaGtk-${VERSION}.AppImage}"
 BIN="${BIN:-$PWD/../../target/release/vega-gtk}"
 PACKAGING="$PWD/packaging"

@@ -781,6 +781,8 @@ fn main() -> anyhow::Result<()> {
         chat_title.set_hexpand(false);
         chat_title.set_xalign(0.0);
         chat_title.set_halign(gtk::Align::Start);
+        chat_title.set_tooltip_text(Some("Vega GTK — local models on Sirius OS"));
+        header.add_css_class("vega-titlebar");
         header.set_title_widget(Some(&chat_title));
         let sidebar_toggle = gtk::ToggleButton::new();
         sidebar_toggle.set_icon_name("sidebar-show-symbolic");
