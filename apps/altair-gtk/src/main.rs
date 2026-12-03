@@ -12,8 +12,9 @@ use harness_engine::approval;
 use harness_engine::governor::{Governor, ModelInfo};
 use harness_engine::providers;
 use harness_engine::registry::{self, Profile};
-use harness_engine::session::Session;
+use harness_engine::session::{self, Session, SessionSummary};
 use harness_engine::tools::{ToolPolicy, ToolScopes};
+use harness_engine::workspaces::{self, Workspace};
 use libadwaita as adw;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -21,6 +22,9 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 enum UiEvent {
     Session(String),
     Token(String),
+    Reasoning(String),
+    ToolCall { name: String, arguments: String },
+    ToolResult(String),
     Done,
     Error(String),
 }
@@ -29,6 +33,9 @@ struct Sink(UnboundedSender<UiEvent>);
 impl EventSink for Sink {
     fn session(&mut self, id: &str) { let _ = self.0.send(UiEvent::Session(id.to_string())); }
     fn token(&mut self, text: &str) { let _ = self.0.send(UiEvent::Token(text.to_string())); }
+    fn reasoning(&mut self, text: &str) { let _ = self.0.send(UiEvent::Reasoning(text.to_string())); }
+    fn tool_call(&mut self, name: &str, arguments: &str) { let _ = self.0.send(UiEvent::ToolCall { name: name.to_string(), arguments: arguments.to_string() }); }
+    fn tool_result(&mut self, result: &str) { let _ = self.0.send(UiEvent::ToolResult(result.to_string())); }
     fn finish(&mut self) { let _ = self.0.send(UiEvent::Done); }
 }
 
@@ -40,16 +47,24 @@ struct ProfileEntry {
 struct AppState {
     runtime: Arc<Runtime>,
     home: PathBuf,
-    workspace: PathBuf,
+    base: PathBuf,
     data_dir: PathBuf,
     profiles: Vec<ProfileEntry>,
     current: usize,
+    workspaces: Vec<Workspace>,
+    workspace_id: String,
+    workspace: PathBuf,
+    sessions: Vec<SessionSummary>,
     session: Option<String>,
+    search: String,
     busy: bool,
     cancel: Option<Arc<AtomicBool>>,
     task: Option<tokio::task::JoinHandle<()>>,
     tx: UnboundedSender<UiEvent>,
     rx: Option<UnboundedReceiver<UiEvent>>,
+    tool_rows: Vec<(gtk::Label, gtk::Label)>,
+    reasoning_row: Option<(gtk::Expander, gtk::Label)>,
+    response_start: Option<gtk::TextMark>,
 }
 
 fn read_secret(home: &Path, name: &str) -> Option<String> {
@@ -125,19 +140,43 @@ fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profil
 
 fn load_profiles(home: &Path) -> Vec<ProfileEntry> {
     let path = home.join(".config/altair/models.json");
-    let registry = registry::load(&path).ok().flatten().or_else(|| {
-        serde_json::from_str(include_str!("../../altair/config/models.json")).ok()
-    });
+    let registry = registry::load(&path).ok().flatten().or_else(|| serde_json::from_str(include_str!("../../altair/config/models.json")).ok());
     let Some(registry) = registry else { return Vec::new(); };
+    let default = registry.default.clone();
     let mut entries: Vec<_> = registry.models.into_iter().map(|(name, profile)| ProfileEntry { name, profile }).collect();
     entries.sort_by(|a, b| a.name.cmp(&b.name));
-    let default = registry.default;
     if let Some(default) = default {
-        if let Some(index) = entries.iter().position(|entry| entry.name == default) {
-            entries.rotate_left(index);
-        }
+        if let Some(index) = entries.iter().position(|entry| entry.name == default) { entries.rotate_left(index); }
     }
     entries
+}
+
+fn ensure_chat_tags(buffer: &gtk::TextBuffer) {
+    if buffer.tag_table().lookup("role").is_some() { return; }
+    buffer.create_tag(Some("role"), &[("weight", &700i32), ("foreground", &"#6b6b6b"), ("pixels-above-lines", &8i32)]);
+    buffer.create_tag(Some("user-body"), &[("paragraph-background", &"#EEF2F7"), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
+    buffer.create_tag(Some("assistant-body"), &[("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
+    buffer.create_tag(Some("md-h1"), &[("weight", &800i32), ("scale", &1.6f64), ("foreground", &"#1f1f1f"), ("pixels-above-lines", &10i32)]);
+    buffer.create_tag(Some("md-h2"), &[("weight", &700i32), ("scale", &1.35f64), ("foreground", &"#1f1f1f"), ("pixels-above-lines", &8i32)]);
+    buffer.create_tag(Some("md-h3"), &[("weight", &700i32), ("scale", &1.15f64), ("foreground", &"#1f1f1f"), ("pixels-above-lines", &6i32)]);
+    buffer.create_tag(Some("md-bold"), &[("weight", &700i32)]);
+    buffer.create_tag(Some("md-code"), &[("family", &"monospace"), ("foreground", &"#005cc5"), ("background", &"#f3f3f3")]);
+    buffer.create_tag(Some("md-inline-code"), &[("family", &"monospace"), ("foreground", &"#1f6f95"), ("background", &"#e8eef8")]);
+    buffer.create_tag(Some("md-link"), &[("foreground", &"#0969da"), ("underline", &gtk::pango::Underline::Single)]);
+}
+
+fn append_role(view: &gtk::TextView, role: &str) {
+    ensure_chat_tags(&view.buffer());
+    let buffer = view.buffer();
+    let mut end = buffer.end_iter();
+    buffer.insert_with_tags_by_name(&mut end, &format!("\n{role}\n"), &["role"]);
+}
+
+fn append_tagged(view: &gtk::TextView, text: &str, tag: &str) {
+    ensure_chat_tags(&view.buffer());
+    let buffer = view.buffer();
+    let mut end = buffer.end_iter();
+    buffer.insert_with_tags_by_name(&mut end, text, &[tag]);
 }
 
 fn append(view: &gtk::TextView, text: &str) {
@@ -146,31 +185,168 @@ fn append(view: &gtk::TextView, text: &str) {
     buffer.insert(&mut end, text);
 }
 
+fn append_inline(buffer: &gtk::TextBuffer, text: &str) {
+    let mut rest = text;
+    while !rest.is_empty() {
+        if let Some(start) = rest.find("**") {
+            if let Some(end) = rest[start + 2..].find("**") {
+                if start > 0 { let mut iter = buffer.end_iter(); buffer.insert(&mut iter, &rest[..start]); }
+                let mut iter = buffer.end_iter();
+                buffer.insert_with_tags_by_name(&mut iter, &rest[start + 2..start + 2 + end], &["md-bold"]);
+                rest = &rest[start + 2 + end + 2..];
+                continue;
+            }
+        }
+        if let Some(start) = rest.find('`') {
+            if let Some(end) = rest[start + 1..].find('`') {
+                if start > 0 { let mut iter = buffer.end_iter(); buffer.insert(&mut iter, &rest[..start]); }
+                let mut iter = buffer.end_iter();
+                buffer.insert_with_tags_by_name(&mut iter, &rest[start + 1..start + 1 + end], &["md-inline-code"]);
+                rest = &rest[start + 1 + end + 1..];
+                continue;
+            }
+        }
+        let mut iter = buffer.end_iter();
+        buffer.insert(&mut iter, rest);
+        break;
+    }
+}
+
+fn append_markdown(view: &gtk::TextView, text: &str) {
+    ensure_chat_tags(&view.buffer());
+    let buffer = view.buffer();
+    let mut in_code = false;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") { in_code = !in_code; continue; }
+        if in_code {
+            let mut iter = buffer.end_iter();
+            buffer.insert_with_tags_by_name(&mut iter, &format!("{line}\n"), &["md-code"]);
+            continue;
+        }
+        let (tag, content) = if let Some(value) = trimmed.strip_prefix("### ") { (Some("md-h3"), value) }
+            else if let Some(value) = trimmed.strip_prefix("## ") { (Some("md-h2"), value) }
+            else if let Some(value) = trimmed.strip_prefix("# ") { (Some("md-h1"), value) }
+            else { (None, line) };
+        if let Some(tag) = tag {
+            let mut iter = buffer.end_iter();
+            buffer.insert_with_tags_by_name(&mut iter, &format!("{content}\n"), &[tag]);
+        } else {
+            append_inline(&buffer, content);
+            let mut end = buffer.end_iter();
+            buffer.insert(&mut end, "\n");
+        }
+    }
+    let mut end = buffer.end_iter();
+    buffer.insert(&mut end, "");
+}
+
+fn render_markdown_response(view: &gtk::TextView, mark: &gtk::TextMark) {
+    let buffer = view.buffer();
+    let mut start = buffer.iter_at_mark(mark);
+    let mut end = buffer.end_iter();
+    if start < end {
+        let text = buffer.text(&start, &end, false).to_string();
+        buffer.delete(&mut start, &mut end);
+        let body_mark = buffer.create_mark(None, &start, true);
+        append_markdown(view, &text);
+        let body_start = buffer.iter_at_mark(&body_mark);
+        let body_end = buffer.end_iter();
+        buffer.apply_tag_by_name("assistant-body", &body_start, &body_end);
+        buffer.delete_mark(&body_mark);
+    }
+    buffer.delete_mark(mark);
+}
+
+fn prompt_text<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, title: &str, initial: &str, callback: F) {
+    let dialog = adw::MessageDialog::new(Some(parent), Some(title), None);
+    let entry = gtk::Entry::new();
+    entry.set_text(initial);
+    entry.set_activates_default(true);
+    dialog.set_extra_child(Some(&entry));
+    dialog.add_response("cancel", "Cancel");
+    dialog.add_response("ok", "OK");
+    dialog.set_default_response(Some("ok"));
+    dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+    let entry_value = entry.clone();
+    let callback = Rc::new(RefCell::new(Some(callback)));
+    let callback_click = callback.clone();
+    dialog.connect_response(None, move |dialog, response| {
+        if response == "ok" {
+            if let Some(callback) = callback_click.borrow_mut().take() {
+                callback(entry_value.text().to_string());
+            }
+        }
+        dialog.close();
+    });
+    dialog.present();
+}
+
+fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
+    while let Some(child) = list.first_child() { list.remove(&child); }
+    let st = state.borrow();
+    let query = st.search.to_lowercase();
+    for item in st.sessions.iter().filter(|item| item.workspace == st.workspace_id || item.workspace.is_empty()) {
+        if !query.is_empty() && !item.title.to_lowercase().contains(&query) { continue; }
+        let label = gtk::Label::new(Some(&item.title));
+        label.set_xalign(0.0); label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&label));
+        row.set_widget_name(&item.id);
+        list.append(&row);
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    let workspace = std::env::current_dir().unwrap_or_else(|_| home.clone());
-    let data_dir = home.join(".local/share/altair-gtk");
+    let base = std::env::current_dir().unwrap_or_else(|_| home.clone());
+    let data_dir = home.join(".local/share/local-harness");
     let profiles = load_profiles(&home);
     if profiles.is_empty() { anyhow::bail!("no Altair profiles found"); }
+    let runtime = Arc::new(Runtime::new()?);
+    let workspaces = runtime.block_on(workspaces::list(&data_dir, &base)).unwrap_or_else(|_| vec![workspaces::home_workspace(&base)]);
+    let home_workspace = workspaces::home_workspace(&base);
+    let workspace = workspaces.iter().find(|item| item.id == home_workspace.id).cloned().unwrap_or(home_workspace);
+    let sessions = runtime.block_on(session::list_sessions(&data_dir)).map(|(items, _)| items).unwrap_or_default();
     let (tx, rx) = unbounded_channel();
     let state = Rc::new(RefCell::new(AppState {
-        runtime: Arc::new(Runtime::new()?), home: home.clone(), workspace: workspace.clone(), data_dir: data_dir.clone(),
-        profiles, current: 0, session: None, busy: false, cancel: None, task: None, tx, rx: Some(rx),
+        runtime: runtime.clone(), home: home.clone(), base: base.clone(), data_dir,
+        profiles, current: 0, workspaces, workspace_id: workspace.id.clone(), workspace: PathBuf::from(&workspace.path),
+        sessions, session: None, search: String::new(), busy: false, cancel: None, task: None,
+        tx, rx: Some(rx), tool_rows: Vec::new(), reasoning_row: None, response_start: None,
     }));
 
     let app = adw::Application::builder().application_id("org.siriusos.Altair.Gtk").build();
     app.connect_activate(move |app| {
-        let window = adw::ApplicationWindow::builder().application(app).title("Altair GTK").default_width(1000).default_height(720).build();
+        let window = adw::ApplicationWindow::builder().application(app).title("Altair GTK").default_width(1100).default_height(740).build();
         let header = adw::HeaderBar::new();
-        let title = gtk::Label::new(Some("Altair GTK"));
-        title.add_css_class("title-4");
-        header.set_title_widget(Some(&title));
+        let chat_title = gtk::Label::new(Some("New chat"));
+        chat_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        chat_title.set_max_width_chars(36);
+        header.set_title_widget(Some(&chat_title));
         let settings = gtk::Button::from_icon_name("emblem-system-symbolic");
         settings.set_tooltip_text(Some("Altair settings"));
         header.pack_end(&settings);
 
+        let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        sidebar.set_width_request(260); sidebar.set_size_request(260, -1);
+        sidebar.set_margin_top(8); sidebar.set_margin_bottom(8); sidebar.set_margin_start(8); sidebar.set_margin_end(8);
+        let workspace_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let workspace_combo = gtk::ComboBoxText::new();
+        for item in &state.borrow().workspaces { workspace_combo.append(Some(&item.id), &item.name); }
+        workspace_combo.set_active_id(Some(&state.borrow().workspace_id));
+        let add_workspace = gtk::Button::from_icon_name("folder-new-symbolic");
+        add_workspace.set_tooltip_text(Some("New workspace"));
+        workspace_row.append(&workspace_combo); workspace_row.append(&add_workspace);
+        let new_chat = gtk::Button::with_label("New chat");
+        let search = gtk::SearchEntry::new();
+        search.set_placeholder_text(Some("Search chats…"));
+        let session_list = gtk::ListBox::new();
+        let session_scroll = gtk::ScrolledWindow::builder().child(&session_list).vexpand(true).build();
+        sidebar.append(&workspace_row); sidebar.append(&new_chat); sidebar.append(&search); sidebar.append(&session_scroll);
+
         let provider_line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        provider_line.set_margin_top(8); provider_line.set_margin_bottom(8); provider_line.set_margin_start(12); provider_line.set_margin_end(12);
+        provider_line.set_margin_top(6); provider_line.set_margin_bottom(6); provider_line.set_margin_start(12); provider_line.set_margin_end(12);
         let profile_combo = gtk::ComboBoxText::new();
         for entry in &state.borrow().profiles { profile_combo.append_text(&entry.name); }
         profile_combo.set_active(Some(0));
@@ -180,147 +356,208 @@ fn main() -> anyhow::Result<()> {
 
         let chat = gtk::TextView::new();
         chat.set_editable(false); chat.set_cursor_visible(false); chat.set_wrap_mode(gtk::WrapMode::WordChar);
-        chat.set_left_margin(16); chat.set_right_margin(16); chat.set_top_margin(12); chat.set_bottom_margin(12);
         let chat_scroll = gtk::ScrolledWindow::builder().child(&chat).vexpand(true).build();
-        chat_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-
+        chat_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
+        let tools = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let input = gtk::TextView::new();
         input.set_wrap_mode(gtk::WrapMode::WordChar);
         input.set_top_margin(8); input.set_bottom_margin(8); input.set_left_margin(8); input.set_right_margin(8);
         let input_scroll = gtk::ScrolledWindow::builder().child(&input).min_content_height(72).max_content_height(160).build();
         input_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         let send = gtk::Button::with_label("Send"); send.add_css_class("suggested-action");
-        let stop = gtk::Button::with_label("Stop");
+        let stop = gtk::Button::with_label("Stop"); stop.set_sensitive(false);
         let status = gtk::Label::new(Some("ready")); status.set_xalign(0.0); status.add_css_class("dim-label");
         let input_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         input_row.set_margin_top(6); input_row.set_margin_bottom(10); input_row.set_margin_start(12); input_row.set_margin_end(12);
         input_row.append(&input_scroll); input_row.append(&send); input_row.append(&stop);
-        stop.set_sensitive(false);
+        let chat_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        chat_box.append(&provider_line); chat_box.append(&chat_scroll); chat_box.append(&tools); chat_box.append(&status); chat_box.append(&input_row);
 
-        let body = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        body.append(&provider_line); body.append(&chat_scroll); body.append(&status); body.append(&input_row);
-        let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&header);
-        toolbar.set_content(Some(&body));
+        let split = gtk::Paned::new(gtk::Orientation::Horizontal);
+        split.set_start_child(Some(&sidebar)); split.set_end_child(Some(&chat_box));
+        split.set_position(270); split.set_resize_start_child(false); split.set_shrink_start_child(false);
+        let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&split));
         window.set_content(Some(&toolbar));
 
         let refresh_labels = {
-            let state = state.clone(); let provider_label = provider_label.clone(); let key_label = key_label.clone(); let send = send.clone();
+            let state = state.clone(); let provider_label = provider_label.clone(); let key_label = key_label.clone();
             Rc::new(move || {
                 let st = state.borrow();
                 let entry = &st.profiles[st.current.min(st.profiles.len() - 1)];
                 let spec = profile_provider(&entry.profile);
                 provider_label.set_text(&format!("{} · {}", spec.label, entry.profile.model));
                 key_label.set_text(if profile_key(&st.home, &entry.profile).is_some() { "key ready" } else { "key missing" });
-                send.set_sensitive(!st.busy && profile_key(&st.home, &entry.profile).is_some());
             })
         };
         refresh_labels();
+        refresh_sessions(&state, &session_list);
 
         let state_profile = state.clone(); let refresh_profile = refresh_labels.clone();
-        profile_combo.connect_changed(move |combo| {
-            if let Some(index) = combo.active() { state_profile.borrow_mut().current = index as usize; refresh_profile(); }
-        });
+        profile_combo.connect_changed(move |combo| { if let Some(index) = combo.active() { state_profile.borrow_mut().current = index as usize; refresh_profile(); } });
+        let state_search = state.clone(); let list_search = session_list.clone();
+        search.connect_search_changed(move |entry| { state_search.borrow_mut().search = entry.text().to_string(); refresh_sessions(&state_search, &list_search); });
 
-        let state_settings = state.clone(); let window_settings = window.clone();
-        settings.connect_clicked(move |_| {
-            let st = state_settings.borrow();
-            let entry = &st.profiles[st.current.min(st.profiles.len() - 1)];
-            let spec = profile_provider(&entry.profile);
-            let body = format!(
-                "Profile: {}\nProvider: {}\nModel: {}\nEndpoint: {}\nSecrets: {}\n\nAdd DEEPSEEK_API_KEY or MOONSHOT_API_KEY to the secrets file, mode 600.",
-                entry.name, spec.label, entry.profile.model,
-                entry.profile.endpoint.as_deref().unwrap_or(spec.endpoint),
-                st.home.join(".config/altair/secrets.env").display()
-            );
-            let dialog = adw::MessageDialog::new(Some(&window_settings), Some("Altair settings"), Some(&body));
-            dialog.add_response("close", "Close");
-            dialog.present();
-        });
-
-        send.connect_clicked({
-            let state = state.clone(); let chat = chat.clone(); let input = input.clone(); let status = status.clone();
-            let stop = stop.clone(); let send = send.clone(); let refresh = refresh_labels.clone();
-            move |_| {
-                let prompt = { let buffer = input.buffer(); buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string() };
-                if prompt.trim().is_empty() { return; }
-                let mut st = state.borrow_mut();
-                if st.busy { return; }
-                let entry = &st.profiles[st.current.min(st.profiles.len() - 1)];
-                let cancel = Arc::new(AtomicBool::new(false));
-                let config = match build_config(&st.home, &st.workspace, &st.data_dir, &entry.profile, cancel.clone()) {
-                    Ok(config) => config,
-                    Err(error) => { status.set_text(&format!("{error}")); return; }
-                };
-                let session_id = st.session.clone();
-                let data_dir = st.data_dir.clone();
-                st.busy = true; st.cancel = Some(cancel); status.set_text("sending…");
-                append(&chat, &format!("You\n{prompt}\n\nAltair\n"));
-                input.buffer().set_text("");
-                send.set_sensitive(false); stop.set_sensitive(true);
-                let (tx, rx) = unbounded_channel(); st.tx = tx.clone(); st.rx = Some(rx);
-                let rt = st.runtime.clone();
-                st.task = Some(rt.spawn(async move {
-                    let (session, history) = if let Some(id) = session_id {
-                        match Session::open(&data_dir, &id).await {
-                            Ok(session) => match session.load_messages().await { Ok(history) => (session, history), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
-                            Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; }
-                        }
-                    } else {
-                        match Session::create(&data_dir, &config.model).await {
-                            Ok(session) => (session, Vec::new()),
-                            Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; }
-                        }
-                    };
-                    let mut sink = Sink(tx.clone());
-                    if let Err(error) = agent::run(config, &session, &prompt, history, &mut sink).await {
-                        let _ = tx.send(UiEvent::Error(format!("{error:#}")));
-                    }
-                }));
+        let state_ws = state.clone(); let list_ws = session_list.clone();
+        workspace_combo.connect_changed(move |combo| {
+            if let Some(id) = combo.active_id() {
+                let mut st = state_ws.borrow_mut();
+                if let Some(workspace) = st.workspaces.iter().find(|item| item.id == id.as_str()).cloned() {
+                    st.workspace_id = workspace.id; st.workspace = PathBuf::from(workspace.path);
+                }
                 drop(st);
-                let state_poll = state.clone(); let chat_poll = chat.clone(); let status_poll = status.clone();
-                let stop_poll = stop.clone(); let refresh_poll = refresh.clone();
-                gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
-                    let mut st = state_poll.borrow_mut();
-                    let mut events = Vec::new();
-                    if let Some(rx) = &mut st.rx { while let Ok(event) = rx.try_recv() { events.push(event); } }
-                    for event in events {
-                        match event {
-                            UiEvent::Session(id) => st.session = Some(id),
-                            UiEvent::Token(text) => append(&chat_poll, &text),
-                            UiEvent::Done => {
-                                st.busy = false; st.cancel = None; st.task = None;
-                                status_poll.set_text("ready");
-                                stop_poll.set_sensitive(false);
-                                drop(st);
-                                refresh_poll();
-                                return gtk::glib::ControlFlow::Break;
-                            }
-                            UiEvent::Error(error) => {
-                                st.busy = false; st.cancel = None; st.task = None;
-                                status_poll.set_text(&error);
-                                append(&chat_poll, &format!("\nError: {error}\n"));
-                                stop_poll.set_sensitive(false);
-                                drop(st);
-                                refresh_poll();
-                                return gtk::glib::ControlFlow::Break;
-                            }
-                        }
-                    }
-                    gtk::glib::ControlFlow::Continue
-                });
+                refresh_sessions(&state_ws, &list_ws);
             }
         });
 
+        let state_add_ws = state.clone(); let window_add_ws = window.clone(); let combo_add_ws = workspace_combo.clone();
+        add_workspace.connect_clicked(move |_| {
+            let state = state_add_ws.clone(); let combo = combo_add_ws.clone();
+            prompt_text(&window_add_ws, "New workspace", "", move |name| {
+                if name.trim().is_empty() { return; }
+                let st = state.borrow(); let runtime = st.runtime.clone(); let data = st.data_dir.clone(); let base = st.base.clone();
+                drop(st);
+                if let Ok(workspace) = runtime.block_on(workspaces::create(&data, &base, &name, "")) {
+                    let mut st = state.borrow_mut(); st.workspaces.push(workspace.clone()); st.workspace_id = workspace.id.clone(); st.workspace = PathBuf::from(&workspace.path);
+                    drop(st); combo.append(Some(&workspace.id), &workspace.name); combo.set_active_id(Some(&workspace.id));
+                }
+            });
+        });
+
+        let state_new = state.clone(); let chat_new = chat.clone(); let tools_new = tools.clone(); let title_new = chat_title.clone(); let status_new = status.clone();
+        new_chat.connect_clicked(move |_| {
+            state_new.borrow_mut().session = None; chat_new.buffer().set_text("");
+            while let Some(child) = tools_new.first_child() { tools_new.remove(&child); }
+            title_new.set_text("New chat"); status_new.set_text("ready");
+        });
+
+        let state_open = state.clone(); let chat_open = chat.clone(); let tools_open = tools.clone(); let title_open = chat_title.clone(); let list_open = session_list.clone();
+        session_list.connect_row_activated(move |_, row| {
+            let id = row.widget_name().to_string();
+            let (runtime, data, title) = { let st = state_open.borrow(); (st.runtime.clone(), st.data_dir.clone(), st.sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_else(|| "Chat".into())) };
+            title_open.set_text(&title);
+            if let Ok(session) = runtime.block_on(Session::open(&data, &id)) {
+                if let Ok(history) = runtime.block_on(session.load_messages()) {
+                    chat_open.buffer().set_text("");
+                    while let Some(child) = tools_open.first_child() { tools_open.remove(&child); }
+                    let mut last_role = "";
+                    for message in history {
+                        if message.role == "system" { continue; }
+                        let content = message.content.unwrap_or_default();
+                        if message.role == "tool" {
+                            let label = gtk::Label::new(Some(&content)); label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
+                            let expander = gtk::Expander::new(Some("Tool output")); expander.set_child(Some(&label)); tools_open.append(&expander); continue;
+                        }
+                        let role = if message.role == "assistant" { "Altair" } else if message.role == "user" { "You" } else { continue };
+                        if role != last_role { append_role(&chat_open, role); last_role = role; }
+                        if role == "Altair" { append_markdown(&chat_open, &format!("{content}\n")); } else { append_tagged(&chat_open, &format!("{content}\n"), "user-body"); }
+                    }
+                }
+                state_open.borrow_mut().session = Some(id);
+            }
+            list_open.unselect_all();
+        });
+
+        let state_send = state.clone(); let chat_send = chat.clone(); let input_send = input.clone(); let status_send = status.clone();
+        let send_button = send.clone(); let stop_send = stop.clone(); let tools_send = tools.clone(); let title_send = chat_title.clone();
+        let list_send = session_list.clone();
+        send.connect_clicked(move |_| {
+            let prompt = { let buffer = input_send.buffer(); buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string() };
+            if prompt.trim().is_empty() { return; }
+            let mut st = state_send.borrow_mut();
+            if st.busy { return; }
+            let entry = &st.profiles[st.current.min(st.profiles.len() - 1)];
+            let cancel = Arc::new(AtomicBool::new(false));
+            let config = match build_config(&st.home, &st.workspace, &st.data_dir, &entry.profile, cancel.clone()) {
+                Ok(config) => config, Err(error) => { status_send.set_text(&format!("{error}")); return; }
+            };
+            if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(50).collect::<String>()); }
+            let session_id = st.session.clone();
+            let workspace = st.workspaces.iter().find(|item| item.id == st.workspace_id).cloned();
+            let data = st.data_dir.clone();
+            st.busy = true; st.cancel = Some(cancel); status_send.set_text("sending…");
+            append_role(&chat_send, "You"); append_tagged(&chat_send, &format!("{prompt}\n"), "user-body");
+            append_role(&chat_send, "Altair");
+            let mark = chat_send.buffer().create_mark(None, &chat_send.buffer().end_iter(), true);
+            st.response_start = Some(mark);
+            input_send.buffer().set_text(""); send_button.set_sensitive(false); stop_send.set_sensitive(true);
+            let (tx, rx) = unbounded_channel(); st.tx = tx.clone(); st.rx = Some(rx);
+            let rt = st.runtime.clone();
+            st.task = Some(rt.spawn(async move {
+                let (session, history) = if let Some(id) = session_id {
+                    match Session::open(&data, &id).await {
+                        Ok(session) => match session.load_messages().await { Ok(history) => (session, history), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
+                        Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; }
+                    }
+                } else {
+                    match Session::create(&data, &config.model).await {
+                        Ok(session) => {
+                            if let Some(workspace) = workspace {
+                                let _ = session.append(serde_json::json!({"type": "workspace", "id": workspace.id, "name": workspace.name, "path": workspace.path})).await;
+                            }
+                            (session, Vec::new())
+                        }
+                        Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; }
+                    }
+                };
+                let mut sink = Sink(tx.clone());
+                if let Err(error) = agent::run(config, &session, &prompt, history, &mut sink).await { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); }
+            }));
+            drop(st);
+
+            let state_poll = state_send.clone(); let chat_poll = chat_send.clone(); let tools_poll = tools_send.clone();
+            let status_poll = status_send.clone(); let stop_poll = stop_send.clone(); let send_poll = send_button.clone();
+            let list_poll = list_send.clone();
+            gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
+                let mut st = state_poll.borrow_mut();
+                let mut events = Vec::new();
+                if let Some(rx) = &mut st.rx { while let Ok(event) = rx.try_recv() { events.push(event); } }
+                for event in events {
+                    match event {
+                        UiEvent::Session(id) => st.session = Some(id),
+                        UiEvent::Token(text) => append(&chat_poll, &text),
+                        UiEvent::Reasoning(text) => {
+                            if let Some((_, label)) = &st.reasoning_row { let mut current = label.text().to_string(); current.push_str(&text); label.set_text(&current); }
+                            else {
+                                let label = gtk::Label::new(Some(&text)); label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
+                                let expander = gtk::Expander::new(Some("Thinking…")); expander.set_expanded(true); expander.set_child(Some(&label));
+                                tools_poll.append(&expander); st.reasoning_row = Some((expander, label));
+                            }
+                        }
+                        UiEvent::ToolCall { name, arguments } => {
+                            let args = gtk::Label::new(Some(&arguments)); args.set_xalign(0.0); args.set_wrap(true); args.set_selectable(true);
+                            let result = gtk::Label::new(Some("")); result.set_xalign(0.0); result.set_wrap(true); result.set_selectable(true);
+                            let content = gtk::Box::new(gtk::Orientation::Vertical, 4); content.append(&args); content.append(&result);
+                            let expander = gtk::Expander::new(Some(&format!("Tool: {name}"))); expander.set_child(Some(&content)); tools_poll.append(&expander);
+                            st.tool_rows.push((args, result));
+                        }
+                        UiEvent::ToolResult(result) => { if let Some((_, label)) = st.tool_rows.last() { label.set_text(&result); } }
+                        UiEvent::Done => {
+                            if let Some(mark) = st.response_start.take() { render_markdown_response(&chat_poll, &mark); }
+                            if let Some((expander, _)) = st.reasoning_row.take() { expander.set_label(Some("Analysis completed")); expander.set_expanded(false); }
+                            st.busy = false; st.cancel = None; st.task = None; status_poll.set_text("ready");
+                            stop_poll.set_sensitive(false); send_poll.set_sensitive(true);
+                            drop(st);
+                            refresh_sessions(&state_poll, &list_poll);
+                            return gtk::glib::ControlFlow::Break;
+                        }
+                        UiEvent::Error(error) => {
+                            st.busy = false; st.cancel = None; st.task = None; status_poll.set_text(&error);
+                            append(&chat_poll, &format!("\nError: {error}\n")); stop_poll.set_sensitive(false); send_poll.set_sensitive(true);
+                            return gtk::glib::ControlFlow::Break;
+                        }
+                    }
+                }
+                gtk::glib::ControlFlow::Continue
+            });
+        });
+
         stop.connect_clicked({
-            let state = state.clone(); let status = status.clone(); let stop = stop.clone();
+            let state = state.clone(); let status = status.clone(); let stop = stop.clone(); let send = send.clone();
             move |_| {
                 let mut st = state.borrow_mut();
                 if let Some(cancel) = &st.cancel { cancel.store(true, Ordering::Relaxed); }
                 if let Some(task) = st.task.take() { task.abort(); }
-                st.busy = false; st.cancel = None;
-                status.set_text("stopped");
-                stop.set_sensitive(false);
+                st.busy = false; st.cancel = None; status.set_text("stopped"); stop.set_sensitive(false); send.set_sensitive(true);
             }
         });
 
