@@ -14,6 +14,7 @@ app.disableHardwareAcceleration();
 
 const HOME = homedir();
 const CONFIG = join(HOME, ".config", "altair");
+app.setPath("userData", CONFIG);
 const SECRETS = join(CONFIG, "secrets.env");
 const RESOURCES = process.resourcesPath;
 const BUNDLED_BACKEND = join(RESOURCES, "backend", "altair");
