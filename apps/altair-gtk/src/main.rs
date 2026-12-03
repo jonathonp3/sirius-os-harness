@@ -12,7 +12,8 @@ use harness_engine::approval;
 use harness_engine::governor::{Governor, ModelInfo};
 use harness_engine::providers;
 use harness_engine::registry::{self, Profile};
-use harness_engine::session::{self, Session, SessionSummary};
+use harness_engine::feedback::{self, FeedbackEntry};
+use harness_engine::session::{self, Session, SessionIndex, SessionMeta, SessionSummary};
 use harness_engine::tools::{ToolPolicy, ToolScopes};
 use harness_engine::workspaces::{self, Workspace};
 use libadwaita as adw;
@@ -282,6 +283,80 @@ fn prompt_text<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, titl
     dialog.present();
 }
 
+fn update_session_meta(runtime: &Runtime, data: &Path, id: &str, title: Option<String>, pinned: Option<bool>) {
+    let mut index = runtime.block_on(SessionIndex::load(data)).unwrap_or_default();
+    let meta = index.sessions.entry(id.to_string()).or_insert_with(SessionMeta::default);
+    if let Some(title) = title { meta.title = Some(title); }
+    if let Some(pinned) = pinned { meta.pinned = pinned; }
+    let _ = runtime.block_on(index.save(data));
+}
+
+fn add_message_actions(
+    view: &gtk::TextView,
+    window: &impl IsA<gtk::Window>,
+    session: &str,
+    message_index: usize,
+    content: &str,
+    state: &Rc<RefCell<AppState>>,
+    list: &gtk::ListBox,
+    status: &gtk::Label,
+) {
+    if session.is_empty() || content.trim().is_empty() { return; }
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    row.set_margin_start(16); row.set_margin_end(16); row.set_margin_top(2); row.set_margin_bottom(8);
+    let copy = gtk::Button::from_icon_name("edit-copy-symbolic"); copy.add_css_class("flat"); copy.set_tooltip_text(Some("Copy response"));
+    let text_copy = content.to_string();
+    copy.connect_clicked(move |_| { if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&text_copy); } });
+    row.append(&copy);
+    let message_id = format!("{session}:{message_index}");
+    let up = gtk::Button::with_label("👍"); up.add_css_class("flat"); up.set_tooltip_text(Some("Good response"));
+    let state_up = state.clone(); let status_up = status.clone(); let session_up = session.to_string(); let id_up = message_id.clone();
+    up.connect_clicked(move |button| {
+        let data = state_up.borrow().data_dir.clone();
+        let _ = feedback::append(&data, &FeedbackEntry::new(session_up.clone(), id_up.clone(), 1, None));
+        button.add_css_class("accent"); status_up.set_text("Feedback saved");
+    });
+    row.append(&up);
+    let down = gtk::Button::with_label("👎"); down.add_css_class("flat"); down.set_tooltip_text(Some("Bad response"));
+    let state_down = state.clone(); let status_down = status.clone(); let session_down = session.to_string(); let id_down = message_id.clone(); let window_down = window.clone();
+    down.connect_clicked(move |button| {
+        let state_reason = state_down.clone(); let data = state_reason.borrow().data_dir.clone();
+        let session_reason = session_down.clone(); let id_reason = id_down.clone(); let status_reason = status_down.clone();
+        prompt_text(&window_down, "What was wrong?", "", move |reason| {
+            let reason = reason.trim().to_string();
+            let _ = feedback::append(&data, &FeedbackEntry::new(session_reason.clone(), id_reason.clone(), -1, (!reason.is_empty()).then_some(reason)));
+            status_reason.set_text("Feedback saved");
+        });
+        button.add_css_class("accent");
+    });
+    row.append(&down);
+    let branch = gtk::Button::with_label("Branch"); branch.add_css_class("flat"); branch.set_tooltip_text(Some("Branch from this response"));
+    let state_branch = state.clone(); let list_branch = list.clone(); let status_branch = status.clone(); let session_branch = session.to_string();
+    branch.connect_clicked(move |_| {
+        let (runtime, data) = { let st = state_branch.borrow(); (st.runtime.clone(), st.data_dir.clone()) };
+        let result = runtime.block_on(async {
+            let source = Session::open(&data, &session_branch).await?;
+            source.fork_at(&data, message_index.saturating_add(1), None).await
+        });
+        match result {
+            Ok(fork) => {
+                refresh_sessions(&state_branch, &list_branch);
+                for index in 0.. {
+                    let Some(row) = list_branch.row_at_index(index) else { break; };
+                    if row.widget_name() == fork.id { list_branch.emit_by_name::<()>("row-activated", &[&row]); break; }
+                }
+                status_branch.set_text("Branch created");
+            }
+            Err(error) => status_branch.set_text(&format!("Branch failed: {error}")),
+        }
+    });
+    row.append(&branch);
+    let buffer = view.buffer();
+    let mut end = buffer.end_iter();
+    let anchor = buffer.create_child_anchor(&mut end);
+    view.add_child_at_anchor(&row, &anchor);
+}
+
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
     while let Some(child) = list.first_child() { list.remove(&child); }
     let st = state.borrow();
@@ -289,9 +364,12 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
     for item in st.sessions.iter().filter(|item| item.workspace == st.workspace_id || item.workspace.is_empty()) {
         if !query.is_empty() && !item.title.to_lowercase().contains(&query) { continue; }
         let label = gtk::Label::new(Some(&item.title));
-        label.set_xalign(0.0); label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_xalign(0.0); label.set_ellipsize(gtk::pango::EllipsizeMode::End); label.set_hexpand(true);
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        content.append(&label);
+        if item.pinned { let pin = gtk::Label::new(Some("PIN")); pin.add_css_class("caption"); pin.add_css_class("accent"); content.append(&pin); }
         let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&label));
+        row.set_child(Some(&content));
         row.set_widget_name(&item.id);
         list.append(&row);
     }
@@ -392,6 +470,66 @@ fn main() -> anyhow::Result<()> {
         refresh_labels();
         refresh_sessions(&state, &session_list);
 
+        let session_context = gtk::GestureClick::new();
+        session_context.set_button(3);
+        let state_context = state.clone(); let list_context = session_list.clone(); let window_context = window.clone();
+        let chat_context = chat.clone(); let tools_context = tools.clone(); let title_context = chat_title.clone(); let status_context = status.clone();
+        session_context.connect_pressed(move |_, _, _, y| {
+            let Some(row) = list_context.row_at_y(y as i32) else { return; };
+            let id = row.widget_name().to_string();
+            list_context.select_row(Some(&row));
+            let popover = gtk::Popover::new();
+            popover.set_parent(&row); popover.set_has_arrow(false);
+            let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            let rename = gtk::Button::with_label("Rename");
+            let pin = gtk::Button::with_label("Pin / unpin");
+            let delete = gtk::Button::with_label("Delete");
+            for button in [&rename, &pin, &delete] { button.add_css_class("flat"); button.set_halign(gtk::Align::Start); menu.append(button); }
+            popover.set_child(Some(&menu));
+
+            let state_rename = state_context.clone(); let list_rename = list_context.clone(); let window_rename = window_context.clone(); let id_rename = id.clone(); let pop_rename = popover.clone();
+            rename.connect_clicked(move |_| {
+                pop_rename.popdown();
+                let initial = state_rename.borrow().sessions.iter().find(|item| item.id == id_rename).map(|item| item.title.clone()).unwrap_or_default();
+                let state_prompt = state_rename.clone(); let list_prompt = list_rename.clone(); let id_prompt = id_rename.clone();
+                prompt_text(&window_rename, "Rename chat", &initial, move |name| {
+                    let (runtime, data) = { let st = state_prompt.borrow(); (st.runtime.clone(), st.data_dir.clone()) };
+                    update_session_meta(&runtime, &data, &id_prompt, Some(name.clone()), None);
+                    if let Some(item) = state_prompt.borrow_mut().sessions.iter_mut().find(|item| item.id == id_prompt) { item.title = name; }
+                    refresh_sessions(&state_prompt, &list_prompt);
+                });
+            });
+            let state_pin = state_context.clone(); let list_pin = list_context.clone(); let id_pin = id.clone(); let pop_pin = popover.clone();
+            pin.connect_clicked(move |_| {
+                pop_pin.popdown();
+                let target = state_pin.borrow().sessions.iter().find(|item| item.id == id_pin).map(|item| !item.pinned).unwrap_or(true);
+                let (runtime, data) = { let st = state_pin.borrow(); (st.runtime.clone(), st.data_dir.clone()) };
+                update_session_meta(&runtime, &data, &id_pin, None, Some(target));
+                if let Some(item) = state_pin.borrow_mut().sessions.iter_mut().find(|item| item.id == id_pin) { item.pinned = target; }
+                refresh_sessions(&state_pin, &list_pin);
+            });
+            let state_delete = state_context.clone(); let list_delete = list_context.clone(); let id_delete = id.clone(); let pop_delete = popover.clone();
+            let chat_delete = chat_context.clone(); let tools_delete = tools_context.clone(); let title_delete = title_context.clone(); let status_delete = status_context.clone();
+            delete.connect_clicked(move |_| {
+                pop_delete.popdown();
+                let (runtime, data) = { let st = state_delete.borrow(); (st.runtime.clone(), st.data_dir.clone()) };
+                if let Ok(session) = runtime.block_on(Session::open(&data, &id_delete)) { let _ = runtime.block_on(session.trash(&data)); }
+                let is_current = state_delete.borrow().session.as_deref() == Some(id_delete.as_str());
+                let mut st = state_delete.borrow_mut();
+                st.sessions.retain(|item| item.id != id_delete);
+                if is_current { st.session = None; }
+                drop(st);
+                if is_current {
+                    chat_delete.buffer().set_text("");
+                    while let Some(child) = tools_delete.first_child() { tools_delete.remove(&child); }
+                    title_delete.set_text("New chat"); status_delete.set_text("ready");
+                }
+                refresh_sessions(&state_delete, &list_delete);
+            });
+            popover.popup();
+        });
+        session_list.add_controller(session_context);
+
         let state_profile = state.clone(); let refresh_profile = refresh_labels.clone();
         profile_combo.connect_changed(move |combo| { if let Some(index) = combo.active() { state_profile.borrow_mut().current = index as usize; refresh_profile(); } });
         let state_search = state.clone(); let list_search = session_list.clone();
@@ -431,6 +569,7 @@ fn main() -> anyhow::Result<()> {
         });
 
         let state_open = state.clone(); let chat_open = chat.clone(); let tools_open = tools.clone(); let title_open = chat_title.clone(); let list_open = session_list.clone();
+        let window_open = window.clone(); let status_open = status.clone();
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
             let (runtime, data, title) = { let st = state_open.borrow(); (st.runtime.clone(), st.data_dir.clone(), st.sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_else(|| "Chat".into())) };
@@ -440,7 +579,7 @@ fn main() -> anyhow::Result<()> {
                     chat_open.buffer().set_text("");
                     while let Some(child) = tools_open.first_child() { tools_open.remove(&child); }
                     let mut last_role = "";
-                    for message in history {
+                    for (message_index, message) in history.into_iter().enumerate() {
                         if message.role == "system" { continue; }
                         let content = message.content.unwrap_or_default();
                         if message.role == "tool" {
@@ -449,7 +588,12 @@ fn main() -> anyhow::Result<()> {
                         }
                         let role = if message.role == "assistant" { "Altair" } else if message.role == "user" { "You" } else { continue };
                         if role != last_role { append_role(&chat_open, role); last_role = role; }
-                        if role == "Altair" { append_markdown(&chat_open, &format!("{content}\n")); } else { append_tagged(&chat_open, &format!("{content}\n"), "user-body"); }
+                        if role == "Altair" {
+                            append_markdown(&chat_open, &format!("{content}\n"));
+                            add_message_actions(&chat_open, &window_open, &id, message_index, &content, &state_open, &list_open, &status_open);
+                        } else {
+                            append_tagged(&chat_open, &format!("{content}\n"), "user-body");
+                        }
                     }
                 }
                 state_open.borrow_mut().session = Some(id);
@@ -460,6 +604,7 @@ fn main() -> anyhow::Result<()> {
         let state_send = state.clone(); let chat_send = chat.clone(); let input_send = input.clone(); let status_send = status.clone();
         let send_button = send.clone(); let stop_send = stop.clone(); let tools_send = tools.clone(); let title_send = chat_title.clone();
         let list_send = session_list.clone();
+        let window_send = window.clone();
         send.connect_clicked(move |_| {
             let prompt = { let buffer = input_send.buffer(); buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string() };
             if prompt.trim().is_empty() { return; }
@@ -506,7 +651,7 @@ fn main() -> anyhow::Result<()> {
 
             let state_poll = state_send.clone(); let chat_poll = chat_send.clone(); let tools_poll = tools_send.clone();
             let status_poll = status_send.clone(); let stop_poll = stop_send.clone(); let send_poll = send_button.clone();
-            let list_poll = list_send.clone();
+            let list_poll = list_send.clone(); let window_poll = window_send.clone();
             gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
                 let mut st = state_poll.borrow_mut();
                 let mut events = Vec::new();
@@ -532,11 +677,22 @@ fn main() -> anyhow::Result<()> {
                         }
                         UiEvent::ToolResult(result) => { if let Some((_, label)) = st.tool_rows.last() { label.set_text(&result); } }
                         UiEvent::Done => {
-                            if let Some(mark) = st.response_start.take() { render_markdown_response(&chat_poll, &mark); }
+                            let response = if let Some(mark) = st.response_start.take() {
+                                let buffer = chat_poll.buffer();
+                                let start = buffer.iter_at_mark(&mark);
+                                let end = buffer.end_iter();
+                                let content = buffer.text(&start, &end, false).to_string();
+                                render_markdown_response(&chat_poll, &mark);
+                                Some(content)
+                            } else { None };
                             if let Some((expander, _)) = st.reasoning_row.take() { expander.set_label(Some("Analysis completed")); expander.set_expanded(false); }
+                            let session = st.session.clone();
                             st.busy = false; st.cancel = None; st.task = None; status_poll.set_text("ready");
                             stop_poll.set_sensitive(false); send_poll.set_sensitive(true);
                             drop(st);
+                            if let (Some(session), Some(content)) = (session, response) {
+                                add_message_actions(&chat_poll, &window_poll, &session, usize::MAX, &content, &state_poll, &list_poll, &status_poll);
+                            }
                             refresh_sessions(&state_poll, &list_poll);
                             return gtk::glib::ControlFlow::Break;
                         }
