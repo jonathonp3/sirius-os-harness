@@ -850,7 +850,17 @@ export function App() {
               </label>
             </section>
             <section>
-              <h3>Skills</h3>
+              <div className="settings-section-head">
+                <h3>Skills</h3>
+                {skills.length > 0 && (
+                  <button
+                    className="ghost"
+                    onClick={() => setDisabledSkills(skills.every((skill) => disabledSkills.includes(skill.name)) ? [] : skills.map((skill) => skill.name))}
+                  >
+                    {skills.every((skill) => disabledSkills.includes(skill.name)) ? "Select all" : "Deselect all"}
+                  </button>
+                )}
+              </div>
               {skills.map((skill) => (
                 <label className="setting-row skill-row" key={skill.name}>
                   <span>{skill.name}<small className="muted"> {skill.description}</small></span>
@@ -866,7 +876,17 @@ export function App() {
               {!skills.length && <div className="muted small">No skills discovered.</div>}
             </section>
             <section>
-              <h3>Plugins</h3>
+              <div className="settings-section-head">
+                <h3>Plugins</h3>
+                {plugins.length > 0 && (
+                  <button
+                    className="ghost"
+                    onClick={() => setDisabledPlugins(plugins.every((plugin) => disabledPlugins.includes(plugin.name)) ? [] : plugins.map((plugin) => plugin.name))}
+                  >
+                    {plugins.every((plugin) => disabledPlugins.includes(plugin.name)) ? "Select all" : "Deselect all"}
+                  </button>
+                )}
+              </div>
               {plugins.map((plugin) => (
                 <label className="setting-row" key={plugin.name}>
                   <span>{plugin.name}<small className="muted"> {plugin.description}</small></span>
