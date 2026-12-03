@@ -55,6 +55,17 @@ impl Approver for UiApprover {
     }
 }
 
+struct FileCard {
+    stats: gtk::Label,
+    path: String,
+}
+
+struct ToolRow {
+    args: gtk::Label,
+    result: gtk::Label,
+    file: Option<FileCard>,
+}
+
 struct AppState {
     runtime: Arc<Runtime>,
     data: PathBuf,
@@ -70,7 +81,7 @@ struct AppState {
     rx: Option<UnboundedReceiver<UiEvent>>,
     tx: UnboundedSender<UiEvent>,
     busy: bool,
-    tool_rows: Vec<(gtk::Label, gtk::Label)>,
+    tool_rows: Vec<ToolRow>,
     pending: Option<(ApprovalRequest, oneshot::Sender<bool>)>,
     approval_session: bool,
     reasoning_row: Option<(gtk::Expander, gtk::Label)>,
@@ -558,6 +569,17 @@ fn copy_button(text: &str) -> gtk::Button {
     button
 }
 
+fn file_diff_stats(diff: &str) -> (usize, usize) {
+    let mut added = 0;
+    let mut removed = 0;
+    for line in diff.lines() {
+        if line.starts_with("+++") || line.starts_with("---") { continue; }
+        if line.starts_with('+') { added += 1; }
+        else if line.starts_with('-') { removed += 1; }
+    }
+    (added, removed)
+}
+
 fn add_message_actions(
     view: &gtk::TextView,
     window: &impl IsA<gtk::Window>,
@@ -623,8 +645,14 @@ fn add_message_actions(
         });
         match result {
             Ok(fork) => {
-                state_branch.borrow_mut().session = Some(fork.id.clone());
                 refresh_sessions(&state_branch, &list_branch);
+                for index in 0.. {
+                    let Some(row) = list_branch.row_at_index(index) else { break; };
+                    if row.widget_name() == fork.id {
+                        list_branch.emit_by_name::<()>("row-activated", &[&row]);
+                        break;
+                    }
+                }
                 status_branch.set_text("Branch created");
             }
             Err(error) => status_branch.set_text(&format!("Branch failed: {error}")),
@@ -930,7 +958,7 @@ fn main() -> anyhow::Result<()> {
         let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
         if let Some(display) = gtk::gdk::Display::default() {
             let provider = gtk::CssProvider::new();
-            provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; } window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; } window.settings-window headerbar { background-color: #ffffff; color: #202020; border-bottom: 1px solid #e0e0e0; box-shadow: none; } window.settings-window headerbar label, window.settings-window headerbar button { color: #202020; } .settings-page label, .settings-page .title, .settings-page .subtitle, .settings-page .heading, .settings-page .dim-label { color: #202020; } .settings-page entry, .settings-page spinbutton, .settings-page button { color: #202020; } popover, popover.background, popover contents, popover list, popover row { background-color: #ffffff; color: #202020; } popover label, popover button { color: #202020; } frame.model-active { border: 2px solid #3584e4; border-radius: 10px; background-color: alpha(#3584e4, 0.12); } label.active-badge { background-color: #3584e4; color: #ffffff; border-radius: 6px; padding: 2px 6px; } expander.tool-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; padding: 4px 8px; margin: 4px 12px; } expander.analysis-complete { border-bottom: 1px solid #dddddd; margin: 4px 12px 8px 12px; }");
+            provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; } window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; } window.settings-window headerbar { background-color: #ffffff; color: #202020; border-bottom: 1px solid #e0e0e0; box-shadow: none; } window.settings-window headerbar label, window.settings-window headerbar button { color: #202020; } .settings-page label, .settings-page .title, .settings-page .subtitle, .settings-page .heading, .settings-page .dim-label { color: #202020; } .settings-page entry, .settings-page spinbutton, .settings-page button { color: #202020; } popover, popover.background, popover contents, popover list, popover row { background-color: #ffffff; color: #202020; } popover label, popover button { color: #202020; } frame.model-active { border: 2px solid #3584e4; border-radius: 10px; background-color: alpha(#3584e4, 0.12); } label.active-badge { background-color: #3584e4; color: #ffffff; border-radius: 6px; padding: 2px 6px; } expander.tool-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; padding: 4px 8px; margin: 4px 12px; } frame.file-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; } expander.analysis-complete { border-bottom: 1px solid #dddddd; margin: 4px 12px 8px 12px; }");
             gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
         }
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
@@ -1443,16 +1471,57 @@ fn main() -> anyhow::Result<()> {
                         args.set_xalign(0.0); args.set_wrap(true); args.set_selectable(true);
                         let result = gtk::Label::new(Some(""));
                         result.set_xalign(0.0); result.set_wrap(true); result.set_selectable(true);
-                        let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
-                        content.append(&args); content.append(&result);
-                        let expander = gtk::Expander::new(Some(&format!("Tool: {name}")));
-                        expander.add_css_class("tool-card");
-                        expander.set_child(Some(&content));
-                        expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
-                        tools_poll.append(&expander);
-                        st.tool_rows.push((args, result));
+                        let parsed = serde_json::from_str::<serde_json::Value>(&arguments).ok();
+                        let path = parsed.as_ref().and_then(|value| value.get("path")).and_then(|value| value.as_str()).map(str::to_string);
+                        let is_file = matches!(name.as_str(), "write_file" | "edit_file");
+                        if is_file {
+                            if let Some(path) = path {
+                                let filename = std::path::Path::new(&path).file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
+                                let added = parsed.as_ref().and_then(|value| value.get("content")).and_then(|value| value.as_str()).map(|value| value.lines().count()).unwrap_or(0);
+                                let stats = gtk::Label::new(Some(&format!("+{added} −0")));
+                                stats.add_css_class("caption");
+                                let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                                let icon = gtk::Image::from_icon_name("text-x-generic-symbolic");
+                                let title = gtk::Label::new(Some(&filename)); title.set_xalign(0.0); title.set_hexpand(true); title.set_selectable(true);
+                                let copy = gtk::Button::from_icon_name("edit-copy-symbolic"); copy.add_css_class("flat"); copy.set_tooltip_text(Some("Copy path"));
+                                let path_copy = path.clone();
+                                copy.connect_clicked(move |_| { if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&path_copy); } });
+                                let open = gtk::Button::with_label("Open"); open.add_css_class("flat");
+                                let path_open = path.clone();
+                                open.connect_clicked(move |_| { let _ = std::process::Command::new("xdg-open").arg(&path_open).spawn(); });
+                                header.append(&icon); header.append(&title); header.append(&stats); header.append(&copy); header.append(&open);
+                                let details = gtk::Expander::new(Some("Details"));
+                                let detail_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                                detail_box.append(&args); detail_box.append(&result);
+                                details.set_child(Some(&detail_box));
+                                let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+                                body.set_margin_top(8); body.set_margin_bottom(8); body.set_margin_start(10); body.set_margin_end(10);
+                                body.append(&header); body.append(&details);
+                                let frame = gtk::Frame::new(None); frame.add_css_class("file-card"); frame.set_child(Some(&body));
+                                frame.set_margin_start(12); frame.set_margin_end(12); frame.set_margin_bottom(4);
+                                tools_poll.append(&frame);
+                                st.tool_rows.push(ToolRow { args, result, file: Some(FileCard { stats, path }) });
+                            }
+                        } else {
+                            let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+                            content.append(&args); content.append(&result);
+                            let expander = gtk::Expander::new(Some(&format!("Tool: {name}")));
+                            expander.add_css_class("tool-card");
+                            expander.set_child(Some(&content));
+                            expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
+                            tools_poll.append(&expander);
+                            st.tool_rows.push(ToolRow { args, result, file: None });
+                        }
                     }
-                    UiEvent::ToolResult(result) => { if let Some((_, label)) = st.tool_rows.last() { label.set_text(&result); } }
+                    UiEvent::ToolResult(result) => {
+                        if let Some(row) = st.tool_rows.last() {
+                            row.result.set_text(&result);
+                            if let Some(file) = &row.file {
+                                let (added, removed) = file_diff_stats(&result);
+                                if added + removed > 0 { file.stats.set_text(&format!("+{added} −{removed}")); }
+                            }
+                        }
+                    }
                     UiEvent::Approval { request, responder } => {
                         if st.approval_session {
                             let _ = responder.send(true);
