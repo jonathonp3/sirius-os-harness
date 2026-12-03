@@ -61,8 +61,73 @@ struct ProfileEntry {
     profile: Profile,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Theme { #[default] System, Light, Dark, Dracula, Nord, CatppuccinFrappe, CobaltNeon, Everblush, Horizon, IrBlack, Xterm }
+
+fn parse_theme(value: Option<&str>) -> Theme {
+    match value.unwrap_or("system") {
+        "light" => Theme::Light, "dark" => Theme::Dark, "dracula" => Theme::Dracula,
+        "nord" => Theme::Nord, "catppuccin-frappe" => Theme::CatppuccinFrappe,
+        "cobalt-neon" => Theme::CobaltNeon, "everblush" => Theme::Everblush,
+        "horizon" => Theme::Horizon, "ir-black" => Theme::IrBlack, "xterm" => Theme::Xterm,
+        _ => Theme::System,
+    }
+}
+
+fn theme_key(theme: Theme) -> &'static str {
+    match theme {
+        Theme::System => "system", Theme::Light => "light", Theme::Dark => "dark",
+        Theme::Dracula => "dracula", Theme::Nord => "nord",
+        Theme::CatppuccinFrappe => "catppuccin-frappe", Theme::CobaltNeon => "cobalt-neon",
+        Theme::Everblush => "everblush", Theme::Horizon => "horizon",
+        Theme::IrBlack => "ir-black", Theme::Xterm => "xterm",
+    }
+}
+
+fn theme_css(theme: Theme) -> Option<&'static str> {
+    match theme {
+        Theme::System | Theme::Light | Theme::Dark => None,
+        Theme::Dracula => Some("window, .background { background-color:#282A36; color:#F8F8F2; } headerbar { background-color:#21222C; color:#F8F8F2; } textview, text { background-color:#282A36; color:#F8F8F2; } entry { background-color:#1E1F29; color:#F8F8F2; border-color:#6272A4; }"),
+        Theme::Nord => Some("window, .background { background-color:#2E3440; color:#D8DEE9; } headerbar { background-color:#3B4252; color:#D8DEE9; } textview, text { background-color:#2E3440; color:#D8DEE9; } entry { background-color:#2E3440; color:#D8DEE9; border-color:#4C566A; }"),
+        Theme::CatppuccinFrappe => Some("window, .background { background-color:#303446; color:#C6D0F5; } headerbar { background-color:#292C3C; color:#C6D0F5; } textview, text { background-color:#303446; color:#C6D0F5; } entry { background-color:#292C3C; color:#C6D0F5; border-color:#51576D; }"),
+        Theme::CobaltNeon => Some("window, .background { background-color:#142631; color:#8FFF9F; } headerbar { background-color:#10232D; color:#8FFF9F; } textview, text { background-color:#142631; color:#8FFF9F; } entry { background-color:#0D1D25; color:#8FFF9F; border-color:#2A5F73; }"),
+        Theme::Everblush => Some("window, .background { background-color:#141B1E; color:#DADADA; } headerbar { background-color:#232A2D; color:#DADADA; } textview, text { background-color:#141B1E; color:#DADADA; } entry { background-color:#1B2225; color:#DADADA; border-color:#3D4548; }"),
+        Theme::Horizon => Some("window, .background { background-color:#1C1E26; color:#D5D8DA; } headerbar { background-color:#232530; color:#D5D8DA; } textview, text { background-color:#1C1E26; color:#D5D8DA; } entry { background-color:#16161C; color:#D5D8DA; border-color:#3B3E52; }"),
+        Theme::IrBlack => Some("window, .background { background-color:#000000; color:#F1F1F1; } headerbar { background-color:#0A0A0A; color:#F1F1F1; } textview, text { background-color:#000000; color:#F1F1F1; } entry { background-color:#000000; color:#F1F1F1; border-color:#333333; }"),
+        Theme::Xterm => Some("window, .background { background-color:#000000; color:#E5E5E5; } headerbar { background-color:#111111; color:#E5E5E5; } textview, text { background-color:#000000; color:#E5E5E5; } entry { background-color:#111111; color:#E5E5E5; border-color:#555555; }"),
+    }
+}
+
+thread_local! {
+    static THEME_PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
+}
+
+fn apply_theme(theme: Theme) {
+    let manager = adw::StyleManager::default();
+    manager.set_color_scheme(match theme {
+        Theme::System => adw::ColorScheme::Default,
+        Theme::Light => adw::ColorScheme::ForceLight,
+        _ => adw::ColorScheme::ForceDark,
+    });
+    if let Some(display) = gtk::gdk::Display::default() {
+        THEME_PROVIDER.with(|slot| {
+            if let Some(old) = slot.borrow_mut().take() {
+                gtk::style_context_remove_provider_for_display(&display, &old);
+            }
+            if let Some(css) = theme_css(theme) {
+                let provider = gtk::CssProvider::new();
+                provider.load_from_data(css);
+                gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+                *slot.borrow_mut() = Some(provider);
+            }
+        });
+    }
+}
+
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct GtkSettings {
+    #[serde(default)]
+    theme: Option<String>,
     profile: Option<String>,
     workspace: Option<String>,
     reasoning: Option<String>,
@@ -83,6 +148,7 @@ fn save_settings(state: &Rc<RefCell<AppState>>) {
     let settings = {
         let st = state.borrow();
         GtkSettings {
+            theme: Some(theme_key(st.theme).to_string()),
             profile: st.profiles.get(st.current).map(|entry| entry.name.clone()),
             workspace: Some(st.workspace_id.clone()),
             reasoning: st.reasoning_override.clone(),
@@ -130,6 +196,7 @@ struct AppState {
     disabled_plugins: HashSet<String>,
     reasoning_override: Option<String>,
     policy_override: Option<ToolPolicy>,
+    theme: Theme,
 }
 
 fn read_secret(home: &Path, name: &str) -> Option<String> {
@@ -507,6 +574,30 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
     header.pack_end(&close);
     let page = adw::PreferencesPage::new();
 
+    let appearance = adw::PreferencesGroup::new(); appearance.set_title("Appearance");
+    {
+        let model = gtk::StringList::new(&["System", "Light", "Dark", "Xterm", "Dracula", "Nord", "Catppuccin Frappe", "Cobalt Neon", "Everblush", "Horizon", "IR Black"]);
+        let row = adw::ComboRow::new(); row.set_title("Theme"); row.set_model(Some(&model));
+        let selected = match state.borrow().theme {
+            Theme::System => 0, Theme::Light => 1, Theme::Dark => 2, Theme::Xterm => 3,
+            Theme::Dracula => 4, Theme::Nord => 5, Theme::CatppuccinFrappe => 6,
+            Theme::CobaltNeon => 7, Theme::Everblush => 8, Theme::Horizon => 9, Theme::IrBlack => 10,
+        };
+        row.set_selected(selected);
+        let state_theme = state.clone();
+        row.connect_selected_notify(move |row| {
+            let theme = match row.selected() {
+                1 => Theme::Light, 2 => Theme::Dark, 3 => Theme::Xterm, 4 => Theme::Dracula,
+                5 => Theme::Nord, 6 => Theme::CatppuccinFrappe, 7 => Theme::CobaltNeon,
+                8 => Theme::Everblush, 9 => Theme::Horizon, 10 => Theme::IrBlack, _ => Theme::System,
+            };
+            state_theme.borrow_mut().theme = theme;
+            apply_theme(theme);
+            save_settings(&state_theme);
+        });
+        appearance.add(&row);
+    }
+
     let account = adw::PreferencesGroup::new(); account.set_title("Account");
     {
         let st = state.borrow();
@@ -598,7 +689,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         }
     }
 
-    page.add(&account); page.add(&behavior); page.add(&skills); page.add(&plugins_group); page.add(&mcp);
+    page.add(&appearance); page.add(&account); page.add(&behavior); page.add(&skills); page.add(&plugins_group); page.add(&mcp);
     let scroll = gtk::ScrolledWindow::builder().child(&page).vexpand(true).build();
     let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
     window.set_child(Some(&toolbar));
@@ -634,6 +725,7 @@ fn main() -> anyhow::Result<()> {
         mcp_servers: Arc::new(mcp.servers), mcp_failures: mcp.failures,
         plugins: installed_plugins, skills, disabled_skills: saved.disabled_skills.into_iter().collect(), disabled_plugins: saved.disabled_plugins.into_iter().collect(),
         reasoning_override: saved.reasoning.clone(), policy_override: saved.policy.as_deref().and_then(ToolPolicy::parse),
+        theme: parse_theme(saved.theme.as_deref()),
     }));
 
     let app = adw::Application::builder().application_id("org.siriusos.Altair.Native").build();
@@ -1185,6 +1277,7 @@ fn main() -> anyhow::Result<()> {
         });
         window.add_controller(key);
 
+        apply_theme(state.borrow().theme);
         window.present();
     });
     app.run();
