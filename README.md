@@ -4,12 +4,21 @@ Three harness apps built on one shared Rust engine:
 
 | App | Best for | Runtime | Distribution |
 | --- | --- | --- | --- |
-| **Altair Native** | DeepSeek, Kimi, and OpenAI ChatGPT API chats | Native GTK4 | Flatpak, AppImage |
-| **Deneb Electron** | DeepSeek, Kimi, and OpenAI ChatGPT API chats | Electron shell | Flatpak, AppImage |
-| **Vega GTK** | Local GGUF models through llama.cpp | Native GTK4 | Flatpak, AppImage |
+| **Altair Native** | GNOME-first API client — DeepSeek, Kimi, and OpenAI ChatGPT | GTK4 + libadwaita | Flatpak, AppImage |
+| **Vega GTK** | GNOME-first local client — GGUF models through llama.cpp | GTK4 + libadwaita | Flatpak, AppImage |
+| **Deneb Electron** | Cross-desktop API client — the same providers outside GNOME | Electron shell | Flatpak, AppImage |
 
 The shared engine lives in `crates/harness-engine`. Apps own their UI, provider
 selection, branding, and packaging.
+
+## Which app should I use?
+
+- **On GNOME:** use **Altair Native** for API chats and **Vega GTK** for local
+  models. Both use GTK4 and libadwaita, native header bars, GNOME file pickers,
+  and Flatpak portals.
+- **Outside GNOME, or on Windows/macOS:** use **Deneb Electron**. It runs the
+  same engine and providers but is intentionally desktop-agnostic rather than
+  trying to imitate a native GNOME app.
 
 ## Releases
 
@@ -34,6 +43,9 @@ per-message actions, and a single four-card tool history.
 
 ## Install Altair Native
 
+Altair Native is the GNOME-first API client: GTK4, libadwaita, native header
+bars, GNOME file pickers, and Flatpak integration.
+
 ```bash
 sudo flatpak remote-add --system --if-not-exists \
   --gpg-import=/tmp/sirius-os-harness.gpg \
@@ -45,7 +57,9 @@ flatpak install --system -y altair-native org.siriusos.Altair.Native
 
 ## Install Deneb Electron
 
-Deneb Electron is the Electron API client built on the shared Harness engine.
+Deneb Electron is the cross-desktop API client built on the shared Harness
+engine. It targets Windows, macOS, and Linux rather than a single desktop, so it
+does not use GTK or libadwaita.
 
 ### 1. Add the remote and import the key
 
@@ -64,6 +78,9 @@ flatpak install --system -y deneb-electron org.siriusos.Deneb.Electron
 ---
 
 ## Install Vega GTK
+
+Vega GTK is the GNOME-first local client: GTK4, libadwaita, llama.cpp models,
+and the Golden Sand theme alongside the terminal themes.
 
 ### 1. Add the Flathub remote
 
