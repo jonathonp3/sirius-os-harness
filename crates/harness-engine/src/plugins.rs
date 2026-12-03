@@ -464,7 +464,9 @@ pub fn load_installed() -> Result<Vec<Plugin>> {
     for entry in registry.plugins.into_iter().filter(|entry| entry.enabled && crate::capabilities::plugin_visible(&entry.name)) {
         let path = registry_dir().join(&entry.path);
         for plugin in load(&path)? {
-            plugins.push(plugin);
+            if crate::capabilities::tool_visible(&plugin.package, &plugin.name) {
+                plugins.push(plugin);
+            }
         }
     }
     Ok(plugins)
