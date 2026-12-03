@@ -96,7 +96,7 @@ jobs:
         run: cargo build --release --locked -p ${{ matrix.package }}
 
       - name: Stage Flatpak binary
-        if: matrix.app != 'deneb-electron' && matrix.app != 'vega-gtk'
+        if: matrix.app != 'deneb-electron' && matrix.app != 'vega-gtk' && matrix.app != 'altair-gtk'
         run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/flatpak/${{ matrix.binary }}"
 
       - name: Stage GTK binary
