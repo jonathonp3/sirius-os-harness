@@ -636,9 +636,9 @@ fn main() -> anyhow::Result<()> {
         reasoning_override: saved.reasoning.clone(), policy_override: saved.policy.as_deref().and_then(ToolPolicy::parse),
     }));
 
-    let app = adw::Application::builder().application_id("org.siriusos.Altair.Gtk").build();
+    let app = adw::Application::builder().application_id("org.siriusos.Altair.Native").build();
     app.connect_activate(move |app| {
-        let window = adw::ApplicationWindow::builder().application(app).title("Altair GTK").default_width(1100).default_height(740).build();
+        let window = adw::ApplicationWindow::builder().application(app).title("Altair Native").default_width(1100).default_height(740).build();
         let header = adw::HeaderBar::new();
         let chat_title = gtk::Label::new(Some("New chat"));
         chat_title.set_ellipsize(gtk::pango::EllipsizeMode::End);

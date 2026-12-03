@@ -2,17 +2,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION="${VERSION:-0.1.0}"
-OUT="${OUT:-$PWD/AltairGtk-${VERSION}.AppImage}"
+VERSION="${VERSION:-0.2.0}"
+OUT="${OUT:-$PWD/AltairNative-${VERSION}.AppImage}"
 BIN="${BIN:-$PWD/../../target/release/altair-gtk}"
 PACKAGING="$PWD/packaging"
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
 [ -x "$BIN" ] || { echo "missing binary: $BIN" >&2; exit 1; }
-[ -f "$PACKAGING/org.siriusos.Altair.Gtk.desktop" ] || { echo "missing desktop file" >&2; exit 1; }
-[ -f "$PACKAGING/org.siriusos.Altair.Gtk.png" ] || { echo "missing icon" >&2; exit 1; }
-[ -f "$PACKAGING/org.siriusos.Altair.Gtk.metainfo.xml" ] || { echo "missing metainfo" >&2; exit 1; }
+[ -f "$PACKAGING/org.siriusos.Altair.Native.desktop" ] || { echo "missing desktop file" >&2; exit 1; }
+[ -f "$PACKAGING/org.siriusos.Altair.Native.png" ] || { echo "missing icon" >&2; exit 1; }
+[ -f "$PACKAGING/org.siriusos.Altair.Native.metainfo.xml" ] || { echo "missing metainfo" >&2; exit 1; }
 
 APPDIR="$WORK/AppDir"
 mkdir -p "$APPDIR/usr/bin" \
@@ -21,14 +21,14 @@ mkdir -p "$APPDIR/usr/bin" \
   "$APPDIR/usr/share/metainfo"
 
 install -Dm755 "$BIN" "$APPDIR/usr/bin/altair-gtk"
-install -Dm644 "$PACKAGING/org.siriusos.Altair.Gtk.desktop" "$APPDIR/usr/share/applications/org.siriusos.Altair.Gtk.desktop"
-install -Dm644 "$PACKAGING/org.siriusos.Altair.Gtk.png" "$APPDIR/usr/share/icons/hicolor/512x512/apps/org.siriusos.Altair.Gtk.png"
-install -Dm644 "$PACKAGING/org.siriusos.Altair.Gtk.metainfo.xml" "$APPDIR/usr/share/metainfo/org.siriusos.Altair.Gtk.metainfo.xml"
+install -Dm644 "$PACKAGING/org.siriusos.Altair.Native.desktop" "$APPDIR/usr/share/applications/org.siriusos.Altair.Native.desktop"
+install -Dm644 "$PACKAGING/org.siriusos.Altair.Native.png" "$APPDIR/usr/share/icons/hicolor/512x512/apps/org.siriusos.Altair.Native.png"
+install -Dm644 "$PACKAGING/org.siriusos.Altair.Native.metainfo.xml" "$APPDIR/usr/share/metainfo/org.siriusos.Altair.Native.metainfo.xml"
 
-cp "$APPDIR/usr/share/applications/org.siriusos.Altair.Gtk.desktop" "$APPDIR/"
-cp "$APPDIR/usr/share/icons/hicolor/512x512/apps/org.siriusos.Altair.Gtk.png" "$APPDIR/"
-ln -sf org.siriusos.Altair.Gtk.png "$APPDIR/.DirIcon"
-cp "$APPDIR/usr/share/metainfo/org.siriusos.Altair.Gtk.metainfo.xml" "$APPDIR/org.siriusos.Altair.Gtk.appdata.xml"
+cp "$APPDIR/usr/share/applications/org.siriusos.Altair.Native.desktop" "$APPDIR/"
+cp "$APPDIR/usr/share/icons/hicolor/512x512/apps/org.siriusos.Altair.Native.png" "$APPDIR/"
+ln -sf org.siriusos.Altair.Native.png "$APPDIR/.DirIcon"
+cp "$APPDIR/usr/share/metainfo/org.siriusos.Altair.Native.metainfo.xml" "$APPDIR/org.siriusos.Altair.Native.appdata.xml"
 
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
@@ -45,7 +45,7 @@ if [ -z "$TOOL" ] || [ ! -x "$TOOL" ]; then
   chmod +x "$TOOL"
 fi
 
-UPDATE_INFO="gh-releases-zsync|jonathonp3|sirius-os-harness|latest-altair-gtk|AltairGtk-*.AppImage.zsync"
+UPDATE_INFO="gh-releases-zsync|jonathonp3|sirius-os-harness|latest-altair-native|AltairNative-*.AppImage.zsync"
 cd "$WORK"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" -n -u "$UPDATE_INFO" "$APPDIR" "$OUT"
 ZSYNC="$WORK/$(basename "$OUT").zsync"

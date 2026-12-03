@@ -4,7 +4,7 @@ Three harness apps built on one shared Rust engine:
 
 | App | Best for | Runtime | Distribution |
 | --- | --- | --- | --- |
-| **Altair GTK** | DeepSeek and Kimi API chats | Native GTK4 | Flatpak, AppImage |
+| **Altair Native** | DeepSeek and Kimi API chats | Native GTK4 | Flatpak, AppImage |
 | **Deneb Electron** | DeepSeek and Kimi API chats | Electron shell | Flatpak, AppImage |
 | **Vega GTK** | Local GGUF models through llama.cpp | Native GTK4 | Flatpak, AppImage |
 
@@ -22,13 +22,13 @@ per-message actions, and a single four-card tool history.
 
 ---
 
-## Install Altair GTK
+## Install Altair Native
 
 ```bash
 sudo flatpak remote-add --system --if-not-exists \
   --gpg-import=/tmp/sirius-os-harness.gpg \
-  altair-gtk https://jonathonp3.github.io/sirius-os-harness/altair-gtk/altair-gtk.flatpakrepo
-flatpak install --system -y altair-gtk org.siriusos.Altair.Gtk
+  altair-native https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
+flatpak install --system -y altair-native org.siriusos.Altair.Native
 ```
 
 ---
@@ -96,7 +96,7 @@ metadata is included in each Flatpak.
 
 ## Features
 
-### Altair GTK
+### Altair Native
 
 - Native GTK4 and libadwaita API client for DeepSeek and Kimi.
 - Profiles, workspaces, searchable sessions, attachments, and exports.
@@ -132,12 +132,12 @@ metadata is included in each Flatpak.
 
 ## AppImage downloads
 
-### Altair GTK
+### Altair Native
 
 Latest release:
 
 ```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-altair-gtk
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-altair-native
 ```
 
 Gearlever update source:
@@ -145,8 +145,8 @@ Gearlever update source:
 ```text
 Type:        GitHub Releases
 Repository:  jonathonp3/sirius-os-harness
-Release tag: latest-altair-gtk
-File:        AltairGtk-*.AppImage
+Release tag: latest-altair-native
+File:        AltairNative-*.AppImage
 ```
 
 ### Deneb Electron
@@ -190,7 +190,7 @@ All AppImages embed GitHub zsync update information and publish matching
 
 ## Requirements
 
-- **Altair GTK:** a DeepSeek or Kimi API key.
+- **Altair Native:** a DeepSeek or Kimi API key.
 - **Deneb Electron:** a DeepSeek or Kimi API key. The Harness backend is bundled.
 - **Vega GTK:** a configured `llama-server` on `127.0.0.1:8080` with
   GGUF models under `~/.local/share/llama.cpp/models`.
@@ -237,7 +237,7 @@ apps/altair/desktop/scripts/package-appimage.sh
 ```text
 crates/harness-engine/   shared engine primitives
 crates/harness-server/   optional web/API host
-apps/altair-gtk/         Altair GTK, native API client
+apps/altair-gtk/         Altair Native, native API client
 apps/altair/             Deneb Electron shell and Harness API backend
 apps/vega-gtk/           Vega GTK, native local-model client
 apps/local-harness/      legacy local web app

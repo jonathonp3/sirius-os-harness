@@ -32,8 +32,8 @@ jobs:
             package: altair-gtk
             binary: altair-gtk
             manifest: apps/altair-gtk/flatpak.yml
-            app_id: org.siriusos.Altair.Gtk
-            bundle: altair-gtk-stable.flatpak
+            app_id: org.siriusos.Altair.Native
+            bundle: altair-native-stable.flatpak
             build_ui: false
           - app: vega-gtk
             package: vega-gtk
@@ -193,12 +193,12 @@ jobs:
           set -e
           mkdir -p public
           cp -a artifacts/vega-gtk-flatpak/deploy-repo-vega-gtk public/vega-gtk
-          cp -a artifacts/altair-gtk-flatpak/deploy-repo-altair-gtk public/altair-gtk
+          cp -a artifacts/altair-gtk-flatpak/deploy-repo-altair-gtk public/altair-native
           cp -a artifacts/local-harness-flatpak/deploy-repo-local-harness public/local-harness
           cp -a artifacts/deneb-electron-flatpak/deploy-repo-deneb-electron public/deneb-electron
           cp artifacts/deneb-electron-flatpak/deneb-electron-stable.flatpak public/
           cp artifacts/vega-gtk-flatpak/vega-gtk-stable.flatpak public/
-          cp artifacts/altair-gtk-flatpak/altair-gtk-stable.flatpak public/
+          cp artifacts/altair-gtk-flatpak/altair-native-stable.flatpak public/
           cp artifacts/local-harness-flatpak/local-harness-stable.flatpak public/
           KEY=$(base64 -w0 sirius-os-harness.gpg)
 
@@ -211,10 +211,10 @@ jobs:
           GPGKey=${KEY}
           EOF
 
-          cat > public/altair-gtk/altair-gtk.flatpakrepo <<EOF
+          cat > public/altair-native/altair-native.flatpakrepo <<EOF
           [Flatpak Repo]
-          Title=Altair GTK
-          Url=https://jonathonp3.github.io/sirius-os-harness/altair-gtk/
+          Title=Altair Native
+          Url=https://jonathonp3.github.io/sirius-os-harness/altair-native/
           Homepage=https://github.com/jonathonp3/sirius-os-harness
           RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
           GPGKey=${KEY}
@@ -253,10 +253,10 @@ jobs:
           <h1>Sirius OS Harness</h1>
           <p class="muted">Signed Flatpak repositories for Altair, Deneb, Vega, and Sirius OS.</p>
 
-          <h2>Altair GTK</h2>
-          <pre>flatpak remote-add --if-not-exists altair-gtk \
-            https://jonathonp3.github.io/sirius-os-harness/altair-gtk/altair-gtk.flatpakrepo
-          flatpak install altair-gtk org.siriusos.Altair.Gtk</pre>
+          <h2>Altair Native</h2>
+          <pre>flatpak remote-add --if-not-exists altair-native \
+            https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
+          flatpak install altair-native org.siriusos.Altair.Native</pre>
 
           <h2>Deneb Electron</h2>
           <pre>flatpak remote-add --if-not-exists deneb-electron \
@@ -287,7 +287,7 @@ jobs:
           name: "Sirius OS Harness - Latest Flatpaks"
           files: |
             public/deneb-electron-stable.flatpak
-            public/altair-gtk-stable.flatpak
+            public/altair-native-stable.flatpak
             public/vega-gtk-stable.flatpak
             public/local-harness-stable.flatpak
             sirius-os-harness.gpg

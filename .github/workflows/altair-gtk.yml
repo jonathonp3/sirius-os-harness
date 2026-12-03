@@ -1,4 +1,4 @@
-name: Altair GTK AppImage
+name: Altair Native AppImage
 
 on:
   workflow_dispatch:
@@ -31,22 +31,22 @@ jobs:
       - name: Install GTK dependencies
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
 
-      - name: Build Altair GTK
+      - name: Build Altair Native
         run: cargo build --release --locked -p altair-gtk
 
       - name: Build AppImage
         env:
-          VERSION: 0.1.0
+          VERSION: 0.2.0
         run: bash apps/altair-gtk/packaging/package-appimage.sh
 
-      - name: Publish latest-altair-gtk
+      - name: Publish latest-altair-native
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-altair-gtk
-          name: Altair GTK - latest
+          tag_name: latest-altair-native
+          name: Altair Native - latest
           prerelease: true
           files: |
-            apps/altair-gtk/AltairGtk-0.1.0.AppImage
-            apps/altair-gtk/AltairGtk-0.1.0.AppImage.zsync
+            apps/altair-gtk/AltairNative-0.2.0.AppImage
+            apps/altair-gtk/AltairNative-0.2.0.AppImage.zsync
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>org.siriusos.Altair.Gtk</id>
-  <name>Altair GTK</name>
+  <id>org.siriusos.Altair.Native</id>
+  <name>Altair Native</name>
   <summary>Native GTK4 client for DeepSeek and Kimi</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
@@ -9,9 +9,9 @@
     <name>Jonathon</name>
   </developer>
   <description>
-    <p>Altair GTK is a native GTK4 and libadwaita frontend for the Altair remote-model experience: profiles, workspaces, sessions, Markdown chat, attachments, exports, approvals, MCP tools, and local feedback.</p>
+    <p>Altair Native is a native GTK4 and libadwaita frontend for the Altair remote-model experience: profiles, workspaces, sessions, Markdown chat, attachments, exports, approvals, MCP tools, and local feedback.</p>
   </description>
-  <launchable type="desktop-id">org.siriusos.Altair.Gtk.desktop</launchable>
+  <launchable type="desktop-id">org.siriusos.Altair.Native.desktop</launchable>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-harness</url>
   <url type="bugtracker">https://github.com/jonathonp3/sirius-os-harness/issues</url>
   <url type="vcs-browser">https://github.com/jonathonp3/sirius-os-harness</url>
@@ -23,6 +23,9 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.2.0" date="2026-12-03">
+      <description><p>Renames the native GTK API client to Altair Native.</p></description>
+    </release>
     <release version="0.1.0" date="2026-12-03">
       <description><p>First packaging release: sessions, workspaces, Markdown chat, message actions, attachments, exports, approvals, MCP/tools panels, and settings.</p></description>
     </release>
