@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use gtk4 as gtk;
-use harness_engine::agent::{self, Config, EventSink};
-use harness_engine::approval;
+use base64::Engine;
+use harness_engine::agent::{run_with_images, Config, EventSink};
+use harness_engine::approval::{ApprovalRequest, Approver};
 use harness_engine::governor::{Governor, ModelInfo};
 use harness_engine::providers;
 use harness_engine::registry::{self, Profile};
@@ -19,6 +20,7 @@ use harness_engine::workspaces::{self, Workspace};
 use libadwaita as adw;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+use tokio::sync::oneshot;
 
 enum UiEvent {
     Session(String),
@@ -26,6 +28,7 @@ enum UiEvent {
     Reasoning(String),
     ToolCall { name: String, arguments: String },
     ToolResult(String),
+    Approval { request: ApprovalRequest, responder: oneshot::Sender<bool> },
     Done,
     Error(String),
 }
@@ -38,6 +41,16 @@ impl EventSink for Sink {
     fn tool_call(&mut self, name: &str, arguments: &str) { let _ = self.0.send(UiEvent::ToolCall { name: name.to_string(), arguments: arguments.to_string() }); }
     fn tool_result(&mut self, result: &str) { let _ = self.0.send(UiEvent::ToolResult(result.to_string())); }
     fn finish(&mut self) { let _ = self.0.send(UiEvent::Done); }
+}
+
+struct UiApprover(UnboundedSender<UiEvent>);
+#[async_trait::async_trait]
+impl Approver for UiApprover {
+    async fn approve(&self, request: &ApprovalRequest) -> bool {
+        let (responder, receiver) = oneshot::channel();
+        if self.0.send(UiEvent::Approval { request: request.clone(), responder }).is_err() { return false; }
+        receiver.await.unwrap_or(false)
+    }
 }
 
 struct ProfileEntry {
@@ -66,6 +79,9 @@ struct AppState {
     tool_rows: Vec<(gtk::Label, gtk::Label)>,
     reasoning_row: Option<(gtk::Expander, gtk::Label)>,
     response_start: Option<gtk::TextMark>,
+    approval_session: bool,
+    attachments: Vec<(String, String)>,
+    images: Vec<(String, String)>,
 }
 
 fn read_secret(home: &Path, name: &str) -> Option<String> {
@@ -96,7 +112,7 @@ fn profile_key(home: &Path, profile: &Profile) -> Option<String> {
     read_secret(home, name)
 }
 
-fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Arc<AtomicBool>) -> anyhow::Result<Config> {
+fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Arc<AtomicBool>, approver: Arc<dyn Approver>) -> anyhow::Result<Config> {
     let spec = profile_provider(profile);
     let endpoint = profile.endpoint.clone().unwrap_or_else(|| spec.endpoint.to_string());
     if endpoint.is_empty() { anyhow::bail!("profile has no endpoint"); }
@@ -121,7 +137,7 @@ fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profil
         plugins: Arc::new(Vec::new()),
         mcp: Arc::new(Vec::new()),
         scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
-        approver: approval::auto(),
+        approver,
         dry_run: false,
         think: profile.think.unwrap_or(false),
         reasoning_effort: profile.reasoning_effort.clone(),
@@ -357,6 +373,43 @@ fn add_message_actions(
     view.add_child_at_anchor(&row, &anchor);
 }
 
+fn html_escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &Path, id: &str, format: &str) {
+    let Ok(session) = runtime.block_on(Session::open(data, id)) else { return; };
+    let Ok(messages) = runtime.block_on(session.load_messages()) else { return; };
+    let title = runtime.block_on(session::list_sessions(data)).ok()
+        .and_then(|(items, _)| items.into_iter().find(|item| item.id == id).map(|item| item.title))
+        .unwrap_or_else(|| "Altair chat".to_string());
+    let mut text = String::new();
+    for message in &messages {
+        if message.role == "system" { continue; }
+        let role = if message.role == "assistant" { "Altair" } else if message.role == "user" { "You" } else { "Tool" };
+        let content = message.content.clone().unwrap_or_default();
+        match format {
+            "md" => text.push_str(&format!("## {role}\n\n{content}\n\n")),
+            "html" => text.push_str(&format!("<h3>{role}</h3><pre>{}</pre>", html_escape(&content))),
+            "json" => {}
+            _ => text.push_str(&format!("{role}:\n{content}\n\n")),
+        }
+    }
+    if format == "json" {
+        text = serde_json::to_string_pretty(&serde_json::json!({"title": title, "session": id, "messages": messages})).unwrap_or_default();
+    }
+    if format == "html" { text = format!("<!doctype html><meta charset=\"utf-8\"><title>{}</title><body>{}</body>", html_escape(&title), text); }
+    let chooser = gtk::FileChooserNative::builder().title("Export chat").transient_for(parent).action(gtk::FileChooserAction::Save).build();
+    chooser.set_current_name(&format!("{}.{}", title.replace(['/', '\\'], "-"), format));
+    chooser.connect_response(move |chooser, response| {
+        if response == gtk::ResponseType::Accept {
+            if let Some(path) = chooser.file().and_then(|file| file.path()) { let _ = std::fs::write(path, &text); }
+        }
+        chooser.destroy();
+    });
+    chooser.show();
+}
+
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
     while let Some(child) = list.first_child() { list.remove(&child); }
     let st = state.borrow();
@@ -373,6 +426,14 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
         row.set_widget_name(&item.id);
         list.append(&row);
     }
+}
+
+fn attachments_summary(state: &Rc<RefCell<AppState>>) -> String {
+    let st = state.borrow();
+    let mut parts = Vec::new();
+    for (name, _) in &st.attachments { parts.push(format!("📄 {name}")); }
+    for (name, _) in &st.images { parts.push(format!("🖼 {name}")); }
+    parts.join("   ")
 }
 
 fn main() -> anyhow::Result<()> {
@@ -392,6 +453,7 @@ fn main() -> anyhow::Result<()> {
         profiles, current: 0, workspaces, workspace_id: workspace.id.clone(), workspace: PathBuf::from(&workspace.path),
         sessions, session: None, search: String::new(), busy: false, cancel: None, task: None,
         tx, rx: Some(rx), tool_rows: Vec::new(), reasoning_row: None, response_start: None,
+        approval_session: false, attachments: Vec::new(), images: Vec::new(),
     }));
 
     let app = adw::Application::builder().application_id("org.siriusos.Altair.Gtk").build();
@@ -448,14 +510,75 @@ fn main() -> anyhow::Result<()> {
         let input_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         input_row.set_margin_top(6); input_row.set_margin_bottom(10); input_row.set_margin_start(12); input_row.set_margin_end(12);
         input_row.append(&input_scroll); input_row.append(&send); input_row.append(&stop);
+        let attach_text = gtk::Button::with_label("Attach");
+        let attach_image = gtk::Button::with_label("Image");
+        let attachment_label = gtk::Label::new(None);
+        attachment_label.set_xalign(0.0); attachment_label.add_css_class("dim-label"); attachment_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let attachment_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        attachment_bar.set_margin_start(12); attachment_bar.set_margin_end(12);
+        attachment_bar.append(&attach_text); attachment_bar.append(&attach_image); attachment_bar.append(&attachment_label);
+        let composer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        composer.append(&attachment_bar); composer.append(&input_row);
         let chat_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        chat_box.append(&provider_line); chat_box.append(&chat_scroll); chat_box.append(&tools); chat_box.append(&status); chat_box.append(&input_row);
+        chat_box.append(&provider_line); chat_box.append(&chat_scroll); chat_box.append(&tools); chat_box.append(&status); chat_box.append(&composer);
 
         let split = gtk::Paned::new(gtk::Orientation::Horizontal);
         split.set_start_child(Some(&sidebar)); split.set_end_child(Some(&chat_box));
         split.set_position(270); split.set_resize_start_child(false); split.set_shrink_start_child(false);
         let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&split));
         window.set_content(Some(&toolbar));
+
+        let state_attach = state.clone(); let label_attach = attachment_label.clone(); let window_attach = window.clone();
+        attach_text.connect_clicked(move |_| {
+            let chooser = gtk::FileChooserNative::builder().title("Attach text files").transient_for(&window_attach).action(gtk::FileChooserAction::Open).build();
+            chooser.set_select_multiple(true);
+            let state_pick = state_attach.clone(); let label_pick = label_attach.clone();
+            chooser.connect_response(move |chooser, response| {
+                if response == gtk::ResponseType::Accept {
+                    let files = chooser.files();
+                    for index in 0..files.n_items() {
+                        let Some(file) = files.item(index).and_then(|item| item.downcast::<gtk::gio::File>().ok()) else { continue; };
+                        let Some(path) = file.path() else { continue; };
+                        let Ok(metadata) = std::fs::metadata(&path) else { continue; };
+                        if metadata.len() > 200_000 { continue; }
+                        let Ok(content) = std::fs::read_to_string(&path) else { continue; };
+                        let name = path.file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+                        state_pick.borrow_mut().attachments.push((name, content));
+                    }
+                    label_pick.set_text(&attachments_summary(&state_pick));
+                }
+                chooser.destroy();
+            });
+            chooser.show();
+        });
+
+        let state_image = state.clone(); let label_image = attachment_label.clone(); let window_image = window.clone();
+        attach_image.connect_clicked(move |_| {
+            let chooser = gtk::FileChooserNative::builder().title("Attach images").transient_for(&window_image).action(gtk::FileChooserAction::Open).build();
+            chooser.set_select_multiple(true);
+            let filter = gtk::FileFilter::new(); filter.set_name(Some("Images")); filter.add_mime_type("image/*"); chooser.add_filter(&filter);
+            let state_pick = state_image.clone(); let label_pick = label_image.clone();
+            chooser.connect_response(move |chooser, response| {
+                if response == gtk::ResponseType::Accept {
+                    let files = chooser.files();
+                    for index in 0..files.n_items() {
+                        let Some(file) = files.item(index).and_then(|item| item.downcast::<gtk::gio::File>().ok()) else { continue; };
+                        let Some(path) = file.path() else { continue; };
+                        let Ok(metadata) = std::fs::metadata(&path) else { continue; };
+                        if metadata.len() > 8 * 1024 * 1024 { continue; }
+                        let Ok(bytes) = std::fs::read(&path) else { continue; };
+                        let name = path.file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_else(|| "image".into());
+                        let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("png");
+                        let mime = match ext.to_ascii_lowercase().as_str() { "jpg" | "jpeg" => "image/jpeg", "webp" => "image/webp", "gif" => "image/gif", "svg" => "image/svg+xml", _ => "image/png" };
+                        let data = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes));
+                        state_pick.borrow_mut().images.push((name, data));
+                    }
+                    label_pick.set_text(&attachments_summary(&state_pick));
+                }
+                chooser.destroy();
+            });
+            chooser.show();
+        });
 
         let refresh_labels = {
             let state = state.clone(); let provider_label = provider_label.clone(); let key_label = key_label.clone();
@@ -484,7 +607,11 @@ fn main() -> anyhow::Result<()> {
             let rename = gtk::Button::with_label("Rename");
             let pin = gtk::Button::with_label("Pin / unpin");
             let delete = gtk::Button::with_label("Delete");
-            for button in [&rename, &pin, &delete] { button.add_css_class("flat"); button.set_halign(gtk::Align::Start); menu.append(button); }
+            let export_md = gtk::Button::with_label("Export Markdown");
+            let export_json = gtk::Button::with_label("Export JSON");
+            let export_html = gtk::Button::with_label("Export HTML");
+            let export_txt = gtk::Button::with_label("Export text");
+            for button in [&rename, &pin, &delete, &export_md, &export_json, &export_html, &export_txt] { button.add_css_class("flat"); button.set_halign(gtk::Align::Start); menu.append(button); }
             popover.set_child(Some(&menu));
 
             let state_rename = state_context.clone(); let list_rename = list_context.clone(); let window_rename = window_context.clone(); let id_rename = id.clone(); let pop_rename = popover.clone();
@@ -526,6 +653,15 @@ fn main() -> anyhow::Result<()> {
                 }
                 refresh_sessions(&state_delete, &list_delete);
             });
+            for (button, format) in [(&export_md, "md"), (&export_json, "json"), (&export_html, "html"), (&export_txt, "txt")] {
+                let state_export = state_context.clone(); let window_export = window_context.clone();
+                let id_export = id.clone(); let pop_export = popover.clone();
+                button.connect_clicked(move |_| {
+                    pop_export.popdown();
+                    let (runtime, data) = { let st = state_export.borrow(); (st.runtime.clone(), st.data_dir.clone()) };
+                    export_session(&window_export, &runtime, &data, &id_export, format);
+                });
+            }
             popover.popup();
         });
         session_list.add_controller(session_context);
@@ -561,9 +697,10 @@ fn main() -> anyhow::Result<()> {
             });
         });
 
-        let state_new = state.clone(); let chat_new = chat.clone(); let tools_new = tools.clone(); let title_new = chat_title.clone(); let status_new = status.clone();
+        let state_new = state.clone(); let chat_new = chat.clone(); let tools_new = tools.clone(); let title_new = chat_title.clone(); let status_new = status.clone(); let attachment_new = attachment_label.clone();
         new_chat.connect_clicked(move |_| {
             state_new.borrow_mut().session = None; chat_new.buffer().set_text("");
+            state_new.borrow_mut().attachments.clear(); state_new.borrow_mut().images.clear(); attachment_new.set_text("");
             while let Some(child) = tools_new.first_child() { tools_new.remove(&child); }
             title_new.set_text("New chat"); status_new.set_text("ready");
         });
@@ -604,7 +741,7 @@ fn main() -> anyhow::Result<()> {
         let state_send = state.clone(); let chat_send = chat.clone(); let input_send = input.clone(); let status_send = status.clone();
         let send_button = send.clone(); let stop_send = stop.clone(); let tools_send = tools.clone(); let title_send = chat_title.clone();
         let list_send = session_list.clone();
-        let window_send = window.clone();
+        let window_send = window.clone(); let attachment_send = attachment_label.clone();
         send.connect_clicked(move |_| {
             let prompt = { let buffer = input_send.buffer(); buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string() };
             if prompt.trim().is_empty() { return; }
@@ -612,20 +749,26 @@ fn main() -> anyhow::Result<()> {
             if st.busy { return; }
             let entry = &st.profiles[st.current.min(st.profiles.len() - 1)];
             let cancel = Arc::new(AtomicBool::new(false));
-            let config = match build_config(&st.home, &st.workspace, &st.data_dir, &entry.profile, cancel.clone()) {
+            let (tx, rx) = unbounded_channel();
+            let approver = Arc::new(UiApprover(tx.clone()));
+            let config = match build_config(&st.home, &st.workspace, &st.data_dir, &entry.profile, cancel.clone(), approver) {
                 Ok(config) => config, Err(error) => { status_send.set_text(&format!("{error}")); return; }
             };
+            let mut request = prompt.clone();
+            for (name, content) in &st.attachments { request.push_str(&format!("\n\nAttached file: {name}\n```\n{content}\n```")); }
+            let images: Vec<String> = st.images.iter().map(|(_, data)| data.clone()).collect();
+            st.attachments.clear(); st.images.clear(); attachment_send.set_text("");
             if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(50).collect::<String>()); }
             let session_id = st.session.clone();
             let workspace = st.workspaces.iter().find(|item| item.id == st.workspace_id).cloned();
             let data = st.data_dir.clone();
             st.busy = true; st.cancel = Some(cancel); status_send.set_text("sending…");
-            append_role(&chat_send, "You"); append_tagged(&chat_send, &format!("{prompt}\n"), "user-body");
+            append_role(&chat_send, "You"); append_tagged(&chat_send, &format!("{request}\n"), "user-body");
             append_role(&chat_send, "Altair");
             let mark = chat_send.buffer().create_mark(None, &chat_send.buffer().end_iter(), true);
             st.response_start = Some(mark);
             input_send.buffer().set_text(""); send_button.set_sensitive(false); stop_send.set_sensitive(true);
-            let (tx, rx) = unbounded_channel(); st.tx = tx.clone(); st.rx = Some(rx);
+            st.tx = tx.clone(); st.rx = Some(rx);
             let rt = st.runtime.clone();
             st.task = Some(rt.spawn(async move {
                 let (session, history) = if let Some(id) = session_id {
@@ -645,7 +788,7 @@ fn main() -> anyhow::Result<()> {
                     }
                 };
                 let mut sink = Sink(tx.clone());
-                if let Err(error) = agent::run(config, &session, &prompt, history, &mut sink).await { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); }
+                if let Err(error) = run_with_images(config, &session, &request, history, images, &mut sink).await { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); }
             }));
             drop(st);
 
@@ -676,6 +819,28 @@ fn main() -> anyhow::Result<()> {
                             st.tool_rows.push((args, result));
                         }
                         UiEvent::ToolResult(result) => { if let Some((_, label)) = st.tool_rows.last() { label.set_text(&result); } }
+                        UiEvent::Approval { request, responder } => {
+                            if st.approval_session {
+                                let _ = responder.send(true);
+                            } else {
+                                let dialog = adw::MessageDialog::new(Some(&window_poll), Some("Approval required"), Some(&format!("{} {}\n\n{}", request.name, request.arguments, request.reason)));
+                                dialog.add_response("deny", "Deny");
+                                dialog.add_response("session", "Until done");
+                                dialog.add_response("approve", "Approve");
+                                dialog.set_default_response(Some("session"));
+                                dialog.set_response_appearance("session", adw::ResponseAppearance::Suggested);
+                                dialog.set_response_appearance("deny", adw::ResponseAppearance::Destructive);
+                                let pending = Rc::new(RefCell::new(Some(responder)));
+                                let pending_click = pending.clone();
+                                let state_approval = state_poll.clone();
+                                dialog.connect_response(None, move |_, response| {
+                                    let approved = response == "approve" || response == "session";
+                                    if response == "session" { state_approval.borrow_mut().approval_session = true; }
+                                    if let Some(responder) = pending_click.borrow_mut().take() { let _ = responder.send(approved); }
+                                });
+                                dialog.present();
+                            }
+                        }
                         UiEvent::Done => {
                             let response = if let Some(mark) = st.response_start.take() {
                                 let buffer = chat_poll.buffer();
@@ -687,7 +852,7 @@ fn main() -> anyhow::Result<()> {
                             } else { None };
                             if let Some((expander, _)) = st.reasoning_row.take() { expander.set_label(Some("Analysis completed")); expander.set_expanded(false); }
                             let session = st.session.clone();
-                            st.busy = false; st.cancel = None; st.task = None; status_poll.set_text("ready");
+                            st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; status_poll.set_text("ready");
                             stop_poll.set_sensitive(false); send_poll.set_sensitive(true);
                             drop(st);
                             if let (Some(session), Some(content)) = (session, response) {
@@ -697,7 +862,7 @@ fn main() -> anyhow::Result<()> {
                             return gtk::glib::ControlFlow::Break;
                         }
                         UiEvent::Error(error) => {
-                            st.busy = false; st.cancel = None; st.task = None; status_poll.set_text(&error);
+                            st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; status_poll.set_text(&error);
                             append(&chat_poll, &format!("\nError: {error}\n")); stop_poll.set_sensitive(false); send_poll.set_sensitive(true);
                             return gtk::glib::ControlFlow::Break;
                         }

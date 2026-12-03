@@ -337,12 +337,18 @@ impl Client {
             .map(|(index, call)| ToolCall {
                 id: if call.id.is_empty() { format!("call_{index}") } else { call.id },
                 kind: "function".to_string(),
-                function: FunctionCall { name: call.name, arguments: call.arguments },
+                function: FunctionCall { name: call.name, arguments: normalize_tool_arguments(&call.arguments) },
             })
             .collect();
 
         Ok(turn)
     }
+}
+
+fn normalize_tool_arguments(arguments: &str) -> String {
+    let arguments = arguments.trim();
+    if arguments.is_empty() { return "{}".to_string(); }
+    if serde_json::from_str::<serde_json::Value>(arguments).is_ok() { arguments.to_string() } else { "{}".to_string() }
 }
 
 fn is_cancelled(cancel: Option<&Arc<AtomicBool>>) -> bool {
