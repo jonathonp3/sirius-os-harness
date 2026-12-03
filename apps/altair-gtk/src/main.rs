@@ -88,7 +88,7 @@ fn theme_key(theme: Theme) -> &'static str {
 fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
-        Theme::GoldenSand => Some("window, .background { background-color:#F4ECD8; color:#3B2F2F; } headerbar { background-color:#EFE2C8; color:#3B2F2F; } textview, text { background-color:#FFFAF0; color:#3B2F2F; } entry { background-color:#FFFAF0; color:#3B2F2F; border-color:#C9AD76; }"),
+        Theme::GoldenSand => Some("window, .background, headerbar { background-color:#F8E7B7; color:#586E75; } textview, text { background-color:#FFFFFF; color:#586E75; } entry { background-color:#F6EFDC; color:#586E75; border-color:#93A1A1; } label.dim-label { color:#657B83; }"),
         Theme::Dracula => Some("window, .background { background-color:#282A36; color:#F8F8F2; } headerbar { background-color:#21222C; color:#F8F8F2; } textview, text { background-color:#282A36; color:#F8F8F2; } entry { background-color:#1E1F29; color:#F8F8F2; border-color:#6272A4; }"),
         Theme::Nord => Some("window, .background { background-color:#2E3440; color:#D8DEE9; } headerbar { background-color:#3B4252; color:#D8DEE9; } textview, text { background-color:#2E3440; color:#D8DEE9; } entry { background-color:#2E3440; color:#D8DEE9; border-color:#4C566A; }"),
         Theme::CatppuccinFrappe => Some("window, .background { background-color:#303446; color:#C6D0F5; } headerbar { background-color:#292C3C; color:#C6D0F5; } textview, text { background-color:#303446; color:#C6D0F5; } entry { background-color:#292C3C; color:#C6D0F5; border-color:#51576D; }"),
@@ -133,7 +133,7 @@ thread_local! {
 
 fn chat_palette(theme: Theme) -> SharedPalette {
     let (user, agent, inline, fg, code_bg, code_fg, heading, link, role) = match theme {
-        Theme::GoldenSand => ("#F6EFDC", "#FFFAF0", "#FBE7C6", "#3B2F2F", "#FFFAF0", "#8A5A00", "#3B2F2F", "#8A5A00", "#6B5A45"),
+        Theme::GoldenSand => ("#F6EFDC", "#FFFFFF", "#FBE7C6", "#1F1F1F", "#FFFFFF", "#268BD2", "#1F1F1F", "#268BD2", "#657B83"),
         Theme::Dracula => ("#44475A", "#282A36", "#44475A", "#F8F8F2", "#1E1F29", "#8BE9FD", "#BD93F9", "#8BE9FD", "#6272A4"),
         Theme::Nord => ("#434C5E", "#2E3440", "#3B4252", "#D8DEE9", "#2E3440", "#8FBCBB", "#88C0D0", "#88C0D0", "#7B88A1"),
         Theme::CatppuccinFrappe => ("#414559", "#303446", "#292C3C", "#C6D0F5", "#292C3C", "#8CAAEE", "#CA9EE6", "#8CAAEE", "#838BA7"),
