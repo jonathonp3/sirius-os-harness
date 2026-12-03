@@ -96,6 +96,7 @@ impl ChatView {
         set("md-code", "foreground", &palette.code_fg); set("md-code", "background", &palette.code_bg);
         set("md-inline-code", "foreground", &palette.inline_fg); set("md-inline-code", "background", &palette.inline_bg);
         set("md-link", "foreground", &palette.link_fg);
+        set("md-quote", "foreground", &palette.role_fg);
     }
 
     fn ensure_tags(&self) {
