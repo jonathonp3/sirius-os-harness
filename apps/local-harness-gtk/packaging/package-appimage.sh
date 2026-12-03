@@ -32,9 +32,15 @@ cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/org.jonathonp3.LocalHarness.Gtk
 ln -sf org.jonathonp3.LocalHarness.Gtk.png "$APPDIR/.DirIcon"
 cp "$APPDIR/usr/share/metainfo/org.jonathonp3.LocalHarness.Gtk.appdata.xml" "$APPDIR/"
 
+mkdir -p "$APPDIR/usr/lib"
+for lib in $(ldd "$BIN" | awk '/libspelling/ {print $3}'); do
+  [ -f "$lib" ] && install -Dm755 "$lib" "$APPDIR/usr/lib/$(basename "$lib")"
+done
+
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
 export GSK_RENDERER="${GSK_RENDERER:-cairo}"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$APPDIR/usr/bin/local-harness-gtk" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
