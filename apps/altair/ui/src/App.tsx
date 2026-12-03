@@ -41,7 +41,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem("altair-theme") ?? "dark";
-    return ["dark", "light", "cobalt", "solarized", "kimi", "sweet", "xterm"].includes(saved) ? saved : "dark";
+    return ["dark", "light", "cobalt", "solarized", "kimi", "sweet", "xterm", "dracula", "nord", "catppuccin-frappe", "cobalt-neon", "everblush", "horizon", "ir-black"].includes(saved) ? saved : "dark";
   });
   const [effort, setEffort] = useState(() => localStorage.getItem("altair-effort") ?? "high");
   const [spellEnabled, setSpellEnabled] = useState(() => localStorage.getItem("altair-spell") !== "off");
@@ -950,6 +950,13 @@ export function App() {
                   <option value="kimi">Kimi (Dark Modern)</option>
                   <option value="sweet">Sweet</option>
                   <option value="xterm">Xterm</option>
+                  <option value="dracula">Dracula</option>
+                  <option value="nord">Nord</option>
+                  <option value="catppuccin-frappe">Catppuccin Frappe</option>
+                  <option value="cobalt-neon">Cobalt Neon</option>
+                  <option value="everblush">Everblush</option>
+                  <option value="horizon">Horizon</option>
+                  <option value="ir-black">IR Black</option>
                 </select>
               </label>
               <label className="setting-field">
