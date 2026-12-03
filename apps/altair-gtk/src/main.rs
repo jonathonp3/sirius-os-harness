@@ -19,7 +19,7 @@ use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::session::{self, Session, SessionIndex, SessionMeta, SessionSummary};
 use harness_engine::tools::{ToolPolicy, ToolScopes};
 use harness_engine::workspaces::{self, Workspace};
-use harness_gtk::view::{ChatView, ToolCard};
+use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, ToolCard};
 use libadwaita as adw;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -62,11 +62,11 @@ struct ProfileEntry {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Theme { #[default] System, Light, Dark, Dracula, Nord, CatppuccinFrappe, CobaltNeon, Everblush, Horizon, IrBlack, Xterm }
+enum Theme { #[default] System, Light, Dark, GoldenSand, Dracula, Nord, CatppuccinFrappe, CobaltNeon, Everblush, Horizon, IrBlack, Xterm }
 
 fn parse_theme(value: Option<&str>) -> Theme {
     match value.unwrap_or("system") {
-        "light" => Theme::Light, "dark" => Theme::Dark, "dracula" => Theme::Dracula,
+        "light" => Theme::Light, "dark" => Theme::Dark, "golden-sand" => Theme::GoldenSand, "dracula" => Theme::Dracula,
         "nord" => Theme::Nord, "catppuccin-frappe" => Theme::CatppuccinFrappe,
         "cobalt-neon" => Theme::CobaltNeon, "everblush" => Theme::Everblush,
         "horizon" => Theme::Horizon, "ir-black" => Theme::IrBlack, "xterm" => Theme::Xterm,
@@ -77,6 +77,7 @@ fn parse_theme(value: Option<&str>) -> Theme {
 fn theme_key(theme: Theme) -> &'static str {
     match theme {
         Theme::System => "system", Theme::Light => "light", Theme::Dark => "dark",
+        Theme::GoldenSand => "golden-sand",
         Theme::Dracula => "dracula", Theme::Nord => "nord",
         Theme::CatppuccinFrappe => "catppuccin-frappe", Theme::CobaltNeon => "cobalt-neon",
         Theme::Everblush => "everblush", Theme::Horizon => "horizon",
@@ -87,6 +88,7 @@ fn theme_key(theme: Theme) -> &'static str {
 fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
+        Theme::GoldenSand => Some("window, .background { background-color:#F4ECD8; color:#3B2F2F; } headerbar { background-color:#EFE2C8; color:#3B2F2F; } textview, text { background-color:#FFFAF0; color:#3B2F2F; } entry { background-color:#FFFAF0; color:#3B2F2F; border-color:#C9AD76; }"),
         Theme::Dracula => Some("window, .background { background-color:#282A36; color:#F8F8F2; } headerbar { background-color:#21222C; color:#F8F8F2; } textview, text { background-color:#282A36; color:#F8F8F2; } entry { background-color:#1E1F29; color:#F8F8F2; border-color:#6272A4; }"),
         Theme::Nord => Some("window, .background { background-color:#2E3440; color:#D8DEE9; } headerbar { background-color:#3B4252; color:#D8DEE9; } textview, text { background-color:#2E3440; color:#D8DEE9; } entry { background-color:#2E3440; color:#D8DEE9; border-color:#4C566A; }"),
         Theme::CatppuccinFrappe => Some("window, .background { background-color:#303446; color:#C6D0F5; } headerbar { background-color:#292C3C; color:#C6D0F5; } textview, text { background-color:#303446; color:#C6D0F5; } entry { background-color:#292C3C; color:#C6D0F5; border-color:#51576D; }"),
@@ -103,10 +105,11 @@ thread_local! {
 }
 
 fn apply_theme(theme: Theme) {
+    apply_chat_palette(theme);
     let manager = adw::StyleManager::default();
     manager.set_color_scheme(match theme {
         Theme::System => adw::ColorScheme::Default,
-        Theme::Light => adw::ColorScheme::ForceLight,
+        Theme::Light | Theme::GoldenSand => adw::ColorScheme::ForceLight,
         _ => adw::ColorScheme::ForceDark,
     });
     if let Some(display) = gtk::gdk::Display::default() {
@@ -122,6 +125,46 @@ fn apply_theme(theme: Theme) {
             }
         });
     }
+}
+
+thread_local! {
+    static ALT_CHAT_VIEWS: RefCell<Vec<ChatView>> = const { RefCell::new(Vec::new()) };
+}
+
+fn chat_palette(theme: Theme) -> SharedPalette {
+    let (user, agent, inline, fg, code_bg, code_fg, heading, link, role) = match theme {
+        Theme::GoldenSand => ("#F6EFDC", "#FFFAF0", "#FBE7C6", "#3B2F2F", "#FFFAF0", "#8A5A00", "#3B2F2F", "#8A5A00", "#6B5A45"),
+        Theme::Dracula => ("#44475A", "#282A36", "#44475A", "#F8F8F2", "#1E1F29", "#8BE9FD", "#BD93F9", "#8BE9FD", "#6272A4"),
+        Theme::Nord => ("#434C5E", "#2E3440", "#3B4252", "#D8DEE9", "#2E3440", "#8FBCBB", "#88C0D0", "#88C0D0", "#7B88A1"),
+        Theme::CatppuccinFrappe => ("#414559", "#303446", "#292C3C", "#C6D0F5", "#292C3C", "#8CAAEE", "#CA9EE6", "#8CAAEE", "#838BA7"),
+        Theme::CobaltNeon => ("#1B3A47", "#142631", "#0D1D25", "#8FFF9F", "#0D1D25", "#3BA5FF", "#3BA5FF", "#3BA5FF", "#5F8A94"),
+        Theme::Everblush => ("#2A3134", "#141B1E", "#1B2225", "#DADADA", "#1B2225", "#67B0E8", "#8CCF7E", "#67B0E8", "#7A8487"),
+        Theme::Horizon => ("#2E303E", "#1C1E26", "#16161C", "#D5D8DA", "#16161C", "#26BBD9", "#E95678", "#26BBD9", "#6C6F93"),
+        Theme::IrBlack => ("#1A1A1A", "#000000", "#000000", "#F1F1F1", "#000000", "#A8FF60", "#96CBFE", "#96CBFE", "#8A8A8A"),
+        Theme::Xterm => ("#1A1A1A", "#000000", "#333300", "#FFFF00", "#050505", "#00FFFF", "#FFFF00", "#5C5CFF", "#B0B0B0"),
+        Theme::Dark => ("#2B3036", "#1E1E1E", "#3B4148", "#F0F0F0", "#141414", "#9CDCFE", "#F5F5F5", "#6EA8FE", "#AAAAAA"),
+        Theme::System | Theme::Light => ("#EEF2F7", "#FFFFFF", "#FFF1D6", "#1F1F1F", "#FFFFFF", "#005CC5", "#1F1F1F", "#0969DA", "#6B6B6B"),
+    };
+    SharedPalette {
+        user_bg: user.into(), agent_bg: agent.into(), inline_bg: inline.into(), inline_fg: fg.into(),
+        code_bg: code_bg.into(), code_fg: code_fg.into(), heading_fg: heading.into(),
+        link_fg: link.into(), role_fg: role.into(),
+    }
+}
+
+fn register_chat_view(view: &ChatView) {
+    ALT_CHAT_VIEWS.with(|views| {
+        let mut views = views.borrow_mut();
+        if !views.iter().any(|existing| existing.text.buffer() == view.text.buffer()) {
+            views.push(view.clone());
+        }
+    });
+}
+
+fn apply_chat_palette(theme: Theme) {
+    ALT_CHAT_VIEWS.with(|views| {
+        for view in views.borrow().iter() { view.apply_palette(chat_palette(theme)); }
+    });
 }
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -582,20 +625,21 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
 
     let appearance = adw::PreferencesGroup::new(); appearance.set_title("Appearance");
     {
-        let model = gtk::StringList::new(&["System", "Light", "Dark", "Xterm", "Dracula", "Nord", "Catppuccin Frappe", "Cobalt Neon", "Everblush", "Horizon", "IR Black"]);
+        let model = gtk::StringList::new(&["System", "Light", "Dark", "Golden Sand", "Xterm", "Dracula", "Nord", "Catppuccin Frappe", "Cobalt Neon", "Everblush", "Horizon", "IR Black"]);
         let row = adw::ComboRow::new(); row.set_title("Theme"); row.set_model(Some(&model));
         let selected = match state.borrow().theme {
-            Theme::System => 0, Theme::Light => 1, Theme::Dark => 2, Theme::Xterm => 3,
-            Theme::Dracula => 4, Theme::Nord => 5, Theme::CatppuccinFrappe => 6,
-            Theme::CobaltNeon => 7, Theme::Everblush => 8, Theme::Horizon => 9, Theme::IrBlack => 10,
+            Theme::System => 0, Theme::Light => 1, Theme::Dark => 2, Theme::GoldenSand => 3,
+            Theme::Xterm => 4, Theme::Dracula => 5, Theme::Nord => 6, Theme::CatppuccinFrappe => 7,
+            Theme::CobaltNeon => 8, Theme::Everblush => 9, Theme::Horizon => 10, Theme::IrBlack => 11,
         };
         row.set_selected(selected);
         let state_theme = state.clone();
         row.connect_selected_notify(move |row| {
             let theme = match row.selected() {
-                1 => Theme::Light, 2 => Theme::Dark, 3 => Theme::Xterm, 4 => Theme::Dracula,
-                5 => Theme::Nord, 6 => Theme::CatppuccinFrappe, 7 => Theme::CobaltNeon,
-                8 => Theme::Everblush, 9 => Theme::Horizon, 10 => Theme::IrBlack, _ => Theme::System,
+                1 => Theme::Light, 2 => Theme::Dark, 3 => Theme::GoldenSand, 4 => Theme::Xterm,
+                5 => Theme::Dracula, 6 => Theme::Nord, 7 => Theme::CatppuccinFrappe,
+                8 => Theme::CobaltNeon, 9 => Theme::Everblush, 10 => Theme::Horizon,
+                11 => Theme::IrBlack, _ => Theme::System,
             };
             state_theme.borrow_mut().theme = theme;
             apply_theme(theme);
@@ -787,6 +831,7 @@ fn main() -> anyhow::Result<()> {
         provider_line.append(&gtk::Label::new(Some("Profile"))); provider_line.append(&profile_combo); provider_line.append(&provider_label); provider_line.append(&key_label);
 
         let chat_view = ChatView::new();
+        register_chat_view(&chat_view);
         let chat = chat_view.text.clone();
         let chat_scroll = gtk::ScrolledWindow::builder().child(&chat).vexpand(true).build();
         chat_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
