@@ -2251,6 +2251,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "harness-gtk"
+version = "0.1.0"
+dependencies = [
+ "harness-engine",
+]
+
+[[package]]
 name = "harness-protocol"
 version = "0.1.0"
 

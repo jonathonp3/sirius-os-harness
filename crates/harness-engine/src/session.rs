@@ -110,6 +110,51 @@ impl Session {
         Ok(messages)
     }
 
+    /// Copy this session up to and including the Nth message into a new
+    /// session. Non-message context such as workspace metadata is preserved.
+    pub async fn fork_at(&self, data_dir: &Path, message_limit: usize, title: Option<&str>) -> Result<Self> {
+        let text = tokio::fs::read_to_string(&self.file)
+            .await
+            .with_context(|| format!("reading {}", self.file.display()))?;
+        let index = SessionIndex::load(data_dir).await?;
+        let source_title = index
+            .sessions
+            .get(&self.id)
+            .and_then(|meta| meta.title.clone())
+            .unwrap_or_else(|| self.id.clone());
+        let mut model = "unknown".to_string();
+        let mut events = Vec::new();
+        let mut messages = 0usize;
+        for line in text.lines() {
+            let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
+            match value.get("type").and_then(Value::as_str) {
+                Some("session") => {
+                    if let Some(value) = value.get("model").and_then(Value::as_str) {
+                        model = value.to_string();
+                    }
+                }
+                Some("workspace") => events.push(value),
+                Some("message") => {
+                    if messages >= message_limit { break; }
+                    messages += 1;
+                    events.push(value);
+                }
+                _ => {}
+            }
+        }
+
+        let forked = Self::create(data_dir, &model).await?;
+        for event in events { forked.append(event).await?; }
+        let mut index = SessionIndex::load(data_dir).await?;
+        let branch_title = title
+            .map(str::to_string)
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| format!("{source_title} — branch"));
+        index.sessions.insert(forked.id.clone(), SessionMeta { title: Some(branch_title), pinned: false });
+        index.save(data_dir).await?;
+        Ok(forked)
+    }
+
     pub async fn append(&self, event: Value) -> Result<()> {
         let mut line = serde_json::to_string(&event).context("serializing session event")?;
         line.push('\n');
@@ -339,4 +384,37 @@ pub async fn list_sessions(data_dir: &Path) -> Result<(Vec<SessionSummary>, Sess
             .then_with(|| b.updated_at.cmp(&a.updated_at))
     });
     Ok((sessions, index))
+}
+
+#[cfg(test)]
+mod fork_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn fork_copies_only_requested_messages() {
+        let dir = std::env::temp_dir().join(format!(
+            "harness-fork-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let session = Session::create(&dir, "test-model").await.unwrap();
+        for message in [
+            Message::user("one"),
+            Message::assistant("two".into(), Vec::new()),
+            Message::user("three"),
+        ] {
+            session
+                .append(serde_json::json!({"type": "message", "message": message}))
+                .await
+                .unwrap();
+        }
+        let fork = session.fork_at(&dir, 2, None).await.unwrap();
+        assert_eq!(session.load_messages().await.unwrap().len(), 3);
+        let copied = fork.load_messages().await.unwrap();
+        assert_eq!(copied.len(), 2);
+        assert_eq!(copied[0].content.as_deref(), Some("one"));
+        assert_eq!(copied[1].content.as_deref(), Some("two"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }
