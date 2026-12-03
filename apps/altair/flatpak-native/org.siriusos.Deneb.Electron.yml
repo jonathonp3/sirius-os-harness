@@ -31,7 +31,7 @@ modules:
       - type: dir
         path: ../desktop/release/linux-unpacked
       - type: file
-        path: ../../target/release/altair
+        path: ../../../target/release/altair
       - type: file
         path: deneb-launcher
       - type: file
