@@ -381,6 +381,15 @@ fn add_message_actions(
     row.append(&branch);
     let buffer = view.buffer();
     let mut end = buffer.end_iter();
+    buffer.insert(&mut end, "\n");
+    let line = buffer.line_count().saturating_sub(1);
+    if let Some(line_start) = buffer.iter_at_line(line) {
+        let line_end = buffer.end_iter();
+        for tag in ["assistant-body", "md-code", "md-inline-code", "md-quote", "md-list"] {
+            buffer.remove_tag_by_name(tag, &line_start, &line_end);
+        }
+    }
+    let mut end = buffer.end_iter();
     let anchor = buffer.create_child_anchor(&mut end);
     view.add_child_at_anchor(&row, &anchor);
 }
@@ -926,6 +935,16 @@ fn main() -> anyhow::Result<()> {
                 if let Ok(history) = runtime.block_on(session.load_messages()) {
                     chat_open.buffer().set_text("");
                     while let Some(child) = tools_open.first_child() { tools_open.remove(&child); }
+                    let mut action_after = vec![false; history.len()];
+                    let mut last_assistant = None;
+                    for (index, message) in history.iter().enumerate() {
+                        if message.role == "user" {
+                            if let Some(previous) = last_assistant.take() { action_after[previous] = true; }
+                        } else if message.role == "assistant" {
+                            last_assistant = Some(index);
+                        }
+                    }
+                    if let Some(previous) = last_assistant { action_after[previous] = true; }
                     let mut last_role = "";
                     for (message_index, message) in history.into_iter().enumerate() {
                         if message.role == "system" { continue; }
@@ -938,7 +957,9 @@ fn main() -> anyhow::Result<()> {
                         if role != last_role { append_role(&chat_open, role); last_role = role; }
                         if role == "Altair" {
                             append_markdown(&chat_open, &format!("{content}\n"));
-                            add_message_actions(&chat_open, &window_open, &id, message_index, &content, &state_open, &list_open, &status_open);
+                            if action_after[message_index] {
+                                add_message_actions(&chat_open, &window_open, &id, message_index, &content, &state_open, &list_open, &status_open);
+                            }
                         } else {
                             append_tagged(&chat_open, &format!("{content}\n"), "user-body");
                         }
