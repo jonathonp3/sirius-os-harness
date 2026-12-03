@@ -205,10 +205,11 @@ html[data-theme="light"] .workspace-tab.active { background: #ffffff; color: #0f
 html[data-theme="light"] .workspace-add { background: #ffffff; color: #475569; border-color: #cbd5e1; }
 html[data-theme="light"] .session-row.selected { background: #dbeafe; border-color: #93c5fd; }
 .sidebar { position: relative; width: 300px; min-width: 220px; max-width: 680px; height: 100vh; overflow-y: auto; overflow-x: hidden; }
+.sidebar > * { flex-shrink: 0; }
 .sidebar-resizer { position: absolute; top: 0; right: -4px; bottom: 0; width: 8px; cursor: col-resize; z-index: 5; }
 .sidebar-resizer:hover { background: #2f4a70; }
-.workspace-list { display: flex; flex-direction: column; gap: 3px; max-height: 170px; overflow: auto; }
-.workspace-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; background: transparent; border-color: transparent; padding: .35rem .45rem; }
+.workspace-list { display: flex; flex-direction: column; gap: 3px; max-height: 170px; overflow: auto; flex: 0 0 auto; min-height: 0; }
+.workspace-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; background: transparent; border-color: transparent; padding: .35rem .45rem; flex: 0 0 auto; min-height: 3.2rem; }
 .workspace-row.active { background: #171c24; border-color: #2b3442; }
 .workspace-row small { color: #7d8796; font-size: .65rem; overflow: hidden; text-overflow: ellipsis; max-width: 100%; white-space: nowrap; }
 .spell-toggle { background: #d1d5db; color: #111827; border-color: #9ca3af; }
