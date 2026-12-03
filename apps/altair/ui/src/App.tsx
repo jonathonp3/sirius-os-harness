@@ -725,7 +725,7 @@ export function App() {
                 void send();
               }
             }}
-            placeholder="Ask Deneb…"
+            placeholder="Message Deneb — type here…"
             rows={3}
             spellCheck={spellEnabled}
             lang="en-AU"
@@ -751,7 +751,7 @@ export function App() {
                 hidden
                 onChange={(event) => { void handleFiles(event.target.files); event.target.value = ""; }}
               />
-              <span className="muted">Enter to send · Shift+Enter for newline</span>
+              <span className="composer-hint"><kbd>Enter</kbd> send <span>·</span> <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
             </span>
             <button
               className={`spell-toggle ${spellEnabled ? "active" : ""}`}
