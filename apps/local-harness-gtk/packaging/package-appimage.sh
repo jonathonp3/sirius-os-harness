@@ -33,8 +33,9 @@ ln -sf org.jonathonp3.LocalHarness.Gtk.png "$APPDIR/.DirIcon"
 cp "$APPDIR/usr/share/metainfo/org.jonathonp3.LocalHarness.Gtk.appdata.xml" "$APPDIR/"
 
 mkdir -p "$APPDIR/usr/lib"
-for lib in $(ldd "$BIN" | awk '/libspelling/ {print $3}'); do
-  [ -f "$lib" ] && install -Dm755 "$lib" "$APPDIR/usr/lib/$(basename "$lib")"
+for name in libspelling-1.so libicuuc.so libicui18n.so libicudata.so; do
+  lib=$(ldconfig -p 2>/dev/null | awk -v n="$name" '$1 ~ ("^" n "[.0-9]*$") {print $NF; exit}')
+  [ -n "$lib" ] && [ -f "$lib" ] && install -Dm755 "$lib" "$APPDIR/usr/lib/$(basename "$lib")"
 done
 
 cat > "$APPDIR/AppRun" <<'EOF'
