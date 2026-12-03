@@ -853,7 +853,7 @@ export function App() {
               </label>
             </section>
             <section>
-              <h3>Theme</h3>
+              <h3>Appearance</h3>
               <label className="setting-field">
                 <span>Theme</span>
                 <select className="profile-select" value={theme} onChange={(event) => setTheme(event.target.value)}>
@@ -871,6 +871,26 @@ export function App() {
                   <option value="everblush">Everblush</option>
                   <option value="horizon">Horizon</option>
                   <option value="ir-black">IR Black</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Export format</span>
+                <select className="profile-select" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}>
+                  <option value="md">Markdown</option>
+                  <option value="json">JSON</option>
+                  <option value="html">HTML</option>
+                  <option value="text">Text</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Screen size</span>
+                <select className="profile-select" value={screenSize} onChange={(event) => setScreenSize(event.target.value)}>
+                  <option value="80">80%</option>
+                  <option value="90">90%</option>
+                  <option value="100">100%</option>
+                  <option value="110">110%</option>
+                  <option value="125">125%</option>
+                  <option value="150">150%</option>
                 </select>
               </label>
             </section>
@@ -959,29 +979,6 @@ export function App() {
               <div className="setting-note">
                 Secrets are read from the environment or the configured secrets file. Keys are never stored in profiles.
               </div>
-            </section>
-            <section>
-              <h3>Appearance</h3>
-              <label className="setting-field">
-                <span>Export format</span>
-                <select className="profile-select" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}>
-                  <option value="md">Markdown</option>
-                  <option value="json">JSON</option>
-                  <option value="html">HTML</option>
-                  <option value="text">Text</option>
-                </select>
-              </label>
-              <label className="setting-field">
-                <span>Screen size</span>
-                <select className="profile-select" value={screenSize} onChange={(event) => setScreenSize(event.target.value)}>
-                  <option value="80">80%</option>
-                  <option value="90">90%</option>
-                  <option value="100">100%</option>
-                  <option value="110">110%</option>
-                  <option value="125">125%</option>
-                  <option value="150">150%</option>
-                </select>
-              </label>
             </section>
             <section>
               <h3>API keys & billing</h3>
