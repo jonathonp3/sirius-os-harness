@@ -80,7 +80,7 @@ default. Settings values and diagnostics have Copy buttons.
 The AppImages use GitHub Releases:
 
 ```text
-Altair:            latest-desktop
+Deneb Electron:            latest-deneb-electron
 Local Harness:     latest-vega-gtk
 ```
 
@@ -99,7 +99,7 @@ Both releases publish:
 ```
 
 If an update does not appear, confirm the installed AppImage is the one from the
-current `latest-vega-gtk` or `latest-desktop` release, not an older local copy.
+current `latest-vega-gtk` or `latest-deneb-electron` release, not an older local copy.
 
 ## GNOME Software
 

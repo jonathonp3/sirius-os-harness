@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
 import { spawn, ChildProcess } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { spawn as spawnProcess } from "node:child_process";
@@ -13,7 +13,15 @@ const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))]
 app.disableHardwareAcceleration();
 
 const HOME = homedir();
-const CONFIG = join(HOME, ".config", "altair");
+const LEGACY_CONFIG = join(HOME, ".config", "altair");
+const CONFIG = join(HOME, ".config", "deneb");
+if (!existsSync(CONFIG) && existsSync(LEGACY_CONFIG)) {
+  try {
+    cpSync(LEGACY_CONFIG, CONFIG, { recursive: true });
+  } catch (error) {
+    console.error(`Deneb config migration failed: ${String(error)}`);
+  }
+}
 app.setPath("userData", CONFIG);
 const SECRETS = join(CONFIG, "secrets.env");
 const RESOURCES = process.resourcesPath;

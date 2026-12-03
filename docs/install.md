@@ -69,7 +69,7 @@ flatpak uninstall --system org.jonathonp3.Vega.Gtk
 ### Deneb Electron
 
 ```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-desktop
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-deneb-electron
 ```
 
 ### Vega GTK
@@ -88,8 +88,8 @@ Use:
 ```text
 Type:        GitHub Releases
 Repository:  jonathonp3/sirius-os-harness
-Release tag: latest-desktop | latest-vega-gtk
-File:        Altair-*.AppImage | VegaGtk-*.AppImage
+Release tag: latest-deneb-electron | latest-vega-gtk
+File:        Deneb-*.AppImage | VegaGtk-*.AppImage
 ```
 
 ### Local AppImage

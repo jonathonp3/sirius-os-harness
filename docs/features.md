@@ -2,7 +2,7 @@
 
 ## Deneb Electron
 
-Altair is the API-backed harness for DeepSeek and Kimi.
+Deneb Electron is the API-backed harness for DeepSeek and Kimi.
 
 ### Chat and sessions
 

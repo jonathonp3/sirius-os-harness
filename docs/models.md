@@ -76,7 +76,7 @@ wait and any error.
 
 ## Deneb Electron
 
-Altair uses remote APIs instead of llama.cpp.
+Deneb Electron uses remote APIs instead of llama.cpp.
 
 ### Providers
 
@@ -85,17 +85,17 @@ DeepSeek
 Kimi
 ```
 
-Provider and model selection live in the Altair desktop UI. API keys are read
-from the Altair secrets file:
+Provider and model selection live in the Deneb Electron desktop UI. API keys are read
+from the Deneb Electron secrets file:
 
 ```text
-~/.config/altair/secrets.env
+~/.config/deneb/secrets.env
 ```
 
 Keep it mode `600`:
 
 ```bash
-chmod 600 ~/.config/altair/secrets.env
+chmod 600 ~/.config/deneb/secrets.env
 ```
 
 Keys:
@@ -105,7 +105,7 @@ DEEPSEEK_API_KEY=...
 MOONSHOT_API_KEY=...
 ```
 
-Altair ignores inherited shell API key variables so the secrets file wins.
+Deneb Electron ignores inherited shell API key variables so the secrets file wins.
 
 ### 401 errors
 
@@ -115,7 +115,7 @@ Altair ignores inherited shell API key variables so the secrets file wins.
 curl -H "Authorization: Bearer $DEEPSEEK_API_KEY" https://api.deepseek.com/models
 ```
 
-Fix the key in `~/.config/altair/secrets.env`, then restart Altair.
+Fix the key in `~/.config/deneb/secrets.env`, then restart Deneb Electron.
 
 ## Related
 
