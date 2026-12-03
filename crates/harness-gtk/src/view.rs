@@ -100,7 +100,15 @@ impl ChatView {
 
     fn ensure_tags(&self) {
         let buffer = self.text.buffer();
-        if buffer.tag_table().lookup("role").is_some() { return; }
+        if buffer.tag_table().lookup("role").is_some() {
+            if buffer.tag_table().lookup("md-quote").is_none() {
+                buffer.create_tag(Some("md-quote"), &[("foreground", &self.palette.role_fg.as_str()), ("style", &gtk::pango::Style::Italic)]);
+            }
+            if buffer.tag_table().lookup("md-list").is_none() {
+                buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
+            }
+            return;
+        }
         let p = &self.palette;
         buffer.create_tag(Some("role"), &[("weight", &700i32), ("foreground", &p.role_fg.as_str()), ("pixels-above-lines", &8i32)]);
         buffer.create_tag(Some("user-body"), &[("paragraph-background", &p.user_bg.as_str()), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
@@ -112,6 +120,8 @@ impl ChatView {
         buffer.create_tag(Some("md-code"), &[("family", &"monospace"), ("foreground", &p.code_fg.as_str()), ("background", &p.code_bg.as_str())]);
         buffer.create_tag(Some("md-inline-code"), &[("family", &"monospace"), ("foreground", &p.inline_fg.as_str()), ("background", &p.inline_bg.as_str())]);
         buffer.create_tag(Some("md-link"), &[("foreground", &p.link_fg.as_str()), ("underline", &gtk::pango::Underline::Single)]);
+        buffer.create_tag(Some("md-quote"), &[("foreground", &p.role_fg.as_str()), ("style", &gtk::pango::Style::Italic)]);
+        buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
     }
 
     pub fn clear(&self) {
@@ -158,6 +168,8 @@ impl ChatView {
             let (tag, content) = if let Some(value) = trimmed.strip_prefix("### ") { (Some("md-h3"), value) }
                 else if let Some(value) = trimmed.strip_prefix("## ") { (Some("md-h2"), value) }
                 else if let Some(value) = trimmed.strip_prefix("# ") { (Some("md-h1"), value) }
+                else if let Some(value) = trimmed.strip_prefix("> ") { (Some("md-quote"), value) }
+                else if let Some(value) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) { (Some("md-list"), value) }
                 else { (None, line) };
             if let Some(tag) = tag {
                 let mut iter = buffer.end_iter();
