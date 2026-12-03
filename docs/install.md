@@ -6,11 +6,12 @@ Current repository:
 https://github.com/jonathonp3/sirius-os-harness
 ```
 
-Two apps are published:
+Three apps are published:
 
 ```text
+Altair Native           org.siriusos.Altair.Native
 Deneb Electron          org.siriusos.Deneb.Electron
-Vega GTK      org.jonathonp3.Vega.Gtk
+Vega GTK                org.jonathonp3.Vega.Gtk
 ```
 
 ## Flatpak
@@ -20,6 +21,16 @@ Vega GTK      org.jonathonp3.Vega.Gtk
 ```bash
 sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 wget2 -q -O /tmp/sirius-os-harness.gpg https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/sirius-os-harness.gpg
+```
+
+### Altair Native
+
+```bash
+sudo flatpak remote-add --system --if-not-exists \
+  --gpg-import=/tmp/sirius-os-harness.gpg \
+  altair-native https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
+
+flatpak install --system -y altair-native org.siriusos.Altair.Native
 ```
 
 ### Deneb Electron

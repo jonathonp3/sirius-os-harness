@@ -12,19 +12,44 @@ Latest builds for the Sirius OS Harness apps.
 
 ## Flatpak repositories
 
+The repos are signed. Import the public key explicitly before adding them:
+
+```bash
+curl -fsSL -o /tmp/sirius-os-harness.gpg \
+  https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/sirius-os-harness.gpg
+```
+
 ```bash
 # Altair Native
-flatpak remote-add --if-not-exists altair-native \
-  https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
+flatpak remote-add --user --if-not-exists \
+  --gpg-import=/tmp/sirius-os-harness.gpg \
+  altair-native https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
 
 # Deneb Electron
-flatpak remote-add --if-not-exists deneb-electron \
-  https://jonathonp3.github.io/sirius-os-harness/deneb-electron/deneb-electron.flatpakrepo
+flatpak remote-add --user --if-not-exists \
+  --gpg-import=/tmp/sirius-os-harness.gpg \
+  deneb-electron https://jonathonp3.github.io/sirius-os-harness/deneb-electron/deneb-electron.flatpakrepo
 
 # Vega GTK
-flatpak remote-add --if-not-exists vega-gtk \
-  https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
+flatpak remote-add --user --if-not-exists \
+  --gpg-import=/tmp/sirius-os-harness.gpg \
+  vega-gtk https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
 ```
+
+If a remote already exists, attach the key instead:
+
+```bash
+flatpak remote-modify --user --gpg-import=/tmp/sirius-os-harness.gpg altair-native
+flatpak remote-modify --user --gpg-import=/tmp/sirius-os-harness.gpg deneb-electron
+flatpak remote-modify --user --gpg-import=/tmp/sirius-os-harness.gpg vega-gtk
+```
+
+```bash
+rm -f /tmp/sirius-os-harness.gpg
+```
+
+For a system-wide install, replace `--user` with `--system` and run the
+`remote-add` / `remote-modify` commands with `sudo`.
 
 ## Update sources
 
