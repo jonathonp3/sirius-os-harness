@@ -51,7 +51,7 @@ sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flat
 
 ### 2. Download the public GPG key
 
-Skip this if you already completed the Altair install.
+Skip this if you already added the Sirius signing key for another app.
 
 ```bash
 wget2 -q -O /tmp/sirius-os-harness.gpg https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/sirius-os-harness.gpg
@@ -86,7 +86,7 @@ metadata is included in each Flatpak.
 
 ### Deneb Electron
 
-- Electron shell over the shared Altair backend and API providers.
+- Electron shell over the bundled Harness backend and API providers.
 - DeepSeek and Kimi profiles, sessions, workspaces, and attachments.
 - Markdown chat, tool cards, approvals, MCP panels, and exports.
 - Flatpak and AppImage builds, kept separate from the native GTK clients.
