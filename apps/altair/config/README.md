@@ -25,6 +25,18 @@ MOONSHOT_API_KEY=sk-...
 
 Kimi `kimi-k3` requires `temperature: 1`; the Altair profile already sets this.
 
+## OpenAI / ChatGPT
+
+1. Create an API key: https://platform.openai.com/api-keys
+2. Add credit to the OpenAI account.
+3. Add the key to the same secrets file:
+
+```bash
+OPENAI_API_KEY=sk-...
+```
+
+Deneb profiles: `openai-gpt-4o` and `openai-gpt-4o-mini`.
+
 ## Apply keys
 
 ```bash
@@ -40,6 +52,7 @@ The Altair service reads keys through `EnvironmentFile`; never put keys in
 ```bash
 cargo run -p altair -- --profile deepseek-reasoner serve
 cargo run -p altair -- --profile kimi-k3 serve
+cargo run -p altair -- --profile openai-gpt-4o serve
 ```
 
 If the Kimi account has no balance, requests fail with:

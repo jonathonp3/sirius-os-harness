@@ -47,6 +47,15 @@ pub const PROVIDERS: &[Spec] = &[
         max_tokens: 4096,
         key_env: Some("MOONSHOT_API_KEY"),
     },
+    Spec {
+        id: "openai",
+        label: "OpenAI ChatGPT",
+        endpoint: "https://api.openai.com/v1",
+        model: "gpt-4o",
+        context_limit: 128_000,
+        max_tokens: 4096,
+        key_env: Some("OPENAI_API_KEY"),
+    },
 ];
 
 pub fn spec(id: &str) -> Option<Spec> {

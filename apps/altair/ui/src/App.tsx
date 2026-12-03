@@ -926,6 +926,8 @@ export function App() {
                   <option value="solarized">Solarized Dark</option>
                   <option value="kimi">Kimi (Dark Modern)</option>
                   <option value="sweet">Sweet High Contrast</option>
+                  <option value="xterm">Xterm</option>
+                  <option value="golden-sand">Golden Sand</option>
                 </select>
               </label>
               <label className="setting-field">
@@ -960,6 +962,14 @@ export function App() {
                 </div>
               </div>
               <div className="account-block">
+                <h4>OpenAI / ChatGPT</h4>
+                <p>Use an OpenAI API key with ChatGPT models.</p>
+                <div className="account-links">
+                  <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">API keys ↗</a>
+                  <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noreferrer">Billing ↗</a>
+                </div>
+              </div>
+              <div className="account-block">
                 <h4>Kimi</h4>
                 <p>Create a Kimi API key, then top up the Kimi account.</p>
                 <div className="account-links">
@@ -968,7 +978,7 @@ export function App() {
                 </div>
               </div>
               <div className="setting-note">
-                Put keys in the secrets file below as DEEPSEEK_API_KEY and MOONSHOT_API_KEY, keep it mode 600, then restart Deneb. Keys are never stored in profiles.
+                Put keys in the secrets file below as DEEPSEEK_API_KEY, MOONSHOT_API_KEY, and OPENAI_API_KEY, keep it mode 600, then restart Deneb. Keys are never stored in profiles.
               </div>
             </section>
             <section>

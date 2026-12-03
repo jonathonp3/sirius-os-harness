@@ -90,6 +90,7 @@ async function startServer(): Promise<void> {
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.DEEPSEEK_API_KEY;
   delete env.MOONSHOT_API_KEY;
+  delete env.OPENAI_API_KEY;
   Object.assign(env, {
     ALTAIR_UI_DIR: existsSync(BUNDLED_UI) ? BUNDLED_UI : "/app/share/altair/ui",
     HARNESS_REGISTRY: existsSync(BUNDLED_MODELS) ? BUNDLED_MODELS : "/app/share/altair/models.json",
