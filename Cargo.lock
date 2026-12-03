@@ -135,6 +135,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "altair-gtk"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gtk4",
+ "harness-engine",
+ "libadwaita",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "android-activity"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

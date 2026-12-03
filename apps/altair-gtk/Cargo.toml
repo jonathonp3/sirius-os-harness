@@ -1,0 +1,13 @@
+[package]
+name = "altair-gtk"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+harness-engine = { path = "../../crates/harness-engine" }
+anyhow = "1"
+gtk4 = "0.9"
+libadwaita = { version = "0.7", features = ["v1_4"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
