@@ -11,6 +11,16 @@ Three harness apps built on one shared Rust engine:
 The shared engine lives in `crates/harness-engine`. Apps own their UI, provider
 selection, branding, and packaging.
 
+## Releases
+
+[**Open the releases page →**](RELEASES.md)
+
+| App | Latest channel |
+| --- | --- |
+| **Altair Native** | [latest-altair-native](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-altair-native) |
+| **Deneb Electron** | [latest-deneb-electron](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-deneb-electron) |
+| **Vega GTK** | [latest-vega-gtk](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk) |
+
 ## Vega GTK
 
 | Light | Golden Sand | Dark |
