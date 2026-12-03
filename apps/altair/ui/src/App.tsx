@@ -853,6 +853,28 @@ export function App() {
               </label>
             </section>
             <section>
+              <h3>Theme</h3>
+              <label className="setting-field">
+                <span>Theme</span>
+                <select className="profile-select" value={theme} onChange={(event) => setTheme(event.target.value)}>
+                  <option value="dark">Night</option>
+                  <option value="light">Day</option>
+                  <option value="cobalt">Blue Cobalt</option>
+                  <option value="solarized">Solarized Dark</option>
+                  <option value="kimi">Kimi (Dark Modern)</option>
+                  <option value="sweet">Sweet</option>
+                  <option value="xterm">Xterm</option>
+                  <option value="dracula">Dracula</option>
+                  <option value="nord">Nord</option>
+                  <option value="catppuccin-frappe">Catppuccin Frappe</option>
+                  <option value="cobalt-neon">Cobalt Neon</option>
+                  <option value="everblush">Everblush</option>
+                  <option value="horizon">Horizon</option>
+                  <option value="ir-black">IR Black</option>
+                </select>
+              </label>
+            </section>
+            <section>
               <div className="settings-section-head">
                 <h3>Skills</h3>
                 {skills.length > 0 && (
@@ -940,25 +962,6 @@ export function App() {
             </section>
             <section>
               <h3>Appearance</h3>
-              <label className="setting-field">
-                <span>Theme</span>
-                <select className="profile-select" value={theme} onChange={(event) => setTheme(event.target.value)}>
-                  <option value="dark">Night</option>
-                  <option value="light">Day</option>
-                  <option value="cobalt">Blue Cobalt</option>
-                  <option value="solarized">Solarized Dark</option>
-                  <option value="kimi">Kimi (Dark Modern)</option>
-                  <option value="sweet">Sweet</option>
-                  <option value="xterm">Xterm</option>
-                  <option value="dracula">Dracula</option>
-                  <option value="nord">Nord</option>
-                  <option value="catppuccin-frappe">Catppuccin Frappe</option>
-                  <option value="cobalt-neon">Cobalt Neon</option>
-                  <option value="everblush">Everblush</option>
-                  <option value="horizon">Horizon</option>
-                  <option value="ir-black">IR Black</option>
-                </select>
-              </label>
               <label className="setting-field">
                 <span>Export format</span>
                 <select className="profile-select" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}>
