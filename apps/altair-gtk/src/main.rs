@@ -718,7 +718,7 @@ fn main() -> anyhow::Result<()> {
         let composer = gtk::Box::new(gtk::Orientation::Vertical, 0);
         composer.append(&attachment_bar); composer.append(&input_row);
         let chat_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        chat_box.append(&provider_line); chat_box.append(&chat_scroll); chat_box.append(&tools); chat_box.append(&status); chat_box.append(&composer);
+        chat_box.append(&provider_line); chat_box.append(&chat_scroll); chat_box.append(&status); chat_box.append(&composer);
 
         let split = gtk::Paned::new(gtk::Orientation::Horizontal);
         split.set_start_child(Some(&sidebar)); split.set_end_child(Some(&chat_box));
@@ -988,8 +988,8 @@ fn main() -> anyhow::Result<()> {
                         if message.role == "system" { continue; }
                         let content = message.content.unwrap_or_default();
                         if message.role == "tool" {
-                            let label = gtk::Label::new(Some(&content)); label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
-                            let expander = gtk::Expander::new(Some("Tool output")); expander.set_child(Some(&label)); tools_open.append(&expander); continue;
+                            chat_view_open.add_tool_output("Tool output", &content);
+                            continue;
                         }
                         let role = if message.role == "assistant" { "Altair" } else if message.role == "user" { "You" } else { continue };
                         if role != last_role { chat_view_open.append_role(role); last_role = role; }
@@ -1080,9 +1080,8 @@ fn main() -> anyhow::Result<()> {
                         UiEvent::Reasoning(text) => {
                             if let Some((_, label)) = &st.reasoning_row { let mut current = label.text().to_string(); current.push_str(&text); label.set_text(&current); }
                             else {
-                                let label = gtk::Label::new(Some(&text)); label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
-                                let expander = gtk::Expander::new(Some("Thinking…")); expander.set_expanded(true); expander.set_child(Some(&label));
-                                tools_poll.append(&expander); st.reasoning_row = Some((expander, label));
+                                let (expander, label) = chat_view_poll.add_reasoning(&text);
+                                st.reasoning_row = Some((expander, label));
                             }
                         }
                         UiEvent::ToolCall { name, arguments } => {

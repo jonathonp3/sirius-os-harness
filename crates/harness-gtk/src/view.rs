@@ -1,9 +1,16 @@
 //! Reusable GTK chat renderer shared by the native harness apps.
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 use gtk4 as gtk;
 use gtk::prelude::*;
+
+struct InlineEntry {
+    anchor: gtk::TextChildAnchor,
+    widget: gtk::Widget,
+}
 
 #[derive(Clone)]
 pub struct ChatPalette {
@@ -41,6 +48,7 @@ pub struct ChatView {
     pub text: gtk::TextView,
     pub tools: gtk::Box,
     palette: ChatPalette,
+    tool_entries: Rc<RefCell<VecDeque<InlineEntry>>>,
 }
 
 pub struct ToolCard {
@@ -69,7 +77,7 @@ impl ChatView {
         text.set_cursor_visible(false);
         text.set_wrap_mode(gtk::WrapMode::WordChar);
         let tools = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        let view = Self { text, tools, palette };
+        let view = Self { text, tools, palette, tool_entries: Rc::new(RefCell::new(VecDeque::new())) };
         view.ensure_tags();
         view
     }
@@ -208,6 +216,58 @@ impl ChatView {
         buffer.delete_mark(mark);
     }
 
+    fn insert_inline(&self, widget: &impl IsA<gtk::Widget>) -> gtk::TextChildAnchor {
+        let buffer = self.text.buffer();
+        let mut end = buffer.end_iter();
+        buffer.insert(&mut end, "\n");
+        let anchor = buffer.create_child_anchor(&mut end);
+        self.text.add_child_at_anchor(widget, &anchor);
+        let mut end = buffer.end_iter();
+        buffer.insert(&mut end, "\n");
+        anchor
+    }
+
+    fn trim_tools(&self) {
+        loop {
+            let entry = {
+                let entries = self.tool_entries.borrow();
+                if entries.len() <= 4 { return; }
+                entries.front().map(|entry| InlineEntry { anchor: entry.anchor.clone(), widget: entry.widget.clone() })
+            };
+            let Some(entry) = entry else { return; };
+            self.tool_entries.borrow_mut().pop_front();
+            entry.widget.unparent();
+            let buffer = self.text.buffer();
+            let mut start = buffer.iter_at_child_anchor(&entry.anchor);
+            let mut end = start.clone();
+            end.forward_char();
+            buffer.delete(&mut start, &mut end);
+        }
+    }
+
+    fn track_tool(&self, anchor: gtk::TextChildAnchor, widget: gtk::Widget) {
+        self.tool_entries.borrow_mut().push_back(InlineEntry { anchor, widget });
+        self.trim_tools();
+    }
+
+    pub fn add_tool_output(&self, label: &str, text: &str) {
+        let content = gtk::Label::new(Some(text));
+        content.set_xalign(0.0); content.set_wrap(true); content.set_selectable(true);
+        let expander = gtk::Expander::new(Some(label)); expander.set_child(Some(&content));
+        expander.add_css_class("tool-card");
+        expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
+        let anchor = self.insert_inline(&expander);
+        self.track_tool(anchor, expander.upcast());
+    }
+
+    pub fn add_reasoning(&self, text: &str) -> (gtk::Expander, gtk::Label) {
+        let label = gtk::Label::new(Some(text));
+        label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
+        let expander = gtk::Expander::new(Some("Thinking…")); expander.set_expanded(true); expander.set_child(Some(&label));
+        self.insert_inline(&expander);
+        (expander, label)
+    }
+
     pub fn add_tool(&self, name: &str, arguments: &str) -> ToolCard {
         let args = gtk::Label::new(Some(arguments));
         args.set_xalign(0.0); args.set_wrap(true); args.set_selectable(true);
@@ -240,14 +300,16 @@ impl ChatView {
                 body.append(&header); body.append(&details);
                 let frame = gtk::Frame::new(None); frame.add_css_class("file-card"); frame.set_child(Some(&body));
                 frame.set_margin_start(12); frame.set_margin_end(12); frame.set_margin_bottom(4);
-                self.tools.append(&frame);
+                let anchor = self.insert_inline(&frame);
+                self.track_tool(anchor, frame.upcast());
                 return ToolCard { args, result, file: Some((stats, path)) };
             }
         }
         let content = gtk::Box::new(gtk::Orientation::Vertical, 4); content.append(&args); content.append(&result);
         let expander = gtk::Expander::new(Some(&format!("Tool: {name}"))); expander.set_child(Some(&content));
         expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
-        self.tools.append(&expander);
+        let anchor = self.insert_inline(&expander);
+        self.track_tool(anchor, expander.upcast());
         ToolCard { args, result, file: None }
     }
 

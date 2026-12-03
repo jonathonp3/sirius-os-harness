@@ -19,7 +19,7 @@ use harness_engine::mcp::{self, McpFailure, McpServer};
 use harness_engine::automations::{self, AutomationTask};
 use harness_engine::tools::{ToolPolicy, ToolScopes};
 use harness_engine::workspaces::{self, Workspace};
-use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, MessageActions};
+use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, MessageActions, ToolCard};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
@@ -56,17 +56,6 @@ impl Approver for UiApprover {
     }
 }
 
-struct FileCard {
-    stats: gtk::Label,
-    path: String,
-}
-
-struct ToolRow {
-    args: gtk::Label,
-    result: gtk::Label,
-    file: Option<FileCard>,
-}
-
 struct AppState {
     runtime: Arc<Runtime>,
     data: PathBuf,
@@ -82,7 +71,7 @@ struct AppState {
     rx: Option<UnboundedReceiver<UiEvent>>,
     tx: UnboundedSender<UiEvent>,
     busy: bool,
-    tool_rows: Vec<ToolRow>,
+    tool_rows: Vec<ToolCard>,
     pending: Option<(ApprovalRequest, oneshot::Sender<bool>)>,
     approval_session: bool,
     reasoning_row: Option<(gtk::Expander, gtk::Label)>,
@@ -424,17 +413,6 @@ fn copy_button(text: &str) -> gtk::Button {
         }
     });
     button
-}
-
-fn file_diff_stats(diff: &str) -> (usize, usize) {
-    let mut added = 0;
-    let mut removed = 0;
-    for line in diff.lines() {
-        if line.starts_with("+++") || line.starts_with("---") { continue; }
-        if line.starts_with('+') { added += 1; }
-        else if line.starts_with('-') { removed += 1; }
-    }
-    (added, removed)
 }
 
 fn add_message_actions(
@@ -873,7 +851,6 @@ fn main() -> anyhow::Result<()> {
         let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(true).hexpand(true).build();
         text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
         text_scroll.set_overlay_scrolling(false);
-        let tools = chat_view.tools.clone();
         let source_buffer = sourceview5::Buffer::new(None);
         let spell_checker = libspelling::Checker::default();
         if spell_checker.language().is_none() {
@@ -951,7 +928,7 @@ fn main() -> anyhow::Result<()> {
         actions.set_valign(gtk::Align::Center);
         actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat);
         row.append(&entry); row.append(&actions);
-        main.append(&text_scroll); main.append(&tools); main.append(&status); main.append(&row);
+        main.append(&text_scroll); main.append(&status); main.append(&row);
 
         let split = gtk::Paned::new(gtk::Orientation::Horizontal);
         split.set_start_child(Some(&sidebar));
@@ -1112,7 +1089,6 @@ fn main() -> anyhow::Result<()> {
         let title_open = chat_title.clone();
         let scroll_open = text_scroll.clone();
         let list_open = session_list.clone();
-        let tools_open = tools.clone();
         let window_open = window.clone();
         let status_open = status.clone();
         let chat_view_open = chat_view.clone();
@@ -1138,13 +1114,7 @@ fn main() -> anyhow::Result<()> {
                         if message.role == "system" { continue; }
                         let content = message.content.unwrap_or_default();
                         if message.role == "tool" {
-                            let label = gtk::Label::new(Some(&content));
-                            label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
-                            let expander = gtk::Expander::new(Some("Tool output"));
-                            expander.add_css_class("tool-card");
-                            expander.set_child(Some(&label));
-                            expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
-                            tools_open.append(&expander);
+                            chat_view_open.add_tool_output("Tool output", &content);
                             continue;
                         }
                         let role = if message.role == "assistant" { "Agent" } else if message.role == "user" { "You" } else { continue };
@@ -1171,7 +1141,7 @@ fn main() -> anyhow::Result<()> {
         let scroll_send = text_scroll.clone();
         let status_send = status.clone();
         let entry_send = entry.clone();
-        let tools_send = tools.clone();
+
         let session_list_send = session_list.clone();
         let chat_view_send = chat_view.clone();
         send.connect_clicked(move |_| {
@@ -1224,7 +1194,6 @@ fn main() -> anyhow::Result<()> {
             });
             st.task = Some(handle);
             drop(st);
-            let _ = tools_send;
             let _ = session_list_send;
         });
 
@@ -1294,7 +1263,7 @@ fn main() -> anyhow::Result<()> {
         let text_poll = text.clone();
         let chat_view_poll = chat_view.clone();
         let status_poll = status.clone();
-        let tools_poll = tools.clone();
+
         let window_poll = window.clone();
         let session_list_poll = session_list.clone();
         gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
@@ -1311,70 +1280,17 @@ fn main() -> anyhow::Result<()> {
                             current.push_str(&text);
                             label.set_text(&current);
                         } else {
-                            let label = gtk::Label::new(Some(&text));
-                            label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
-                            let expander = gtk::Expander::new(Some("Thinking…"));
-                            expander.set_expanded(true);
-                            expander.set_child(Some(&label));
-                            expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
-                            tools_poll.append(&expander);
+                            let (expander, label) = chat_view_poll.add_reasoning(&text);
                             st.reasoning_row = Some((expander, label));
                         }
                     }
                     UiEvent::ToolCall { name, arguments } => {
-                        let args = gtk::Label::new(Some(&arguments));
-                        args.set_xalign(0.0); args.set_wrap(true); args.set_selectable(true);
-                        let result = gtk::Label::new(Some(""));
-                        result.set_xalign(0.0); result.set_wrap(true); result.set_selectable(true);
-                        let parsed = serde_json::from_str::<serde_json::Value>(&arguments).ok();
-                        let path = parsed.as_ref().and_then(|value| value.get("path")).and_then(|value| value.as_str()).map(str::to_string);
-                        let is_file = matches!(name.as_str(), "write_file" | "edit_file");
-                        if is_file {
-                            if let Some(path) = path {
-                                let filename = std::path::Path::new(&path).file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
-                                let added = parsed.as_ref().and_then(|value| value.get("content")).and_then(|value| value.as_str()).map(|value| value.lines().count()).unwrap_or(0);
-                                let stats = gtk::Label::new(Some(&format!("+{added} −0")));
-                                stats.add_css_class("caption");
-                                let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                                let icon = gtk::Image::from_icon_name("text-x-generic-symbolic");
-                                let title = gtk::Label::new(Some(&filename)); title.set_xalign(0.0); title.set_hexpand(true); title.set_selectable(true);
-                                let copy = gtk::Button::from_icon_name("edit-copy-symbolic"); copy.add_css_class("flat"); copy.set_tooltip_text(Some("Copy path"));
-                                let path_copy = path.clone();
-                                copy.connect_clicked(move |_| { if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&path_copy); } });
-                                let open = gtk::Button::with_label("Open"); open.add_css_class("flat");
-                                let path_open = path.clone();
-                                open.connect_clicked(move |_| { let _ = std::process::Command::new("xdg-open").arg(&path_open).spawn(); });
-                                header.append(&icon); header.append(&title); header.append(&stats); header.append(&copy); header.append(&open);
-                                let details = gtk::Expander::new(Some("Details"));
-                                let detail_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
-                                detail_box.append(&args); detail_box.append(&result);
-                                details.set_child(Some(&detail_box));
-                                let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
-                                body.set_margin_top(8); body.set_margin_bottom(8); body.set_margin_start(10); body.set_margin_end(10);
-                                body.append(&header); body.append(&details);
-                                let frame = gtk::Frame::new(None); frame.add_css_class("file-card"); frame.set_child(Some(&body));
-                                frame.set_margin_start(12); frame.set_margin_end(12); frame.set_margin_bottom(4);
-                                tools_poll.append(&frame);
-                                st.tool_rows.push(ToolRow { args, result, file: Some(FileCard { stats, path }) });
-                            }
-                        } else {
-                            let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
-                            content.append(&args); content.append(&result);
-                            let expander = gtk::Expander::new(Some(&format!("Tool: {name}")));
-                            expander.add_css_class("tool-card");
-                            expander.set_child(Some(&content));
-                            expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
-                            tools_poll.append(&expander);
-                            st.tool_rows.push(ToolRow { args, result, file: None });
-                        }
+                        let card = chat_view_poll.add_tool(&name, &arguments);
+                        st.tool_rows.push(card);
                     }
                     UiEvent::ToolResult(result) => {
-                        if let Some(row) = st.tool_rows.last() {
-                            row.result.set_text(&result);
-                            if let Some(file) = &row.file {
-                                let (added, removed) = file_diff_stats(&result);
-                                if added + removed > 0 { file.stats.set_text(&format!("+{added} −{removed}")); }
-                            }
+                        if let Some(card) = st.tool_rows.last() {
+                            chat_view_poll.set_tool_result(card, &result);
                         }
                     }
                     UiEvent::Approval { request, responder } => {
