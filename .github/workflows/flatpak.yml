@@ -79,6 +79,11 @@ jobs:
           LIB=$(find /usr/lib -name 'libspelling-1.so.1' -print -quit)
           test -n "$LIB"
           cp -L "$LIB" apps/local-harness-gtk/packaging/libspelling-1.so.1
+          for lib in libicuuc.so.74 libicudata.so.74 libicui18n.so.74; do
+            SRC=$(find /usr/lib -name "$lib" -print -quit)
+            test -n "$SRC"
+            cp -L "$SRC" "apps/local-harness-gtk/packaging/$lib"
+          done
 
       - name: Build Rust binary
         run: cargo build --release --locked -p ${{ matrix.package }}
