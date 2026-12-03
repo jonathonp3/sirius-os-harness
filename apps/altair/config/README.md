@@ -39,6 +39,51 @@ OPENAI_API_KEY=sk-...
 
 Deneb profiles: `openai-gpt-4o` and `openai-gpt-4o-mini`.
 
+## OpenRouter
+
+```bash
+OPENROUTER_API_KEY=sk-or-...
+```
+
+Profile: `openrouter-auto`.
+
+## Google Gemini
+
+```bash
+GEMINI_API_KEY=...
+# GOOGLE_API_KEY is also accepted
+```
+
+Profiles: `gemini-2.5-pro` and `gemini-2.5-flash`.
+
+## xAI Grok
+
+```bash
+XAI_API_KEY=...
+# GROK_API_KEY is also accepted
+```
+
+Profile: `grok-4`.
+
+## Custom OpenAI-compatible endpoint
+
+Profile: `custom-openai`. Edit `models.json` in the app config directory:
+
+```json
+"my-endpoint": {
+  "provider": "custom",
+  "model": "my-model",
+  "endpoint": "http://localhost:8080/v1",
+  "context_limit": 32768,
+  "max_tokens": 4096,
+  "tool_policy": "full",
+  "api_key_env": "MY_API_KEY"
+}
+```
+
+The key is optional. Supported servers include Ollama, LM Studio, vLLM,
+llama.cpp server, LiteLLM, and LocalAI.
+
 ## Apply keys
 
 ```bash

@@ -56,6 +56,42 @@ pub const PROVIDERS: &[Spec] = &[
         max_tokens: 4096,
         key_env: Some("OPENAI_API_KEY"),
     },
+    Spec {
+        id: "openrouter",
+        label: "OpenRouter",
+        endpoint: "https://openrouter.ai/api/v1",
+        model: "openrouter/auto",
+        context_limit: 200_000,
+        max_tokens: 4096,
+        key_env: Some("OPENROUTER_API_KEY"),
+    },
+    Spec {
+        id: "gemini",
+        label: "Google Gemini",
+        endpoint: "https://generativelanguage.googleapis.com/v1beta/openai",
+        model: "gemini-2.5-pro",
+        context_limit: 1_048_576,
+        max_tokens: 8192,
+        key_env: Some("GEMINI_API_KEY"),
+    },
+    Spec {
+        id: "grok",
+        label: "xAI Grok",
+        endpoint: "https://api.x.ai/v1",
+        model: "grok-4",
+        context_limit: 131_072,
+        max_tokens: 8192,
+        key_env: Some("XAI_API_KEY"),
+    },
+    Spec {
+        id: "custom",
+        label: "Custom OpenAI-compatible",
+        endpoint: "",
+        model: "",
+        context_limit: 32_768,
+        max_tokens: 4096,
+        key_env: None,
+    },
 ];
 
 pub fn spec(id: &str) -> Option<Spec> {
@@ -172,6 +208,8 @@ pub fn api_key(provider: &Spec) -> Result<Option<String>> {
     };
     let aliases: &[&str] = match provider.id {
         "openai" => &["OPENAI_API_KEY", "CHATGPT_KEY"],
+        "gemini" => &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+        "grok" => &["XAI_API_KEY", "GROK_API_KEY"],
         _ => &[key],
     };
     for key in aliases {
@@ -188,5 +226,5 @@ pub fn api_key(provider: &Spec) -> Result<Option<String>> {
 }
 
 pub fn key_present(provider: &Spec) -> bool {
-    api_key(provider).ok().flatten().is_some()
+    provider.key_env.is_none() || api_key(provider).ok().flatten().is_some()
 }

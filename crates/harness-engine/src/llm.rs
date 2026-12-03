@@ -150,7 +150,7 @@ impl Client {
     }
 
     fn chat_url(&self) -> String {
-        if self.endpoint.ends_with("/v1") {
+        if self.endpoint.ends_with("/v1") || self.endpoint.ends_with("/openai") {
             format!("{}/chat/completions", self.endpoint)
         } else {
             format!("{}/v1/chat/completions", self.endpoint)

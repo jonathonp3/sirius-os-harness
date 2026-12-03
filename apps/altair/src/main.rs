@@ -11,6 +11,29 @@ fn config_root() -> PathBuf {
 }
 
 
+fn merge_bundled_models(path: &PathBuf, bundled_text: &str) {
+    if !path.is_file() { return; }
+    let Ok(text) = std::fs::read_to_string(path) else { return; };
+    let Ok(mut user) = serde_json::from_str::<serde_json::Value>(&text) else { return; };
+    let Ok(bundled) = serde_json::from_str::<serde_json::Value>(bundled_text) else { return; };
+    let (Some(user_models), Some(bundled_models)) = (
+        user.get_mut("models").and_then(serde_json::Value::as_object_mut),
+        bundled.get("models").and_then(serde_json::Value::as_object),
+    ) else { return; };
+    let mut changed = false;
+    for (name, profile) in bundled_models {
+        if !user_models.contains_key(name) {
+            user_models.insert(name.clone(), profile.clone());
+            changed = true;
+        }
+    }
+    if changed {
+        if let Ok(pretty) = serde_json::to_string_pretty(&user) {
+            let _ = std::fs::write(path, pretty + "\n");
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     if std::env::var_os("HARNESS_APP_PROFILE").is_none() {
@@ -64,6 +87,8 @@ async fn main() -> anyhow::Result<()> {
     if std::env::var_os("HARNESS_PROFILE").is_none() {
         std::env::set_var("HARNESS_PROFILE", "deepseek-chat");
     }
+
+    merge_bundled_models(&root.join("models.json"), include_str!("../config/models.json"));
 
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let installed = PathBuf::from("/usr/share/altair");

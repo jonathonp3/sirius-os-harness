@@ -999,6 +999,33 @@ export function App() {
                 </div>
               </div>
               <div className="account-block">
+                <h4>OpenRouter</h4>
+                <p>One key for many hosted models.</p>
+                <div className="account-links">
+                  <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">API keys ↗</a>
+                  <a href="https://openrouter.ai/settings/credits" target="_blank" rel="noreferrer">Credits ↗</a>
+                </div>
+              </div>
+              <div className="account-block">
+                <h4>Google Gemini</h4>
+                <p>Use the OpenAI-compatible Gemini endpoint.</p>
+                <div className="account-links">
+                  <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">API keys ↗</a>
+                  <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">Pricing ↗</a>
+                </div>
+              </div>
+              <div className="account-block">
+                <h4>xAI Grok</h4>
+                <p>Create an xAI key for Grok models.</p>
+                <div className="account-links">
+                  <a href="https://console.x.ai/" target="_blank" rel="noreferrer">API keys ↗</a>
+                </div>
+              </div>
+              <div className="account-block">
+                <h4>Custom OpenAI-compatible</h4>
+                <p>Set the endpoint and model in <code>models.json</code>; the key is optional.</p>
+              </div>
+              <div className="account-block">
                 <h4>Kimi</h4>
                 <p>Create a Kimi API key, then top up the Kimi account.</p>
                 <div className="account-links">
@@ -1007,7 +1034,7 @@ export function App() {
                 </div>
               </div>
               <div className="setting-note">
-                Put keys in the secrets file below as DEEPSEEK_API_KEY, MOONSHOT_API_KEY, and OPENAI_API_KEY, keep it mode 600, then restart Deneb. Keys are never stored in profiles.
+                Put keys in the secrets file below as DEEPSEEK_API_KEY, MOONSHOT_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, or XAI_API_KEY. Keep it mode 600, then restart Deneb. Keys are never stored in profiles.
               </div>
             </section>
             <section>

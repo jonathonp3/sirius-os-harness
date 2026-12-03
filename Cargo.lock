@@ -131,6 +131,7 @@ dependencies = [
  "anyhow",
  "harness-cli",
  "harness-server",
+ "serde_json",
  "tokio",
 ]
 
