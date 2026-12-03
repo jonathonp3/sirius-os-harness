@@ -1124,3 +1124,59 @@ fn main() -> anyhow::Result<()> {
     app.run();
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use harness_engine::llm::Message;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("altair-gtk-{tag}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn profile(provider: &str, model: &str, env: &str) -> Profile {
+        Profile {
+            model: model.into(), endpoint: None, provider: Some(provider.into()), api_key_env: Some(env.into()),
+            context_limit: None, max_tokens: None, temperature: None, think: None, reasoning_effort: None,
+            max_depth: None, max_children: None, tool_policy: None, allow_tools: None, deny_tools: None,
+        }
+    }
+
+    #[test]
+    fn missing_key_reports_instead_of_sending() {
+        let home = temp_dir("missing-key");
+        std::fs::create_dir_all(home.join(".config/altair")).unwrap();
+        let result = build_config(
+            &home, &home, &home.join("data"), &profile("deepseek", "deepseek-chat", "DEEPSEEK_API_KEY"),
+            Arc::new(AtomicBool::new(false)), harness_engine::approval::deny(), Arc::new(Vec::new()), Arc::new(Vec::new()),
+            &[], &[], None, None,
+        );
+        let error = match result { Ok(_) => panic!("missing key unexpectedly built a config"), Err(error) => error };
+        assert!(error.to_string().contains("missing DEEPSEEK_API_KEY"), "{error}");
+    }
+
+    #[test]
+    fn markdown_json_html_and_text_exports_contain_messages() {
+        let data = temp_dir("exports");
+        let runtime = Runtime::new().unwrap();
+        let session = runtime.block_on(Session::create(&data, "deepseek-chat")).unwrap();
+        runtime.block_on(session.append(serde_json::json!({
+            "type": "message",
+            "message": Message::user("hello from qa"),
+        }))).unwrap();
+        runtime.block_on(session.append(serde_json::json!({
+            "type": "message",
+            "message": Message::assistant("world from qa".into(), Vec::new()),
+        }))).unwrap();
+        let md = format_session(&runtime, &data, &session.id, "md").unwrap().1;
+        let json = format_session(&runtime, &data, &session.id, "json").unwrap().1;
+        let html = format_session(&runtime, &data, &session.id, "html").unwrap().1;
+        let txt = format_session(&runtime, &data, &session.id, "txt").unwrap().1;
+        assert!(md.contains("## You") && md.contains("hello from qa"));
+        assert!(json.contains("\"messages\"") && json.contains("world from qa"));
+        assert!(html.contains("<pre>hello from qa</pre>"));
+        assert!(txt.contains("You:\nhello from qa"));
+    }
+}

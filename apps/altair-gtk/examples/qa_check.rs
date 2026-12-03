@@ -151,6 +151,22 @@ async fn main() -> anyhow::Result<()> {
                 Err(error) => println!("APPROVAL ERROR {error:#}"),
             }
         }
+        "mcp" => {
+            let load = harness_engine::mcp::load(&check.home.join(".config/altair/mcp.json")).await?;
+            for server in &load.servers {
+                println!("MCP {} {}", server.name, server.transport_name());
+                for tool in &server.tools { println!("  TOOL {}", tool.name); }
+            }
+            for failure in &load.failures { println!("MCP FAIL {} {}", failure.name, failure.error); }
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (mut config, _) = check.config("deepseek-chat", None, ToolPolicy::Full, false, Arc::new(Allow), cancel)?;
+            config.mcp = Arc::new(load.servers);
+            let session = Session::create(&data, &config.model).await?;
+            match agent::run(config, &session, "Use one of your MCP tools for a harmless read-only operation, then reply with what you did.", Vec::new(), &mut Sink).await {
+                Ok(outcome) => println!("MCP RESULT {} chars", outcome.content.chars().count()),
+                Err(error) => println!("MCP CHAT ERROR {error:#}"),
+            }
+        }
         "ratelimit" => {
             use std::io::{Read, Write};
             let listener = std::net::TcpListener::bind("127.0.0.1:0")?;

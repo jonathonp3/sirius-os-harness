@@ -41,13 +41,33 @@ approval   destructive rm request reaches the approver, is approved, then runs
 ratelimit  429 Too Many Requests surfaced as an error
 ```
 
+## Automated UI logic
+
+```bash
+cargo test --release -p altair-gtk --bin altair-gtk tests::
+```
+
+- Missing key: `build_config` returns `missing DEEPSEEK_API_KEY`.
+- Export rendering: Markdown, JSON, HTML, and text outputs contain the session messages.
+
+## MCP
+
+```bash
+cargo run --release -p altair-gtk --example qa_check -- mcp
+```
+
+MCP servers load and expose tools. MCP tools are only included when the policy is
+`Full`, not `ReadOnly`. The QA call reached `mcp__web__render_validate`; the web MCP
+server itself failed because the sandbox cannot write
+`~/.local/share/sirius-web/runs`. Run the final MCP check in the desktop app,
+where the server has normal home-directory access.
+
 ## Still manual
 
 ```text
-missing-key UI state (send and observe the status message)
 profile combo switching mid-conversation in the GTK window
-Markdown/HTML/text export dialogs
-MCP server tools in a live chat
+Markdown/HTML/text save dialogs
+MCP tools in the desktop app with Full policy
 ```
 
 ## Notes
