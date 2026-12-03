@@ -28,6 +28,13 @@ jobs:
             bundle: deneb-electron-stable.flatpak
             build_ui: true
             native_desktop: true
+          - app: altair-gtk
+            package: altair-gtk
+            binary: altair-gtk
+            manifest: apps/altair-gtk/flatpak.yml
+            app_id: org.siriusos.Altair.Gtk
+            bundle: altair-gtk-stable.flatpak
+            build_ui: false
           - app: vega-gtk
             package: vega-gtk
             binary: vega-gtk
@@ -70,7 +77,7 @@ jobs:
           pnpm --filter @sirius/altair-ui build
 
       - name: Install GTK build dependencies
-        if: matrix.app == 'vega-gtk'
+        if: matrix.app == 'vega-gtk' || matrix.app == 'altair-gtk'
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev libspelling-1-dev
 
       - name: Stage GTK runtime library
@@ -93,7 +100,7 @@ jobs:
         run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/flatpak/${{ matrix.binary }}"
 
       - name: Stage GTK binary
-        if: matrix.app == 'vega-gtk'
+        if: matrix.app == 'vega-gtk' || matrix.app == 'altair-gtk'
         run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/packaging/${{ matrix.binary }}"
 
 
@@ -186,10 +193,12 @@ jobs:
           set -e
           mkdir -p public
           cp -a artifacts/vega-gtk-flatpak/deploy-repo-vega-gtk public/vega-gtk
+          cp -a artifacts/altair-gtk-flatpak/deploy-repo-altair-gtk public/altair-gtk
           cp -a artifacts/local-harness-flatpak/deploy-repo-local-harness public/local-harness
           cp -a artifacts/deneb-electron-flatpak/deploy-repo-deneb-electron public/deneb-electron
           cp artifacts/deneb-electron-flatpak/deneb-electron-stable.flatpak public/
           cp artifacts/vega-gtk-flatpak/vega-gtk-stable.flatpak public/
+          cp artifacts/altair-gtk-flatpak/altair-gtk-stable.flatpak public/
           cp artifacts/local-harness-flatpak/local-harness-stable.flatpak public/
           KEY=$(base64 -w0 sirius-os-harness.gpg)
 
@@ -197,6 +206,15 @@ jobs:
           [Flatpak Repo]
           Title=Deneb Electron
           Url=https://jonathonp3.github.io/sirius-os-harness/deneb-electron/
+          Homepage=https://github.com/jonathonp3/sirius-os-harness
+          RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          GPGKey=${KEY}
+          EOF
+
+          cat > public/altair-gtk/altair-gtk.flatpakrepo <<EOF
+          [Flatpak Repo]
+          Title=Altair GTK
+          Url=https://jonathonp3.github.io/sirius-os-harness/altair-gtk/
           Homepage=https://github.com/jonathonp3/sirius-os-harness
           RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
           GPGKey=${KEY}
@@ -235,6 +253,11 @@ jobs:
           <h1>Sirius OS Harness</h1>
           <p class="muted">Signed Flatpak repositories for Altair, Deneb, Vega, and Sirius OS.</p>
 
+          <h2>Altair GTK</h2>
+          <pre>flatpak remote-add --if-not-exists altair-gtk \
+            https://jonathonp3.github.io/sirius-os-harness/altair-gtk/altair-gtk.flatpakrepo
+          flatpak install altair-gtk org.siriusos.Altair.Gtk</pre>
+
           <h2>Deneb Electron</h2>
           <pre>flatpak remote-add --if-not-exists deneb-electron \
             https://jonathonp3.github.io/sirius-os-harness/deneb-electron/deneb-electron.flatpakrepo
@@ -264,6 +287,7 @@ jobs:
           name: "Sirius OS Harness - Latest Flatpaks"
           files: |
             public/deneb-electron-stable.flatpak
+            public/altair-gtk-stable.flatpak
             public/vega-gtk-stable.flatpak
             public/local-harness-stable.flatpak
             sirius-os-harness.gpg

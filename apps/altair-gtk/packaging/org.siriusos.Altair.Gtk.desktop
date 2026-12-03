@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Altair GTK
+Comment=Native GTK4 DeepSeek and Kimi client
+Exec=altair-gtk
+Icon=org.siriusos.Altair.Gtk
+Terminal=false
+Categories=Development;
+StartupWMClass=altair-gtk

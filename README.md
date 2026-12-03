@@ -1,9 +1,10 @@
 # Sirius OS Harness
 
-Two harness apps built on one shared Rust engine:
+Three harness apps built on one shared Rust engine:
 
 | App | Best for | Runtime | Distribution |
 | --- | --- | --- | --- |
+| **Altair GTK** | DeepSeek and Kimi API chats | Native GTK4 | Flatpak, AppImage |
 | **Deneb Electron** | DeepSeek and Kimi API chats | Electron shell | Flatpak, AppImage |
 | **Vega GTK** | Local GGUF models through llama.cpp | Native GTK4 | Flatpak, AppImage |
 
@@ -18,6 +19,17 @@ selection, branding, and packaging.
 
 Vega GTK keeps the chat surface first: inline tool cards, reasoning, Markdown,
 per-message actions, and a single four-card tool history.
+
+---
+
+## Install Altair GTK
+
+```bash
+sudo flatpak remote-add --system --if-not-exists \
+  --gpg-import=/tmp/sirius-os-harness.gpg \
+  altair-gtk https://jonathonp3.github.io/sirius-os-harness/altair-gtk/altair-gtk.flatpakrepo
+flatpak install --system -y altair-gtk org.siriusos.Altair.Gtk
+```
 
 ---
 
@@ -84,6 +96,13 @@ metadata is included in each Flatpak.
 
 ## Features
 
+### Altair GTK
+
+- Native GTK4 and libadwaita API client for DeepSeek and Kimi.
+- Profiles, workspaces, searchable sessions, attachments, and exports.
+- Streaming Markdown, inline tool cards, approvals, and MCP panels.
+- Flatpak and AppImage builds.
+
 ### Deneb Electron
 
 - Electron shell over the bundled Harness backend and API providers.
@@ -112,6 +131,23 @@ metadata is included in each Flatpak.
 ---
 
 ## AppImage downloads
+
+### Altair GTK
+
+Latest release:
+
+```text
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-altair-gtk
+```
+
+Gearlever update source:
+
+```text
+Type:        GitHub Releases
+Repository:  jonathonp3/sirius-os-harness
+Release tag: latest-altair-gtk
+File:        AltairGtk-*.AppImage
+```
 
 ### Deneb Electron
 
@@ -154,6 +190,7 @@ All AppImages embed GitHub zsync update information and publish matching
 
 ## Requirements
 
+- **Altair GTK:** a DeepSeek or Kimi API key.
 - **Deneb Electron:** a DeepSeek or Kimi API key. The Harness backend is bundled.
 - **Vega GTK:** a configured `llama-server` on `127.0.0.1:8080` with
   GGUF models under `~/.local/share/llama.cpp/models`.
@@ -183,6 +220,7 @@ cargo build --release -p vega-gtk
 Flatpak manifests:
 
 ```text
+apps/altair-gtk/flatpak.yml
 apps/altair/flatpak-native/org.siriusos.Deneb.Electron.yml
 apps/vega-gtk/flatpak.yml
 ```
@@ -199,6 +237,7 @@ apps/altair/desktop/scripts/package-appimage.sh
 ```text
 crates/harness-engine/   shared engine primitives
 crates/harness-server/   optional web/API host
+apps/altair-gtk/         Altair GTK, native API client
 apps/altair/             Deneb Electron shell and Harness API backend
 apps/vega-gtk/           Vega GTK, native local-model client
 apps/local-harness/      legacy local web app
