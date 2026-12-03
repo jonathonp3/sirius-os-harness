@@ -364,6 +364,107 @@ fn attachments_summary(state: &Rc<RefCell<AppState>>) -> String {
     parts.join("   ")
 }
 
+fn fill_palette(list: &gtk::ListBox, commands: &Rc<Vec<(String, Box<dyn Fn()>)>>, query: &str) {
+    while let Some(child) = list.first_child() { list.remove(&child); }
+    let query = query.to_lowercase();
+    for (index, (name, _)) in commands.iter().enumerate() {
+        if !query.is_empty() && !name.to_lowercase().contains(&query) { continue; }
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&gtk::Label::new(Some(name))));
+        row.set_widget_name(&index.to_string());
+        list.append(&row);
+    }
+}
+
+fn show_command_palette(parent: &impl IsA<gtk::Window>, commands: Vec<(String, Box<dyn Fn()>)>) {
+    let window = gtk::Window::builder().title("Commands").transient_for(parent).modal(true).default_width(520).default_height(420).build();
+    let header = adw::HeaderBar::new();
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some("Type a command…"));
+    header.set_title_widget(Some(&search));
+    let list = gtk::ListBox::new();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    let commands = Rc::new(commands);
+    fill_palette(&list, &commands, "");
+    let commands_search = commands.clone(); let list_search = list.clone();
+    search.connect_search_changed(move |entry| fill_palette(&list_search, &commands_search, &entry.text()));
+    let commands_activate = commands.clone(); let window_activate = window.clone();
+    list.connect_row_activated(move |_, row| {
+        if let Ok(index) = row.widget_name().parse::<usize>() {
+            if let Some((_, action)) = commands_activate.get(index) { action(); }
+        }
+        window_activate.close();
+    });
+    let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
+    window.set_child(Some(&toolbar));
+    let key = gtk::EventControllerKey::new();
+    let window_key = window.clone();
+    key.connect_key_pressed(move |_, key, _, _| {
+        if key == gtk::gdk::Key::Escape { window_key.close(); return gtk::glib::Propagation::Stop; }
+        gtk::glib::Propagation::Proceed
+    });
+    window.add_controller(key);
+    window.present();
+    search.grab_focus();
+}
+
+fn show_file_panel(parent: &impl IsA<gtk::Window>, root: &std::path::Path, title: &str, images: bool) {
+    let window = gtk::Window::builder().title(title).transient_for(parent).modal(true).default_width(620).default_height(560).build();
+    let header = adw::HeaderBar::new();
+    let list = gtk::ListBox::new();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    let mut count = 0;
+    let mut stack = vec![(root.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth > 3 || count > 300 { continue; }
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue; };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                if !path.file_name().map(|name| name.to_string_lossy().starts_with('.')).unwrap_or(false) { stack.push((path, depth + 1)); }
+                continue;
+            }
+            let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+            let wanted = if images { matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg") } else { true };
+            if !wanted { continue; }
+            let row = gtk::ListBoxRow::new();
+            let label = gtk::Label::new(Some(&path.strip_prefix(root).unwrap_or(&path).to_string_lossy()));
+            label.set_xalign(0.0); label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+            row.set_child(Some(&label));
+            let path_open = path.clone();
+            row.connect_activate(move |_| { let _ = std::process::Command::new("xdg-open").arg(&path_open).spawn(); });
+            list.append(&row);
+            count += 1;
+        }
+    }
+    if count == 0 { list.append(&gtk::ListBoxRow::new()); }
+    let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
+    window.set_child(Some(&toolbar));
+    window.present();
+}
+
+fn show_tasks_panel(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &std::path::Path) {
+    let window = gtk::Window::builder().title("Tasks").transient_for(parent).modal(true).default_width(620).default_height(520).build();
+    let header = adw::HeaderBar::new();
+    let list = gtk::ListBox::new();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    let tasks = runtime.block_on(harness_engine::automations::load(&data.join("automations.json"))).unwrap_or_default();
+    if tasks.is_empty() {
+        let row = gtk::ListBoxRow::new(); row.set_child(Some(&gtk::Label::new(Some("No automation tasks")))); list.append(&row);
+    } else {
+        for task in tasks {
+            let row = gtk::ListBoxRow::new();
+            let box_ = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            box_.append(&gtk::Label::new(Some(&task.title)));
+            let detail = gtk::Label::new(Some(&format!("{} at {}", task.frequency, task.time))); detail.add_css_class("dim-label"); box_.append(&detail);
+            row.set_child(Some(&box_)); list.append(&row);
+        }
+    }
+    let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
+    window.set_child(Some(&toolbar));
+    window.present();
+}
+
 fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
     let window = gtk::Window::builder().title("Altair settings").transient_for(parent).modal(true).default_width(680).default_height(680).build();
     let header = adw::HeaderBar::new();
@@ -1012,6 +1113,34 @@ fn main() -> anyhow::Result<()> {
                 st.busy = false; st.cancel = None; status.set_text("stopped"); stop.set_sensitive(false); send.set_sensitive(true);
             }
         });
+
+        let palette_new = new_chat.clone(); let palette_settings = settings.clone(); let palette_mcp = mcp_button.clone(); let palette_tools = tools_button.clone();
+        let palette_export = export_selected.clone(); let palette_input = input.clone(); let palette_window = window.clone();
+        let palette_workspace = state.borrow().workspace.clone(); let palette_data = state.borrow().data_dir.clone(); let palette_runtime = state.borrow().runtime.clone();
+        let palette_open = Rc::new(move || {
+            let commands: Vec<(String, Box<dyn Fn()>)> = vec![
+                ("New chat".into(), Box::new({ let button = palette_new.clone(); move || button.emit_clicked() })),
+                ("Focus composer".into(), Box::new({ let input = palette_input.clone(); move || { input.grab_focus(); } })),
+                ("Settings".into(), Box::new({ let button = palette_settings.clone(); move || button.emit_clicked() })),
+                ("MCP servers".into(), Box::new({ let button = palette_mcp.clone(); move || button.emit_clicked() })),
+                ("Recent tools".into(), Box::new({ let button = palette_tools.clone(); move || button.emit_clicked() })),
+                ("Export selected chats".into(), Box::new({ let button = palette_export.clone(); move || button.emit_clicked() })),
+                ("Files".into(), Box::new({ let window = palette_window.clone(); let root = palette_workspace.clone(); move || show_file_panel(&window, &root, "Files", false) })),
+                ("Images".into(), Box::new({ let window = palette_window.clone(); let root = palette_workspace.clone(); move || show_file_panel(&window, &root, "Images", true) })),
+                ("Tasks".into(), Box::new({ let window = palette_window.clone(); let runtime = palette_runtime.clone(); let data = palette_data.clone(); move || show_tasks_panel(&window, &runtime, &data) })),
+            ];
+            show_command_palette(&palette_window, commands);
+        });
+        let palette_key = palette_open.clone();
+        let key = gtk::EventControllerKey::new();
+        key.connect_key_pressed(move |_, key, _, state| {
+            if state.contains(gtk::gdk::ModifierType::CONTROL_MASK) && key == gtk::gdk::Key::k {
+                palette_key();
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        window.add_controller(key);
 
         window.present();
     });
