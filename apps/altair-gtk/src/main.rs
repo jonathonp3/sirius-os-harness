@@ -224,7 +224,7 @@ fn profile_provider(profile: &Profile) -> providers::Spec {
 fn profile_key(home: &Path, profile: &Profile) -> Option<String> {
     let spec = profile_provider(profile);
     let name = profile.api_key_env.as_deref().or(spec.key_env)?;
-    read_secret(home, name)
+    read_secret(home, name).or_else(|| if spec.id == "openai" { read_secret(home, "CHATGPT_KEY") } else { None })
 }
 
 fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Arc<AtomicBool>, approver: Arc<dyn Approver>, mcp: Arc<Vec<Arc<harness_engine::mcp::McpServer>>>, plugins: Arc<Vec<Plugin>>, disabled_skills: &[String], disabled_plugins: &[String], policy_override: Option<ToolPolicy>, reasoning_override: Option<&str>) -> anyhow::Result<Config> {
@@ -272,8 +272,14 @@ fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profil
 
 fn load_profiles(home: &Path) -> Vec<ProfileEntry> {
     let path = home.join(".config/altair/models.json");
-    let registry = registry::load(&path).ok().flatten().or_else(|| serde_json::from_str(include_str!("../../altair/config/models.json")).ok());
-    let Some(registry) = registry else { return Vec::new(); };
+    let bundled = serde_json::from_str::<registry::Registry>(include_str!("../../altair/config/models.json")).ok();
+    let registry = registry::load(&path).ok().flatten().or_else(|| bundled.clone());
+    let Some(mut registry) = registry else { return Vec::new(); };
+    if let Some(bundled) = bundled {
+        for (name, profile) in bundled.models {
+            registry.models.entry(name).or_insert(profile);
+        }
+    }
     let default = registry.default.clone();
     let mut entries: Vec<_> = registry.models.into_iter().map(|(name, profile)| ProfileEntry { name, profile }).collect();
     entries.sort_by(|a, b| a.name.cmp(&b.name));
