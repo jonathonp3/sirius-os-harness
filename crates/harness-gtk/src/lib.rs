@@ -1,4 +1,6 @@
-//! Shared UI-independent chat model for the GTK harness apps.
+//! Shared chat model and GTK renderer for the harness apps.
+
+pub mod view;
 
 use harness_engine::feedback::FeedbackEntry;
 use harness_engine::llm::Message;

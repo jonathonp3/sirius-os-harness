@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 harness-engine = { path = "../../crates/harness-engine" }
+harness-gtk = { path = "../../crates/harness-gtk" }
 async-trait = "0.1"
 anyhow = "1"
 gtk4 = "0.9"
