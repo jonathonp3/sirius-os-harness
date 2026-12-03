@@ -23,6 +23,7 @@ mkdir -p "$APPDIR/usr/bin" \
 install -Dm755 "$BIN" "$APPDIR/usr/bin/local-harness-gtk"
 install -Dm644 "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.desktop" "$APPDIR/usr/share/applications/org.jonathonp3.LocalHarness.Gtk.desktop"
 install -Dm644 "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/org.jonathonp3.LocalHarness.Gtk.png"
+install -Dm644 "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/local-harness-gtk.png"
 install -Dm644 "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.metainfo.xml" "$APPDIR/usr/share/metainfo/org.jonathonp3.LocalHarness.Gtk.metainfo.xml"
 install -Dm644 "$PACKAGING/org.jonathonp3.LocalHarness.Gtk.metainfo.xml" "$APPDIR/usr/share/metainfo/org.jonathonp3.LocalHarness.Gtk.appdata.xml"
 
