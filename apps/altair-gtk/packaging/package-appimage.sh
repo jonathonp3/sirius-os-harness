@@ -32,7 +32,7 @@ cp "$APPDIR/usr/share/metainfo/org.siriusos.Altair.Gtk.metainfo.xml" "$APPDIR/or
 
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
-export GSK_RENDERER="${GSK_RENDERER:-gl}"
+export GSK_RENDERER="${GSK_RENDERER:-cairo}"
 exec "$APPDIR/usr/bin/altair-gtk" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"

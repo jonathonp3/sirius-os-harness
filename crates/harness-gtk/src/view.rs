@@ -248,12 +248,7 @@ impl ChatView {
             };
             let Some(entry) = entry else { return; };
             self.tool_entries.borrow_mut().pop_front();
-            entry.widget.unparent();
-            let buffer = self.text.buffer();
-            let mut start = buffer.iter_at_child_anchor(&entry.anchor);
-            let mut end = start.clone();
-            end.forward_char();
-            buffer.delete(&mut start, &mut end);
+            entry.widget.set_visible(false);
         }
     }
 
