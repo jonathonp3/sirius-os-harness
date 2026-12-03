@@ -13,6 +13,9 @@ fn config_root() -> PathBuf {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if std::env::var_os("HARNESS_APP_PROFILE").is_none() {
+        std::env::set_var("HARNESS_APP_PROFILE", "altair");
+    }
     if std::env::var_os("HARNESS_HIDE_REMOTE_PROVIDERS").is_none() {
         std::env::set_var("HARNESS_HIDE_REMOTE_PROVIDERS", "0");
     }

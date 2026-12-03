@@ -97,6 +97,7 @@ async function startServer(): Promise<void> {
     HARNESS_PROVIDER_DIR: CONFIG,
     HARNESS_PROFILE_FILE: join(CONFIG, "profile"),
     HARNESS_MCP: mcpPath,
+    HARNESS_APP_PROFILE: "deneb",
     HARNESS_HIDE_LOCAL_PROVIDER: "1",
     HARNESS_HIDE_REMOTE_PROVIDERS: "0",
   });

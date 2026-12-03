@@ -749,6 +749,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
 }
 
 fn main() -> anyhow::Result<()> {
+    std::env::set_var("HARNESS_APP_PROFILE", "altair");
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     let base = std::env::current_dir().unwrap_or_else(|_| home.clone());
     let data_dir = home.join(".local/share/local-harness");

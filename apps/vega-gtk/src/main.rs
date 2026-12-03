@@ -730,6 +730,7 @@ fn show_hf_search(parent: &impl IsA<gtk::Window>, data: &serde_json::Value) {
 }
 
 fn main() -> anyhow::Result<()> {
+    std::env::set_var("HARNESS_APP_PROFILE", "vega");
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     let base = std::env::current_dir().unwrap_or_else(|_| home.clone());

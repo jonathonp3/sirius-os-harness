@@ -461,7 +461,7 @@ pub fn list_installed() -> Result<Vec<Installed>> {
 pub fn load_installed() -> Result<Vec<Plugin>> {
     let registry = load_registry()?;
     let mut plugins = Vec::new();
-    for entry in registry.plugins.into_iter().filter(|entry| entry.enabled) {
+    for entry in registry.plugins.into_iter().filter(|entry| entry.enabled && crate::capabilities::plugin_visible(&entry.name)) {
         let path = registry_dir().join(&entry.path);
         for plugin in load(&path)? {
             plugins.push(plugin);

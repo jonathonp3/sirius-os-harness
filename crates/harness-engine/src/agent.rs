@@ -644,6 +644,7 @@ pub fn load_skills(workspace: &std::path::Path) -> Vec<(String, String)> {
             }
         }
     }
+    skills.retain(|(name, _)| crate::capabilities::skill_visible(name));
     if skills.is_empty() {
         skills.push((
             "journal-check".to_string(),
