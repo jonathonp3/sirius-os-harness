@@ -1059,6 +1059,7 @@ fn main() -> anyhow::Result<()> {
         spell_adapter.invalidate_all();
         let entry = sourceview5::View::new();
         entry.set_buffer(Some(&source_buffer));
+        entry.set_hexpand(true);
         entry.set_extra_menu(Some(&spell_adapter.menu_model()));
         entry.insert_action_group("spelling", Some(&spell_adapter));
         entry.set_wrap_mode(gtk::WrapMode::WordChar);
@@ -1095,6 +1096,9 @@ fn main() -> anyhow::Result<()> {
         send.set_valign(gtk::Align::Center);
         stop.set_valign(gtk::Align::Center);
         spell.set_valign(gtk::Align::Center);
+        send.set_size_request(-1, 34);
+        stop.set_size_request(-1, 34);
+        spell.set_size_request(-1, 34);
         let status = gtk::Label::new(Some("ready"));
         status.set_xalign(0.0);
         status.set_margin_start(12);
@@ -1110,7 +1114,10 @@ fn main() -> anyhow::Result<()> {
         });
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.set_margin_top(8); row.set_margin_bottom(8); row.set_margin_start(12); row.set_margin_end(12);
-        row.append(&entry); row.append(&send); row.append(&stop); row.append(&emoji); row.append(&spell); row.append(&copy_chat);
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        actions.set_valign(gtk::Align::Center);
+        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat);
+        row.append(&entry); row.append(&actions);
         main.append(&text_scroll); main.append(&tools); main.append(&status); main.append(&row);
 
         let split = gtk::Paned::new(gtk::Orientation::Horizontal);
