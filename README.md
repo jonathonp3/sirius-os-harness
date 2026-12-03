@@ -1,10 +1,9 @@
 # Sirius OS Harness
 
-Three harness apps built on one shared Rust engine:
+Two harness apps built on one shared Rust engine:
 
 | App | Best for | Runtime | Distribution |
 | --- | --- | --- | --- |
-| **Altair GTK** | DeepSeek and Kimi API chats | Native GTK4 | Flatpak, AppImage |
 | **Deneb Electron** | DeepSeek and Kimi API chats | Electron shell | Flatpak, AppImage |
 | **Vega GTK** | Local GGUF models through llama.cpp | Native GTK4 | Flatpak, AppImage |
 
@@ -22,46 +21,9 @@ per-message actions, and a single four-card tool history.
 
 ---
 
-## Install Altair GTK
-
-### 1. Add the Flathub remote
-
-```bash
-sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-```
-
-### 2. Download the public GPG key
-
-```bash
-wget2 -q -O /tmp/sirius-os-harness.gpg https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/sirius-os-harness.gpg
-```
-
-### 3. Add the remote and import the key
-
-```bash
-sudo flatpak remote-add --system --if-not-exists \
-  --gpg-import=/tmp/sirius-os-harness.gpg \
-  altair-gtk https://jonathonp3.github.io/sirius-os-harness/altair-gtk/altair-gtk.flatpakrepo
-```
-
-### 4. Install Altair GTK
-
-```bash
-flatpak install --system -y altair-gtk org.siriusos.Altair.Gtk
-```
-
-### 5. Clean up
-
-```bash
-rm /tmp/sirius-os-harness.gpg
-```
-
----
-
 ## Install Deneb Electron
 
-Deneb Electron uses the same API providers and shared engine as Altair GTK, but
-ships as an Electron shell.
+Deneb Electron is the Electron API client built on the shared Harness engine.
 
 ### 1. Add the remote and import the key
 
@@ -122,17 +84,6 @@ metadata is included in each Flatpak.
 
 ## Features
 
-### Altair GTK
-
-- DeepSeek and Kimi providers with provider/model switching.
-- Native desktop shell with workspaces and searchable session history.
-- Pin, rename, delete, export chats as Markdown, JSON, HTML, or text.
-- Streaming Markdown responses, reasoning display, and tool cards.
-- MCP connections, tool approval prompts, and “Until done” approvals.
-- File and image attachments.
-- Built-in check-for-updates flow.
-- Flatpak and AppImage builds.
-
 ### Deneb Electron
 
 - Electron shell over the shared Altair backend and API providers.
@@ -161,23 +112,6 @@ metadata is included in each Flatpak.
 ---
 
 ## AppImage downloads
-
-### Altair GTK
-
-Latest release:
-
-```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-altair-gtk
-```
-
-Gearlever update source:
-
-```text
-Type:        GitHub Releases
-Repository:  jonathonp3/sirius-os-harness
-Release tag: latest-altair-gtk
-File:        AltairGtk-*.AppImage
-```
 
 ### Deneb Electron
 
@@ -220,8 +154,7 @@ All AppImages embed GitHub zsync update information and publish matching
 
 ## Requirements
 
-- **Altair GTK:** a DeepSeek or Kimi API key.
-- **Deneb Electron:** the same API key and the Altair Flatpak backend.
+- **Deneb Electron:** a DeepSeek or Kimi API key. The Harness backend is bundled.
 - **Vega GTK:** a configured `llama-server` on `127.0.0.1:8080` with
   GGUF models under `~/.local/share/llama.cpp/models`.
 - All Flatpaks use the shared signing key above; the GTK apps use GNOME 51.
@@ -250,7 +183,6 @@ cargo build --release -p vega-gtk
 Flatpak manifests:
 
 ```text
-apps/altair-gtk/flatpak.yml
 apps/altair/flatpak-native/org.siriusos.Deneb.Electron.yml
 apps/vega-gtk/flatpak.yml
 ```
@@ -267,8 +199,7 @@ apps/altair/desktop/scripts/package-appimage.sh
 ```text
 crates/harness-engine/   shared engine primitives
 crates/harness-server/   optional web/API host
-apps/altair-gtk/         Altair GTK, native API client
-apps/altair/             Deneb Electron shell and shared Altair backend
+apps/altair/             Deneb Electron shell and Harness API backend
 apps/vega-gtk/           Vega GTK, native local-model client
 apps/local-harness/      legacy local web app
 docs/                    current install and usage docs

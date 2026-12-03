@@ -22,6 +22,7 @@ modules:
     build-commands:
       - mkdir -p /app/deneb
       - cp -a . /app/deneb/
+      - install -Dm755 altair /app/deneb/resources/backend/altair
       - install -Dm755 deneb-launcher /app/bin/deneb-electron
       - install -Dm644 org.siriusos.Deneb.Electron.desktop /app/share/applications/org.siriusos.Deneb.Electron.desktop
       - install -Dm644 org.siriusos.Deneb.Electron.metainfo.xml /app/share/metainfo/org.siriusos.Deneb.Electron.metainfo.xml
@@ -29,6 +30,8 @@ modules:
     sources:
       - type: dir
         path: ../desktop/release/linux-unpacked
+      - type: file
+        path: ../../target/release/altair
       - type: file
         path: deneb-launcher
       - type: file

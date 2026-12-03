@@ -1,6 +1,6 @@
 # Features
 
-## Altair GTK
+## Deneb Electron
 
 Altair is the API-backed harness for DeepSeek and Kimi.
 

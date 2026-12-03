@@ -74,7 +74,7 @@ journalctl --user -u llama-server -n 100 --no-pager
 The GTK switch runs in a background thread and shows a dialog for the expected
 wait and any error.
 
-## Altair GTK
+## Deneb Electron
 
 Altair uses remote APIs instead of llama.cpp.
 

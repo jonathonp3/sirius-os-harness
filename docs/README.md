@@ -15,6 +15,6 @@ These docs replace the older `sirius-os-localharness` install and UI pages.
 They describe the two current apps:
 
 ```text
-Altair GTK          DeepSeek/Kimi desktop app
+Deneb Electron          DeepSeek/Kimi desktop app
 Vega GTK      native llama.cpp desktop app
 ```
