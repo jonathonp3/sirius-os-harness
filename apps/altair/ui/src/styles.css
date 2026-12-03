@@ -338,35 +338,35 @@ html[data-theme="kimi"] code, html[data-theme="kimi"] pre { color:#82aaff; }
 html[data-theme="sweet"] body,
 html[data-theme="sweet"] .shell,
 html[data-theme="sweet"] .main,
-html[data-theme="sweet"] .conversation { background:#1b1e2b; color:#fcfcfa; }
+html[data-theme="sweet"] .conversation { background:#20232d; color:#d8dbe5; }
 html[data-theme="sweet"] .sidebar,
 html[data-theme="sweet"] .settings-panel,
 html[data-theme="sweet"] .files-panel,
 html[data-theme="sweet"] .images-panel,
-html[data-theme="sweet"] .tools-panel { background:#242938; border-color:#3e4451; }
+html[data-theme="sweet"] .tools-panel { background:#272b36; border-color:#363b49; }
 html[data-theme="sweet"] .topbar,
 html[data-theme="sweet"] .composer,
 html[data-theme="sweet"] .message,
 html[data-theme="sweet"] .workspace-tabs,
 html[data-theme="sweet"] .tool-entry,
 html[data-theme="sweet"] .file-preview,
-html[data-theme="sweet"] .file-editor { background:#242938; border-color:#3e4451; }
+html[data-theme="sweet"] .file-editor { background:#272b36; border-color:#363b49; }
 html[data-theme="sweet"] .muted,
 html[data-theme="sweet"] .session-meta,
 html[data-theme="sweet"] .workspace-row small,
-html[data-theme="sweet"] .sidebar-label { color:#a4a8b8; }
-html[data-theme="sweet"] button { background:#2e3343; color:#fcfcfa; border-color:#4a5062; }
-html[data-theme="sweet"] button:hover { background:#3a4053; }
-html[data-theme="sweet"] .primary { background:#FF2E44; border-color:#FF2E44; color:#fff; }
+html[data-theme="sweet"] .sidebar-label { color:#9aa1b2; }
+html[data-theme="sweet"] button { background:#303542; color:#d8dbe5; border-color:#3f4656; }
+html[data-theme="sweet"] button:hover { background:#383e4d; }
+html[data-theme="sweet"] .primary { background:#d94a5f; border-color:#d94a5f; color:#fff; }
 html[data-theme="sweet"] textarea,
 html[data-theme="sweet"] input,
 html[data-theme="sweet"] select,
 html[data-theme="sweet"] .profile-select,
-html[data-theme="sweet"] .session-search { background:#141722; color:#fcfcfa; border-color:#4a5062; }
+html[data-theme="sweet"] .session-search { background:#1b1e27; color:#d8dbe5; border-color:#3f4656; }
 html[data-theme="sweet"] .workspace-tab.active,
 html[data-theme="sweet"] .workspace-row.active,
-html[data-theme="sweet"] .session-row.active { background:#303548; border-color:#00f5ff; }
-html[data-theme="sweet"] code, html[data-theme="sweet"] pre { color:#00f5ff; }
+html[data-theme="sweet"] .session-row.active { background:#303542; border-color:#7aa2ff; }
+html[data-theme="sweet"] code, html[data-theme="sweet"] pre { color:#8ab4ff; }
 
 html[data-theme="xterm"] body,
 html[data-theme="xterm"] .shell,
@@ -400,39 +400,6 @@ html[data-theme="xterm"] .workspace-tab.active,
 html[data-theme="xterm"] .workspace-row.active,
 html[data-theme="xterm"] .session-row.active { background:#101b16; border-color:#00ff9c; }
 html[data-theme="xterm"] code, html[data-theme="xterm"] pre { color:#00ffff; }
-
-html[data-theme="golden-sand"] body,
-html[data-theme="golden-sand"] .shell,
-html[data-theme="golden-sand"] .main,
-html[data-theme="golden-sand"] .conversation { background:#f4ecd8; color:#3b2f2f; }
-html[data-theme="golden-sand"] .sidebar,
-html[data-theme="golden-sand"] .settings-panel,
-html[data-theme="golden-sand"] .files-panel,
-html[data-theme="golden-sand"] .images-panel,
-html[data-theme="golden-sand"] .tools-panel { background:#efe2c8; border-color:#d8c39a; }
-html[data-theme="golden-sand"] .topbar,
-html[data-theme="golden-sand"] .composer,
-html[data-theme="golden-sand"] .message,
-html[data-theme="golden-sand"] .workspace-tabs,
-html[data-theme="golden-sand"] .tool-entry,
-html[data-theme="golden-sand"] .file-preview,
-html[data-theme="golden-sand"] .file-editor { background:#fffaf0; border-color:#d8c39a; }
-html[data-theme="golden-sand"] .muted,
-html[data-theme="golden-sand"] .session-meta,
-html[data-theme="golden-sand"] .workspace-row small,
-html[data-theme="golden-sand"] .sidebar-label { color:#7a6548; }
-html[data-theme="golden-sand"] button { background:#ead9a8; color:#3b2f2f; border-color:#c9ad76; }
-html[data-theme="golden-sand"] button:hover { background:#e2cd91; }
-html[data-theme="golden-sand"] .primary { background:#8a5a00; border-color:#8a5a00; color:#fffaf0; }
-html[data-theme="golden-sand"] textarea,
-html[data-theme="golden-sand"] input,
-html[data-theme="golden-sand"] select,
-html[data-theme="golden-sand"] .profile-select,
-html[data-theme="golden-sand"] .session-search { background:#fffaf0; color:#3b2f2f; border-color:#c9ad76; }
-html[data-theme="golden-sand"] .workspace-tab.active,
-html[data-theme="golden-sand"] .workspace-row.active,
-html[data-theme="golden-sand"] .session-row.active { background:#f3dfb7; border-color:#8a5a00; }
-html[data-theme="golden-sand"] code, html[data-theme="golden-sand"] pre { color:#8a5a00; }
 
 .skill-row { font-size: 1rem; }
 .skill-row small { font-size: .8625rem; }

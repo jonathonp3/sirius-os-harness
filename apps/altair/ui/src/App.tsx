@@ -39,7 +39,10 @@ export function App() {
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [theme, setTheme] = useState(() => localStorage.getItem("altair-theme") ?? "dark");
+  const [theme, setTheme] = useState(() => {
+    const saved = localStorage.getItem("altair-theme") ?? "dark";
+    return ["dark", "light", "cobalt", "solarized", "kimi", "sweet", "xterm"].includes(saved) ? saved : "dark";
+  });
   const [effort, setEffort] = useState(() => localStorage.getItem("altair-effort") ?? "high");
   const [spellEnabled, setSpellEnabled] = useState(() => localStorage.getItem("altair-spell") !== "off");
   const [screenSize, setScreenSize] = useState(() => localStorage.getItem("altair-screen-size") ?? "100");
@@ -945,9 +948,8 @@ export function App() {
                   <option value="cobalt">Blue Cobalt</option>
                   <option value="solarized">Solarized Dark</option>
                   <option value="kimi">Kimi (Dark Modern)</option>
-                  <option value="sweet">Sweet High Contrast</option>
+                  <option value="sweet">Sweet</option>
                   <option value="xterm">Xterm</option>
-                  <option value="golden-sand">Golden Sand</option>
                 </select>
               </label>
               <label className="setting-field">
