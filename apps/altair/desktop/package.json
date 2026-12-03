@@ -1,8 +1,8 @@
 {
-  "name": "@sirius/altair-desktop",
-  "version": "0.2.0",
+  "name": "@sirius/deneb-electron",
+  "version": "0.2.1",
   "private": true,
-  "description": "Native Altair desktop shell",
+  "description": "Deneb Electron shell for API models",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -16,8 +16,9 @@
     "typescript": "^5.7.0"
   },
   "build": {
-    "appId": "org.siriusos.Altair.Desktop",
-    "productName": "Altair",
+    "appId": "org.siriusos.Deneb.Electron",
+    "productName": "Deneb Electron",
+    "artifactName": "Deneb-${version}.${ext}",
     "directories": {
       "output": "release"
     },
@@ -31,7 +32,7 @@
       ],
       "category": "Development",
       "icon": "../../ui/src/assets/altair-icon-512.png",
-      "executableName": "altair"
+      "executableName": "deneb-electron"
     },
     "extraResources": [
       {

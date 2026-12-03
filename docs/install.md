@@ -9,7 +9,7 @@ https://github.com/jonathonp3/sirius-os-harness
 Two apps are published:
 
 ```text
-Altair Native          org.siriusos.Altair.Native
+Altair GTK          org.siriusos.Altair.Gtk
 Vega GTK      org.jonathonp3.Vega.Gtk
 ```
 
@@ -22,14 +22,14 @@ sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flat
 wget2 -q -O /tmp/sirius-os-harness.gpg https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/sirius-os-harness.gpg
 ```
 
-### Altair Native
+### Altair GTK
 
 ```bash
 sudo flatpak remote-add --system --if-not-exists \
   --gpg-import=/tmp/sirius-os-harness.gpg \
-  altair-native https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
+  altair-gtk https://jonathonp3.github.io/sirius-os-harness/altair-gtk/altair-gtk.flatpakrepo
 
-flatpak install --system -y altair-native org.siriusos.Altair.Native
+flatpak install --system -y altair-gtk org.siriusos.Altair.Gtk
 ```
 
 ### Vega GTK
@@ -53,20 +53,20 @@ Both remotes are signed and expose AppStream metadata to GNOME Software.
 ### Update
 
 ```bash
-flatpak update --system org.siriusos.Altair.Native
+flatpak update --system org.siriusos.Altair.Gtk
 flatpak update --system org.jonathonp3.Vega.Gtk
 ```
 
 ### Uninstall
 
 ```bash
-flatpak uninstall --system org.siriusos.Altair.Native
+flatpak uninstall --system org.siriusos.Altair.Gtk
 flatpak uninstall --system org.jonathonp3.Vega.Gtk
 ```
 
 ## AppImage
 
-### Altair Native
+### Altair GTK
 
 ```text
 https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-desktop
@@ -103,7 +103,7 @@ chmod +x ~/Downloads/VegaGtk-*.AppImage
 
 ## Requirements
 
-- **Altair Native:** DeepSeek or Kimi API access.
+- **Altair GTK:** DeepSeek or Kimi API access.
 - **Vega GTK:** a running `llama-server` at
   `http://127.0.0.1:8080`, GGUF files in
   `~/.local/share/llama.cpp/models`, and

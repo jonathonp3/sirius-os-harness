@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-OUT=$(ls -t release/Altair-*.AppImage | head -1)
+OUT=$(ls -t release/Deneb-*.AppImage | head -1)
 [ -n "$OUT" ] || { echo "AppImage not found" >&2; exit 1; }
 SOURCE="$PWD/$OUT"
 TMP=$(mktemp -d)
@@ -10,8 +10,8 @@ trap 'rm -rf "$TMP"' EXIT
 cd "$TMP"
 APPIMAGE_EXTRACT_AND_RUN=1 "$SOURCE" --appimage-extract >/dev/null
 APPDIR="$TMP/squashfs-root"
-install -Dm644 "$OLDPWD/build/org.siriusos.Altair.metainfo.xml" "$APPDIR/usr/share/metainfo/org.siriusos.Altair.metainfo.xml"
-install -Dm644 "$OLDPWD/build/org.siriusos.Altair.metainfo.xml" "$APPDIR/usr/share/metainfo/altair.appdata.xml"
+install -Dm644 "$OLDPWD/../flatpak-native/org.siriusos.Deneb.Electron.metainfo.xml" "$APPDIR/usr/share/metainfo/org.siriusos.Deneb.Electron.metainfo.xml"
+install -Dm644 "$OLDPWD/../flatpak-native/org.siriusos.Deneb.Electron.metainfo.xml" "$APPDIR/usr/share/metainfo/deneb-electron.appdata.xml"
 
 python3 - "$APPDIR" <<'PY'
 from pathlib import Path
@@ -32,7 +32,7 @@ if [ -z "$TOOL" ] || [ ! -x "$TOOL" ]; then
   curl -fsSL -o "$TOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
   chmod +x "$TOOL"
 fi
-UPDATE_INFO="gh-releases-zsync|jonathonp3|sirius-os-harness|latest-desktop|Altair-*.AppImage.zsync"
+UPDATE_INFO="gh-releases-zsync|jonathonp3|sirius-os-harness|latest-deneb-electron|Deneb-*.AppImage.zsync"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" -n -u "$UPDATE_INFO" "$APPDIR" "$SOURCE"
 
 # appimagetool writes the zsync next to its working directory when zsyncmake exists.

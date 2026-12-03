@@ -126,14 +126,14 @@ async function createWindow(): Promise<void> {
     height: 860,
     minWidth: 860,
     minHeight: 600,
-    title: "Altair",
+    title: "Deneb Electron",
     backgroundColor: "#0b0d10",
     autoHideMenuBar: true,
     webPreferences: { preload: join(__dirname, "preload.js"), sandbox: true, contextIsolation: true },
   });
   if (!ready) {
-    await window.loadURL("data:text/html,<h1>Altair backend did not start</h1><p>Install the org.siriusos.Altair Flatpak first.</p>");
-    dialog.showErrorBox("Altair backend failed", "The Altair Flatpak backend did not become healthy.");
+    await window.loadURL("data:text/html,<h1>Deneb backend did not start</h1><p>Install the org.siriusos.Altair Flatpak backend first.</p>");
+    dialog.showErrorBox("Deneb backend failed", "The Altair Flatpak backend did not become healthy.");
     return;
   }
   window.webContents.session.on("will-download", (event, item) => {
@@ -185,15 +185,15 @@ ipcMain.handle("altair:restart", async () => {
 
 async function checkForUpdates(): Promise<{ updated: boolean; message: string }> {
   if (!process.env.APPIMAGE) return { updated: false, message: "Self-update is available in the AppImage build." };
-  const response = await fetch("https://api.github.com/repos/jonathonp3/sirius-os-harness/releases/tags/latest-desktop", {
-    headers: { "User-Agent": "Altair-Desktop" },
+  const response = await fetch("https://api.github.com/repos/jonathonp3/sirius-os-harness/releases/tags/latest-deneb-electron", {
+    headers: { "User-Agent": "Deneb-Electron" },
   });
   if (!response.ok) return { updated: false, message: `Update check failed: HTTP ${response.status}` };
   const release = await response.json() as { assets?: { name: string; browser_download_url: string }[] };
-  const asset = release.assets?.find((item) => /^Altair-.*\.AppImage$/.test(item.name));
+  const asset = release.assets?.find((item) => /^Deneb-.*\.AppImage$/.test(item.name));
   if (!asset) return { updated: false, message: "No AppImage asset found." };
-  const version = asset.name.match(/Altair-(.+)\.AppImage/)?.[1];
-  if (!version || version === app.getVersion()) return { updated: false, message: `Altair ${app.getVersion()} is up to date.` };
+  const version = asset.name.match(/Deneb-(.+)\.AppImage/)?.[1];
+  if (!version || version === app.getVersion()) return { updated: false, message: `Deneb Electron ${app.getVersion()} is up to date.` };
   const download = await fetch(asset.browser_download_url);
   if (!download.ok) return { updated: false, message: `Download failed: HTTP ${download.status}` };
   const target = process.env.APPIMAGE;

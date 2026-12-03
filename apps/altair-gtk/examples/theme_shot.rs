@@ -10,6 +10,7 @@ fn palette(name: &str) -> ChatPalette {
         "dark" => ChatPalette { role_fg: "#AAAAAA".into(), user_bg: "#2B3036".into(), agent_bg: "#1E1E1E".into(), heading_fg: "#F5F5F5".into(), code_fg: "#9CDCFE".into(), code_bg: "#141414".into(), inline_fg: "#F0F0F0".into(), inline_bg: "#3B4148".into(), link_fg: "#6EA8FE".into() },
         "sepia" => ChatPalette { role_fg: "#6b5a45".into(), user_bg: "#EFE2C8".into(), agent_bg: "#FFFAF0".into(), heading_fg: "#3b2f2f".into(), code_fg: "#8A5A00".into(), code_bg: "#FFFAF0".into(), inline_fg: "#3b2f2f".into(), inline_bg: "#F3DFB7".into(), link_fg: "#8A5A00".into() },
         "xterm" => ChatPalette { role_fg: "#B0B0B0".into(), user_bg: "#1A1A1A".into(), agent_bg: "#000000".into(), heading_fg: "#FFFF00".into(), code_fg: "#00FFFF".into(), code_bg: "#050505".into(), inline_fg: "#FFFF00".into(), inline_bg: "#333300".into(), link_fg: "#5C5CFF".into() },
+        "golden" => ChatPalette { role_fg: "#6b5a45".into(), user_bg: "#EFE2C8".into(), agent_bg: "#FFFAF0".into(), heading_fg: "#3b2f2f".into(), code_fg: "#8A5A00".into(), code_bg: "#FFFAF0".into(), inline_fg: "#3b2f2f".into(), inline_bg: "#F3DFB7".into(), link_fg: "#8A5A00".into() },
         _ => ChatPalette::default(),
     }
 }
@@ -27,6 +28,7 @@ fn main() -> anyhow::Result<()> {
         "dark" => ("#1E1E1E", "#F0F0F0"),
         "xterm" => ("#000000", "#F5F5F5"),
         "sepia" => ("#f4ecd8", "#3b2f2f"),
+        "golden" => ("#FFFAF0", "#3b2f2f"),
         _ => ("#FFFFFF", "#1f1f1f"),
     };
     let provider = gtk::CssProvider::new();

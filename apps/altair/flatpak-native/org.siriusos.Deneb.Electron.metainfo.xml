@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.siriusos.Deneb.Electron</id>
+  <name>Deneb Electron</name>
+  <summary>Electron shell for API models</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="org.siriusos">
+    <name>Jonathon</name>
+  </developer>
+  <description>
+    <p>Deneb Electron is the Electron-based API client for DeepSeek and Kimi, sharing the Sirius OS Harness engine with Altair GTK and Vega GTK.</p>
+  </description>
+  <launchable type="desktop-id">org.siriusos.Deneb.Electron.desktop</launchable>
+  <url type="homepage">https://github.com/jonathonp3/sirius-os-harness</url>
+  <url type="bugtracker">https://github.com/jonathonp3/sirius-os-harness/issues</url>
+  <url type="vcs-browser">https://github.com/jonathonp3/sirius-os-harness</url>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <provides>
+    <binary>deneb-electron</binary>
+  </provides>
+  <releases>
+    <release version="0.2.1" date="2026-12-03">
+      <description><p>Renames the Electron Altair shell to Deneb Electron.</p></description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

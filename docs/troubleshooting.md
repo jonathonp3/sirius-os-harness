@@ -7,7 +7,7 @@ Re-add the remote with the current public key:
 ```bash
 wget2 -q -O /tmp/sirius-os-harness.gpg https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/sirius-os-harness.gpg
 
-sudo flatpak remote-delete --system altair-native 2>/dev/null || true
+sudo flatpak remote-delete --system altair-gtk 2>/dev/null || true
 sudo flatpak remote-delete --system vega-gtk 2>/dev/null || true
 
 sudo flatpak remote-add --system --if-not-exists \
@@ -15,7 +15,7 @@ sudo flatpak remote-add --system --if-not-exists \
   vega-gtk https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
 ```
 
-Use the same pattern for `altair-native` and its repository URL.
+Use the same pattern for `altair-gtk` and its repository URL.
 
 ## Vega GTK cannot reach a model
 
@@ -121,7 +121,7 @@ flatpak remote-ls --system vega-gtk
 
 ```bash
 flatpak run org.jonathonp3.Vega.Gtk
-flatpak run org.siriusos.Altair.Native
+flatpak run org.siriusos.Altair.Gtk
 ```
 
 For the local model service:

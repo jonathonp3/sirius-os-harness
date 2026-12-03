@@ -1,4 +1,4 @@
-name: Altair Desktop
+name: Deneb Electron
 
 on:
   push:
@@ -55,18 +55,18 @@ jobs:
       - name: Upload AppImage
         uses: actions/upload-artifact@v4
         with:
-          name: altair-desktop-appimage
+          name: deneb-electron-appimage
           path: |
-            apps/altair/desktop/release/Altair-*.AppImage
-            apps/altair/desktop/release/Altair-*.AppImage.zsync
+            apps/altair/desktop/release/Deneb-*.AppImage
+            apps/altair/desktop/release/Deneb-*.AppImage.zsync
 
-      - name: Publish desktop release
+      - name: Publish Deneb Electron release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-desktop
-          name: "Altair Desktop - Latest"
+          tag_name: latest-deneb-electron
+          name: "Deneb Electron - Latest"
           files: |
-            apps/altair/desktop/release/Altair-*.AppImage
-            apps/altair/desktop/release/Altair-*.AppImage.zsync
+            apps/altair/desktop/release/Deneb-*.AppImage
+            apps/altair/desktop/release/Deneb-*.AppImage.zsync
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

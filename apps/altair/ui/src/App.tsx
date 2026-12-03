@@ -414,12 +414,12 @@ export function App() {
     try {
       const native = (window as Window & { altairDesktop?: { restart?: () => Promise<boolean> } }).altairDesktop;
       if (native?.restart) {
-        setError("Restarting Altair…");
+        setError("Restarting Deneb…");
         await native.restart();
         return;
       }
       await client().restart();
-      setError("Restarting Altair… waiting for the server");
+      setError("Restarting Deneb… waiting for the server");
       for (let i = 0; i < 60; i++) {
         await new Promise((resolve) => setTimeout(resolve, 500));
         try {
@@ -427,7 +427,7 @@ export function App() {
           if (health.ok) { window.location.reload(); return; }
         } catch { /* restarting */ }
       }
-      setError("Restart timed out. Relaunch Altair.");
+      setError("Restart timed out. Relaunch Deneb.");
     } catch (err) {
       setError(String(err));
     }
@@ -482,7 +482,7 @@ export function App() {
     try {
       await client().selectProfile(name);
       setProfiles((current) => current ? { ...current, active: name } : current);
-      setError("Profile saved. Restart Altair to apply it.");
+      setError("Profile saved. Restart Deneb to apply it.");
     } catch (err) {
       setError(String(err));
     }
@@ -518,7 +518,7 @@ export function App() {
     <div className="shell">
       <aside className="sidebar" style={{ width: sidebarWidth }}>
         <div className="sidebar-resizer" onPointerDown={startSidebarResize} title="Drag to resize sessions" />
-        <div className="brand"><img className="brand-wordmark" src={altairWordmark} alt="Altair" /></div>
+        <div className="brand"><img className="brand-wordmark" src={altairWordmark} alt="Deneb" /></div>
         <button className="new-chat" onClick={newChat}>New chat <kbd>⌘N</kbd></button>
         <div className="sidebar-label">Workspaces</div>
         <div className="workspace-list">
@@ -605,8 +605,8 @@ export function App() {
         ))}
         {providers?.restart_required && (
           <div className="restart-box">
-            <div className="hint">Restart Altair to apply provider change.</div>
-            <button className="restart-button" onClick={() => void restart()}>Restart Altair</button>
+            <div className="hint">Restart Deneb to apply provider change.</div>
+            <button className="restart-button" onClick={() => void restart()}>Restart Deneb</button>
           </div>
         )}
         <div className="sidebar-label">Profiles</div>
@@ -626,7 +626,7 @@ export function App() {
       <main className="main">
         <header className="topbar">
           <div>
-            <strong>{providers?.current_model ?? "Altair"}</strong>
+            <strong>{providers?.current_model ?? "Deneb"}</strong>
             <span className="muted"> · {providers?.current_provider ?? "connecting"}</span>
             <span className="workspace-chip">{workspaces.find((item) => item.id === workspace)?.name ?? "Home"}</span>
           </div>
@@ -660,13 +660,13 @@ export function App() {
         <section className="conversation">
           {!items.length && (
             <div className="empty">
-              <h1>Altair</h1>
+              <h1>Deneb</h1>
               <p>DeepSeek and Kimi harness. Select a provider, then ask.</p>
             </div>
           )}
           {items.map((item) => (
             <article key={item.id} className={`message ${item.role}`}>
-              <div className="role">{item.role === "assistant" ? "Altair" : item.role}</div>
+              <div className="role">{item.role === "assistant" ? "Deneb" : item.role}</div>
               {item.reasoning && <pre className="thinking-terminal">{item.reasoning}</pre>}
               {item.tools?.map((tool, index) => (
                 <details className="tool" key={`${tool.name}-${index}`}>
@@ -725,7 +725,7 @@ export function App() {
                 void send();
               }
             }}
-            placeholder="Ask Altair…"
+            placeholder="Ask Deneb…"
             rows={3}
             spellCheck={spellEnabled}
             lang="en-AU"
@@ -801,7 +801,7 @@ export function App() {
           { id: "refresh", label: "Refresh providers and sessions", run: () => void refresh() },
           { id: "files", label: "Browse workspace files", run: () => setFilesOpen(true) },
           { id: "tools", label: "Open tool calls", run: () => setToolsOpen(true) },
-          { id: "restart", label: "Restart Altair", hint: "service", run: () => void restart() },
+          { id: "restart", label: "Restart Deneb", hint: "service", run: () => void restart() },
           ...(profiles?.profiles ?? []).map((profile) => ({
             id: `profile-${profile.name}`,
             label: `Switch profile: ${profile.name}`,
@@ -968,7 +968,7 @@ export function App() {
                 </div>
               </div>
               <div className="setting-note">
-                Put keys in the secrets file below as DEEPSEEK_API_KEY and MOONSHOT_API_KEY, keep it mode 600, then restart Altair. Keys are never stored in profiles.
+                Put keys in the secrets file below as DEEPSEEK_API_KEY and MOONSHOT_API_KEY, keep it mode 600, then restart Deneb. Keys are never stored in profiles.
               </div>
             </section>
             <section>
@@ -985,7 +985,7 @@ export function App() {
                   setUpdateStatus("Checking for updates…");
                   void native.checkForUpdates().then((result) => setUpdateStatus(result.message)).catch((error) => setUpdateStatus(String(error)));
                 }}>Check for updates</button>
-                <button onClick={() => void restart()}>Restart Altair</button>
+                <button onClick={() => void restart()}>Restart Deneb</button>
               </div>
               {updateStatus && <div className="setting-note">{updateStatus}</div>}
             </section>

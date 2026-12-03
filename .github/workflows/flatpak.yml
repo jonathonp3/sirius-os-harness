@@ -20,12 +20,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - app: altair-native
+          - app: deneb-electron
             package: altair
             binary: altair
-            manifest: apps/altair/flatpak-native/org.siriusos.Altair.Native.yml
-            app_id: org.siriusos.Altair.Native
-            bundle: altair-native-stable.flatpak
+            manifest: apps/altair/flatpak-native/org.siriusos.Deneb.Electron.yml
+            app_id: org.siriusos.Deneb.Electron
+            bundle: deneb-electron-stable.flatpak
             build_ui: true
             native_desktop: true
           - app: altair-gtk
@@ -96,7 +96,7 @@ jobs:
         run: cargo build --release --locked -p ${{ matrix.package }}
 
       - name: Stage Flatpak binary
-        if: matrix.app != 'altair-native' && matrix.app != 'vega-gtk' && matrix.app != 'altair-gtk'
+        if: matrix.app != 'deneb-electron' && matrix.app != 'vega-gtk' && matrix.app != 'altair-gtk'
         run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/flatpak/${{ matrix.binary }}"
 
       - name: Stage GTK binary
@@ -135,7 +135,7 @@ jobs:
             cd /workspace
             flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
             flatpak install --user -y flathub org.gnome.Sdk//51 org.gnome.Platform//51
-            if [ "$APP" = "altair-native" ]; then
+            if [ "$APP" = "deneb-electron" ]; then
               flatpak install --user -y flathub org.electronjs.Electron2.BaseApp//25.08 org.freedesktop.Sdk//25.08
             fi
             test -s .signing-key
@@ -195,17 +195,17 @@ jobs:
           cp -a artifacts/vega-gtk-flatpak/deploy-repo-vega-gtk public/vega-gtk
           cp -a artifacts/altair-gtk-flatpak/deploy-repo-altair-gtk public/altair-gtk
           cp -a artifacts/local-harness-flatpak/deploy-repo-local-harness public/local-harness
-          cp -a artifacts/altair-native-flatpak/deploy-repo-altair-native public/altair-native
-          cp artifacts/altair-native-flatpak/altair-native-stable.flatpak public/
+          cp -a artifacts/deneb-electron-flatpak/deploy-repo-deneb-electron public/deneb-electron
+          cp artifacts/deneb-electron-flatpak/deneb-electron-stable.flatpak public/
           cp artifacts/altair-gtk-flatpak/altair-gtk-stable.flatpak public/
           cp artifacts/vega-gtk-flatpak/vega-gtk-stable.flatpak public/
           cp artifacts/local-harness-flatpak/local-harness-stable.flatpak public/
           KEY=$(base64 -w0 sirius-os-harness.gpg)
 
-          cat > public/altair-native/altair-native.flatpakrepo <<EOF
+          cat > public/deneb-electron/deneb-electron.flatpakrepo <<EOF
           [Flatpak Repo]
-          Title=Altair Native
-          Url=https://jonathonp3.github.io/sirius-os-harness/altair-native/
+          Title=Deneb Electron
+          Url=https://jonathonp3.github.io/sirius-os-harness/deneb-electron/
           Homepage=https://github.com/jonathonp3/sirius-os-harness
           RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
           GPGKey=${KEY}
@@ -251,17 +251,17 @@ jobs:
             .muted { color: #999; }
           </style>
           <h1>Sirius OS Harness</h1>
-          <p class="muted">Signed Flatpak repositories for Altair, Vega, and Sirius OS.</p>
-
-          <h2>Altair Native</h2>
-          <pre>flatpak remote-add --if-not-exists altair-native \
-            https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
-          flatpak install altair-native org.siriusos.Altair.Native</pre>
+          <p class="muted">Signed Flatpak repositories for Altair, Deneb, Vega, and Sirius OS.</p>
 
           <h2>Altair GTK</h2>
           <pre>flatpak remote-add --if-not-exists altair-gtk \
             https://jonathonp3.github.io/sirius-os-harness/altair-gtk/altair-gtk.flatpakrepo
           flatpak install altair-gtk org.siriusos.Altair.Gtk</pre>
+
+          <h2>Deneb Electron</h2>
+          <pre>flatpak remote-add --if-not-exists deneb-electron \
+            https://jonathonp3.github.io/sirius-os-harness/deneb-electron/deneb-electron.flatpakrepo
+          flatpak install deneb-electron org.siriusos.Deneb.Electron</pre>
 
           <h2>Vega GTK</h2>
           <pre>flatpak remote-add --if-not-exists vega-gtk \
@@ -286,7 +286,7 @@ jobs:
           tag_name: latest-build
           name: "Sirius OS Harness - Latest Flatpaks"
           files: |
-            public/altair-native-stable.flatpak
+            public/deneb-electron-stable.flatpak
             public/altair-gtk-stable.flatpak
             public/vega-gtk-stable.flatpak
             public/local-harness-stable.flatpak

@@ -1,6 +1,6 @@
 # Features
 
-## Altair Native
+## Altair GTK
 
 Altair is the API-backed harness for DeepSeek and Kimi.
 
