@@ -143,7 +143,9 @@ dependencies = [
  "base64 0.22.1",
  "gtk4",
  "harness-engine",
+ "harness-gtk",
  "libadwaita",
+ "serde",
  "serde_json",
  "tokio",
 ]
@@ -2268,7 +2270,9 @@ dependencies = [
 name = "harness-gtk"
 version = "0.1.0"
 dependencies = [
+ "gtk4",
  "harness-engine",
+ "serde_json",
 ]
 
 [[package]]
@@ -2954,6 +2958,7 @@ dependencies = [
  "async-trait",
  "gtk4",
  "harness-engine",
+ "harness-gtk",
  "libadwaita",
  "libspelling",
  "serde_json",
