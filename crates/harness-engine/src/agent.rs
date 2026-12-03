@@ -127,6 +127,10 @@ pub async fn run_with_images(
     // messages, get the current system prompt, and append the new user turn.
     let fresh = history.is_empty();
     let mut messages = history;
+    let pruned_tools = project_history(&mut messages);
+    if pruned_tools > 0 {
+        sink.notice(&format!("history: shortened {pruned_tools} older tool output(s)"));
+    }
     if fresh {
         messages.push(Message::system(system));
         messages.push(Message::user_with_images(prompt, images.clone()));
@@ -353,6 +357,30 @@ pub async fn run_with_images(
     bail!("reached max_steps={} without a final answer", config.max_steps)
 }
 
+
+const HISTORY_OLD_TOOL_CHARS: usize = 1_500;
+
+/// Keep the latest user turn intact, but shorten older tool output before it
+/// reaches the model. The full session log is not modified.
+fn project_history(messages: &mut [Message]) -> usize {
+    let total_turns = messages.iter().filter(|message| message.role == "user").count();
+    if total_turns == 0 {
+        return 0;
+    }
+    let mut seen_turns = 0;
+    let mut pruned = 0;
+    for message in messages {
+        if message.role == "user" { seen_turns += 1; }
+        if message.role != "tool" || seen_turns >= total_turns { continue; }
+        let Some(content) = message.content.as_mut() else { continue };
+        if content.chars().count() <= HISTORY_OLD_TOOL_CHARS { continue; }
+        let mut shortened: String = content.chars().take(HISTORY_OLD_TOOL_CHARS).collect();
+        shortened.push_str("\n...[older tool output shortened to save context; full output remains in the session]");
+        *content = shortened;
+        pruned += 1;
+    }
+    pruned
+}
 
 fn stage_tool_results(messages: &mut [Message]) {
     let indices: Vec<usize> = messages
@@ -810,3 +838,27 @@ fn truncate(text: &str, limit: usize) -> String {
 struct NullSink;
 
 impl EventSink for NullSink {}
+
+#[cfg(test)]
+mod history_projection_tests {
+    use super::*;
+
+    fn tool(content: &str) -> Message {
+        Message { role: "tool".into(), content: Some(content.into()), tool_calls: None, tool_call_id: None, images: None }
+    }
+
+    #[test]
+    fn keeps_latest_turn_but_shortens_older_tool_output() {
+        let long = "x".repeat(2_000);
+        let mut messages = vec![
+            Message::user("first"),
+            tool(&long),
+            Message::assistant("done".into(), Vec::new()),
+            Message::user("second"),
+            tool(&long),
+        ];
+        assert_eq!(project_history(&mut messages), 1);
+        assert!(messages[1].content.as_ref().unwrap().contains("older tool output shortened"));
+        assert_eq!(messages[4].content.as_deref(), Some(long.as_str()));
+    }
+}

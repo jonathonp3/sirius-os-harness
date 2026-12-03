@@ -59,6 +59,7 @@ struct AppState {
     workspace: PathBuf,
     workspace_id: String,
     workspaces: Vec<Workspace>,
+    theme: Theme,
     endpoint: String,
     model: String,
     session: Option<String>,
@@ -95,13 +96,27 @@ fn input_clear(view: &sourceview5::View) {
     view.buffer().set_text("");
 }
 
+fn ensure_chat_tags(buffer: &gtk::TextBuffer) {
+    if buffer.tag_table().lookup("user-body").is_some() { register_chat_buffer(buffer); return; }
+    let palette = current_chat_palette();
+    buffer.create_tag(Some("role-label"), &[("weight", &700i32), ("scale", &0.9f64), ("foreground", &palette.role_fg)]);
+    buffer.create_tag(Some("user-body"), &[("paragraph-background", &palette.user_bg), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &8i32), ("pixels-below-lines", &8i32), ("weight", &400i32)]);
+    buffer.create_tag(Some("assistant-body"), &[("paragraph-background", &palette.agent_bg), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &8i32), ("pixels-below-lines", &8i32)]);
+    register_chat_buffer(buffer);
+}
+
 fn append_role(view: &gtk::TextView, role: &str) {
     let buffer = view.buffer();
-    if buffer.tag_table().lookup("role-bold").is_none() {
-        buffer.create_tag(Some("role-bold"), &[("weight", &700i32), ("scale", &1.05f64)]);
-    }
+    ensure_chat_tags(&buffer);
     let mut end = buffer.end_iter();
-    buffer.insert_with_tags_by_name(&mut end, &format!("\n{role}\n"), &["role-bold"]);
+    buffer.insert_with_tags_by_name(&mut end, &format!("\n{role}\n"), &["role-label"]);
+}
+
+fn append_tagged(view: &gtk::TextView, text: &str, tag: &str) {
+    let buffer = view.buffer();
+    ensure_chat_tags(&buffer);
+    let mut end = buffer.end_iter();
+    buffer.insert_with_tags_by_name(&mut end, text, &[tag]);
 }
 
 fn append(view: &gtk::TextView, text: &str) {
@@ -111,16 +126,18 @@ fn append(view: &gtk::TextView, text: &str) {
 }
 
 fn ensure_markdown_tags(buffer: &gtk::TextBuffer) {
-    if buffer.tag_table().lookup("md-h1").is_some() { return; }
-    buffer.create_tag(Some("md-h1"), &[("weight", &800i32), ("scale", &1.7f64), ("foreground", &"#B58900"), ("pixels-above", &10i32), ("pixels-below", &4i32)]);
-    buffer.create_tag(Some("md-h2"), &[("weight", &700i32), ("scale", &1.4f64), ("foreground", &"#B58900"), ("pixels-above", &8i32), ("pixels-below", &3i32)]);
-    buffer.create_tag(Some("md-h3"), &[("weight", &700i32), ("scale", &1.2f64), ("foreground", &"#CB4B16"), ("pixels-above", &6i32)]);
+    if buffer.tag_table().lookup("md-h1").is_some() { register_chat_buffer(buffer); return; }
+    let palette = current_chat_palette();
+    buffer.create_tag(Some("md-h1"), &[("weight", &800i32), ("scale", &1.7f64), ("foreground", &palette.heading_fg), ("pixels-above-lines", &12i32), ("pixels-below-lines", &5i32)]);
+    buffer.create_tag(Some("md-h2"), &[("weight", &700i32), ("scale", &1.4f64), ("foreground", &palette.heading_fg), ("pixels-above-lines", &10i32), ("pixels-below-lines", &4i32)]);
+    buffer.create_tag(Some("md-h3"), &[("weight", &700i32), ("scale", &1.2f64), ("foreground", &palette.heading_fg), ("pixels-above-lines", &8i32)]);
     buffer.create_tag(Some("md-bold"), &[("weight", &700i32)]);
-    buffer.create_tag(Some("md-code"), &[("family", &"monospace"), ("foreground", &"#268BD2"), ("background", &"#EEE8D5")]);
-    buffer.create_tag(Some("md-inline-code"), &[("family", &"monospace"), ("foreground", &"#268BD2"), ("background", &"#EEE8D5")]);
-    buffer.create_tag(Some("md-link"), &[("foreground", &"#268BD2"), ("underline", &gtk::pango::Underline::Single)]);
-    buffer.create_tag(Some("md-quote"), &[("foreground", &"#657B83"), ("style", &gtk::pango::Style::Italic)]);
-    buffer.create_tag(Some("md-list"), &[("foreground", &"#586E75")]);
+    buffer.create_tag(Some("md-code"), &[("family", &"monospace"), ("foreground", &palette.code_fg), ("background", &palette.code_bg), ("left-margin", &12i32), ("right-margin", &12i32), ("pixels-above-lines", &2i32), ("pixels-below-lines", &2i32)]);
+    buffer.create_tag(Some("md-inline-code"), &[("family", &"monospace"), ("foreground", &palette.inline_fg), ("background", &palette.inline_bg), ("weight", &600i32)]);
+    buffer.create_tag(Some("md-link"), &[("foreground", &palette.link_fg), ("underline", &gtk::pango::Underline::Single)]);
+    buffer.create_tag(Some("md-quote"), &[("foreground", &palette.role_fg), ("style", &gtk::pango::Style::Italic)]);
+    buffer.create_tag(Some("md-list"), &[("foreground", &palette.role_fg)]);
+    register_chat_buffer(buffer);
 }
 
 fn append_markdown_inline(buffer: &gtk::TextBuffer, text: &str) {
@@ -200,12 +217,18 @@ fn append_markdown(view: &gtk::TextView, text: &str) {
 
 fn render_markdown_response(view: &gtk::TextView, mark: &gtk::TextMark) {
     let buffer = view.buffer();
+    ensure_chat_tags(&buffer);
     let mut start = buffer.iter_at_mark(mark);
     let mut end = buffer.end_iter();
     if start < end {
         let text = buffer.text(&start, &end, false).to_string();
         buffer.delete(&mut start, &mut end);
+        let body_mark = buffer.create_mark(None, &start, true);
         append_markdown(view, &text);
+        let body_start = buffer.iter_at_mark(&body_mark);
+        let body_end = buffer.end_iter();
+        buffer.apply_tag_by_name("assistant-body", &body_start, &body_end);
+        buffer.delete_mark(&body_mark);
     }
     buffer.delete_mark(mark);
 }
@@ -241,18 +264,97 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Theme { System, Light, Dark, Sepia, Solarized, SolarizedLight }
+enum Theme { System, Light, Dark, Sepia, SolarizedLight, Xterm }
+
+struct ChatPalette {
+    user_bg: &'static str,
+    agent_bg: &'static str,
+    inline_bg: &'static str,
+    inline_fg: &'static str,
+    code_bg: &'static str,
+    code_fg: &'static str,
+    heading_fg: &'static str,
+    link_fg: &'static str,
+    role_fg: &'static str,
+}
+
+fn chat_palette(theme: Theme) -> ChatPalette {
+    match theme {
+        Theme::SolarizedLight => ChatPalette {
+            user_bg: "#F6EFDC", agent_bg: "#FFFFFF", inline_bg: "#FBE7C6", inline_fg: "#1f1f1f",
+            code_bg: "#FFFFFF", code_fg: "#268BD2", heading_fg: "#1f1f1f", link_fg: "#268BD2", role_fg: "#657B83",
+        },
+        Theme::Xterm => ChatPalette {
+            user_bg: "#1A1A1A", agent_bg: "#000000", inline_bg: "#333300", inline_fg: "#FFFF00",
+            code_bg: "#050505", code_fg: "#00FFFF", heading_fg: "#FFFF00", link_fg: "#5C5CFF", role_fg: "#B0B0B0",
+        },
+        Theme::Sepia => ChatPalette {
+            user_bg: "#EFE2C8", agent_bg: "#FFFAF0", inline_bg: "#F3DFB7", inline_fg: "#3b2f2f",
+            code_bg: "#FFFAF0", code_fg: "#8A5A00", heading_fg: "#3b2f2f", link_fg: "#8A5A00", role_fg: "#6b5a45",
+        },
+        Theme::Dark => ChatPalette {
+            user_bg: "#2B3036", agent_bg: "#1E1E1E", inline_bg: "#3B4148", inline_fg: "#F0F0F0",
+            code_bg: "#141414", code_fg: "#9CDCFE", heading_fg: "#F5F5F5", link_fg: "#6EA8FE", role_fg: "#AAAAAA",
+        },
+        Theme::System | Theme::Light => ChatPalette {
+            user_bg: "#EEF2F7", agent_bg: "#FFFFFF", inline_bg: "#FFF1D6", inline_fg: "#1f1f1f",
+            code_bg: "#FFFFFF", code_fg: "#005CC5", heading_fg: "#1f1f1f", link_fg: "#0969DA", role_fg: "#6B6B6B",
+        },
+    }
+}
+
+thread_local! {
+    static CHAT_THEME: std::cell::Cell<Theme> = const { std::cell::Cell::new(Theme::System) };
+    static CHAT_BUFFERS: RefCell<Vec<gtk::TextBuffer>> = const { RefCell::new(Vec::new()) };
+}
+
+fn current_chat_palette() -> ChatPalette {
+    CHAT_THEME.with(|theme| chat_palette(theme.get()))
+}
+
+fn register_chat_buffer(buffer: &gtk::TextBuffer) {
+    CHAT_BUFFERS.with(|buffers| {
+        let mut buffers = buffers.borrow_mut();
+        if !buffers.iter().any(|existing| existing == buffer) { buffers.push(buffer.clone()); }
+    });
+}
+
+fn apply_chat_palette(theme: Theme) {
+    CHAT_THEME.with(|current| current.set(theme));
+    let palette = chat_palette(theme);
+    CHAT_BUFFERS.with(|buffers| {
+        for buffer in buffers.borrow().iter() {
+            let tags = buffer.tag_table();
+            for (name, key, value) in [
+                ("user-body", "paragraph-background", palette.user_bg),
+                ("assistant-body", "paragraph-background", palette.agent_bg),
+                ("md-inline-code", "background", palette.inline_bg),
+                ("md-inline-code", "foreground", palette.inline_fg),
+                ("md-code", "background", palette.code_bg),
+                ("md-code", "foreground", palette.code_fg),
+                ("md-h1", "foreground", palette.heading_fg),
+                ("md-h2", "foreground", palette.heading_fg),
+                ("md-h3", "foreground", palette.heading_fg),
+                ("md-link", "foreground", palette.link_fg),
+                ("role-label", "foreground", palette.role_fg),
+            ] {
+                if let Some(tag) = tags.lookup(name) { tag.set_property(key, &value); }
+            }
+        }
+    });
+}
 
 fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
-        Theme::SolarizedLight => Some("window, .background, headerbar { background-color: #F8E7B7; color: #586E75; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #F8E7B7; color: #586E75; } entry { background-color: #F6EFDC; color: #586E75; border-color: #93A1A1; } label.dim-label { color: #657B83; }"),
+        Theme::SolarizedLight => Some("window, .background, headerbar { background-color: #F8E7B7; color: #586E75; } #chat-area, #chat-area scrolledwindow, #chat-area viewport { background-color: #F8E7B7; color: #586E75; } #chat-area textview, #chat-area textview text { background-color: #FFFFFF; } entry { background-color: #F6EFDC; color: #586E75; border-color: #93A1A1; } label.dim-label { color: #657B83; }"),
+        Theme::Xterm => Some("window, .background { background-color: #000000; color: #E5E5E5; } headerbar { background-color: #111111; color: #F5F5F5; } #chat-area, #chat-area scrolledwindow, #chat-area viewport { background-color: #000000; color: #E5E5E5; } #chat-area textview, #chat-area textview text { background-color: #000000; } entry { background-color: #111111; color: #F5F5F5; border-color: #555555; } label.dim-label { color: #AAAAAA; }"),
         Theme::Sepia => Some("window { background-color: #f4ecd8; color: #3b2f2f; } headerbar { background-color: #e8dcc0; } textview, text { background-color: #f4ecd8; color: #3b2f2f; } entry { background-color: #fffaf0; color: #3b2f2f; }"),
-        Theme::Solarized => Some("window { background-color: #002b36; color: #93a1a1; } headerbar { background-color: #073642; color: #93a1a1; } textview, text { background-color: #002b36; color: #93a1a1; } entry { background-color: #073642; color: #93a1a1; }"),
     }
 }
 
 fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>) {
+    apply_chat_palette(theme);
     let display = gtk::gdk::Display::default();
     if let Some(display) = &display {
         if let Some(old) = provider.borrow_mut().take() {
@@ -263,7 +365,7 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>) {
     match theme {
         Theme::System => { manager.set_color_scheme(adw::ColorScheme::Default); }
         Theme::Light | Theme::Sepia | Theme::SolarizedLight => { manager.set_color_scheme(adw::ColorScheme::ForceLight); }
-        Theme::Dark | Theme::Solarized => { manager.set_color_scheme(adw::ColorScheme::ForceDark); }
+        Theme::Dark | Theme::Xterm => { manager.set_color_scheme(adw::ColorScheme::ForceDark); }
     }
     if let (Some(css), Some(display)) = (theme_css(theme), display) {
         let css_provider = gtk::CssProvider::new();
@@ -718,7 +820,7 @@ fn main() -> anyhow::Result<()> {
     let disabled_plugins: HashSet<String> = disabled_value.get("plugins").and_then(|value| value.as_array()).into_iter().flatten().filter_map(|value| value.as_str().map(str::to_string)).collect();
     let (tx, rx) = unbounded_channel();
     let state = Rc::new(RefCell::new(AppState {
-        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list,
+        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, theme: Theme::System,
         endpoint: std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, response_start: None,
@@ -734,8 +836,9 @@ fn main() -> anyhow::Result<()> {
 
     let theme_file = home.join(".config/local-harness/gtk-theme");
     let initial_theme = std::fs::read_to_string(&theme_file).ok().and_then(|value| match value.trim() {
-        "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Solarized), "solarized-light" => Some(Theme::SolarizedLight), "system" => Some(Theme::System), _ => None,
+        "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Xterm), "solarized-light" => Some(Theme::SolarizedLight), "xterm" => Some(Theme::Xterm), "system" => Some(Theme::System), _ => None,
     }).unwrap_or(Theme::System);
+    state.borrow_mut().theme = initial_theme;
     let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
     let font_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
 
@@ -744,7 +847,7 @@ fn main() -> anyhow::Result<()> {
         let window = adw::ApplicationWindow::builder().application(app).title("Local Harness GTK").default_width(1100).default_height(760).build();
         if let Some(display) = gtk::gdk::Display::default() {
             let provider = gtk::CssProvider::new();
-            provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; } window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; } frame.model-active { border: 2px solid #3584e4; border-radius: 10px; background-color: alpha(#3584e4, 0.12); } label.active-badge { background-color: #3584e4; color: #ffffff; border-radius: 6px; padding: 2px 6px; }");
+            provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; } window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; } window.settings-window headerbar { background-color: #ffffff; color: #202020; border-bottom: 1px solid #e0e0e0; box-shadow: none; } window.settings-window headerbar label, window.settings-window headerbar button { color: #202020; } .settings-page label, .settings-page .title, .settings-page .subtitle, .settings-page .heading, .settings-page .dim-label { color: #202020; } .settings-page entry, .settings-page spinbutton, .settings-page button { color: #202020; } popover, popover.background, popover contents, popover list, popover row { background-color: #ffffff; color: #202020; } popover label, popover button { color: #202020; } frame.model-active { border: 2px solid #3584e4; border-radius: 10px; background-color: alpha(#3584e4, 0.12); } label.active-badge { background-color: #3584e4; color: #ffffff; border-radius: 6px; padding: 2px 6px; } expander.tool-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; padding: 4px 8px; margin: 4px 12px; } expander.analysis-complete { border-bottom: 1px solid #dddddd; margin: 4px 12px 8px 12px; }");
             gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
         }
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
@@ -885,9 +988,18 @@ fn main() -> anyhow::Result<()> {
         status.set_xalign(0.0);
         status.set_margin_start(12);
         status.add_css_class("dim-label");
+        let copy_chat = gtk::Button::from_icon_name("edit-copy-symbolic");
+        copy_chat.add_css_class("flat");
+        copy_chat.set_tooltip_text(Some("Copy chat"));
+        let text_copy = text.clone();
+        copy_chat.connect_clicked(move |_| {
+            let buffer = text_copy.buffer();
+            let content = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
+            if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&content); }
+        });
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.set_margin_top(8); row.set_margin_bottom(8); row.set_margin_start(12); row.set_margin_end(12);
-        row.append(&entry); row.append(&send); row.append(&stop); row.append(&emoji); row.append(&spell);
+        row.append(&entry); row.append(&send); row.append(&stop); row.append(&emoji); row.append(&spell); row.append(&copy_chat);
         main.append(&text_scroll); main.append(&tools); main.append(&status); main.append(&row);
 
         let split = gtk::Paned::new(gtk::Orientation::Horizontal);
@@ -1049,6 +1161,7 @@ fn main() -> anyhow::Result<()> {
         let title_open = chat_title.clone();
         let scroll_open = text_scroll.clone();
         let list_open = session_list.clone();
+        let tools_open = tools.clone();
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
             let (runtime, data, title) = { let st = state_open.borrow(); (st.runtime.clone(), st.data.clone(), st.sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_else(|| "Chat".into())) };
@@ -1056,13 +1169,25 @@ fn main() -> anyhow::Result<()> {
             if let Ok(session) = runtime.block_on(Session::open(&data, &id)) {
                 if let Ok(history) = runtime.block_on(session.load_messages()) {
                     text_open.buffer().set_text("");
+                    while let Some(child) = tools_open.first_child() { tools_open.remove(&child); }
+                    let mut last_role = "";
                     for message in history {
                         if message.role == "system" { continue; }
-                        let role = if message.role == "assistant" { "Agent" } else { "You" };
-                        append_role(&text_open, role);
                         let content = message.content.unwrap_or_default();
+                        if message.role == "tool" {
+                            let label = gtk::Label::new(Some(&content));
+                            label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
+                            let expander = gtk::Expander::new(Some("Tool output"));
+                            expander.add_css_class("tool-card");
+                            expander.set_child(Some(&label));
+                            expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
+                            tools_open.append(&expander);
+                            continue;
+                        }
+                        let role = if message.role == "assistant" { "Agent" } else if message.role == "user" { "You" } else { continue };
+                        if role != last_role { append_role(&text_open, role); last_role = role; }
                         if role == "Agent" { append_markdown(&text_open, &format!("{content}\n")); }
-                        else { append(&text_open, &format!("{content}\n")); }
+                        else { append_tagged(&text_open, &format!("{content}\n"), "user-body"); }
                     }
                 }
                 state_open.borrow_mut().session = Some(id);
@@ -1089,7 +1214,7 @@ fn main() -> anyhow::Result<()> {
             st.busy = true;
             status_send.set_text("thinking…");
             append_role(&text_send, "You");
-            append(&text_send, &format!("{prompt}\n"));
+            append_tagged(&text_send, &format!("{prompt}\n"), "user-body");
             append_role(&text_send, "Agent");
             let response_mark = text_send.buffer().create_mark(None, &text_send.buffer().end_iter(), true);
             st.response_start = Some(response_mark);
@@ -1231,6 +1356,7 @@ fn main() -> anyhow::Result<()> {
                         let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
                         content.append(&args); content.append(&result);
                         let expander = gtk::Expander::new(Some(&format!("Tool: {name}")));
+                        expander.add_css_class("tool-card");
                         expander.set_child(Some(&content));
                         expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
                         tools_poll.append(&expander);
@@ -1263,9 +1389,9 @@ fn main() -> anyhow::Result<()> {
                     UiEvent::Done => {
                         if let Some(mark) = st.response_start.take() { render_markdown_response(&text_poll, &mark); }
                         if let Some((expander, _)) = st.reasoning_row.take() {
-                            if let Some(parent) = expander.parent() {
-                                if let Some(parent) = parent.downcast_ref::<gtk::Box>() { parent.remove(&expander); }
-                            }
+                            expander.set_label(Some("Analysis completed"));
+                            expander.set_expanded(false);
+                            expander.add_css_class("analysis-complete");
                         }
                         st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; status_poll.set_text("ready");
                     }
@@ -1741,19 +1867,21 @@ fn main() -> anyhow::Result<()> {
 
             let appearance = adw::PreferencesGroup::new();
             appearance.set_title("Appearance");
-            let theme_model = gtk::StringList::new(&["System", "Light", "Dark", "Sepia", "Solarized Dark", "Solarized Light (Golden Sand)"]);
+            let theme_model = gtk::StringList::new(&["System", "Light", "Dark", "Sepia", "Solarized Light (Golden Sand)", "Xterm"]);
             let theme_row = adw::ComboRow::new();
             theme_row.set_title("Theme");
             theme_row.set_model(Some(&theme_model));
-            let theme_index = match initial_theme { Theme::System => 0, Theme::Light => 1, Theme::Dark => 2, Theme::Sepia => 3, Theme::Solarized => 4, Theme::SolarizedLight => 5 };
+            let theme_index = match st.theme { Theme::System => 0, Theme::Light => 1, Theme::Dark => 2, Theme::Sepia => 3, Theme::SolarizedLight => 4, Theme::Xterm => 5 };
             theme_row.set_selected(theme_index);
             let provider_theme = provider_settings.clone();
             let file_theme = file_settings.clone();
+            let state_theme = state_settings.clone();
             theme_row.connect_selected_notify(move |row| {
                 let (theme, key) = match row.selected() {
                     1 => (Theme::Light, "light"), 2 => (Theme::Dark, "dark"), 3 => (Theme::Sepia, "sepia"),
-                    4 => (Theme::Solarized, "solarized"), 5 => (Theme::SolarizedLight, "solarized-light"), _ => (Theme::System, "system"),
+                    4 => (Theme::SolarizedLight, "solarized-light"), 5 => (Theme::Xterm, "xterm"), _ => (Theme::System, "system"),
                 };
+                state_theme.borrow_mut().theme = theme;
                 apply_theme(theme, &provider_theme);
                 if let Some(parent) = file_theme.parent() { let _ = std::fs::create_dir_all(parent); }
                 let _ = std::fs::write(&file_theme, key);

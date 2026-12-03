@@ -33,6 +33,7 @@ cp "$APPDIR/usr/share/metainfo/org.jonathonp3.LocalHarness.Gtk.appdata.xml" "$AP
 
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
+export GSK_RENDERER="${GSK_RENDERER:-gl}"
 exec "$APPDIR/usr/bin/local-harness-gtk" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
