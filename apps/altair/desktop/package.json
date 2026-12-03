@@ -31,7 +31,7 @@
         "AppImage"
       ],
       "category": "Development",
-      "icon": "../../ui/src/assets/altair-icon-512.png",
+      "icon": "../../ui/src/assets/deneb-icon-512.png",
       "executableName": "deneb-electron"
     },
     "extraResources": [
