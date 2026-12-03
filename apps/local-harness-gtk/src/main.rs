@@ -10,6 +10,7 @@ use adw::prelude::*;
 use gtk4 as gtk;
 use gtk::prelude::*;
 use harness_engine::agent::{self, Config, EventSink};
+use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::plugins::{self, Plugin};
 use harness_engine::approval::{ApprovalRequest, Approver};
 use harness_engine::governor::{Governor, ModelInfo};
@@ -24,6 +25,7 @@ use tokio::sync::oneshot;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 enum UiEvent {
+    Session(String),
     Token(String),
     Reasoning(String),
     ToolCall { name: String, arguments: String },
@@ -35,6 +37,7 @@ enum UiEvent {
 
 struct Sink(UnboundedSender<UiEvent>);
 impl EventSink for Sink {
+    fn session(&mut self, id: &str) { let _ = self.0.send(UiEvent::Session(id.to_string())); }
     fn token(&mut self, text: &str) { let _ = self.0.send(UiEvent::Token(text.to_string())); }
     fn reasoning(&mut self, text: &str) { let _ = self.0.send(UiEvent::Reasoning(text.to_string())); }
     fn tool_call(&mut self, name: &str, arguments: &str) { let _ = self.0.send(UiEvent::ToolCall { name: name.to_string(), arguments: arguments.to_string() }); }
@@ -553,6 +556,86 @@ fn copy_button(text: &str) -> gtk::Button {
         }
     });
     button
+}
+
+fn add_message_actions(
+    view: &gtk::TextView,
+    window: &impl IsA<gtk::Window>,
+    session: &str,
+    message_index: usize,
+    content: &str,
+    state: &Rc<RefCell<AppState>>,
+    list: &gtk::ListBox,
+    status: &gtk::Label,
+) {
+    if session.is_empty() || content.trim().is_empty() { return; }
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    row.set_margin_start(16); row.set_margin_end(16); row.set_margin_top(2); row.set_margin_bottom(8);
+
+    let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
+    copy.add_css_class("flat");
+    copy.set_tooltip_text(Some("Copy response"));
+    let text_copy = content.to_string();
+    copy.connect_clicked(move |_| {
+        if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&text_copy); }
+    });
+    row.append(&copy);
+
+    let message_id = format!("{session}:{message_index}");
+    let up = gtk::Button::with_label("👍");
+    up.add_css_class("flat");
+    up.set_tooltip_text(Some("Good response"));
+    let state_up = state.clone(); let status_up = status.clone(); let session_up = session.to_string(); let id_up = message_id.clone();
+    up.connect_clicked(move |button| {
+        let data = state_up.borrow().data.clone();
+        let _ = feedback::append(&data, &FeedbackEntry::new(session_up.clone(), id_up.clone(), 1, None));
+        button.add_css_class("accent");
+        status_up.set_text("Feedback saved");
+    });
+    row.append(&up);
+
+    let down = gtk::Button::with_label("👎");
+    down.add_css_class("flat");
+    down.set_tooltip_text(Some("Bad response"));
+    let state_down = state.clone(); let status_down = status.clone(); let session_down = session.to_string(); let id_down = message_id.clone(); let window_down = window.clone();
+    down.connect_clicked(move |button| {
+        let state_reason = state_down.clone();
+        let data = state_reason.borrow().data.clone();
+        let session_reason = session_down.clone(); let id_reason = id_down.clone(); let status_reason = status_down.clone();
+        prompt_name(&window_down, "What was wrong?", "", move |reason| {
+            let reason = reason.trim().to_string();
+            let _ = feedback::append(&data, &FeedbackEntry::new(session_reason.clone(), id_reason.clone(), -1, (!reason.is_empty()).then_some(reason)));
+            status_reason.set_text("Feedback saved");
+        });
+        button.add_css_class("accent");
+    });
+    row.append(&down);
+
+    let branch = gtk::Button::with_label("Branch");
+    branch.add_css_class("flat");
+    branch.set_tooltip_text(Some("Branch from this response"));
+    let state_branch = state.clone(); let list_branch = list.clone(); let status_branch = status.clone(); let session_branch = session.to_string();
+    branch.connect_clicked(move |_| {
+        let (runtime, data) = { let st = state_branch.borrow(); (st.runtime.clone(), st.data.clone()) };
+        let result = runtime.block_on(async {
+            let source = Session::open(&data, &session_branch).await?;
+            source.fork_at(&data, message_index.saturating_add(1), None).await
+        });
+        match result {
+            Ok(fork) => {
+                state_branch.borrow_mut().session = Some(fork.id.clone());
+                refresh_sessions(&state_branch, &list_branch);
+                status_branch.set_text("Branch created");
+            }
+            Err(error) => status_branch.set_text(&format!("Branch failed: {error}")),
+        }
+    });
+    row.append(&branch);
+
+    let buffer = view.buffer();
+    let mut end = buffer.end_iter();
+    let anchor = buffer.create_child_anchor(&mut end);
+    view.add_child_at_anchor(&row, &anchor);
 }
 
 fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
@@ -1162,6 +1245,8 @@ fn main() -> anyhow::Result<()> {
         let scroll_open = text_scroll.clone();
         let list_open = session_list.clone();
         let tools_open = tools.clone();
+        let window_open = window.clone();
+        let status_open = status.clone();
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
             let (runtime, data, title) = { let st = state_open.borrow(); (st.runtime.clone(), st.data.clone(), st.sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_else(|| "Chat".into())) };
@@ -1171,7 +1256,7 @@ fn main() -> anyhow::Result<()> {
                     text_open.buffer().set_text("");
                     while let Some(child) = tools_open.first_child() { tools_open.remove(&child); }
                     let mut last_role = "";
-                    for message in history {
+                    for (message_index, message) in history.into_iter().enumerate() {
                         if message.role == "system" { continue; }
                         let content = message.content.unwrap_or_default();
                         if message.role == "tool" {
@@ -1186,8 +1271,12 @@ fn main() -> anyhow::Result<()> {
                         }
                         let role = if message.role == "assistant" { "Agent" } else if message.role == "user" { "You" } else { continue };
                         if role != last_role { append_role(&text_open, role); last_role = role; }
-                        if role == "Agent" { append_markdown(&text_open, &format!("{content}\n")); }
-                        else { append_tagged(&text_open, &format!("{content}\n"), "user-body"); }
+                        if role == "Agent" {
+                            append_markdown(&text_open, &format!("{content}\n"));
+                            add_message_actions(&text_open, &window_open, &id, message_index, &content, &state_open, &list_open, &status_open);
+                        } else {
+                            append_tagged(&text_open, &format!("{content}\n"), "user-body");
+                        }
                     }
                 }
                 state_open.borrow_mut().session = Some(id);
@@ -1331,6 +1420,7 @@ fn main() -> anyhow::Result<()> {
             if let Some(rx) = &mut st.rx { while let Ok(event) = rx.try_recv() { events.push(event); } }
             for event in events {
                 match event {
+                    UiEvent::Session(id) => { st.session = Some(id); }
                     UiEvent::Token(text) => append(&text_poll, &text),
                     UiEvent::Reasoning(text) => {
                         if let Some((_, label)) = &st.reasoning_row {
@@ -1387,13 +1477,24 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
                     UiEvent::Done => {
-                        if let Some(mark) = st.response_start.take() { render_markdown_response(&text_poll, &mark); }
+                        let response = if let Some(mark) = st.response_start.take() {
+                            let buffer = text_poll.buffer();
+                            let start = buffer.iter_at_mark(&mark);
+                            let end = buffer.end_iter();
+                            let content = buffer.text(&start, &end, false).to_string();
+                            render_markdown_response(&text_poll, &mark);
+                            Some(content)
+                        } else { None };
                         if let Some((expander, _)) = st.reasoning_row.take() {
                             expander.set_label(Some("Analysis completed"));
                             expander.set_expanded(false);
                             expander.add_css_class("analysis-complete");
                         }
+                        let session = st.session.clone();
                         st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; status_poll.set_text("ready");
+                        if let (Some(session), Some(content)) = (session, response) {
+                            add_message_actions(&text_poll, &window_poll, &session, usize::MAX, &content, &state_poll, &session_list_poll, &status_poll);
+                        }
                     }
                     UiEvent::Error(error) => { st.busy = false; st.task = None; st.approval_session = false; status_poll.set_text(&error); append(&text_poll, &format!("\nError: {error}\n")); }
                 }
