@@ -705,6 +705,12 @@ fn main() -> anyhow::Result<()> {
         .map(|item| (item.id.clone(), PathBuf::from(&item.path)))
         .unwrap_or((home_ws.id, PathBuf::from(&home_ws.path)));
     let mcp_path = home.join(".harness/mcp.json");
+    if !mcp_path.is_file() {
+        if let Some(parent) = mcp_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&mcp_path, "{\"servers\":[]}\n");
+    }
     let native_mcp = home.join(".harness/mcp-native.json");
     if let Ok(text) = std::fs::read_to_string(&mcp_path) {
         if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
@@ -733,6 +739,7 @@ fn main() -> anyhow::Result<()> {
     let (mcp_servers, mcp_failures) = match loaded_mcp { Some(load) => (Arc::new(load.servers), load.failures), None => (Arc::new(Vec::new()), Vec::new()) };
     let tasks = runtime.block_on(automations::load(&data.join("automations.json"))).unwrap_or_default();
     let skills = agent::load_skills(&workspace);
+    let _ = plugins::bootstrap_bundled();
     let plugins = Arc::new(plugins::load_installed().unwrap_or_default());
     let disabled_file = home.join(".config/local-harness/gtk-disabled.json");
     let disabled_value = std::fs::read_to_string(&disabled_file).ok()

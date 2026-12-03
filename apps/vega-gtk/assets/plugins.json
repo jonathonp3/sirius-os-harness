@@ -1,0 +1,34 @@
+{
+  "plugins": {
+    "linux-ops": {
+      "latest": "1.0.0",
+      "versions": {
+        "1.0.0": {
+          "url": "https://github.com/jonathonp3/sirius-os-localharness/releases/download/plugin-linux-ops-v1.0.0/linux-ops-1.0.0.tar.gz",
+          "sha256": "0851a98f2f2c5bf4a6afa33d62c4fc05db8769f715b69dce0a6fd39ba2c82b27",
+          "api": "1"
+        }
+      }
+    },
+    "markdown-formatter": {
+      "latest": "1.0.0",
+      "versions": {
+        "1.0.0": {
+          "url": "https://github.com/jonathonp3/sirius-os-localharness/releases/download/plugin-markdown-formatter-v1.0.0/markdown-formatter-1.0.0.tar.gz",
+          "sha256": "1783a24eeaa915c969fb8df01a9da1e3ee6849269e4b7c98831e7f9b6882d7bd",
+          "api": "1"
+        }
+      }
+    },
+    "photocraft": {
+      "latest": "1.0.0",
+      "versions": {
+        "1.0.0": {
+          "url": "https://github.com/jonathonp3/sirius-os-localharness/releases/download/plugin-photocraft-v1.0.0/photocraft-1.0.0.tar.gz",
+          "sha256": "41f0031f05f80fab09f7637ae7fcb1499568ef46dffa81dea918f54503bff30d",
+          "api": "1"
+        }
+      }
+    }
+  }
+}

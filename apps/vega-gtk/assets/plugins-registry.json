@@ -1,0 +1,37 @@
+{
+  "plugins": [
+    {
+      "name": "linux-ops",
+      "version": "1.0.0",
+      "revision": 1,
+      "api": "1",
+      "min_harness": "0.1.0",
+      "enabled": true,
+      "path": "linux-ops",
+      "tools": ["log_check", "man_page", "model_status", "model_load", "model_unload", "model_check", "system_profile"],
+      "previous": "1.0.0"
+    },
+    {
+      "name": "markdown-formatter",
+      "version": "1.0.0",
+      "revision": 1,
+      "api": "1",
+      "min_harness": "0.1.0",
+      "enabled": true,
+      "path": "markdown-formatter",
+      "tools": ["markdown_style_guide"],
+      "previous": "1.0.0"
+    },
+    {
+      "name": "photocraft",
+      "version": "1.0.0",
+      "revision": 1,
+      "api": "1",
+      "min_harness": "0.1.0",
+      "enabled": true,
+      "path": "photocraft",
+      "tools": [],
+      "previous": null
+    }
+  ]
+}

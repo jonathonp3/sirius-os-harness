@@ -1,0 +1,11 @@
+[Unit]
+Description=llama.cpp server for Vega GTK
+After=network.target
+
+[Service]
+ExecStart=%h/.local/bin/local-harness-llama-start
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

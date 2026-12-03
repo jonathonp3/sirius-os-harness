@@ -202,11 +202,27 @@ Model switching in Vega GTK uses
 
 ---
 
+## Vega helper setup
+
+Install the model helpers, MCP examples, plugins, and skills for the current
+user:
+
+```bash
+apps/vega-gtk/packaging/setup-assets.sh
+```
+
+This creates `~/.harness/mcp.json` if absent, installs
+`local-harness-modelctl` and `local-harness-llama-start`, and adds the
+`llama-server.service` user unit.
+
 ## Documentation
 
 - [Installation](docs/install.md)
 - [Feature guide](docs/features.md)
 - [Models and providers](docs/models.md)
+- [Plugins](docs/plugins.md)
+- [Skills](docs/skills.md)
+- [PhotoCraft MCP](docs/photocraft.md)
 - [Troubleshooting](docs/troubleshooting.md)
 
 ## Development

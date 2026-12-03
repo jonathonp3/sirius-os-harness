@@ -26,6 +26,9 @@ modules:
       - install -Dm644 org.jonathonp3.Vega.Gtk.desktop /app/share/applications/org.jonathonp3.Vega.Gtk.desktop
       - install -Dm644 org.jonathonp3.Vega.Gtk.png /app/share/icons/hicolor/512x512/apps/org.jonathonp3.Vega.Gtk.png
       - install -Dm644 org.jonathonp3.Vega.Gtk.metainfo.xml /app/share/metainfo/org.jonathonp3.Vega.Gtk.metainfo.xml
+      - install -d /app/share/vega
+      - cp -a assets /app/share/vega/assets
+      - install -Dm755 setup-assets.sh /app/share/vega/setup-assets.sh
     sources:
       - type: file
         path: packaging/vega-gtk
@@ -45,3 +48,8 @@ modules:
         path: packaging/org.jonathonp3.Vega.Gtk.png
       - type: file
         path: packaging/org.jonathonp3.Vega.Gtk.metainfo.xml
+      - type: dir
+        path: assets
+        dest: assets
+      - type: file
+        path: packaging/setup-assets.sh

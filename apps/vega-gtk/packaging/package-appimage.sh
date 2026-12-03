@@ -31,6 +31,9 @@ cp "$APPDIR/usr/share/applications/org.jonathonp3.Vega.Gtk.desktop" "$APPDIR/"
 cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/org.jonathonp3.Vega.Gtk.png" "$APPDIR/"
 ln -sf org.jonathonp3.Vega.Gtk.png "$APPDIR/.DirIcon"
 cp "$APPDIR/usr/share/metainfo/org.jonathonp3.Vega.Gtk.appdata.xml" "$APPDIR/"
+install -d "$APPDIR/usr/share/vega"
+cp -a "$PWD/assets" "$APPDIR/usr/share/vega/assets"
+install -Dm755 "$PWD/packaging/setup-assets.sh" "$APPDIR/usr/share/vega/setup-assets.sh"
 
 mkdir -p "$APPDIR/usr/lib"
 for name in libspelling-1.so libicuuc.so libicui18n.so libicudata.so; do
