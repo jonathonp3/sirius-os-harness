@@ -19,6 +19,7 @@ use harness_engine::mcp::{self, McpFailure, McpServer};
 use harness_engine::automations::{self, AutomationTask};
 use harness_engine::tools::{ToolPolicy, ToolScopes};
 use harness_engine::workspaces::{self, Workspace};
+use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, MessageActions};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
@@ -110,143 +111,6 @@ fn input_clear(view: &sourceview5::View) {
     view.buffer().set_text("");
 }
 
-fn ensure_chat_tags(buffer: &gtk::TextBuffer) {
-    if buffer.tag_table().lookup("user-body").is_some() { register_chat_buffer(buffer); return; }
-    let palette = current_chat_palette();
-    buffer.create_tag(Some("role-label"), &[("weight", &700i32), ("scale", &0.9f64), ("foreground", &palette.role_fg)]);
-    buffer.create_tag(Some("user-body"), &[("paragraph-background", &palette.user_bg), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &8i32), ("pixels-below-lines", &8i32), ("weight", &400i32)]);
-    buffer.create_tag(Some("assistant-body"), &[("paragraph-background", &palette.agent_bg), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &8i32), ("pixels-below-lines", &8i32)]);
-    register_chat_buffer(buffer);
-}
-
-fn append_role(view: &gtk::TextView, role: &str) {
-    let buffer = view.buffer();
-    ensure_chat_tags(&buffer);
-    let mut end = buffer.end_iter();
-    buffer.insert_with_tags_by_name(&mut end, &format!("\n{role}\n"), &["role-label"]);
-}
-
-fn append_tagged(view: &gtk::TextView, text: &str, tag: &str) {
-    let buffer = view.buffer();
-    ensure_chat_tags(&buffer);
-    let mut end = buffer.end_iter();
-    buffer.insert_with_tags_by_name(&mut end, text, &[tag]);
-}
-
-fn append(view: &gtk::TextView, text: &str) {
-    let buffer = view.buffer();
-    let mut end = buffer.end_iter();
-    buffer.insert(&mut end, text);
-}
-
-fn ensure_markdown_tags(buffer: &gtk::TextBuffer) {
-    if buffer.tag_table().lookup("md-h1").is_some() { register_chat_buffer(buffer); return; }
-    let palette = current_chat_palette();
-    buffer.create_tag(Some("md-h1"), &[("weight", &800i32), ("scale", &1.7f64), ("foreground", &palette.heading_fg), ("pixels-above-lines", &12i32), ("pixels-below-lines", &5i32)]);
-    buffer.create_tag(Some("md-h2"), &[("weight", &700i32), ("scale", &1.4f64), ("foreground", &palette.heading_fg), ("pixels-above-lines", &10i32), ("pixels-below-lines", &4i32)]);
-    buffer.create_tag(Some("md-h3"), &[("weight", &700i32), ("scale", &1.2f64), ("foreground", &palette.heading_fg), ("pixels-above-lines", &8i32)]);
-    buffer.create_tag(Some("md-bold"), &[("weight", &700i32)]);
-    buffer.create_tag(Some("md-code"), &[("family", &"monospace"), ("foreground", &palette.code_fg), ("background", &palette.code_bg), ("left-margin", &12i32), ("right-margin", &12i32), ("pixels-above-lines", &2i32), ("pixels-below-lines", &2i32)]);
-    buffer.create_tag(Some("md-inline-code"), &[("family", &"monospace"), ("foreground", &palette.inline_fg), ("background", &palette.inline_bg), ("weight", &600i32)]);
-    buffer.create_tag(Some("md-link"), &[("foreground", &palette.link_fg), ("underline", &gtk::pango::Underline::Single)]);
-    buffer.create_tag(Some("md-quote"), &[("foreground", &palette.role_fg), ("style", &gtk::pango::Style::Italic)]);
-    buffer.create_tag(Some("md-list"), &[("foreground", &palette.role_fg)]);
-    register_chat_buffer(buffer);
-}
-
-fn append_markdown_inline(buffer: &gtk::TextBuffer, text: &str) {
-    let mut rest = text;
-    while !rest.is_empty() {
-        if let Some(start) = rest.find("**") {
-            if let Some(end) = rest[start + 2..].find("**") {
-                if start > 0 { let mut iter = buffer.end_iter(); buffer.insert(&mut iter, &rest[..start]); }
-                let bold = &rest[start + 2..start + 2 + end];
-                let mut iter = buffer.end_iter();
-                buffer.insert_with_tags_by_name(&mut iter, bold, &["md-bold"]);
-                rest = &rest[start + 2 + end + 2..];
-                continue;
-            }
-        }
-        if let Some(start) = rest.find('`') {
-            if let Some(end) = rest[start + 1..].find('`') {
-                if start > 0 { let mut iter = buffer.end_iter(); buffer.insert(&mut iter, &rest[..start]); }
-                let code = &rest[start + 1..start + 1 + end];
-                let mut iter = buffer.end_iter();
-                buffer.insert_with_tags_by_name(&mut iter, code, &["md-inline-code"]);
-                rest = &rest[start + 1 + end + 1..];
-                continue;
-            }
-        }
-        if let Some(start) = rest.find('[') {
-            if let Some(mid) = rest[start..].find("](") {
-                if let Some(end) = rest[start + mid + 2..].find(')') {
-                    if start > 0 { let mut iter = buffer.end_iter(); buffer.insert(&mut iter, &rest[..start]); }
-                    let label = &rest[start + 1..start + mid];
-                    let mut iter = buffer.end_iter();
-                    buffer.insert_with_tags_by_name(&mut iter, label, &["md-link"]);
-                    rest = &rest[start + mid + 2 + end + 1..];
-                    continue;
-                }
-            }
-        }
-        let mut iter = buffer.end_iter();
-        buffer.insert(&mut iter, rest);
-        break;
-    }
-}
-
-fn append_markdown(view: &gtk::TextView, text: &str) {
-    let buffer = view.buffer();
-    ensure_markdown_tags(&buffer);
-    let mut in_code = false;
-    for line in text.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("```") { in_code = !in_code; continue; }
-        if in_code {
-            let mut iter = buffer.end_iter();
-            buffer.insert_with_tags_by_name(&mut iter, &format!("{line}\n"), &["md-code"]);
-            continue;
-        }
-        let (tag, content) = if let Some(value) = trimmed.strip_prefix("### ") { (Some("md-h3"), value) }
-            else if let Some(value) = trimmed.strip_prefix("## ") { (Some("md-h2"), value) }
-            else if let Some(value) = trimmed.strip_prefix("# ") { (Some("md-h1"), value) }
-            else if let Some(value) = trimmed.strip_prefix("> ") { (Some("md-quote"), value) }
-            else if trimmed == "---" || trimmed == "***" { (None, "────────") }
-            else if let Some(value) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
-                let mut iter = buffer.end_iter();
-                buffer.insert_with_tags_by_name(&mut iter, "• ", &["md-list"]);
-                (Some("md-list"), value)
-            }
-            else { (None, line) };
-        if let Some(tag) = tag {
-            let mut iter = buffer.end_iter();
-            buffer.insert_with_tags_by_name(&mut iter, &format!("{content}\n"), &[tag]);
-        } else {
-            append_markdown_inline(&buffer, content);
-            let mut end = buffer.end_iter();
-            buffer.insert(&mut end, "\n");
-        }
-    }
-}
-
-fn render_markdown_response(view: &gtk::TextView, mark: &gtk::TextMark) {
-    let buffer = view.buffer();
-    ensure_chat_tags(&buffer);
-    let mut start = buffer.iter_at_mark(mark);
-    let mut end = buffer.end_iter();
-    if start < end {
-        let text = buffer.text(&start, &end, false).to_string();
-        buffer.delete(&mut start, &mut end);
-        let body_mark = buffer.create_mark(None, &start, true);
-        append_markdown(view, &text);
-        let body_start = buffer.iter_at_mark(&body_mark);
-        let body_end = buffer.end_iter();
-        buffer.apply_tag_by_name("assistant-body", &body_start, &body_end);
-        buffer.delete_mark(&body_mark);
-    }
-    buffer.delete_mark(mark);
-}
-
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
     while let Some(child) = list.first_child() { list.remove(&child); }
     let query = state.borrow().search.to_lowercase();
@@ -319,42 +183,35 @@ fn chat_palette(theme: Theme) -> ChatPalette {
 
 thread_local! {
     static CHAT_THEME: std::cell::Cell<Theme> = const { std::cell::Cell::new(Theme::System) };
-    static CHAT_BUFFERS: RefCell<Vec<gtk::TextBuffer>> = const { RefCell::new(Vec::new()) };
+    static CHAT_VIEWS: RefCell<Vec<ChatView>> = const { RefCell::new(Vec::new()) };
 }
 
-fn current_chat_palette() -> ChatPalette {
-    CHAT_THEME.with(|theme| chat_palette(theme.get()))
+fn shared_palette(theme: Theme) -> SharedPalette {
+    let palette = chat_palette(theme);
+    SharedPalette {
+        role_fg: palette.role_fg.into(),
+        user_bg: palette.user_bg.into(),
+        agent_bg: palette.agent_bg.into(),
+        heading_fg: palette.heading_fg.into(),
+        code_fg: palette.code_fg.into(),
+        code_bg: palette.code_bg.into(),
+        inline_fg: palette.inline_fg.into(),
+        inline_bg: palette.inline_bg.into(),
+        link_fg: palette.link_fg.into(),
+    }
 }
 
-fn register_chat_buffer(buffer: &gtk::TextBuffer) {
-    CHAT_BUFFERS.with(|buffers| {
-        let mut buffers = buffers.borrow_mut();
-        if !buffers.iter().any(|existing| existing == buffer) { buffers.push(buffer.clone()); }
+fn register_chat_view(view: &ChatView) {
+    CHAT_VIEWS.with(|views| {
+        let mut views = views.borrow_mut();
+        if !views.iter().any(|existing| existing.text.buffer() == view.text.buffer()) { views.push(view.clone()); }
     });
 }
 
 fn apply_chat_palette(theme: Theme) {
     CHAT_THEME.with(|current| current.set(theme));
-    let palette = chat_palette(theme);
-    CHAT_BUFFERS.with(|buffers| {
-        for buffer in buffers.borrow().iter() {
-            let tags = buffer.tag_table();
-            for (name, key, value) in [
-                ("user-body", "paragraph-background", palette.user_bg),
-                ("assistant-body", "paragraph-background", palette.agent_bg),
-                ("md-inline-code", "background", palette.inline_bg),
-                ("md-inline-code", "foreground", palette.inline_fg),
-                ("md-code", "background", palette.code_bg),
-                ("md-code", "foreground", palette.code_fg),
-                ("md-h1", "foreground", palette.heading_fg),
-                ("md-h2", "foreground", palette.heading_fg),
-                ("md-h3", "foreground", palette.heading_fg),
-                ("md-link", "foreground", palette.link_fg),
-                ("role-label", "foreground", palette.role_fg),
-            ] {
-                if let Some(tag) = tags.lookup(name) { tag.set_property(key, &value); }
-            }
-        }
+    CHAT_VIEWS.with(|views| {
+        for view in views.borrow().iter() { view.apply_palette(shared_palette(theme)); }
     });
 }
 
@@ -581,7 +438,7 @@ fn file_diff_stats(diff: &str) -> (usize, usize) {
 }
 
 fn add_message_actions(
-    view: &gtk::TextView,
+    view: &ChatView,
     window: &impl IsA<gtk::Window>,
     session: &str,
     message_index: usize,
@@ -591,53 +448,29 @@ fn add_message_actions(
     status: &gtk::Label,
 ) {
     if session.is_empty() || content.trim().is_empty() { return; }
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-    row.set_margin_start(16); row.set_margin_end(16); row.set_margin_top(2); row.set_margin_bottom(8);
-
-    let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
-    copy.add_css_class("flat");
-    copy.set_tooltip_text(Some("Copy response"));
+    let message_id = format!("{session}:{message_index}");
     let text_copy = content.to_string();
-    copy.connect_clicked(move |_| {
+    let copy = Rc::new(move || {
         if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&text_copy); }
     });
-    row.append(&copy);
-
-    let message_id = format!("{session}:{message_index}");
-    let up = gtk::Button::with_label("👍");
-    up.add_css_class("flat");
-    up.set_tooltip_text(Some("Good response"));
     let state_up = state.clone(); let status_up = status.clone(); let session_up = session.to_string(); let id_up = message_id.clone();
-    up.connect_clicked(move |button| {
+    let thumbs_up = Rc::new(move || {
         let data = state_up.borrow().data.clone();
         let _ = feedback::append(&data, &FeedbackEntry::new(session_up.clone(), id_up.clone(), 1, None));
-        button.add_css_class("accent");
         status_up.set_text("Feedback saved");
     });
-    row.append(&up);
-
-    let down = gtk::Button::with_label("👎");
-    down.add_css_class("flat");
-    down.set_tooltip_text(Some("Bad response"));
     let state_down = state.clone(); let status_down = status.clone(); let session_down = session.to_string(); let id_down = message_id.clone(); let window_down = window.clone();
-    down.connect_clicked(move |button| {
-        let state_reason = state_down.clone();
-        let data = state_reason.borrow().data.clone();
+    let thumbs_down = Rc::new(move || {
+        let data = state_down.borrow().data.clone();
         let session_reason = session_down.clone(); let id_reason = id_down.clone(); let status_reason = status_down.clone();
         prompt_name(&window_down, "What was wrong?", "", move |reason| {
             let reason = reason.trim().to_string();
             let _ = feedback::append(&data, &FeedbackEntry::new(session_reason.clone(), id_reason.clone(), -1, (!reason.is_empty()).then_some(reason)));
             status_reason.set_text("Feedback saved");
         });
-        button.add_css_class("accent");
     });
-    row.append(&down);
-
-    let branch = gtk::Button::with_label("Branch");
-    branch.add_css_class("flat");
-    branch.set_tooltip_text(Some("Branch from this response"));
     let state_branch = state.clone(); let list_branch = list.clone(); let status_branch = status.clone(); let session_branch = session.to_string();
-    branch.connect_clicked(move |_| {
+    let branch = Rc::new(move || {
         let (runtime, data) = { let st = state_branch.borrow(); (st.runtime.clone(), st.data.clone()) };
         let result = runtime.block_on(async {
             let source = Session::open(&data, &session_branch).await?;
@@ -658,21 +491,12 @@ fn add_message_actions(
             Err(error) => status_branch.set_text(&format!("Branch failed: {error}")),
         }
     });
-    row.append(&branch);
-
-    let buffer = view.buffer();
-    let mut end = buffer.end_iter();
-    buffer.insert(&mut end, "\n");
-    let line = buffer.line_count().saturating_sub(1);
-    if let Some(line_start) = buffer.iter_at_line(line) {
-        let line_end = buffer.end_iter();
-        for tag in ["assistant-body", "md-code", "md-inline-code", "md-quote", "md-list"] {
-            buffer.remove_tag_by_name(tag, &line_start, &line_end);
-        }
-    }
-    let mut end = buffer.end_iter();
-    let anchor = buffer.create_child_anchor(&mut end);
-    view.add_child_at_anchor(&row, &anchor);
+    view.add_actions(&MessageActions {
+        copy: Some(copy),
+        thumbs_up: Some(thumbs_up),
+        thumbs_down: Some(thumbs_down),
+        branch: Some(branch),
+    });
 }
 
 fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
@@ -1039,17 +863,17 @@ fn main() -> anyhow::Result<()> {
 
         let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
         main.set_widget_name("chat-area");
-        let text = gtk::TextView::new();
-        text.set_editable(false);
+        let chat_view = ChatView::new_with_palette(shared_palette(state.borrow().theme));
+        register_chat_view(&chat_view);
+        let text = chat_view.text.clone();
         text.set_hexpand(true);
-        text.set_wrap_mode(gtk::WrapMode::WordChar);
         text.set_top_margin(10);
         text.set_left_margin(12);
         text.set_right_margin(12);
         let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(true).hexpand(true).build();
         text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
         text_scroll.set_overlay_scrolling(false);
-        let tools = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let tools = chat_view.tools.clone();
         let source_buffer = sourceview5::Buffer::new(None);
         let spell_checker = libspelling::Checker::default();
         if spell_checker.language().is_none() {
@@ -1291,14 +1115,14 @@ fn main() -> anyhow::Result<()> {
         let tools_open = tools.clone();
         let window_open = window.clone();
         let status_open = status.clone();
+        let chat_view_open = chat_view.clone();
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
             let (runtime, data, title) = { let st = state_open.borrow(); (st.runtime.clone(), st.data.clone(), st.sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_else(|| "Chat".into())) };
             title_open.set_text(&title);
             if let Ok(session) = runtime.block_on(Session::open(&data, &id)) {
                 if let Ok(history) = runtime.block_on(session.load_messages()) {
-                    text_open.buffer().set_text("");
-                    while let Some(child) = tools_open.first_child() { tools_open.remove(&child); }
+                    chat_view_open.clear();
                     let mut action_after = vec![false; history.len()];
                     let mut last_assistant = None;
                     for (index, message) in history.iter().enumerate() {
@@ -1324,14 +1148,14 @@ fn main() -> anyhow::Result<()> {
                             continue;
                         }
                         let role = if message.role == "assistant" { "Agent" } else if message.role == "user" { "You" } else { continue };
-                        if role != last_role { append_role(&text_open, role); last_role = role; }
+                        if role != last_role { chat_view_open.append_role(role); last_role = role; }
                         if role == "Agent" {
-                            append_markdown(&text_open, &format!("{content}\n"));
+                            chat_view_open.append_markdown(&format!("{content}\n"));
                             if action_after[message_index] {
-                                add_message_actions(&text_open, &window_open, &id, message_index, &content, &state_open, &list_open, &status_open);
+                                add_message_actions(&chat_view_open, &window_open, &id, message_index, &content, &state_open, &list_open, &status_open);
                             }
                         } else {
-                            append_tagged(&text_open, &format!("{content}\n"), "user-body");
+                            chat_view_open.append_user(&format!("{content}\n"));
                         }
                     }
                 }
@@ -1349,6 +1173,7 @@ fn main() -> anyhow::Result<()> {
         let entry_send = entry.clone();
         let tools_send = tools.clone();
         let session_list_send = session_list.clone();
+        let chat_view_send = chat_view.clone();
         send.connect_clicked(move |_| {
             let prompt = input_text(&entry_send);
             if prompt.trim().is_empty() { return; }
@@ -1358,10 +1183,10 @@ fn main() -> anyhow::Result<()> {
             if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(60).collect::<String>()); }
             st.busy = true;
             status_send.set_text("thinking…");
-            append_role(&text_send, "You");
-            append_tagged(&text_send, &format!("{prompt}\n"), "user-body");
-            append_role(&text_send, "Agent");
-            let response_mark = text_send.buffer().create_mark(None, &text_send.buffer().end_iter(), true);
+            chat_view_send.append_role("You");
+            chat_view_send.append_user(&format!("{prompt}\n"));
+            chat_view_send.append_role("Agent");
+            let response_mark = chat_view_send.begin_assistant();
             st.response_start = Some(response_mark);
             scroll_send.hadjustment().set_value(0.0);
             let endpoint = st.endpoint.clone(); let model = st.model.clone(); let workspace = st.workspace.clone(); let data = st.data.clone();
@@ -1453,11 +1278,12 @@ fn main() -> anyhow::Result<()> {
         let state_stop = state.clone();
         let status_stop = status.clone();
         let text_stop = text.clone();
+        let chat_view_stop = chat_view.clone();
         stop.connect_clicked(move |_| {
             let mut st = state_stop.borrow_mut();
             if let Some(cancel) = &st.cancel { cancel.store(true, Ordering::Relaxed); }
             if let Some(task) = st.task.take() { task.abort(); }
-            if let Some(mark) = st.response_start.take() { render_markdown_response(&text_stop, &mark); }
+            if let Some(mark) = st.response_start.take() { chat_view_stop.finish_assistant(&mark); }
             st.busy = false;
             st.cancel = None;
             st.approval_session = false;
@@ -1466,6 +1292,7 @@ fn main() -> anyhow::Result<()> {
 
         let state_poll = state.clone();
         let text_poll = text.clone();
+        let chat_view_poll = chat_view.clone();
         let status_poll = status.clone();
         let tools_poll = tools.clone();
         let window_poll = window.clone();
@@ -1477,7 +1304,7 @@ fn main() -> anyhow::Result<()> {
             for event in events {
                 match event {
                     UiEvent::Session(id) => { st.session = Some(id); }
-                    UiEvent::Token(text) => append(&text_poll, &text),
+                    UiEvent::Token(text) => chat_view_poll.append_text(&text),
                     UiEvent::Reasoning(text) => {
                         if let Some((_, label)) = &st.reasoning_row {
                             let mut current = label.text().to_string();
@@ -1553,7 +1380,7 @@ fn main() -> anyhow::Result<()> {
                     UiEvent::Approval { request, responder } => {
                         if st.approval_session {
                             let _ = responder.send(true);
-                            append(&text_poll, &format!("\n[auto-approved: {}]\n", request.name));
+                            chat_view_poll.append_text(&format!("\n[auto-approved: {}]\n", request.name));
                         } else {
                             let dialog = adw::MessageDialog::new(Some(&window_poll), Some("Approval required"), Some(&format!("{} {}\n\n{}", request.name, request.arguments, request.reason)));
                             dialog.add_response("deny", "Deny");
@@ -1579,7 +1406,7 @@ fn main() -> anyhow::Result<()> {
                             let start = buffer.iter_at_mark(&mark);
                             let end = buffer.end_iter();
                             let content = buffer.text(&start, &end, false).to_string();
-                            render_markdown_response(&text_poll, &mark);
+                            chat_view_poll.finish_assistant(&mark);
                             Some(content)
                         } else { None };
                         if let Some((expander, _)) = st.reasoning_row.take() {
@@ -1590,10 +1417,10 @@ fn main() -> anyhow::Result<()> {
                         let session = st.session.clone();
                         st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; status_poll.set_text("ready");
                         if let (Some(session), Some(content)) = (session, response) {
-                            add_message_actions(&text_poll, &window_poll, &session, usize::MAX, &content, &state_poll, &session_list_poll, &status_poll);
+                            add_message_actions(&chat_view_poll, &window_poll, &session, usize::MAX, &content, &state_poll, &session_list_poll, &status_poll);
                         }
                     }
-                    UiEvent::Error(error) => { st.busy = false; st.task = None; st.approval_session = false; status_poll.set_text(&error); append(&text_poll, &format!("\nError: {error}\n")); }
+                    UiEvent::Error(error) => { st.busy = false; st.task = None; st.approval_session = false; status_poll.set_text(&error); chat_view_poll.append_text(&format!("\nError: {error}\n")); }
                 }
             }
             drop(st);
