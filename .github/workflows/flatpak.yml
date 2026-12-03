@@ -28,6 +28,13 @@ jobs:
             bundle: altair-native-stable.flatpak
             build_ui: true
             native_desktop: true
+          - app: altair-gtk
+            package: altair-gtk
+            binary: altair-gtk
+            manifest: apps/altair-gtk/flatpak.yml
+            app_id: org.siriusos.Altair.Gtk
+            bundle: altair-gtk-stable.flatpak
+            build_ui: false
           - app: local-harness-gtk
             package: local-harness-gtk
             binary: local-harness-gtk
@@ -70,7 +77,7 @@ jobs:
           pnpm --filter @sirius/altair-ui build
 
       - name: Install GTK build dependencies
-        if: matrix.app == 'local-harness-gtk'
+        if: matrix.app == 'local-harness-gtk' || matrix.app == 'altair-gtk'
         run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev libspelling-1-dev
 
       - name: Stage GTK runtime library
@@ -93,8 +100,8 @@ jobs:
         run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/flatpak/${{ matrix.binary }}"
 
       - name: Stage GTK binary
-        if: matrix.app == 'local-harness-gtk'
-        run: cp "target/release/${{ matrix.binary }}" "apps/local-harness-gtk/packaging/${{ matrix.binary }}"
+        if: matrix.app == 'local-harness-gtk' || matrix.app == 'altair-gtk'
+        run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/packaging/${{ matrix.binary }}"
 
 
       - name: Build native Electron bundle
@@ -185,9 +192,11 @@ jobs:
           set -e
           mkdir -p public
           cp -a artifacts/local-harness-gtk-flatpak/deploy-repo-local-harness-gtk public/local-harness-gtk
+          cp -a artifacts/altair-gtk-flatpak/deploy-repo-altair-gtk public/altair-gtk
           cp -a artifacts/local-harness-flatpak/deploy-repo-local-harness public/local-harness
           cp -a artifacts/altair-native-flatpak/deploy-repo-altair-native public/altair-native
           cp artifacts/altair-native-flatpak/altair-native-stable.flatpak public/
+          cp artifacts/altair-gtk-flatpak/altair-gtk-stable.flatpak public/
           cp artifacts/local-harness-gtk-flatpak/local-harness-gtk-stable.flatpak public/
           cp artifacts/local-harness-flatpak/local-harness-stable.flatpak public/
           KEY=$(base64 -w0 sirius-os-harness.gpg)
@@ -196,6 +205,15 @@ jobs:
           [Flatpak Repo]
           Title=Altair Native
           Url=https://jonathonp3.github.io/sirius-os-harness/altair-native/
+          Homepage=https://github.com/jonathonp3/sirius-os-harness
+          RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          GPGKey=${KEY}
+          EOF
+
+          cat > public/altair-gtk/altair-gtk.flatpakrepo <<EOF
+          [Flatpak Repo]
+          Title=Altair GTK
+          Url=https://jonathonp3.github.io/sirius-os-harness/altair-gtk/
           Homepage=https://github.com/jonathonp3/sirius-os-harness
           RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
           GPGKey=${KEY}
@@ -239,6 +257,11 @@ jobs:
             https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
           flatpak install altair-native org.siriusos.Altair.Native</pre>
 
+          <h2>Altair GTK</h2>
+          <pre>flatpak remote-add --if-not-exists altair-gtk \
+            https://jonathonp3.github.io/sirius-os-harness/altair-gtk/altair-gtk.flatpakrepo
+          flatpak install altair-gtk org.siriusos.Altair.Gtk</pre>
+
           <h2>Local Harness GTK</h2>
           <pre>flatpak remote-add --if-not-exists local-harness-gtk \
             https://jonathonp3.github.io/sirius-os-harness/local-harness-gtk/local-harness-gtk.flatpakrepo
@@ -263,6 +286,7 @@ jobs:
           name: "Sirius OS Harness - Latest Flatpaks"
           files: |
             public/altair-native-stable.flatpak
+            public/altair-gtk-stable.flatpak
             public/local-harness-gtk-stable.flatpak
             public/local-harness-stable.flatpak
             sirius-os-harness.gpg

@@ -61,6 +61,41 @@ struct ProfileEntry {
     profile: Profile,
 }
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct GtkSettings {
+    profile: Option<String>,
+    workspace: Option<String>,
+    reasoning: Option<String>,
+    policy: Option<String>,
+    #[serde(default)]
+    disabled_skills: Vec<String>,
+    #[serde(default)]
+    disabled_plugins: Vec<String>,
+}
+
+fn settings_path(home: &Path) -> PathBuf { home.join(".config/altair/gtk-settings.json") }
+
+fn load_settings(home: &Path) -> GtkSettings {
+    std::fs::read_to_string(settings_path(home)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+fn save_settings(state: &Rc<RefCell<AppState>>) {
+    let settings = {
+        let st = state.borrow();
+        GtkSettings {
+            profile: st.profiles.get(st.current).map(|entry| entry.name.clone()),
+            workspace: Some(st.workspace_id.clone()),
+            reasoning: st.reasoning_override.clone(),
+            policy: st.policy_override.map(|policy| policy.label().to_string()),
+            disabled_skills: st.disabled_skills.iter().cloned().collect(),
+            disabled_plugins: st.disabled_plugins.iter().cloned().collect(),
+        }
+    };
+    let path = settings_path(&state.borrow().home);
+    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+    if let Ok(text) = serde_json::to_string_pretty(&settings) { let _ = std::fs::write(path, text); }
+}
+
 struct AppState {
     runtime: Arc<Runtime>,
     home: PathBuf,
@@ -497,6 +532,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         combo.connect_changed(move |combo| {
             let id = combo.active_id().unwrap_or_else(|| "default".into());
             state_reasoning.borrow_mut().reasoning_override = if id == "default" { None } else { Some(id.to_string()) };
+            save_settings(&state_reasoning);
         });
         reasoning.add_suffix(&combo); behavior.add(&reasoning);
 
@@ -508,6 +544,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         let state_policy = state.clone();
         combo.connect_changed(move |combo| {
             state_policy.borrow_mut().policy_override = combo.active_id().as_deref().and_then(ToolPolicy::parse);
+            save_settings(&state_policy);
         });
         policy.add_suffix(&combo); behavior.add(&policy);
     }
@@ -521,6 +558,8 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         toggle.connect_active_notify(move |toggle| {
             let mut st = state_toggle.borrow_mut();
             if toggle.is_active() { st.disabled_skills.remove(&skill_name); } else { st.disabled_skills.insert(skill_name.clone()); }
+            drop(st);
+            save_settings(&state_toggle);
         });
         row.add_suffix(&toggle); row.set_activatable_widget(Some(&toggle)); skills.add(&row);
     }
@@ -536,6 +575,8 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         toggle.connect_active_notify(move |toggle| {
             let mut st = state_toggle.borrow_mut();
             if toggle.is_active() { st.disabled_plugins.remove(&plugin_name); } else { st.disabled_plugins.insert(plugin_name.clone()); }
+            drop(st);
+            save_settings(&state_toggle);
         });
         row.add_suffix(&toggle); row.set_activatable_widget(Some(&toggle)); plugins_group.add(&row);
     }
@@ -572,10 +613,12 @@ fn main() -> anyhow::Result<()> {
     let data_dir = home.join(".local/share/local-harness");
     let profiles = load_profiles(&home);
     if profiles.is_empty() { anyhow::bail!("no Altair profiles found"); }
+    let saved = load_settings(&home);
+    let current = saved.profile.as_ref().and_then(|name| profiles.iter().position(|entry| entry.name == *name)).unwrap_or(0);
     let runtime = Arc::new(Runtime::new()?);
     let workspaces = runtime.block_on(workspaces::list(&data_dir, &base)).unwrap_or_else(|_| vec![workspaces::home_workspace(&base)]);
     let home_workspace = workspaces::home_workspace(&base);
-    let workspace = workspaces.iter().find(|item| item.id == home_workspace.id).cloned().unwrap_or(home_workspace);
+    let workspace = saved.workspace.as_ref().and_then(|id| workspaces.iter().find(|item| item.id == *id)).cloned().unwrap_or(home_workspace);
     let sessions = runtime.block_on(session::list_sessions(&data_dir)).map(|(items, _)| items).unwrap_or_default();
     let mcp_path = home.join(".config/altair/mcp.json");
     let mcp = if mcp_path.is_file() { runtime.block_on(harness_engine::mcp::load(&mcp_path)).unwrap_or_default() } else { harness_engine::mcp::McpLoad::default() };
@@ -584,13 +627,13 @@ fn main() -> anyhow::Result<()> {
     let (tx, rx) = unbounded_channel();
     let state = Rc::new(RefCell::new(AppState {
         runtime: runtime.clone(), home: home.clone(), base: base.clone(), data_dir,
-        profiles, current: 0, workspaces, workspace_id: workspace.id.clone(), workspace: PathBuf::from(&workspace.path),
+        profiles, current, workspaces, workspace_id: workspace.id.clone(), workspace: PathBuf::from(&workspace.path),
         sessions, session: None, search: String::new(), busy: false, cancel: None, task: None,
         tx, rx: Some(rx), tool_rows: Vec::new(), tool_names: Vec::new(), reasoning_row: None, response_start: None,
         approval_session: false, attachments: Vec::new(), images: Vec::new(), selected: HashSet::new(),
         mcp_servers: Arc::new(mcp.servers), mcp_failures: mcp.failures,
-        plugins: installed_plugins, skills, disabled_skills: HashSet::new(), disabled_plugins: HashSet::new(),
-        reasoning_override: None, policy_override: None,
+        plugins: installed_plugins, skills, disabled_skills: saved.disabled_skills.into_iter().collect(), disabled_plugins: saved.disabled_plugins.into_iter().collect(),
+        reasoning_override: saved.reasoning.clone(), policy_override: saved.policy.as_deref().and_then(ToolPolicy::parse),
     }));
 
     let app = adw::Application::builder().application_id("org.siriusos.Altair.Gtk").build();
@@ -638,7 +681,7 @@ fn main() -> anyhow::Result<()> {
         provider_line.set_margin_top(6); provider_line.set_margin_bottom(6); provider_line.set_margin_start(12); provider_line.set_margin_end(12);
         let profile_combo = gtk::ComboBoxText::new();
         for entry in &state.borrow().profiles { profile_combo.append_text(&entry.name); }
-        profile_combo.set_active(Some(0));
+        profile_combo.set_active(Some(state.borrow().current as u32));
         let provider_label = gtk::Label::new(None); provider_label.add_css_class("dim-label");
         let key_label = gtk::Label::new(None); key_label.add_css_class("dim-label");
         provider_line.append(&gtk::Label::new(Some("Profile"))); provider_line.append(&profile_combo); provider_line.append(&provider_label); provider_line.append(&key_label);
@@ -882,7 +925,7 @@ fn main() -> anyhow::Result<()> {
         session_list.add_controller(session_context);
 
         let state_profile = state.clone(); let refresh_profile = refresh_labels.clone();
-        profile_combo.connect_changed(move |combo| { if let Some(index) = combo.active() { state_profile.borrow_mut().current = index as usize; refresh_profile(); } });
+        profile_combo.connect_changed(move |combo| { if let Some(index) = combo.active() { state_profile.borrow_mut().current = index as usize; refresh_profile(); save_settings(&state_profile); } });
         let state_search = state.clone(); let list_search = session_list.clone();
         search.connect_search_changed(move |entry| { state_search.borrow_mut().search = entry.text().to_string(); refresh_sessions(&state_search, &list_search); });
 
@@ -895,6 +938,7 @@ fn main() -> anyhow::Result<()> {
                 }
                 drop(st);
                 refresh_sessions(&state_ws, &list_ws);
+                save_settings(&state_ws);
             }
         });
 
