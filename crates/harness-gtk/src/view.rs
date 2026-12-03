@@ -125,9 +125,12 @@ impl ChatView {
         buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
     }
 
+    pub fn tool_card_count(&self) -> usize { self.tool_entries.borrow().len() }
+
     pub fn clear(&self) {
         self.text.buffer().set_text("");
         while let Some(child) = self.tools.first_child() { self.tools.remove(&child); }
+        self.tool_entries.borrow_mut().clear();
     }
 
     pub fn append_role(&self, role: &str) {
