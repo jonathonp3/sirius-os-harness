@@ -170,12 +170,21 @@ pub fn api_key(provider: &Spec) -> Result<Option<String>> {
     let Some(key) = provider.key_env else {
         return Ok(None);
     };
-    if let Ok(value) = std::env::var(key) {
-        if !value.trim().is_empty() {
-            return Ok(Some(value.trim().to_string()));
+    let aliases: &[&str] = match provider.id {
+        "openai" => &["OPENAI_API_KEY", "CHATGPT_KEY"],
+        _ => &[key],
+    };
+    for key in aliases {
+        if let Ok(value) = std::env::var(key) {
+            if !value.trim().is_empty() {
+                return Ok(Some(value.trim().to_string()));
+            }
+        }
+        if let Some(value) = read_secret_file(key)? {
+            return Ok(Some(value));
         }
     }
-    read_secret_file(key)
+    Ok(None)
 }
 
 pub fn key_present(provider: &Spec) -> bool {

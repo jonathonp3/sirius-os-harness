@@ -35,6 +35,8 @@ Kimi `kimi-k3` requires `temperature: 1`; the Altair profile already sets this.
 OPENAI_API_KEY=sk-...
 ```
 
+`CHATGPT_KEY=...` is also accepted as an alias.
+
 Deneb profiles: `openai-gpt-4o` and `openai-gpt-4o-mini`.
 
 ## Apply keys
