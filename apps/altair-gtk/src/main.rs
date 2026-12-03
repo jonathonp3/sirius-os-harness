@@ -144,7 +144,7 @@ fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profil
         data_dir: data_dir.to_path_buf(),
         max_steps: 12,
         max_tokens,
-        temperature: profile.temperature.unwrap_or(0.0),
+        temperature: if spec.id == "kimi" { 1.0 } else { profile.temperature.unwrap_or(0.0) },
         policy,
         plugins,
         mcp,
