@@ -1432,14 +1432,19 @@ fn main() -> anyhow::Result<()> {
         });
 
         let state_new = state.clone();
-        let text_new = text.clone();
+        let chat_view_new = chat_view.clone();
         let title_new = chat_title.clone();
         let list_new = session_list.clone();
         new_chat.connect_clicked(move |_| {
-            state_new.borrow_mut().session = None;
-            state_new.borrow_mut().approval_session = false;
-            state_new.borrow_mut().response_start = None;
-            text_new.buffer().set_text("");
+            {
+                let mut st = state_new.borrow_mut();
+                st.session = None;
+                st.approval_session = false;
+                st.response_start = None;
+                st.reasoning_row = None;
+                st.tool_rows.clear();
+            }
+            chat_view_new.clear();
             title_new.set_text("New chat");
             list_new.unselect_all();
         });
