@@ -1,12 +1,46 @@
 //! Reusable GTK chat renderer shared by the native harness apps.
 
+use std::rc::Rc;
+
 use gtk4 as gtk;
 use gtk::prelude::*;
+
+#[derive(Clone)]
+pub struct ChatPalette {
+    pub role_fg: String,
+    pub user_bg: String,
+    pub agent_bg: String,
+    pub heading_fg: String,
+    pub code_fg: String,
+    pub code_bg: String,
+    pub inline_fg: String,
+    pub inline_bg: String,
+    pub link_fg: String,
+}
+
+impl Default for ChatPalette {
+    fn default() -> Self {
+        Self {
+            role_fg: "#6b6b6b".into(), user_bg: "#EEF2F7".into(), agent_bg: "#F7F4EF".into(),
+            heading_fg: "#1f1f1f".into(), code_fg: "#005cc5".into(), code_bg: "#f3f3f3".into(),
+            inline_fg: "#1f6f95".into(), inline_bg: "#e8eef8".into(), link_fg: "#0969da".into(),
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct MessageActions {
+    pub copy: Option<Rc<dyn Fn()>>,
+    pub thumbs_up: Option<Rc<dyn Fn()>>,
+    pub thumbs_down: Option<Rc<dyn Fn()>>,
+    pub branch: Option<Rc<dyn Fn()>>,
+}
 
 #[derive(Clone)]
 pub struct ChatView {
     pub text: gtk::TextView,
     pub tools: gtk::Box,
+    palette: ChatPalette,
 }
 
 pub struct ToolCard {
@@ -27,30 +61,49 @@ fn file_diff_stats(diff: &str) -> (usize, usize) {
 }
 
 impl ChatView {
-    pub fn new() -> Self {
+    pub fn new() -> Self { Self::new_with_palette(ChatPalette::default()) }
+
+    pub fn new_with_palette(palette: ChatPalette) -> Self {
         let text = gtk::TextView::new();
         text.set_editable(false);
         text.set_cursor_visible(false);
         text.set_wrap_mode(gtk::WrapMode::WordChar);
         let tools = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        let view = Self { text, tools };
+        let view = Self { text, tools, palette };
         view.ensure_tags();
         view
+    }
+
+    pub fn apply_palette(&self, palette: ChatPalette) {
+        self.ensure_tags();
+        let buffer = self.text.buffer();
+        let table = buffer.tag_table();
+        let set = |name: &str, property: &str, value: &str| {
+            if let Some(tag) = table.lookup(name) { tag.set_property(property, value); }
+        };
+        set("role", "foreground", &palette.role_fg);
+        set("user-body", "paragraph-background", &palette.user_bg);
+        set("assistant-body", "paragraph-background", &palette.agent_bg);
+        for name in ["md-h1", "md-h2", "md-h3"] { set(name, "foreground", &palette.heading_fg); }
+        set("md-code", "foreground", &palette.code_fg); set("md-code", "background", &palette.code_bg);
+        set("md-inline-code", "foreground", &palette.inline_fg); set("md-inline-code", "background", &palette.inline_bg);
+        set("md-link", "foreground", &palette.link_fg);
     }
 
     fn ensure_tags(&self) {
         let buffer = self.text.buffer();
         if buffer.tag_table().lookup("role").is_some() { return; }
-        buffer.create_tag(Some("role"), &[("weight", &700i32), ("foreground", &"#6b6b6b"), ("pixels-above-lines", &8i32)]);
-        buffer.create_tag(Some("user-body"), &[("paragraph-background", &"#EEF2F7"), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
-        buffer.create_tag(Some("assistant-body"), &[("paragraph-background", &"#F7F4EF"), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
-        buffer.create_tag(Some("md-h1"), &[("weight", &800i32), ("scale", &1.6f64), ("foreground", &"#1f1f1f"), ("pixels-above-lines", &10i32)]);
-        buffer.create_tag(Some("md-h2"), &[("weight", &700i32), ("scale", &1.35f64), ("foreground", &"#1f1f1f"), ("pixels-above-lines", &8i32)]);
-        buffer.create_tag(Some("md-h3"), &[("weight", &700i32), ("scale", &1.15f64), ("foreground", &"#1f1f1f"), ("pixels-above-lines", &6i32)]);
+        let p = &self.palette;
+        buffer.create_tag(Some("role"), &[("weight", &700i32), ("foreground", &p.role_fg.as_str()), ("pixels-above-lines", &8i32)]);
+        buffer.create_tag(Some("user-body"), &[("paragraph-background", &p.user_bg.as_str()), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
+        buffer.create_tag(Some("assistant-body"), &[("paragraph-background", &p.agent_bg.as_str()), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
+        buffer.create_tag(Some("md-h1"), &[("weight", &800i32), ("scale", &1.6f64), ("foreground", &p.heading_fg.as_str()), ("pixels-above-lines", &10i32)]);
+        buffer.create_tag(Some("md-h2"), &[("weight", &700i32), ("scale", &1.35f64), ("foreground", &p.heading_fg.as_str()), ("pixels-above-lines", &8i32)]);
+        buffer.create_tag(Some("md-h3"), &[("weight", &700i32), ("scale", &1.15f64), ("foreground", &p.heading_fg.as_str()), ("pixels-above-lines", &6i32)]);
         buffer.create_tag(Some("md-bold"), &[("weight", &700i32)]);
-        buffer.create_tag(Some("md-code"), &[("family", &"monospace"), ("foreground", &"#005cc5"), ("background", &"#f3f3f3")]);
-        buffer.create_tag(Some("md-inline-code"), &[("family", &"monospace"), ("foreground", &"#1f6f95"), ("background", &"#e8eef8")]);
-        buffer.create_tag(Some("md-link"), &[("foreground", &"#0969da"), ("underline", &gtk::pango::Underline::Single)]);
+        buffer.create_tag(Some("md-code"), &[("family", &"monospace"), ("foreground", &p.code_fg.as_str()), ("background", &p.code_bg.as_str())]);
+        buffer.create_tag(Some("md-inline-code"), &[("family", &"monospace"), ("foreground", &p.inline_fg.as_str()), ("background", &p.inline_bg.as_str())]);
+        buffer.create_tag(Some("md-link"), &[("foreground", &p.link_fg.as_str()), ("underline", &gtk::pango::Underline::Single)]);
     }
 
     pub fn clear(&self) {
@@ -204,5 +257,47 @@ impl ChatView {
             let (added, removed) = file_diff_stats(result);
             if added + removed > 0 { stats.set_text(&format!("+{added} −{removed}")); }
         }
+    }
+
+    pub fn add_actions(&self, actions: &MessageActions) {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        row.set_margin_start(16); row.set_margin_end(16); row.set_margin_top(2); row.set_margin_bottom(8);
+        if let Some(callback) = &actions.copy {
+            let button = gtk::Button::from_icon_name("edit-copy-symbolic");
+            button.add_css_class("flat"); button.set_tooltip_text(Some("Copy response"));
+            let callback = callback.clone();
+            button.connect_clicked(move |_| callback());
+            row.append(&button);
+        }
+        for (label, tooltip, callback) in [("👍", "Good response", &actions.thumbs_up), ("👎", "Bad response", &actions.thumbs_down)] {
+            if let Some(callback) = callback {
+                let button = gtk::Button::with_label(label);
+                button.add_css_class("flat"); button.set_tooltip_text(Some(tooltip));
+                let callback = callback.clone();
+                button.connect_clicked(move |_| callback());
+                row.append(&button);
+            }
+        }
+        if let Some(callback) = &actions.branch {
+            let button = gtk::Button::with_label("Branch");
+            button.add_css_class("flat"); button.set_tooltip_text(Some("Branch from this response"));
+            let callback = callback.clone();
+            button.connect_clicked(move |_| callback());
+            row.append(&button);
+        }
+        if row.first_child().is_none() { return; }
+        let buffer = self.text.buffer();
+        let mut end = buffer.end_iter();
+        buffer.insert(&mut end, "\n");
+        let line = buffer.line_count().saturating_sub(1);
+        if let Some(line_start) = buffer.iter_at_line(line) {
+            let line_end = buffer.end_iter();
+            for tag in ["assistant-body", "md-code", "md-inline-code", "md-quote", "md-list"] {
+                buffer.remove_tag_by_name(tag, &line_start, &line_end);
+            }
+        }
+        let mut end = buffer.end_iter();
+        let anchor = buffer.create_child_anchor(&mut end);
+        self.text.add_child_at_anchor(&row, &anchor);
     }
 }
