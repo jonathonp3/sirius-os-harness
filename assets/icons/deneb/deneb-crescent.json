@@ -1,0 +1,101 @@
+{
+  "width": 1024,
+  "height": 1024,
+  "background": {
+    "gradient": {
+      "stops": [
+        [
+          0,
+          "#120A2A"
+        ],
+        [
+          0.5,
+          "#3B1470"
+        ],
+        [
+          1,
+          "#7C3AED"
+        ]
+      ],
+      "angle": 135,
+      "style": "linear"
+    }
+  },
+  "shapes": [
+    {
+      "kind": "circle",
+      "name": "cyan orbit ring",
+      "x": 166,
+      "y": 166,
+      "width": 692,
+      "height": 692,
+      "fill": "#22D3EE"
+    },
+    {
+      "kind": "circle",
+      "name": "violet night disc",
+      "x": 182,
+      "y": 182,
+      "width": 660,
+      "height": 660,
+      "fill": "#24123F"
+    },
+    {
+      "kind": "circle",
+      "name": "warm crescent",
+      "x": 240,
+      "y": 240,
+      "width": 520,
+      "height": 520,
+      "fill": "#FFE8D6"
+    },
+    {
+      "kind": "circle",
+      "name": "crescent cutout",
+      "x": 320,
+      "y": 214,
+      "width": 520,
+      "height": 520,
+      "fill": "#24123F"
+    },
+    {
+      "kind": "circle",
+      "name": "pink peach orb",
+      "x": 706,
+      "y": 700,
+      "width": 92,
+      "height": 92,
+      "fill": {
+        "gradient": {
+          "stops": [
+            [
+              0,
+              "#F472B6"
+            ],
+            [
+              0.55,
+              "#FB7185"
+            ],
+            [
+              1,
+              "#FDBA74"
+            ]
+          ],
+          "angle": 90,
+          "style": "linear"
+        }
+      }
+    },
+    {
+      "kind": "circle",
+      "name": "orb highlight",
+      "x": 732,
+      "y": 716,
+      "width": 22,
+      "height": 22,
+      "fill": "#FFF7ED"
+    }
+  ],
+  "texts": [],
+  "export_path": "/var/home/jonathon/Documents/deepseek-harness/default-workspace/deneb-crescent.psd"
+}

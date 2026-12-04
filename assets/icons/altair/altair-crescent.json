@@ -1,0 +1,83 @@
+{
+  "width": 1024,
+  "height": 1024,
+  "background": {
+    "gradient": {
+      "stops": [
+        [0, "#041F1A"],
+        [0.5, "#0B5C4B"],
+        [1, "#14B8A6"]
+      ],
+      "angle": 135,
+      "style": "linear"
+    }
+  },
+  "shapes": [
+    {
+      "kind": "circle",
+      "name": "coral orbit ring",
+      "x": 166,
+      "y": 166,
+      "width": 692,
+      "height": 692,
+      "fill": "#FB7185"
+    },
+    {
+      "kind": "circle",
+      "name": "deep teal night disc",
+      "x": 182,
+      "y": 182,
+      "width": 660,
+      "height": 660,
+      "fill": "#082B26"
+    },
+    {
+      "kind": "circle",
+      "name": "mint white crescent",
+      "x": 240,
+      "y": 240,
+      "width": 520,
+      "height": 520,
+      "fill": "#F0FDF4"
+    },
+    {
+      "kind": "circle",
+      "name": "crescent cutout",
+      "x": 320,
+      "y": 214,
+      "width": 520,
+      "height": 520,
+      "fill": "#082B26"
+    },
+    {
+      "kind": "circle",
+      "name": "blue violet orb",
+      "x": 706,
+      "y": 700,
+      "width": 92,
+      "height": 92,
+      "fill": {
+        "gradient": {
+          "stops": [
+            [0, "#38BDF8"],
+            [0.55, "#60A5FA"],
+            [1, "#818CF8"]
+          ],
+          "angle": 90,
+          "style": "linear"
+        }
+      }
+    },
+    {
+      "kind": "circle",
+      "name": "orb highlight",
+      "x": 732,
+      "y": 716,
+      "width": 22,
+      "height": 22,
+      "fill": "#F8FAFC"
+    }
+  ],
+  "texts": [],
+  "export_path": "/var/home/jonathon/Documents/deepseek-harness/default-workspace/altair-crescent.psd"
+}

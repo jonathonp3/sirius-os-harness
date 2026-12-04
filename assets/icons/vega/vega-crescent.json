@@ -1,0 +1,101 @@
+{
+  "width": 1024,
+  "height": 1024,
+  "background": {
+    "gradient": {
+      "stops": [
+        [
+          0,
+          "#061826"
+        ],
+        [
+          0.55,
+          "#0D47A1"
+        ],
+        [
+          1,
+          "#1E88E5"
+        ]
+      ],
+      "angle": 135,
+      "style": "linear"
+    }
+  },
+  "shapes": [
+    {
+      "kind": "circle",
+      "name": "orbit ring gold",
+      "x": 166,
+      "y": 166,
+      "width": 692,
+      "height": 692,
+      "fill": "#F4C95D"
+    },
+    {
+      "kind": "circle",
+      "name": "night disc",
+      "x": 182,
+      "y": 182,
+      "width": 660,
+      "height": 660,
+      "fill": "#0B2E59"
+    },
+    {
+      "kind": "circle",
+      "name": "crescent light",
+      "x": 240,
+      "y": 240,
+      "width": 520,
+      "height": 520,
+      "fill": "#DDF6FF"
+    },
+    {
+      "kind": "circle",
+      "name": "crescent cutout",
+      "x": 320,
+      "y": 214,
+      "width": 520,
+      "height": 520,
+      "fill": "#0B2E59"
+    },
+    {
+      "kind": "circle",
+      "name": "green-gold orb",
+      "x": 706,
+      "y": 700,
+      "width": 92,
+      "height": 92,
+      "fill": {
+        "gradient": {
+          "stops": [
+            [
+              0,
+              "#8CE99A"
+            ],
+            [
+              0.55,
+              "#C6F68D"
+            ],
+            [
+              1,
+              "#FFD166"
+            ]
+          ],
+          "angle": 90,
+          "style": "linear"
+        }
+      }
+    },
+    {
+      "kind": "circle",
+      "name": "orb highlight",
+      "x": 732,
+      "y": 716,
+      "width": 22,
+      "height": 22,
+      "fill": "#F7FFF7"
+    }
+  ],
+  "texts": [],
+  "export_path": "/var/home/jonathon/vega-icon/vega-crescent-gold.psd"
+}

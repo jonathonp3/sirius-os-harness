@@ -20,6 +20,30 @@ selection, branding, and packaging.
   same engine and providers but is intentionally desktop-agnostic rather than
   trying to imitate a native GNOME app.
 
+## One app family
+
+The three apps share the same crescent-orbit icon geometry. Each has its own
+palette so it stays recognizable in a dock, launcher, or window list.
+
+| App | Icon | Palette |
+| --- | --- | --- |
+| **Altair Native** | <img src="docs/images/altair-icon.png" width="96" alt="Altair Native icon"> | Teal / coral / blue-violet |
+| **Vega GTK** | <img src="docs/images/vega-icon.png" width="96" alt="Vega GTK icon"> | Blue / gold / green |
+| **Deneb Electron** | <img src="docs/images/deneb-icon.png" width="96" alt="Deneb Electron icon"> | Violet / cyan / pink-peach |
+
+The icons were composed with PhotoCraft and are kept as editable PSD, SVG, PNG,
+and JSON sources in [assets/icons](assets/icons/):
+
+```text
+Altair   teal field, mint crescent, coral ring, blue-violet orb
+Vega     blue field, white crescent, gold ring, green-gold orb
+Deneb    violet field, ivory crescent, cyan ring, pink-peach orb
+```
+
+- [Altair icon sources](assets/icons/altair/)
+- [Vega icon sources](assets/icons/vega/)
+- [Deneb icon sources](assets/icons/deneb/)
+
 ## Releases
 
 [**Open the releases page →**](RELEASES.md)
