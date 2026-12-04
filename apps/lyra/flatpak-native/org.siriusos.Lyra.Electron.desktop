@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Lyra Electron
+Comment=Electron client for local llama.cpp models
+Exec=lyra-electron %U
+Icon=org.siriusos.Lyra.Electron
+Terminal=false
+Categories=Development;
+StartupWMClass=Lyra Electron
+StartupNotify=true

@@ -59,9 +59,21 @@ Vega GTK is the native desktop app for local llama.cpp models.
 - Font family, text size, and window size.
 - Help, diagnostics, version information, and copy buttons.
 
+## Lyra Electron
+
+Lyra Electron is the local-model edition of Deneb Electron.
+
+- Same Deneb chat, workspace, tool, and export interface.
+- Local llama.cpp provider only; remote providers are hidden.
+- Model settings list installed GGUFs and open an 8-second confirmation.
+- **Save and restart** switches llama-server and restarts Lyra.
+- Hugging Face GGUF search, file listing, install, and download progress.
+- No API-key, secrets, or billing settings.
+- Vega-family crescent icon with a plum, amber, ivory, and aqua palette.
+
 ## Shared engine
 
-Both apps use `crates/harness-engine` for:
+All four apps use `crates/harness-engine` for:
 
 ```text
 approval

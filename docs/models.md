@@ -74,6 +74,23 @@ journalctl --user -u llama-server -n 100 --no-pager
 The GTK switch runs in a background thread and shows a dialog for the expected
 wait and any error.
 
+## Lyra Electron
+
+Lyra Electron uses the same local llama.cpp server and model store as Vega GTK:
+
+```text
+endpoint: http://127.0.0.1:8080
+models:   ~/.local/share/llama.cpp/models
+helper:   ~/.local/bin/local-harness-modelctl
+```
+
+Settings → **Models** lists installed GGUFs. Selecting one opens an 8-second
+confirmation; **Save and restart** switches llama-server and restarts Lyra.
+
+Settings → **Hugging Face** searches GGUF repositories, lists files, and installs
+a selected file. Lyra has no API-key, secrets, or billing settings; remote
+providers are hidden and only the local provider is shown.
+
 ## Deneb Electron
 
 Deneb Electron uses remote APIs instead of llama.cpp.

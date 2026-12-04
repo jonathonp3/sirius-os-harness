@@ -604,7 +604,7 @@ export function App() {
             onClick={() => void selectProvider(provider.id)}
           >
             <span>{provider.label}</span>
-            <small>{provider.key_present ? "key ready" : "key missing"}</small>
+            <small>{provider.id === "local" ? "local llama.cpp" : provider.key_present ? "ready" : "missing"}</small>
           </button>
         ))}
         {providers?.restart_required && (
@@ -665,7 +665,7 @@ export function App() {
           {!items.length && (
             <div className="empty">
               <h1>Lyra</h1>
-              <p>DeepSeek and Kimi harness. Select a provider, then ask.</p>
+              <p>Local llama.cpp harness. Pick a model in Settings, then ask.</p>
             </div>
           )}
           {items.map((item) => (

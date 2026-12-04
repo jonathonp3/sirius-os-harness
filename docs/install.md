@@ -6,12 +6,13 @@ Current repository:
 https://github.com/jonathonp3/sirius-os-harness
 ```
 
-Three apps are published:
+Four apps are published:
 
 ```text
 Altair Native           org.siriusos.Altair.Native
 Deneb Electron          org.siriusos.Deneb.Electron
 Vega GTK                org.jonathonp3.Vega.Gtk
+Lyra Electron           org.siriusos.Lyra.Electron
 ```
 
 ## Flatpak
@@ -53,6 +54,15 @@ sudo flatpak remote-add --system --if-not-exists \
 flatpak install --system -y vega-gtk org.jonathonp3.Vega.Gtk
 ```
 
+### Lyra Electron
+
+Lyra is currently distributed as a local Flatpak bundle:
+
+```bash
+flatpak install --user -y ./Lyra-0.1.0.flatpak
+flatpak run org.siriusos.Lyra.Electron
+```
+
 ### Clean up
 
 ```bash
@@ -66,6 +76,7 @@ Both remotes are signed and expose AppStream metadata to GNOME Software.
 ```bash
 flatpak update --system org.siriusos.Deneb.Electron
 flatpak update --system org.jonathonp3.Vega.Gtk
+flatpak update --user org.siriusos.Lyra.Electron
 ```
 
 ### Uninstall
@@ -73,6 +84,7 @@ flatpak update --system org.jonathonp3.Vega.Gtk
 ```bash
 flatpak uninstall --system org.siriusos.Deneb.Electron
 flatpak uninstall --system org.jonathonp3.Vega.Gtk
+flatpak uninstall --user org.siriusos.Lyra.Electron
 ```
 
 ## AppImage
@@ -89,6 +101,12 @@ https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-deneb-electr
 https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk
 ```
 
+### Lyra Electron
+
+```text
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-lyra-electron
+```
+
 Both AppImages embed GitHub zsync update information and publish a matching
 `.AppImage.zsync` asset.
 
@@ -100,7 +118,7 @@ Use:
 Type:        GitHub Releases
 Repository:  jonathonp3/sirius-os-harness
 Release tag: latest-deneb-electron | latest-vega-gtk
-File:        Deneb-*.AppImage | VegaGtk-*.AppImage
+File:        Deneb-*.AppImage | VegaGtk-*.AppImage | Lyra-*.AppImage
 ```
 
 ### Local AppImage
@@ -119,6 +137,8 @@ chmod +x ~/Downloads/VegaGtk-*.AppImage
   `http://127.0.0.1:8080`, GGUF files in
   `~/.local/share/llama.cpp/models`, and
   `~/.local/bin/local-harness-modelctl`.
+- **Lyra Electron:** the same local `llama-server`, GGUF models, and
+  `local-harness-modelctl` helper as Vega GTK.
 
 Check the local model service:
 

@@ -1,12 +1,13 @@
 # Sirius OS Harness
 
-Three harness apps built on one shared Rust engine:
+Four harness apps built on one shared Rust engine:
 
 | App | Best for | Runtime | Distribution |
 | --- | --- | --- | --- |
 | **Altair Native** | GNOME-first API client — DeepSeek, Kimi, and OpenAI ChatGPT | GTK4 + libadwaita | Flatpak, AppImage |
 | **Vega GTK** | GNOME-first local client — GGUF models through llama.cpp | GTK4 + libadwaita | Flatpak, AppImage |
 | **Deneb Electron** | Cross-desktop API client — the same providers outside GNOME | Electron shell | Flatpak, AppImage |
+| **Lyra Electron** | Cross-desktop local client — GGUF models through llama.cpp | Electron shell | Flatpak, AppImage |
 
 The shared engine lives in `crates/harness-engine`. Apps own their UI, provider
 selection, branding, and packaging.
@@ -19,10 +20,12 @@ selection, branding, and packaging.
 - **Outside GNOME, or on Windows/macOS:** use **Deneb Electron**. It runs the
   same engine and providers but is intentionally desktop-agnostic rather than
   trying to imitate a native GNOME app.
+- **Outside GNOME with local models:** use **Lyra Electron**. It keeps Deneb's
+  interface but enables the local llama.cpp provider and hides remote providers.
 
 ## One app family
 
-The three apps share the same crescent-orbit icon geometry. Each has its own
+The four apps share the same crescent-orbit icon geometry. Each has its own
 palette so it stays recognizable in a dock, launcher, or window list.
 
 | App | Icon | Palette |
@@ -30,6 +33,7 @@ palette so it stays recognizable in a dock, launcher, or window list.
 | **Altair Native** | <img src="docs/images/altair-icon.png" width="96" alt="Altair Native icon"> | Teal / coral / blue-violet |
 | **Vega GTK** | <img src="docs/images/vega-icon.png" width="96" alt="Vega GTK icon"> | Blue / gold / green |
 | **Deneb Electron** | <img src="docs/images/deneb-icon.png" width="96" alt="Deneb Electron icon"> | Violet / cyan / pink-peach |
+| **Lyra Electron** | <img src="docs/images/lyra-icon.png" width="96" alt="Lyra Electron icon"> | Plum / pink / amber / aqua |
 
 The icons were composed with PhotoCraft and are kept as editable PSD, SVG, PNG,
 and JSON sources in [assets/icons](assets/icons/):
@@ -38,11 +42,13 @@ and JSON sources in [assets/icons](assets/icons/):
 Altair   teal field, mint crescent, coral ring, blue-violet orb
 Vega     blue field, white crescent, gold ring, green-gold orb
 Deneb    violet field, ivory crescent, cyan ring, pink-peach orb
+Lyra     plum field, ivory crescent, amber ring, aqua-gold orb
 ```
 
 - [Altair icon sources](assets/icons/altair/)
 - [Vega icon sources](assets/icons/vega/)
 - [Deneb icon sources](assets/icons/deneb/)
+- [Lyra icon sources](assets/icons/lyra/)
 
 ## Releases
 
@@ -53,6 +59,7 @@ Deneb    violet field, ivory crescent, cyan ring, pink-peach orb
 | **Altair Native** | [latest-altair-native](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-altair-native) |
 | **Deneb Electron** | [latest-deneb-electron](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-deneb-electron) |
 | **Vega GTK** | [latest-vega-gtk](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk) |
+| **Lyra Electron** | [latest-lyra-electron](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-lyra-electron) |
 
 ## Vega GTK
 
@@ -62,6 +69,20 @@ Deneb    violet field, ivory crescent, cyan ring, pink-peach orb
 
 Vega GTK keeps the chat surface first: inline tool cards, reasoning, Markdown,
 per-message actions, and a single four-card tool history.
+
+## Lyra Electron
+
+![Lyra Electron](docs/images/lyra-electron.png)
+
+Lyra Electron brings Vega's local-model workflow to the Deneb Electron
+interface. The local llama.cpp provider is the only provider shown; the
+settings panel has no API-key or billing sections.
+
+- **Models:** select an installed GGUF, confirm in an 8-second dialog, and
+  **Save and restart** to switch llama-server and Lyra.
+- **Hugging Face:** search GGUF repositories, inspect files, install, and watch
+  download progress.
+- **Local only:** `http://127.0.0.1:8080`, remote providers hidden.
 
 ---
 
@@ -98,6 +119,23 @@ sudo flatpak remote-add --system --if-not-exists \
 ```bash
 flatpak install --system -y deneb-electron org.siriusos.Deneb.Electron
 ```
+
+---
+
+## Install Lyra Electron
+
+Lyra Electron is the local-model Electron client. A Flatpak bundle and AppImage
+are produced from the same release.
+
+### Install the local Flatpak bundle
+
+```bash
+flatpak install --user -y ./Lyra-0.1.0.flatpak
+flatpak run org.siriusos.Lyra.Electron
+```
+
+The bundled runtime expects a `llama-server` on `127.0.0.1:8080`. Use Vega's
+model helpers or start the user service before the first chat.
 
 ---
 
@@ -179,6 +217,14 @@ metadata is included in each Flatpak.
 - Font, text-size, screen-size, Help, diagnostics, and copyable settings.
 - Flatpak and AppImage builds.
 
+### Lyra Electron
+
+- Electron shell using the Deneb interface for local llama.cpp models.
+- Settings model picker with an 8-second confirmation and save/restart.
+- Hugging Face GGUF search, file listing, install, and download progress.
+- No API-key, secrets, or billing UI; the local provider is the only provider.
+- Flatpak and AppImage builds.
+
 ---
 
 ## AppImage downloads
@@ -234,6 +280,23 @@ Release tag: latest-vega-gtk
 File:        VegaGtk-*.AppImage
 ```
 
+### Lyra Electron
+
+Latest release:
+
+```text
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-lyra-electron
+```
+
+Gearlever update source:
+
+```text
+Type:        GitHub Releases
+Repository:  jonathonp3/sirius-os-harness
+Release tag: latest-lyra-electron
+File:        Lyra-*.AppImage
+```
+
 All AppImages embed GitHub zsync update information and publish matching
 `.zsync` assets, so Gearlever and AppImageUpdate can update them in place.
 
@@ -244,6 +307,8 @@ All AppImages embed GitHub zsync update information and publish matching
 - **Altair Native:** a DeepSeek, Kimi, or OpenAI API key.
 - **Deneb Electron:** a DeepSeek, Kimi, or OpenAI API key. The Harness backend is bundled.
 - **Vega GTK:** a configured `llama-server` on `127.0.0.1:8080` with
+  GGUF models under `~/.local/share/llama.cpp/models`.
+- **Lyra Electron:** a configured `llama-server` on `127.0.0.1:8080` with
   GGUF models under `~/.local/share/llama.cpp/models`.
 - All Flatpaks use the shared signing key above; the GTK apps use GNOME 51.
 
