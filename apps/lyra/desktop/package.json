@@ -1,0 +1,52 @@
+{
+  "name": "@sirius/lyra-electron",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lyra Electron shell for local models",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --linux AppImage && bash scripts/package-appimage.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.0",
+    "typescript": "^5.7.0"
+  },
+  "build": {
+    "appId": "org.siriusos.Lyra.Electron",
+    "productName": "Lyra Electron",
+    "artifactName": "Lyra-${version}.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Development",
+      "icon": "../../ui/src/assets/lyra-icon-512.png",
+      "executableName": "lyra-electron"
+    },
+    "extraResources": [
+      {
+        "from": "../../../target/release/altair",
+        "to": "backend/altair"
+      },
+      {
+        "from": "../ui/dist",
+        "to": "ui"
+      },
+      {
+        "from": "../config/models.json",
+        "to": "models.json"
+      }
+    ]
+  }
+}
