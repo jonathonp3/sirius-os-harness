@@ -856,6 +856,17 @@ fn main() -> anyhow::Result<()> {
         input_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         input_scroll.set_hexpand(true);
         let send = gtk::Button::with_label("Send"); send.add_css_class("suggested-action");
+        let send_key = send.clone();
+        let key = gtk::EventControllerKey::new();
+        key.connect_key_pressed(move |_, keyval, _, state| {
+            if keyval == gtk::gdk::Key::Return && !state.contains(gtk::gdk::ModifierType::SHIFT_MASK) {
+                send_key.emit_clicked();
+                gtk::glib::Propagation::Stop
+            } else {
+                gtk::glib::Propagation::Proceed
+            }
+        });
+        input.add_controller(key);
         let stop = gtk::Button::with_label("Stop"); stop.set_sensitive(false);
         let status = gtk::Label::new(Some("ready")); status.set_xalign(0.0); status.add_css_class("dim-label");
         let input_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
