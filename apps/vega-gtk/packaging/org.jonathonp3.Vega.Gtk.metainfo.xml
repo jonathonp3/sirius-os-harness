@@ -22,6 +22,9 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.0.1" date="2026-12-04">
+      <description><p>Adds the crescent icon set, app capability profiles, and refreshed Golden Sand theme.</p></description>
+    </release>
     <release version="1.0.0" date="2026-12-03">
       <description><p>Vega GTK 1.0: stable local-model client with inline tool cards, Golden Sand, and the shared Sirius OS engine.</p></description>
     </release>
