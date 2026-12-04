@@ -13,11 +13,13 @@ const humanSize = (bytes: number) => {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 };
 
+const CONFIRM_SECONDS = 8;
+
 export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
   const [models, setModels] = useState<LocalModel[]>([]);
   const [pending, setPending] = useState<LocalModel | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [countdown, setCountdown] = useState(8);
+  const [countdown, setCountdown] = useState(CONFIRM_SECONDS);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [query, setQuery] = useState("");
@@ -42,7 +44,7 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
 
   useEffect(() => {
     if (!dialogOpen || busy) return;
-    setCountdown(8);
+    setCountdown(CONFIRM_SECONDS);
     const timer = window.setInterval(() => {
       setCountdown((current) => {
         if (current <= 1) {
