@@ -15,7 +15,7 @@ app.disableHardwareAcceleration();
 const HOME = homedir();
 const CONFIG = join(HOME, ".config", "lyra");
 app.setPath("userData", CONFIG);
-const SECRETS = join(CONFIG, "secrets.env");
+const USER_MODELS = join(CONFIG, "models.json");
 const RESOURCES = process.resourcesPath;
 const BUNDLED_BACKEND = join(RESOURCES, "backend", "altair");
 const BUNDLED_UI = join(RESOURCES, "ui");
@@ -60,9 +60,6 @@ async function waitForServer(): Promise<boolean> {
 
 async function startServer(): Promise<void> {
   mkdirSync(CONFIG, { recursive: true });
-  if (!existsSync(SECRETS)) {
-    writeFileSync(SECRETS, "", { mode: 0o600 });
-  }
   const profilePath = join(CONFIG, "profile");
   if (!existsSync(profilePath) || readFileSync(profilePath, "utf8").trim() === "") {
     writeFileSync(profilePath, "local-qwen\n", { mode: 0o600 });
@@ -89,7 +86,7 @@ async function startServer(): Promise<void> {
   delete env.OPENAI_API_KEY;
   Object.assign(env, {
     ALTAIR_UI_DIR: existsSync(BUNDLED_UI) ? BUNDLED_UI : "/app/share/altair/ui",
-    HARNESS_REGISTRY: existsSync(BUNDLED_MODELS) ? BUNDLED_MODELS : "/app/share/altair/models.json",
+    HARNESS_REGISTRY: existsSync(USER_MODELS) ? USER_MODELS : existsSync(BUNDLED_MODELS) ? BUNDLED_MODELS : "/app/share/altair/models.json",
     HARNESS_PROVIDER_DIR: CONFIG,
     HARNESS_PROFILE_FILE: profilePath,
     HARNESS_MCP: mcpPath,
@@ -107,7 +104,7 @@ async function startServer(): Promise<void> {
     const args = [
       "run", "--command=altair",
       "--env=ALTAIR_UI_DIR=/app/share/altair/ui",
-      "--env=HARNESS_REGISTRY=/app/share/altair/models.json",
+      `--env=HARNESS_REGISTRY=${USER_MODELS}`,
       `--env=HARNESS_PROVIDER_DIR=${CONFIG}`,
       `--env=HARNESS_PROFILE_FILE=${CONFIG}/profile`,
       `--env=HARNESS_MCP=${CONFIG}/mcp.json`,
@@ -190,6 +187,31 @@ async function restartBackend(): Promise<void> {
 ipcMain.handle("altair:restart", async () => {
   await restartBackend();
   return true;
+});
+
+async function saveModel(model: string): Promise<{ saved: string }> {
+  const raw = JSON.parse(readFileSync(BUNDLED_MODELS, "utf8")) as {
+    default?: string
+    models?: Record<string, { provider?: string; model?: string; endpoint?: string; [key: string]: unknown }>
+  };
+  const profile = raw.models?.[raw.default ?? "local-qwen"] ?? Object.values(raw.models ?? {})[0];
+  if (!profile) throw new Error("Lyra's local model registry is missing");
+  const next = {
+    ...raw,
+    models: {
+      ...raw.models,
+      [raw.default ?? "local-qwen"]: { ...profile, provider: "local", model },
+    },
+  };
+  mkdirSync(CONFIG, { recursive: true });
+  writeFileSync(USER_MODELS, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+  await restartBackend();
+  return { saved: model };
+}
+
+ipcMain.handle("altair:save-model", (_event, model: unknown) => {
+  if (typeof model !== "string" || !model.trim()) throw new Error("invalid model name");
+  return saveModel(model.trim());
 });
 
 async function checkForUpdates(): Promise<{ updated: boolean; message: string }> {

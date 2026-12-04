@@ -1,0 +1,250 @@
+import { useEffect, useRef, useState } from "react";
+import { client } from "@sirius/harness-ui";
+
+type LocalModel = { name: string; alias: string; path: string; size: number; selected: boolean };
+type CatalogRepo = { id: string; downloads?: number; likes?: number; pipeline_tag?: string };
+type CatalogFile = { name: string; size: number; sha256?: string };
+type Download = { state?: string; file?: string; downloaded?: number; total?: number; error?: string };
+
+const humanSize = (bytes: number) => {
+  if (!bytes) return "unknown size";
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+};
+
+export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
+  const [models, setModels] = useState<LocalModel[]>([]);
+  const [pending, setPending] = useState<LocalModel | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [countdown, setCountdown] = useState(8);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [query, setQuery] = useState("");
+  const [repos, setRepos] = useState<CatalogRepo[]>([]);
+  const [repo, setRepo] = useState("");
+  const [files, setFiles] = useState<CatalogFile[]>([]);
+  const [catalogBusy, setCatalogBusy] = useState(false);
+  const [download, setDownload] = useState<Download>({});
+  const poll = useRef<number | null>(null);
+
+  async function loadModels() {
+    try {
+      const data = await client().localModels();
+      setModels(data.models ?? []);
+      onChanged?.();
+    } catch (error) {
+      setMessage(String(error));
+    }
+  }
+
+  useEffect(() => { void loadModels(); return () => { if (poll.current) window.clearInterval(poll.current); }; }, []);
+
+  useEffect(() => {
+    if (!dialogOpen || busy) return;
+    setCountdown(8);
+    const timer = window.setInterval(() => {
+      setCountdown((current) => {
+        if (current <= 1) {
+          window.clearInterval(timer);
+          setDialogOpen(false);
+          setPending(null);
+          return 0;
+        }
+        return current - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [dialogOpen, busy]);
+
+  function choose(model: LocalModel) {
+    if (model.selected) return;
+    setPending(model);
+    setDialogOpen(true);
+    setMessage("");
+  }
+
+  async function saveAndRestart() {
+    if (!pending) return;
+    setBusy(true);
+    setMessage("Saving model and restarting llama-server… this can take up to two minutes.");
+    try {
+      await client().selectLocalModel(pending.path);
+      const native = (window as Window & {
+        altairDesktop?: { saveModel?: (model: string) => Promise<unknown> };
+      }).altairDesktop;
+      if (native?.saveModel) {
+        await native.saveModel(pending.alias);
+      } else {
+        await client().restart();
+      }
+      setDialogOpen(false);
+      setPending(null);
+      setMessage("Saved. Reloading Lyra…");
+      window.setTimeout(() => window.location.reload(), 1200);
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function search() {
+    const value = query.trim();
+    if (!value) return;
+    setCatalogBusy(true);
+    setFiles([]);
+    setRepo("");
+    setMessage("");
+    try {
+      const data = await client().catalogSearch(value);
+      setRepos(data.results ?? []);
+      if (!(data.results ?? []).length) setMessage("No GGUF repositories found.");
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setCatalogBusy(false);
+    }
+  }
+
+  async function showFiles(value: string) {
+    setRepo(value);
+    setFiles([]);
+    setCatalogBusy(true);
+    setMessage("");
+    try {
+      const data = await client().catalogFiles(value);
+      setFiles(data.files ?? []);
+      if (!(data.files ?? []).length) setMessage("No GGUF files in this repository.");
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setCatalogBusy(false);
+    }
+  }
+
+  async function install(file: CatalogFile) {
+    if (!repo) return;
+    if (!window.confirm(`Download and install "${file.name}"?\n\nRepo: ${repo}\nSize: ${humanSize(file.size)}\n\nIt will not be loaded automatically.`)) return;
+    setCatalogBusy(true);
+    setMessage("Starting download…");
+    try {
+      await client().catalogInstall(repo, file.name);
+      setMessage("Download started.");
+      startPolling();
+    } catch (error) {
+      setMessage(String(error));
+      setCatalogBusy(false);
+    }
+  }
+
+  function startPolling() {
+    if (poll.current) window.clearInterval(poll.current);
+    poll.current = window.setInterval(() => {
+      void client().catalogStatus().then((next) => {
+        setDownload(next);
+        if (next.state !== "downloading") {
+          if (poll.current) window.clearInterval(poll.current);
+          poll.current = null;
+          setCatalogBusy(false);
+          if (next.state === "complete") {
+            setMessage("Installed. It is now available in the model list.");
+            void loadModels();
+          }
+        }
+      }).catch((error) => {
+        setMessage(String(error));
+        if (poll.current) window.clearInterval(poll.current);
+        poll.current = null;
+        setCatalogBusy(false);
+      });
+    }, 1000);
+  }
+
+  const percent = download.total ? Math.min(100, Math.round(((download.downloaded ?? 0) / download.total) * 100)) : 0;
+
+  return (
+    <>
+      <section>
+        <h3>Models</h3>
+        <div className="model-list">
+          {models.map((model) => (
+            <label className={`model-row ${model.selected ? "selected" : ""}`} key={model.path}>
+              <span>
+                <strong>{model.alias}</strong>
+                <small className="muted">{humanSize(model.size)} · {model.name}</small>
+              </span>
+              <input
+                type="radio"
+                name="lyra-model"
+                checked={model.selected}
+                onChange={() => choose(model)}
+              />
+            </label>
+          ))}
+          {!models.length && <div className="muted small">No llama.cpp models installed.</div>}
+        </div>
+        <div className="setting-note">Selecting a model opens an 8-second confirmation. Save and restart applies it to llama-server and Lyra.</div>
+      </section>
+
+      <section>
+        <h3>Hugging Face</h3>
+        <div className="model-search-row">
+          <input
+            type="search"
+            placeholder="Search GGUF models…"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter") void search(); }}
+          />
+          <button onClick={() => void search()} disabled={catalogBusy || !query.trim()}>Search</button>
+        </div>
+        {repos.map((item) => (
+          <div className="catalog-row" key={item.id}>
+            <span><strong>{item.id}</strong><small className="muted">{item.downloads ?? 0} downloads{item.pipeline_tag ? ` · ${item.pipeline_tag}` : ""}</small></span>
+            <button onClick={() => void showFiles(item.id)} disabled={catalogBusy}>Files</button>
+          </div>
+        ))}
+        {repo && <div className="setting-note">Repository: <code>{repo}</code></div>}
+        {files.map((file) => (
+          <div className="catalog-row" key={file.name}>
+            <span><strong>{file.name}</strong><small className="muted">{humanSize(file.size)}{file.sha256 ? " · SHA-256" : ""}</small></span>
+            <button onClick={() => void install(file)} disabled={catalogBusy}>Install</button>
+          </div>
+        ))}
+        {download.state && download.state !== "idle" && (
+          <div className="model-download">
+            <div className="muted small">
+              {download.state === "downloading"
+                ? `${download.file ?? "Downloading"} · ${humanSize(download.downloaded ?? 0)} / ${humanSize(download.total ?? 0)} (${percent}%)`
+                : download.state === "complete"
+                  ? `Installed ${download.file ?? "model"}.`
+                  : download.state === "cancelled"
+                    ? "Download cancelled."
+                    : `Download failed: ${download.error ?? "unknown error"}`}
+            </div>
+            <progress max={100} value={percent} />
+          </div>
+        )}
+        {message && <div className="setting-note">{message}</div>}
+      </section>
+
+      {dialogOpen && pending && (
+        <div className="model-dialog-scrim" onClick={() => { if (!busy) { setDialogOpen(false); setPending(null); } }}>
+          <div className="model-dialog" onClick={(event) => event.stopPropagation()}>
+            <h3>Change model?</h3>
+            <p>Switch <strong>{pending.alias}</strong> ({humanSize(pending.size)}) and restart llama-server?</p>
+            <p className="muted small">This dialog closes in {countdown}s. The model server can take up to two minutes to become healthy.</p>
+            {message && <div className="setting-note">{message}</div>}
+            <div className="action-row">
+              <button onClick={() => { setDialogOpen(false); setPending(null); }} disabled={busy}>Cancel</button>
+              <button className="primary" onClick={() => void saveAndRestart()} disabled={busy}>
+                {busy ? "Saving…" : "Save and restart"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

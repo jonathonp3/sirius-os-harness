@@ -48,6 +48,67 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await response.text());
   }
 
+  async localModels(): Promise<{
+    models?: { name: string; alias: string; path: string; size: number; selected: boolean }[]
+    chat_model?: string
+  }> {
+    const response = await fetch(this.url("/api/local-models"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json()
+  }
+
+  async selectLocalModel(path: string): Promise<{ ok?: boolean; active?: string }> {
+    const response = await fetch(this.url("/api/local-models/select"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ path }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json()
+  }
+
+  async catalogSearch(query: string): Promise<{ results?: { id: string; downloads?: number; likes?: number; pipeline_tag?: string }[] }> {
+    const url = new URL(this.url("/api/model-catalog/search"));
+    url.searchParams.set("query", query);
+    const response = await fetch(url.toString(), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json()
+  }
+
+  async catalogFiles(repo: string): Promise<{ files?: { name: string; size: number; sha256?: string }[] }> {
+    const url = new URL(this.url("/api/model-catalog/files"));
+    url.searchParams.set("repo", repo);
+    const response = await fetch(url.toString(), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json()
+  }
+
+  async catalogInstall(repo: string, file: string): Promise<{ ok?: boolean; error?: string }> {
+    const response = await fetch(this.url("/api/model-catalog/install"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ repo, file }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json()
+  }
+
+  async catalogStatus(): Promise<{
+    state?: string; file?: string; downloaded?: number; total?: number; error?: string
+  }> {
+    const response = await fetch(this.url("/api/model-catalog/status"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json()
+  }
+
+  async catalogCancel(): Promise<void> {
+    const response = await fetch(this.url("/api/model-catalog/cancel"), {
+      method: "POST",
+      headers: this.headers(),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
   async sessions(): Promise<SessionSummary[]> {
     const response = await fetch(this.url("/api/sessions"), { headers: this.headers() });
     if (!response.ok) throw new Error(await response.text());

@@ -37,3 +37,13 @@ The AppImage is written to `apps/lyra/desktop/release/Lyra-0.1.0.AppImage`.
 
 Lyra stores its own settings in `~/.config/lyra`. Its bundled registry is
 `apps/lyra/config/models.json`; the default profile is `local-qwen`.
+
+## Settings
+
+The settings panel is local-only:
+
+- **Models** lists installed GGUF models. Choosing one opens an 8-second
+  confirmation; **Save and restart** switches llama-server and restarts Lyra.
+- **Hugging Face** searches GGUF repositories, lists their GGUF files, downloads
+  an install, and shows download progress.
+- API-key and billing sections are intentionally absent.

@@ -7,6 +7,7 @@ import { ImagePanel } from "./ImagePanel";
 import { McpPanel } from "./McpPanel";
 import { TasksPanel } from "./TasksPanel";
 import { ToolPanel } from "./ToolPanel";
+import { ModelSettings } from "./ModelSettings";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/lyra-icon-512.png";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
@@ -852,6 +853,7 @@ export function App() {
                 </select>
               </label>
             </section>
+            <ModelSettings onChanged={refresh} />
             <section>
               <h3>Appearance</h3>
               <label className="setting-field">
@@ -967,80 +969,8 @@ export function App() {
               <div className="setting-note">Effort is sent as reasoning_effort. Teamwork enables the subagent tool.</div>
             </section>
             <section>
-              <h3>Keys</h3>
-              {providers?.providers.map((provider) => (
-                <div className="setting-row" key={provider.id}>
-                  <span>{provider.label}</span>
-                  <strong className={provider.key_present ? "ok" : "warn"}>
-                    {provider.key_present ? "ready" : "missing"}
-                  </strong>
-                </div>
-              ))}
-              <div className="setting-note">
-                Secrets are read from the environment or the configured secrets file. Keys are never stored in profiles.
-              </div>
-            </section>
-            <section>
-              <h3>API keys & billing</h3>
-              <div className="account-block">
-                <h4>DeepSeek</h4>
-                <p>Create an API key, then add credit to the same account.</p>
-                <div className="account-links">
-                  <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">API keys ↗</a>
-                  <a href="https://platform.deepseek.com/top_up" target="_blank" rel="noreferrer">Top up ↗</a>
-                </div>
-              </div>
-              <div className="account-block">
-                <h4>OpenAI / ChatGPT</h4>
-                <p>Use an OpenAI API key with ChatGPT models.</p>
-                <div className="account-links">
-                  <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">API keys ↗</a>
-                  <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noreferrer">Billing ↗</a>
-                </div>
-              </div>
-              <div className="account-block">
-                <h4>OpenRouter</h4>
-                <p>One key for many hosted models.</p>
-                <div className="account-links">
-                  <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">API keys ↗</a>
-                  <a href="https://openrouter.ai/settings/credits" target="_blank" rel="noreferrer">Credits ↗</a>
-                </div>
-              </div>
-              <div className="account-block">
-                <h4>Google Gemini</h4>
-                <p>Use the OpenAI-compatible Gemini endpoint.</p>
-                <div className="account-links">
-                  <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">API keys ↗</a>
-                  <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">Pricing ↗</a>
-                </div>
-              </div>
-              <div className="account-block">
-                <h4>xAI Grok</h4>
-                <p>Create an xAI key for Grok models.</p>
-                <div className="account-links">
-                  <a href="https://console.x.ai/" target="_blank" rel="noreferrer">API keys ↗</a>
-                </div>
-              </div>
-              <div className="account-block">
-                <h4>Custom OpenAI-compatible</h4>
-                <p>Set the endpoint and model in <code>models.json</code>; the key is optional.</p>
-              </div>
-              <div className="account-block">
-                <h4>Kimi</h4>
-                <p>Create a Kimi API key, then top up the Kimi account.</p>
-                <div className="account-links">
-                  <a href="https://platform.kimi.ai/console/api-keys" target="_blank" rel="noreferrer">API keys ↗</a>
-                  <a href="https://platform.kimi.ai/console/pay-detail" target="_blank" rel="noreferrer">Top up ↗</a>
-                </div>
-              </div>
-              <div className="setting-note">
-                Put keys in the secrets file below as DEEPSEEK_API_KEY, MOONSHOT_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, or XAI_API_KEY. Keep it mode 600, then restart Lyra. Keys are never stored in profiles.
-              </div>
-            </section>
-            <section>
               <h3>Runtime</h3>
               <div className="setting-row"><span>Registry</span><code>{profiles?.source ?? "—"}</code></div>
-              <div className="setting-row"><span>Secrets</span><code>{providers?.secrets_path ?? "—"}</code></div>
               <div className="action-row">
                 <button onClick={() => {
                   const native = (window as Window & { altairDesktop?: { checkForUpdates?: () => Promise<{ updated: boolean; message: string }> } }).altairDesktop;
