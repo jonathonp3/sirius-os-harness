@@ -44,7 +44,7 @@ async function probePort(port: number): Promise<number> {
 async function choosePort(): Promise<number> {
   try {
     // A stable origin keeps localStorage preferences (theme, scale, etc.).
-    return await probePort(8797);
+    return await probePort(8798);
   } catch {
     return await probePort(0);
   }
