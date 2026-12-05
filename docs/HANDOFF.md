@@ -16,6 +16,7 @@ first when starting a new chat.
 | Worker PC4 | fedora (Lucas) | `192.168.50.103` | RX 6600 8 GB | 30 GiB | Qwen3.5-4B at `:8080` |
 | Worker PC5 | Cygnus-Arm (James) | `192.168.50.250` | RX 7600 8 GB | 30 GiB | Qwen3.5-4B at `:8080` |
 | Worker PC6 | fedora (Nicholas) | `192.168.50.34` | RX 6600 8 GB | 31 GiB | Qwen3.5-4B at `:8080` |
+| Yoga laptop | fedora (Yoga) | `192.168.50.52` | Intel Arc 140T shared | 31 GiB | Qwen3.5-9B at `:8080` |
 
 SSH:
 
@@ -25,6 +26,7 @@ ssh kyle@192.168.50.80
 ssh lucas@192.168.50.103
 ssh james@192.168.50.250
 ssh nicholas@192.168.50.34
+ssh jonathon@192.168.50.52
 ```
 
 SSH uses the existing keys; no passwords are stored in this repository.
@@ -174,6 +176,33 @@ PC6 was built on 2026-12-06. The Vulkan build initially hit a parallel shader
 generation failure; rerunning `cmake --build ... -j4` completed successfully.
 Use `-j4` for reproducible builds on this class of machine.
 
+### Yoga laptop
+
+- Model: `~/.local/share/llama.cpp/models/Qwen3.5-9B-Q4_K_M.gguf`
+- Runtime: Distrobox container `llama-build` (Fedora 45)
+- GPU: Intel Arc 140T via Mesa Vulkan, shared system memory
+- Model service: `llama-server.service` (user)
+- Model endpoint: `http://192.168.50.52:8080`
+- Capability/lease agent:
+  `~/.local/bin/sirius-worker-agent`
+- Agent config:
+  `~/.config/sirius-worker-agent/config.json`
+- Agent service:
+  `sirius-worker-agent.service` (user)
+- Agent endpoint: `http://192.168.50.52:8765`
+- Classes: `review`, `draft`
+- Slots: 1
+- Vega MCP:
+  `~/.harness/mcp.json` (`photocraft`, `worker-pool`)
+- Yoga worker-pool config:
+  `~/.config/worker-pool/workers.json`
+
+The Yoga uses the Intel iGPU through Distrobox Vulkan. Its worker capacity does
+not report a dedicated VRAM device because the Arc uses shared system memory;
+the CPU/user guard and one-slot limit still apply. The agent does not currently
+check battery/AC state, so stop the worker agent if the laptop must stay off the
+pool while portable.
+
 ## Worker-agent architecture
 
 Source:
@@ -278,7 +307,8 @@ Routing:
 | Class | Worker |
 |---|---|
 | `bulk`, `draft` | PC2/PC4/PC5/PC6 4B, least-loaded |
-| `reasoning`, `review` | PC3 14B |
+| `reasoning` | PC3 14B |
+| `review` | PC3 14B or Yoga 9B |
 | `planning`, `verify` | Host 9B |
 
 Every result is labeled:
@@ -393,12 +423,17 @@ curl -s http://192.168.50.250:8080/health
 curl -s http://192.168.50.34:8765/v1/capacity
 curl -s http://192.168.50.34:8080/health
 
+# Yoga
+curl -s http://192.168.50.52:8765/v1/capacity
+curl -s http://192.168.50.52:8080/health
+
 # Agent services
 ssh jonathon@192.168.50.192 'systemctl --user status sirius-worker-agent --no-pager'
 ssh kyle@192.168.50.80 'systemctl --user status sirius-worker-agent --no-pager'
 ssh lucas@192.168.50.103 'systemctl --user status sirius-worker-agent --no-pager'
 ssh james@192.168.50.250 'systemctl --user status sirius-worker-agent --no-pager'
 ssh nicholas@192.168.50.34 'systemctl --user status sirius-worker-agent --no-pager'
+ssh jonathon@192.168.50.52 'systemctl --user status sirius-worker-agent --no-pager'
 ```
 
 ## Updating the agent
@@ -430,6 +465,11 @@ ssh james@192.168.50.250 \
 # PC6
 scp target/release/sirius-worker-agent nicholas@192.168.50.34:/tmp/
 ssh nicholas@192.168.50.34 \
+  'install -m755 /tmp/sirius-worker-agent ~/.local/bin/sirius-worker-agent && systemctl --user restart sirius-worker-agent'
+
+# Yoga
+scp target/release/sirius-worker-agent jonathon@192.168.50.52:/tmp/
+ssh jonathon@192.168.50.52 \
   'install -m755 /tmp/sirius-worker-agent ~/.local/bin/sirius-worker-agent && systemctl --user restart sirius-worker-agent'
 ```
 

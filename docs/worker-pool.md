@@ -144,7 +144,8 @@ max_tokens   default 512
 | Class | Preferred worker |
 | --- | --- |
 | `bulk`, `draft` | PC2/PC4/PC5/PC6 4B, four slots each |
-| `reasoning`, `review` | PC3 14B |
+| `reasoning` | PC3 14B |
+| `review` | PC3 14B or Yoga 9B |
 | `planning`, `verify` | Host 9B |
 
 Review and verification results still require the Host gate. A higher-class

@@ -46,6 +46,14 @@
       "classes": ["bulk", "draft"],
       "slots": 4,
       "agent_endpoint": "http://192.168.50.34:8765"
+    },
+    {
+      "id": "yoga-9b",
+      "endpoint": "http://192.168.50.52:8080",
+      "model": "Qwen3.5-9B",
+      "classes": ["review", "draft"],
+      "slots": 1,
+      "agent_endpoint": "http://192.168.50.52:8765"
     }
   ],
   "discovery": {"enabled": true, "port": 8766, "query_port": 8764}
