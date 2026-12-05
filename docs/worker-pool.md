@@ -150,6 +150,9 @@ max_tokens   default 512
 Review and verification results still require the Host gate. A higher-class
 worker is a better draft source, not a trusted authority.
 
+Workers with the same class are selected by least active load, so PC2 and PC4
+share bulk work instead of one machine taking every request.
+
 ## Token defaults and truncation
 
 `max_tokens` is optional. When omitted, the pool uses a class default:

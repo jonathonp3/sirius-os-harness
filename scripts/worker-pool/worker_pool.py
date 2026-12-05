@@ -258,6 +258,7 @@ class Pool:
         self.semaphores = {
             worker.id: threading.Semaphore(worker.slots) for worker in self.static_workers
         }
+        self.active_jobs: dict[str, int] = {}
         discovery = config.get("discovery") or {}
         self.discovery_enabled = bool(discovery.get("enabled", True))
         self.discovery_port = int(discovery.get("port", 8766))
@@ -402,8 +403,11 @@ class Pool:
                 f"no worker advertises class {task_class!r}; "
                 f"classes: {sorted({item for worker in workers for item in worker.classes})}"
             )
-        # Prefer a worker with a free slot; then the widest advertised slot count.
-        return max(candidates, key=lambda worker: worker.slots)
+        # Spread work across equal-capability workers; prefer the least loaded.
+        return min(candidates, key=lambda worker: (
+            self.active_jobs.get(worker.id, 0) / max(1, worker.slots),
+            -worker.slots,
+        ))
 
     def dispatch(
         self,
@@ -416,52 +420,58 @@ class Pool:
     ) -> dict[str, Any]:
         job_id = uuid.uuid4().hex
         worker = self.choose(task_class, worker_id)
+        with self.dynamic_lock:
+            self.active_jobs[worker.id] = self.active_jobs.get(worker.id, 0) + 1
         limit = self.max_tokens_for(task_class, max_tokens)
         started = time.perf_counter()
-        with self.semaphore_for(worker):
-            lease_id: str | None = None
-            try:
-                if worker.agent_endpoint:
-                    lease_id = worker.acquire_lease(task_class, ttl_seconds=300)
-                result = worker.chat(
-                    prompt, system=system, max_tokens=limit
-                )
-                output = {
-                    "job_id": job_id,
-                    "ok": True,
-                    "worker": worker.id,
-                    "endpoint": worker.endpoint,
-                    "model": worker.model,
-                    "class": task_class,
-                    "agent": bool(worker.agent_endpoint),
-                    "max_tokens": limit,
-                    "truncated": result.get("finish_reason") == "length",
-                    "verified": False,
-                    "gate": "unverified",
-                    **result,
-                    "duration_s": round(time.perf_counter() - started, 3),
-                }
-            except Exception as error:
-                output = {
-                    "job_id": job_id,
-                    "ok": False,
-                    "worker": worker.id,
-                    "endpoint": worker.endpoint,
-                    "model": worker.model,
-                    "class": task_class,
-                    "agent": bool(worker.agent_endpoint),
-                    "max_tokens": limit,
-                    "truncated": None,
-                    "verified": False,
-                    "gate": "unverified",
-                    "error": str(error),
-                    "duration_s": round(time.perf_counter() - started, 3),
-                }
-            finally:
-                if lease_id and worker.agent_endpoint:
-                    worker.release_lease(lease_id)
-            self.log_job(output)
-            return output
+        try:
+            with self.semaphore_for(worker):
+                lease_id: str | None = None
+                try:
+                    if worker.agent_endpoint:
+                        lease_id = worker.acquire_lease(task_class, ttl_seconds=300)
+                    result = worker.chat(
+                        prompt, system=system, max_tokens=limit
+                    )
+                    output = {
+                        "job_id": job_id,
+                        "ok": True,
+                        "worker": worker.id,
+                        "endpoint": worker.endpoint,
+                        "model": worker.model,
+                        "class": task_class,
+                        "agent": bool(worker.agent_endpoint),
+                        "max_tokens": limit,
+                        "truncated": result.get("finish_reason") == "length",
+                        "verified": False,
+                        "gate": "unverified",
+                        **result,
+                        "duration_s": round(time.perf_counter() - started, 3),
+                    }
+                except Exception as error:
+                    output = {
+                        "job_id": job_id,
+                        "ok": False,
+                        "worker": worker.id,
+                        "endpoint": worker.endpoint,
+                        "model": worker.model,
+                        "class": task_class,
+                        "agent": bool(worker.agent_endpoint),
+                        "max_tokens": limit,
+                        "truncated": None,
+                        "verified": False,
+                        "gate": "unverified",
+                        "error": str(error),
+                        "duration_s": round(time.perf_counter() - started, 3),
+                    }
+                finally:
+                    if lease_id and worker.agent_endpoint:
+                        worker.release_lease(lease_id)
+                self.log_job(output)
+                return output
+        finally:
+            with self.dynamic_lock:
+                self.active_jobs[worker.id] = max(0, self.active_jobs.get(worker.id, 1) - 1)
 
     def dispatch_many(self, jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not jobs:

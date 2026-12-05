@@ -13,12 +13,14 @@ first when starting a new chat.
 | Host / orchestrator | Wolf-359 | `192.168.50.249` | RX 6600 8 GB | 30 GiB | Qwen3.8-9B-Q4_K_M at `127.0.0.1:8080` |
 | Worker PC2 | Taurus | `192.168.50.192` | RX 6600 8 GB | 31 GiB | Qwen3.5-4B-Q4_K_M.gguf at `:8080` |
 | Worker PC3 | kylemaster-gaming-2.0 | `192.168.50.80` | RX 9060 XT 16 GB | 30 GiB | Qwen3.5-14B-A3B at `:8080` |
+| Worker PC4 | fedora (Lucas) | `192.168.50.103` | RX 6600 8 GB | 30 GiB | Qwen3.5-4B at `:8080` |
 
 SSH:
 
 ```bash
 ssh jonathon@192.168.50.192
 ssh kyle@192.168.50.80
+ssh lucas@192.168.50.103
 ```
 
 SSH uses the existing keys; no passwords are stored in this repository.
@@ -81,8 +83,36 @@ enforces leases before dispatch.
   `/var/home/kyle/.config/worker-pool/workers.json`
 
 Kyle’s Lyra has the `worker-pool` MCP entry and a local copy of
-`sirius-worker-pool`. His pool currently contains PC2 and his own PC3; it does
-not include the Host because the Host 9B server binds `127.0.0.1` only.
+`sirius-worker-pool`. His pool contains PC2, his own PC3, and PC4; it does not
+include the Host because the Host 9B server binds `127.0.0.1` only.
+
+### PC4 / Lucas
+
+- Model: `~/.local/share/llama.cpp/models/Qwen3.5-4B-Q4_K_M.gguf`
+- Runtime: Distrobox container `llama-build` (Fedora 45)
+- llama.cpp build: `~/.local/share/llama.cpp/build`
+- Model service: `llama-server.service` (user)
+- Model endpoint: `http://192.168.50.103:8080`
+- Capability/lease agent:
+  `~/.local/bin/sirius-worker-agent`
+- Agent config:
+  `~/.config/sirius-worker-agent/config.json`
+- Agent service:
+  `sirius-worker-agent.service` (user)
+- Agent endpoint: `http://192.168.50.103:8765`
+- Classes: `bulk`, `draft`
+- Slots: 4 normally, 1 in passive-media mode
+- Lyra AppImage:
+  `/var/home/lucas/.local/appimages/lyra_electron.appimage`
+- PhotoCraft CLI:
+  `~/.local/appimages/photocraft-0.23.1/usr/bin/photocraft-cli`
+- Lyra MCP config:
+  `~/.config/lyra/mcp.json` (`photocraft`, `worker-pool`)
+- Lucas worker-pool config:
+  `~/.config/worker-pool/workers.json`
+
+PC4 was built on 2026-12-06. It is the same RX 6600 / Ryzen 7 7700 / 30 GiB
+class as the Host and PC2.
 
 ## Worker-agent architecture
 
@@ -187,7 +217,7 @@ Routing:
 
 | Class | Worker |
 |---|---|
-| `bulk`, `draft` | PC2 4B |
+| `bulk`, `draft` | PC2 4B or PC4 4B, least-loaded |
 | `reasoning`, `review` | PC3 14B |
 | `planning`, `verify` | Host 9B |
 
@@ -285,9 +315,14 @@ curl -s http://192.168.50.192:8080/health
 curl -s http://192.168.50.80:8765/v1/capacity
 curl -s http://192.168.50.80:8080/health
 
+# PC4
+curl -s http://192.168.50.103:8765/v1/capacity
+curl -s http://192.168.50.103:8080/health
+
 # Agent services
 ssh jonathon@192.168.50.192 'systemctl --user status sirius-worker-agent --no-pager'
 ssh kyle@192.168.50.80 'systemctl --user status sirius-worker-agent --no-pager'
+ssh lucas@192.168.50.103 'systemctl --user status sirius-worker-agent --no-pager'
 ```
 
 ## Updating the agent
@@ -305,15 +340,20 @@ ssh jonathon@192.168.50.192 \
 scp target/release/sirius-worker-agent kyle@192.168.50.80:/tmp/
 ssh kyle@192.168.50.80 \
   'install -m755 /tmp/sirius-worker-agent ~/.local/bin/sirius-worker-agent && systemctl --user restart sirius-worker-agent'
+
+# PC4
+scp target/release/sirius-worker-agent lucas@192.168.50.103:/tmp/
+ssh lucas@192.168.50.103 \
+  'install -m755 /tmp/sirius-worker-agent ~/.local/bin/sirius-worker-agent && systemctl --user restart sirius-worker-agent'
 ```
 
 ## Resume checklist
 
 1. Read this file and [worker-agent.md](worker-agent.md).
 2. Run `~/.local/bin/sirius-worker-pool workers`.
-3. Confirm PC2 is accepting when idle; PC3 denies when Kyle is active.
+3. Confirm PC2/PC4 accept when idle; PC3 denies when Kyle is active.
 4. Open Vega from the desktop with the Host endpoint for planning + worker pool.
-5. For a worker-only test, open Vega with `HARNESS_ENDPOINT` pointing to PC2 or PC3.
+5. For a worker-only test, open Vega with `HARNESS_ENDPOINT` pointing to PC2, PC3, or PC4.
 6. Keep all worker output `gate: unverified` until the Host verifies it.
 
 ## Related docs
