@@ -354,7 +354,7 @@ pub async fn run_with_images(
         }
     }
 
-    bail!("reached max_steps={} without a final answer", config.max_steps)
+    bail!("reached tool-step limit ({}) without a final answer; raise HARNESS_MAX_STEPS or start a new chat", config.max_steps)
 }
 
 

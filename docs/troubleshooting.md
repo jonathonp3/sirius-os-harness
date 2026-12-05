@@ -130,8 +130,29 @@ For the local model service:
 journalctl --user -u llama-server -n 100 --no-pager
 ```
 
+## Tool-step limit
+
+An error like:
+
+```text
+reached tool-step limit (32) without a final answer
+```
+
+means the model kept calling tools without producing a final response. This is
+common with small models on multi-tool tasks such as PhotoCraft. Start a new
+chat, simplify the task, or raise the limit:
+
+```bash
+HARNESS_MAX_STEPS=48 ~/Downloads/VegaGtk-1.0.1.AppImage
+```
+
+The default is 32. A higher limit does not guarantee a correct final answer; the
+verification policy in [Verification and routing](verification-routing.md) still
+applies.
+
 ## Related
 
 - [Installation](install.md)
 - [Features](features.md)
 - [Models and providers](models.md)
+- [Verification and routing](verification-routing.md)
