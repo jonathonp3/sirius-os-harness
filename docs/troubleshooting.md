@@ -150,6 +150,12 @@ The default is 32. A higher limit does not guarantee a correct final answer; the
 verification policy in [Verification and routing](verification-routing.md) still
 applies.
 
+Vega now detects the same tool call repeated with identical arguments. After
+three repeats it asks the model to stop and answer; after six it aborts with a
+`tool loop detected` error. If this happens on structured PhotoCraft work, switch
+that task to the Host 9B or simplify the spec; a 4B model may ignore the required
+tool sequence entirely.
+
 ## Related
 
 - [Installation](install.md)

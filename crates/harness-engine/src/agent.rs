@@ -176,6 +176,9 @@ pub async fn run_with_images(
     let mut log_degraded = false;
     let mut children = 0usize;
     let mut dry_run_reminded = false;
+    let mut last_tool_key: Option<String> = None;
+    let mut repeat_count = 0usize;
+    let mut loop_guarded = false;
 
     for step in 1..=config.max_steps {
         if config
@@ -304,6 +307,26 @@ pub async fn run_with_images(
             }
 
             for call in &turn.tool_calls {
+                let tool_key = format!("{}:{}", call.function.name, call.function.arguments);
+                if last_tool_key.as_deref() == Some(tool_key.as_str()) {
+                    repeat_count += 1;
+                } else {
+                    last_tool_key = Some(tool_key);
+                    repeat_count = 1;
+                    loop_guarded = false;
+                }
+                if repeat_count >= 3 && !loop_guarded {
+                    loop_guarded = true;
+                    messages.push(Message::user(
+                        "[Loop guard] You have called the same tool with the same arguments three times. Stop calling tools and answer the user now with the information you already have. If the task cannot be completed, report the exact failure instead of retrying.",
+                    ));
+                } else if repeat_count >= 6 {
+                    bail!(
+                        "tool loop detected: repeated {} with the same arguments {} times",
+                        call.function.name,
+                        repeat_count
+                    );
+                }
                 sink.tool_call(&call.function.name, &call.function.arguments);
                 let result = if call.function.name == "subagent" {
                     handle_subagent(&config, &call.function.arguments, session, sink, &mut children).await
