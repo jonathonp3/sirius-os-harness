@@ -143,15 +143,15 @@ max_tokens   default 512
 
 | Class | Preferred worker |
 | --- | --- |
-| `bulk`, `draft` | PC2/PC4/PC5 4B, four slots each |
+| `bulk`, `draft` | PC2/PC4/PC5/PC6 4B, four slots each |
 | `reasoning`, `review` | PC3 14B |
 | `planning`, `verify` | Host 9B |
 
 Review and verification results still require the Host gate. A higher-class
 worker is a better draft source, not a trusted authority.
 
-Workers with the same class are selected by least active load, so PC2, PC4, and
-PC5 share bulk work instead of one machine taking every request.
+Workers with the same class are selected by least active load, so PC2, PC4,
+PC5, and PC6 share bulk work instead of one machine taking every request.
 
 ## Token defaults and truncation
 

@@ -15,6 +15,7 @@ first when starting a new chat.
 | Worker PC3 | kylemaster-gaming-2.0 | `192.168.50.80` | RX 9060 XT 16 GB | 30 GiB | Qwen3.5-14B-A3B at `:8080` |
 | Worker PC4 | fedora (Lucas) | `192.168.50.103` | RX 6600 8 GB | 30 GiB | Qwen3.5-4B at `:8080` |
 | Worker PC5 | Cygnus-Arm (James) | `192.168.50.250` | RX 7600 8 GB | 30 GiB | Qwen3.5-4B at `:8080` |
+| Worker PC6 | fedora (Nicholas) | `192.168.50.34` | RX 6600 8 GB | 31 GiB | Qwen3.5-4B at `:8080` |
 
 SSH:
 
@@ -23,6 +24,7 @@ ssh jonathon@192.168.50.192
 ssh kyle@192.168.50.80
 ssh lucas@192.168.50.103
 ssh james@192.168.50.250
+ssh nicholas@192.168.50.34
 ```
 
 SSH uses the existing keys; no passwords are stored in this repository.
@@ -144,6 +146,34 @@ class as the Host and PC2.
 
 PC5 was built on 2026-12-06. It uses the same 4B model as PC2/PC4.
 
+### PC6 / Nicholas
+
+- Model: `~/.local/share/llama.cpp/models/Qwen3.5-4B-Q4_K_M.gguf`
+- Runtime: Distrobox container `llama-build` (Fedora 45)
+- llama.cpp build: `~/.local/share/llama.cpp/build`
+- Model service: `llama-server.service` (user)
+- Model endpoint: `http://192.168.50.34:8080`
+- Capability/lease agent:
+  `~/.local/bin/sirius-worker-agent`
+- Agent config:
+  `~/.config/sirius-worker-agent/config.json`
+- Agent service:
+  `sirius-worker-agent.service` (user)
+- Agent endpoint: `http://192.168.50.34:8765`
+- Classes: `bulk`, `draft`
+- Slots: 4 normally, 1 in passive-media mode
+- GPU: RX 6600 8 GB (Navi 23)
+- Lyra AppImage:
+  `~/.local/appimages/lyra_electron.appimage`
+- PhotoCraft CLI:
+  `~/.local/appimages/photocraft-0.23.1/usr/bin/photocraft-cli`
+- Lyra MCP config:
+  `~/.config/lyra/mcp.json` (`photocraft`, `worker-pool`)
+
+PC6 was built on 2026-12-06. The Vulkan build initially hit a parallel shader
+generation failure; rerunning `cmake --build ... -j4` completed successfully.
+Use `-j4` for reproducible builds on this class of machine.
+
 ## Worker-agent architecture
 
 Source:
@@ -247,7 +277,7 @@ Routing:
 
 | Class | Worker |
 |---|---|
-| `bulk`, `draft` | PC2/PC4/PC5 4B, least-loaded |
+| `bulk`, `draft` | PC2/PC4/PC5/PC6 4B, least-loaded |
 | `reasoning`, `review` | PC3 14B |
 | `planning`, `verify` | Host 9B |
 
@@ -332,6 +362,10 @@ PhotoCraft docs: [photocraft.md](photocraft.md).
 7. **20-task accuracy rubric** is still pending.
 8. **PC4 was unreachable during PC5 setup.** Its config remains valid; check
    power/network and the `sirius-worker-agent` service when it returns.
+9. **PC4 and PC5 were offline during PC6 setup.** Their pool entries remain;
+   recheck power/network before relying on them.
+10. **PC6 was active during setup.** Its pool capacity stays denied until the
+    user is idle or the passive-media thresholds are met.
 
 ## Health checks
 
@@ -355,11 +389,16 @@ curl -s http://192.168.50.103:8080/health
 curl -s http://192.168.50.250:8765/v1/capacity
 curl -s http://192.168.50.250:8080/health
 
+# PC6
+curl -s http://192.168.50.34:8765/v1/capacity
+curl -s http://192.168.50.34:8080/health
+
 # Agent services
 ssh jonathon@192.168.50.192 'systemctl --user status sirius-worker-agent --no-pager'
 ssh kyle@192.168.50.80 'systemctl --user status sirius-worker-agent --no-pager'
 ssh lucas@192.168.50.103 'systemctl --user status sirius-worker-agent --no-pager'
 ssh james@192.168.50.250 'systemctl --user status sirius-worker-agent --no-pager'
+ssh nicholas@192.168.50.34 'systemctl --user status sirius-worker-agent --no-pager'
 ```
 
 ## Updating the agent
@@ -387,15 +426,20 @@ ssh lucas@192.168.50.103 \
 scp target/release/sirius-worker-agent james@192.168.50.250:/tmp/
 ssh james@192.168.50.250 \
   'install -m755 /tmp/sirius-worker-agent ~/.local/bin/sirius-worker-agent && systemctl --user restart sirius-worker-agent'
+
+# PC6
+scp target/release/sirius-worker-agent nicholas@192.168.50.34:/tmp/
+ssh nicholas@192.168.50.34 \
+  'install -m755 /tmp/sirius-worker-agent ~/.local/bin/sirius-worker-agent && systemctl --user restart sirius-worker-agent'
 ```
 
 ## Resume checklist
 
 1. Read this file and [worker-agent.md](worker-agent.md).
 2. Run `~/.local/bin/sirius-worker-pool workers`.
-3. Confirm PC2/PC4 accept when idle; PC3 denies when Kyle is active.
+3. Confirm PC2/PC4/PC5/PC6 accept when idle; PC3 denies when Kyle is active.
 4. Open Vega from the desktop with the Host endpoint for planning + worker pool.
-5. For a worker-only test, open Vega with `HARNESS_ENDPOINT` pointing to PC2, PC3, or PC4.
+5. For a worker-only test, open Vega with `HARNESS_ENDPOINT` pointing to PC2, PC3, PC4, PC5, or PC6.
 6. Keep all worker output `gate: unverified` until the Host verifies it.
 
 ## Related docs
