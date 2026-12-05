@@ -30,6 +30,14 @@
       "classes": ["bulk", "draft"],
       "slots": 4,
       "agent_endpoint": "http://192.168.50.103:8765"
+    },
+    {
+      "id": "pc5-4b",
+      "endpoint": "http://192.168.50.250:8080",
+      "model": "Qwen3.5-4B",
+      "classes": ["bulk", "draft"],
+      "slots": 4,
+      "agent_endpoint": "http://192.168.50.250:8765"
     }
   ],
   "discovery": {"enabled": true, "port": 8766, "query_port": 8764}

@@ -14,6 +14,7 @@ first when starting a new chat.
 | Worker PC2 | Taurus | `192.168.50.192` | RX 6600 8 GB | 31 GiB | Qwen3.5-4B-Q4_K_M.gguf at `:8080` |
 | Worker PC3 | kylemaster-gaming-2.0 | `192.168.50.80` | RX 9060 XT 16 GB | 30 GiB | Qwen3.5-14B-A3B at `:8080` |
 | Worker PC4 | fedora (Lucas) | `192.168.50.103` | RX 6600 8 GB | 30 GiB | Qwen3.5-4B at `:8080` |
+| Worker PC5 | Cygnus-Arm (James) | `192.168.50.250` | RX 7600 8 GB | 30 GiB | Qwen3.5-4B at `:8080` |
 
 SSH:
 
@@ -21,6 +22,7 @@ SSH:
 ssh jonathon@192.168.50.192
 ssh kyle@192.168.50.80
 ssh lucas@192.168.50.103
+ssh james@192.168.50.250
 ```
 
 SSH uses the existing keys; no passwords are stored in this repository.
@@ -83,7 +85,7 @@ enforces leases before dispatch.
   `/var/home/kyle/.config/worker-pool/workers.json`
 
 Kyle’s Lyra has the `worker-pool` MCP entry and a local copy of
-`sirius-worker-pool`. His pool contains PC2, his own PC3, and PC4; it does not
+`sirius-worker-pool`. His pool contains PC2, his own PC3, PC4, and PC5; it does not
 include the Host because the Host 9B server binds `127.0.0.1` only.
 
 ### PC4 / Lucas
@@ -113,6 +115,34 @@ include the Host because the Host 9B server binds `127.0.0.1` only.
 
 PC4 was built on 2026-12-06. It is the same RX 6600 / Ryzen 7 7700 / 30 GiB
 class as the Host and PC2.
+
+### PC5 / James
+
+- Model: `~/.local/share/llama.cpp/models/Qwen3.5-4B-Q4_K_M.gguf`
+- Runtime: Distrobox container `llama-build` (Fedora 45)
+- llama.cpp build: `~/.local/share/llama.cpp/build`
+- Model service: `llama-server.service` (user)
+- Model endpoint: `http://192.168.50.250:8080`
+- Capability/lease agent:
+  `~/.local/bin/sirius-worker-agent`
+- Agent config:
+  `~/.config/sirius-worker-agent/config.json`
+- Agent service:
+  `sirius-worker-agent.service` (user)
+- Agent endpoint: `http://192.168.50.250:8765`
+- Classes: `bulk`, `draft`
+- Slots: 4 normally, 1 in passive-media mode
+- GPU: RX 7600 8 GB (Navi 33)
+- Lyra AppImage:
+  `/var/home/james/.local/appimages/lyra_electron.appimage`
+- PhotoCraft CLI:
+  `~/.local/appimages/photocraft-0.23.1/usr/bin/photocraft-cli`
+- Lyra MCP config:
+  `~/.config/lyra/mcp.json` (`photocraft`, `worker-pool`)
+- James worker-pool config:
+  `~/.config/worker-pool/workers.json`
+
+PC5 was built on 2026-12-06. It uses the same 4B model as PC2/PC4.
 
 ## Worker-agent architecture
 
@@ -217,7 +247,7 @@ Routing:
 
 | Class | Worker |
 |---|---|
-| `bulk`, `draft` | PC2 4B or PC4 4B, least-loaded |
+| `bulk`, `draft` | PC2/PC4/PC5 4B, least-loaded |
 | `reasoning`, `review` | PC3 14B |
 | `planning`, `verify` | Host 9B |
 
@@ -300,6 +330,8 @@ PhotoCraft docs: [photocraft.md](photocraft.md).
 6. **PhotoCraft deterministic check** needs to be bound to the document produced
    by `run_spec`.
 7. **20-task accuracy rubric** is still pending.
+8. **PC4 was unreachable during PC5 setup.** Its config remains valid; check
+   power/network and the `sirius-worker-agent` service when it returns.
 
 ## Health checks
 
@@ -319,10 +351,15 @@ curl -s http://192.168.50.80:8080/health
 curl -s http://192.168.50.103:8765/v1/capacity
 curl -s http://192.168.50.103:8080/health
 
+# PC5
+curl -s http://192.168.50.250:8765/v1/capacity
+curl -s http://192.168.50.250:8080/health
+
 # Agent services
 ssh jonathon@192.168.50.192 'systemctl --user status sirius-worker-agent --no-pager'
 ssh kyle@192.168.50.80 'systemctl --user status sirius-worker-agent --no-pager'
 ssh lucas@192.168.50.103 'systemctl --user status sirius-worker-agent --no-pager'
+ssh james@192.168.50.250 'systemctl --user status sirius-worker-agent --no-pager'
 ```
 
 ## Updating the agent
@@ -344,6 +381,11 @@ ssh kyle@192.168.50.80 \
 # PC4
 scp target/release/sirius-worker-agent lucas@192.168.50.103:/tmp/
 ssh lucas@192.168.50.103 \
+  'install -m755 /tmp/sirius-worker-agent ~/.local/bin/sirius-worker-agent && systemctl --user restart sirius-worker-agent'
+
+# PC5
+scp target/release/sirius-worker-agent james@192.168.50.250:/tmp/
+ssh james@192.168.50.250 \
   'install -m755 /tmp/sirius-worker-agent ~/.local/bin/sirius-worker-agent && systemctl --user restart sirius-worker-agent'
 ```
 
