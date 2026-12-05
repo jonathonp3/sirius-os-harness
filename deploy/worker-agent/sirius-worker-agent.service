@@ -1,0 +1,15 @@
+[Unit]
+Description=Sirius worker capacity and lease agent
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/sirius-worker-agent --config %h/.config/sirius-worker-agent/config.json
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+MemoryMax=128M
+TasksMax=64
+
+[Install]
+WantedBy=default.target

@@ -357,6 +357,7 @@ This creates `~/.harness/mcp.json` if absent, installs
 - [Models and providers](docs/models.md)
 - [Verification and routing](docs/verification-routing.md)
 - [Worker pool](docs/worker-pool.md)
+- [Worker agent](docs/worker-agent.md)
 - [Plugins](docs/plugins.md)
 - [Skills](docs/skills.md)
 - [PhotoCraft MCP](docs/photocraft.md)

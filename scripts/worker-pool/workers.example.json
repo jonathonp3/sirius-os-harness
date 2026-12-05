@@ -12,14 +12,17 @@
       "endpoint": "http://192.168.50.192:8080",
       "model": "Qwen3.5-4B-Q4_K_M.gguf",
       "classes": ["bulk", "draft"],
-      "slots": 4
+      "slots": 4,
+      "agent_endpoint": "http://192.168.50.192:8765"
     },
     {
       "id": "pc3-14b",
       "endpoint": "http://192.168.50.80:8080",
       "model": "Qwen3.5-14B-A3B",
       "classes": ["reasoning", "review"],
-      "slots": 1
+      "slots": 1,
+      "agent_endpoint": "http://192.168.50.80:8765"
     }
-  ]
+  ],
+  "discovery": {"enabled": true, "port": 8766, "query_port": 8764}
 }

@@ -12,10 +12,12 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import socket
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from dataclasses import dataclass
@@ -49,6 +51,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "model": "Qwen3.5-4B-Q4_K_M.gguf",
             "classes": ["bulk", "draft"],
             "slots": 4,
+            "agent_endpoint": "http://192.168.50.192:8765",
         },
         {
             "id": "pc3-14b",
@@ -56,8 +59,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "model": "Qwen3.5-14B-A3B",
             "classes": ["reasoning", "review"],
             "slots": 1,
+            "agent_endpoint": "http://192.168.50.80:8765",
         },
-    ]
+    ],
+    "discovery": {"enabled": True, "port": 8766, "query_port": 8764},
 }
 
 
@@ -90,6 +95,7 @@ class Worker:
     slots: int = 1
     api_key: str | None = None
     timeout: int = 900
+    agent_endpoint: str | None = None
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> "Worker":
@@ -101,7 +107,66 @@ class Worker:
             slots=max(1, int(value.get("slots", 1))),
             api_key=str(value["api_key"]) if value.get("api_key") else None,
             timeout=max(5, int(value.get("timeout", 900))),
+            agent_endpoint=str(value["agent_endpoint"]).rstrip("/") if value.get("agent_endpoint") else None,
         )
+
+    @classmethod
+    def from_announcement(cls, value: dict[str, Any]) -> "Worker":
+        model_endpoint = str(value.get("model_endpoint") or "").rstrip("/")
+        agent_endpoint = str(value.get("endpoint") or "").rstrip("/")
+        if not model_endpoint or not agent_endpoint:
+            raise ValueError("announcement lacks model_endpoint or endpoint")
+        return cls(
+            id=str(value["worker_id"]),
+            endpoint=model_endpoint,
+            model=str(value.get("model") or ""),
+            classes=[str(item) for item in value.get("classes", [])],
+            slots=max(1, int(value.get("slots", 1))),
+            agent_endpoint=agent_endpoint,
+        )
+
+    def agent_request(
+        self,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        method: str = "GET",
+        timeout: int = 8,
+    ) -> dict[str, Any]:
+        if not self.agent_endpoint:
+            raise RuntimeError("worker has no lease agent")
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        request = urllib.request.Request(
+            f"{self.agent_endpoint}{path}",
+            data=json.dumps(payload).encode("utf-8") if payload is not None else None,
+            headers=headers,
+            method=method,
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", "replace")
+            raise RuntimeError(f"agent HTTP {error.code}: {detail[:400]}") from error
+
+    def acquire_lease(self, task_class: str, ttl_seconds: int = 300) -> str:
+        result = self.agent_request(
+            "/v1/lease",
+            {"class": task_class, "ttl_seconds": ttl_seconds},
+            method="POST",
+        )
+        lease = result.get("lease") or {}
+        lease_id = lease.get("id")
+        if not lease_id:
+            raise RuntimeError("agent returned no lease id")
+        return str(lease_id)
+
+    def release_lease(self, lease_id: str) -> None:
+        try:
+            self.agent_request(f"/v1/lease/{lease_id}/release", {}, method="POST", timeout=3)
+        except Exception:
+            pass
 
     def health(self) -> dict[str, Any]:
         started = time.perf_counter()
@@ -120,6 +185,25 @@ class Worker:
                 "status": None,
                 "latency_ms": round((time.perf_counter() - started) * 1000),
                 "error": str(error),
+            }
+
+    def status(self) -> dict[str, Any]:
+        if not self.agent_endpoint:
+            return {"ok": True, "agent": False, "health": self.health()}
+        try:
+            capacity = self.agent_request("/v1/capacity", timeout=4)
+            return {
+                "ok": True,
+                "agent": True,
+                "capacity": capacity,
+                "health": self.health(),
+            }
+        except Exception as error:
+            return {
+                "ok": False,
+                "agent": True,
+                "error": str(error),
+                "health": self.health(),
             }
 
     def chat(
@@ -168,11 +252,21 @@ class Worker:
 
 class Pool:
     def __init__(self, config: dict[str, Any]) -> None:
-        self.workers = [Worker.from_dict(value) for value in config["workers"]]
-        self.by_id = {worker.id: worker for worker in self.workers}
+        self.static_workers = [Worker.from_dict(value) for value in config["workers"]]
+        self.discovered: dict[str, tuple[dict[str, Any], float]] = {}
+        self.dynamic_lock = threading.RLock()
         self.semaphores = {
-            worker.id: threading.Semaphore(worker.slots) for worker in self.workers
+            worker.id: threading.Semaphore(worker.slots) for worker in self.static_workers
         }
+        discovery = config.get("discovery") or {}
+        self.discovery_enabled = bool(discovery.get("enabled", True))
+        self.discovery_port = int(discovery.get("port", 8766))
+        self.discovery_query_port = int(discovery.get("query_port", 8764))
+        self.discovery_targets: list[tuple[str, int]] = []
+        for worker in self.static_workers:
+            host = urllib.parse.urlparse(worker.endpoint).hostname
+            if host:
+                self.discovery_targets.append((host, self.discovery_query_port))
         self.class_max_tokens = {
             **DEFAULT_CLASS_MAX_TOKENS,
             **{
@@ -187,6 +281,80 @@ class Pool:
             )
         ).expanduser()
         self.log_lock = threading.Lock()
+        if self.discovery_enabled:
+            threading.Thread(target=self._discovery_loop, daemon=True).start()
+
+    def _discovery_loop(self) -> None:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind(("", self.discovery_port))
+            sock.settimeout(1.0)
+        except OSError:
+            return
+        last_query = 0.0
+        while True:
+            try:
+                now = time.monotonic()
+                if now - last_query > 2:
+                    query = json.dumps({"type": "sirius-worker-query"}).encode("utf-8")
+                    try:
+                        sock.sendto(query, ("255.255.255.255", self.discovery_query_port))
+                    except OSError:
+                        pass
+                    for target in self.discovery_targets:
+                        try:
+                            sock.sendto(query, target)
+                        except OSError:
+                            pass
+                    last_query = now
+                data, _ = sock.recvfrom(65535)
+                value = json.loads(data.decode("utf-8"))
+                if value.get("type") != "sirius-worker-announce":
+                    continue
+                worker_id = str(value.get("worker_id") or "")
+                if not worker_id:
+                    continue
+                with self.dynamic_lock:
+                    self.discovered[worker_id] = (value, time.monotonic())
+            except socket.timeout:
+                continue
+            except Exception:
+                continue
+
+    def current_workers(self) -> list[Worker]:
+        with self.dynamic_lock:
+            now = time.monotonic()
+            discovered = {
+                key: value
+                for key, value in self.discovered.items()
+                if now - value[1] < 30
+            }
+            self.discovered = discovered
+            merged = {worker.id: worker for worker in self.static_workers}
+            for worker_id, (announcement, _) in discovered.items():
+                try:
+                    merged[worker_id] = Worker.from_announcement(announcement)
+                except Exception:
+                    continue
+            return list(merged.values())
+
+    def semaphore_for(self, worker: Worker) -> threading.Semaphore:
+        with self.dynamic_lock:
+            semaphore = self.semaphores.get(worker.id)
+            if semaphore is None:
+                semaphore = threading.Semaphore(worker.slots)
+                self.semaphores[worker.id] = semaphore
+            return semaphore
+
+    def wait_for_discovery(self, seconds: float = 2.0) -> bool:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            with self.dynamic_lock:
+                if self.discovered:
+                    return True
+            time.sleep(0.1)
+        return False
 
     def max_tokens_for(self, task_class: str, requested: int | None) -> int:
         if requested is not None:
@@ -218,16 +386,21 @@ class Pool:
             pass
 
     def choose(self, task_class: str, worker_id: str | None = None) -> Worker:
+        workers = self.current_workers()
         if worker_id:
-            worker = self.by_id.get(worker_id)
+            worker = next((item for item in workers if item.id == worker_id), None)
+            if worker is None:
+                self.wait_for_discovery(6.0)
+                workers = self.current_workers()
+                worker = next((item for item in workers if item.id == worker_id), None)
             if worker is None:
                 raise ValueError(f"unknown worker: {worker_id}")
             return worker
-        candidates = [worker for worker in self.workers if task_class in worker.classes]
+        candidates = [worker for worker in workers if task_class in worker.classes]
         if not candidates:
             raise ValueError(
                 f"no worker advertises class {task_class!r}; "
-                f"classes: {sorted({item for worker in self.workers for item in worker.classes})}"
+                f"classes: {sorted({item for worker in workers for item in worker.classes})}"
             )
         # Prefer a worker with a free slot; then the widest advertised slot count.
         return max(candidates, key=lambda worker: worker.slots)
@@ -245,8 +418,11 @@ class Pool:
         worker = self.choose(task_class, worker_id)
         limit = self.max_tokens_for(task_class, max_tokens)
         started = time.perf_counter()
-        with self.semaphores[worker.id]:
+        with self.semaphore_for(worker):
+            lease_id: str | None = None
             try:
+                if worker.agent_endpoint:
+                    lease_id = worker.acquire_lease(task_class, ttl_seconds=300)
                 result = worker.chat(
                     prompt, system=system, max_tokens=limit
                 )
@@ -257,6 +433,7 @@ class Pool:
                     "endpoint": worker.endpoint,
                     "model": worker.model,
                     "class": task_class,
+                    "agent": bool(worker.agent_endpoint),
                     "max_tokens": limit,
                     "truncated": result.get("finish_reason") == "length",
                     "verified": False,
@@ -272,6 +449,7 @@ class Pool:
                     "endpoint": worker.endpoint,
                     "model": worker.model,
                     "class": task_class,
+                    "agent": bool(worker.agent_endpoint),
                     "max_tokens": limit,
                     "truncated": None,
                     "verified": False,
@@ -279,13 +457,16 @@ class Pool:
                     "error": str(error),
                     "duration_s": round(time.perf_counter() - started, 3),
                 }
+            finally:
+                if lease_id and worker.agent_endpoint:
+                    worker.release_lease(lease_id)
             self.log_job(output)
             return output
 
     def dispatch_many(self, jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not jobs:
             return []
-        workers = max(1, sum(worker.slots for worker in self.workers))
+        workers = max(1, sum(worker.slots for worker in self.current_workers()))
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
             futures = [
                 executor.submit(
@@ -305,12 +486,13 @@ class Pool:
             {
                 "id": worker.id,
                 "endpoint": worker.endpoint,
+                "agent_endpoint": worker.agent_endpoint,
                 "model": worker.model,
                 "classes": worker.classes,
                 "slots": worker.slots,
-                **({"health": worker.health()} if check_health else {}),
+                **({"status": worker.status()} if check_health else {}),
             }
-            for worker in self.workers
+            for worker in self.current_workers()
         ]
 
 
@@ -350,6 +532,7 @@ def main(argv: list[str]) -> int:
     try:
         pool = Pool(load_config())
         if args.command == "workers":
+            pool.wait_for_discovery(6.0)
             emit({"workers": pool.list_workers()})
         elif args.command == "dispatch":
             if not args.prompt:
@@ -500,6 +683,7 @@ def mcp_main() -> int:
             arguments = params.get("arguments") or {}
             try:
                 if name == "workers_list":
+                    pool.wait_for_discovery(4.0)
                     result = tool_result({"workers": pool.list_workers(bool(arguments.get("check_health", True)))})
                 elif name == "dispatch":
                     result = tool_result(pool.dispatch(

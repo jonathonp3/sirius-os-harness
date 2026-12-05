@@ -18,6 +18,9 @@ gate: unverified
 
 The Host still owns tool execution, file changes, and the verification gate.
 
+For the permanent per-PC capacity and lease service, see
+[Worker agent](worker-agent.md).
+
 ## Configuration
 
 Default file:

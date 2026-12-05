@@ -1,0 +1,16 @@
+{
+  "worker_id": "pc2-4b",
+  "bind": "0.0.0.0:8765",
+  "discovery_port": 8766,
+  "query_port": 8764,
+  "classes": ["bulk", "draft"],
+  "model": "Qwen3.5-4B-Q4_K_M.gguf",
+  "model_endpoint": "http://192.168.50.192:8080",
+  "slots": 4,
+  "idle_seconds": 120,
+  "max_cpu_percent": 80,
+  "max_gpu_percent": 30,
+  "game_processes": ["gamescope", "wine", "wine64", "proton", "cs2", "dota2", "eldenring", "cyberpunk2077", "heroic", "lutris", "mangohud"],
+  "model_service": "executor-server.service",
+  "stop_on_game": true
+}

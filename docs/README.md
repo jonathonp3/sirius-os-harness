@@ -11,6 +11,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Models and providers](models.md)
 - [Verification and routing](verification-routing.md)
 - [Worker pool](worker-pool.md)
+- [Worker agent](worker-agent.md)
 - [Troubleshooting](troubleshooting.md)
 
 These docs replace the older `sirius-os-localharness` install and UI pages.
