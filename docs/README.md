@@ -6,6 +6,7 @@ Current repository:
 https://github.com/jonathonp3/sirius-os-harness
 ```
 
+- [Current multi-PC handoff](HANDOFF.md)
 - [Installation](install.md)
 - [Features](features.md)
 - [Models and providers](models.md)

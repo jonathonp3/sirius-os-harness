@@ -1,5 +1,7 @@
 # Sirius OS Harness
 
+Current multi-PC setup and resume context: [Handoff](docs/HANDOFF.md).
+
 Four harness apps built on one shared Rust engine:
 
 | App | Best for | Runtime | Distribution |
