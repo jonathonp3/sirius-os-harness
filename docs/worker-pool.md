@@ -147,6 +147,51 @@ max_tokens   default 512
 Review and verification results still require the Host gate. A higher-class
 worker is a better draft source, not a trusted authority.
 
+## Token defaults and truncation
+
+`max_tokens` is optional. When omitted, the pool uses a class default:
+
+```text
+bulk       256
+draft      512
+planning   1024
+verify     1024
+reasoning  2048
+review     2048
+```
+
+Override the defaults in the config:
+
+```json
+{
+  "class_max_tokens": {
+    "reasoning": 3072,
+    "bulk": 256
+  }
+}
+```
+
+Every result carries:
+
+```text
+max_tokens
+finish_reason
+truncated
+worker
+class
+```
+
+`truncated: true` means the worker hit its token cap; do not count that result
+as a quality failure. The pool appends compact, worker-keyed records to:
+
+```text
+~/.local/state/worker-pool/jobs.jsonl
+```
+
+The log records job ID, stable worker ID, class, model, token cap, finish
+reason, truncation, duration, and error. It does not store prompt or response
+text.
+
 ## Slot behavior
 
 Each worker has a semaphore matching its `slots` value. `dispatch_many` can run

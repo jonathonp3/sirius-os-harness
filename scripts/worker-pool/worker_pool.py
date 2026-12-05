@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 import sys
@@ -23,6 +24,15 @@ from typing import Any
 
 
 CONFIG_ENV = "WORKER_POOL_CONFIG"
+
+DEFAULT_CLASS_MAX_TOKENS = {
+    "bulk": 256,
+    "draft": 512,
+    "reasoning": 2048,
+    "review": 2048,
+    "planning": 1024,
+    "verify": 1024,
+}
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "workers": [
@@ -163,6 +173,49 @@ class Pool:
         self.semaphores = {
             worker.id: threading.Semaphore(worker.slots) for worker in self.workers
         }
+        self.class_max_tokens = {
+            **DEFAULT_CLASS_MAX_TOKENS,
+            **{
+                str(key): max(1, int(value))
+                for key, value in (config.get("class_max_tokens") or {}).items()
+            },
+        }
+        self.log_path = Path(
+            os.environ.get(
+                "WORKER_POOL_LOG",
+                "~/.local/state/worker-pool/jobs.jsonl",
+            )
+        ).expanduser()
+        self.log_lock = threading.Lock()
+
+    def max_tokens_for(self, task_class: str, requested: int | None) -> int:
+        if requested is not None:
+            return max(1, int(requested))
+        return self.class_max_tokens.get(task_class, 512)
+
+    def log_job(self, result: dict[str, Any]) -> None:
+        """Append a compact, worker-keyed record for accuracy analysis."""
+        record = {
+            key: result.get(key)
+            for key in (
+                "job_id",
+                "ok",
+                "worker",
+                "class",
+                "model",
+                "max_tokens",
+                "finish_reason",
+                "truncated",
+                "duration_s",
+                "error",
+            )
+        }
+        try:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.log_lock, self.log_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
 
     def choose(self, task_class: str, worker_id: str | None = None) -> Worker:
         if worker_id:
@@ -186,41 +239,48 @@ class Pool:
         task_class: str = "bulk",
         worker_id: str | None = None,
         system: str | None = None,
-        max_tokens: int = 512,
+        max_tokens: int | None = None,
     ) -> dict[str, Any]:
         job_id = uuid.uuid4().hex
         worker = self.choose(task_class, worker_id)
+        limit = self.max_tokens_for(task_class, max_tokens)
         started = time.perf_counter()
         with self.semaphores[worker.id]:
             try:
                 result = worker.chat(
-                    prompt, system=system, max_tokens=max_tokens
+                    prompt, system=system, max_tokens=limit
                 )
-                return {
+                output = {
                     "job_id": job_id,
                     "ok": True,
                     "worker": worker.id,
                     "endpoint": worker.endpoint,
                     "model": worker.model,
                     "class": task_class,
+                    "max_tokens": limit,
+                    "truncated": result.get("finish_reason") == "length",
                     "verified": False,
                     "gate": "unverified",
                     **result,
                     "duration_s": round(time.perf_counter() - started, 3),
                 }
             except Exception as error:
-                return {
+                output = {
                     "job_id": job_id,
                     "ok": False,
                     "worker": worker.id,
                     "endpoint": worker.endpoint,
                     "model": worker.model,
                     "class": task_class,
+                    "max_tokens": limit,
+                    "truncated": None,
                     "verified": False,
                     "gate": "unverified",
                     "error": str(error),
                     "duration_s": round(time.perf_counter() - started, 3),
                 }
+            self.log_job(output)
+            return output
 
     def dispatch_many(self, jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not jobs:
@@ -234,7 +294,7 @@ class Pool:
                     task_class=str(job.get("class") or "bulk"),
                     worker_id=job.get("worker"),
                     system=job.get("system"),
-                    max_tokens=int(job.get("max_tokens") or 512),
+                    max_tokens=job.get("max_tokens"),
                 )
                 for job in jobs
             ]
@@ -275,7 +335,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--worker")
     parser.add_argument("--prompt")
     parser.add_argument("--system")
-    parser.add_argument("--max-tokens", type=int, default=512)
+    parser.add_argument("--max-tokens", type=int)
     parser.add_argument("--json", help="JSON file containing a jobs array for dispatch-many")
     args = parser.parse_args(argv)
     if args.config:
@@ -337,7 +397,7 @@ TOOLS = [
                 },
                 "worker": {"type": "string"},
                 "system": {"type": "string"},
-                "max_tokens": {"type": "integer", "default": 512},
+                "max_tokens": {"type": "integer"},
             },
             "required": ["prompt"],
             "additionalProperties": False,
@@ -377,7 +437,7 @@ TOOLS = [
             "properties": {
                 "bulk_prompt": {"type": "string"},
                 "reasoning_prompt": {"type": "string"},
-                "max_tokens": {"type": "integer", "default": 128},
+                "max_tokens": {"type": "integer"},
             },
             "required": ["bulk_prompt", "reasoning_prompt"],
             "additionalProperties": False,
@@ -447,15 +507,14 @@ def mcp_main() -> int:
                         task_class=str(arguments.get("class") or "bulk"),
                         worker_id=arguments.get("worker"),
                         system=arguments.get("system"),
-                        max_tokens=int(arguments.get("max_tokens") or 512),
+                        max_tokens=arguments.get("max_tokens"),
                     ))
                 elif name == "dispatch_many":
                     result = tool_result(pool.dispatch_many(arguments.get("jobs") or []))
                 elif name == "dispatch_pair":
-                    max_tokens = int(arguments.get("max_tokens") or 128)
                     result = tool_result(pool.dispatch_many([
-                        {"prompt": str(arguments.get("bulk_prompt") or ""), "class": "bulk", "max_tokens": max_tokens},
-                        {"prompt": str(arguments.get("reasoning_prompt") or ""), "class": "reasoning", "max_tokens": max_tokens},
+                        {"prompt": str(arguments.get("bulk_prompt") or ""), "class": "bulk", "max_tokens": arguments.get("max_tokens")},
+                        {"prompt": str(arguments.get("reasoning_prompt") or ""), "class": "reasoning", "max_tokens": arguments.get("max_tokens")},
                     ]))
                 else:
                     result = tool_result({"error": f"unknown tool: {name}"}, True)
