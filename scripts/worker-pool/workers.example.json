@@ -1,0 +1,25 @@
+{
+  "workers": [
+    {
+      "id": "host-9b",
+      "endpoint": "http://127.0.0.1:8080",
+      "model": "Qwen3.8-9B-Q4_K_M",
+      "classes": ["planning", "verify"],
+      "slots": 1
+    },
+    {
+      "id": "pc2-4b",
+      "endpoint": "http://192.168.50.192:8080",
+      "model": "Qwen3.5-4B-Q4_K_M.gguf",
+      "classes": ["bulk", "draft"],
+      "slots": 4
+    },
+    {
+      "id": "pc3-14b",
+      "endpoint": "http://192.168.50.80:8080",
+      "model": "Qwen3.5-14B-A3B",
+      "classes": ["reasoning", "review"],
+      "slots": 1
+    }
+  ]
+}

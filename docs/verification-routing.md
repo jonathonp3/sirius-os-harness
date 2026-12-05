@@ -103,5 +103,6 @@ Before adding a fourth or fifth machine, measure:
 ## Related docs
 
 - [Models and providers](models.md)
+- [Worker pool](worker-pool.md)
 - [Installation](install.md)
 - [Features](features.md)
