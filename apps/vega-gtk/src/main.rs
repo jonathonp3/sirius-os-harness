@@ -1235,8 +1235,9 @@ fn main() -> anyhow::Result<()> {
                     hide_tool_result_get: true, automation_mode: false,
                 };
                 let mut sink = Sink(tx.clone());
-                if let Err(error) = agent::run(config, &session, &prompt, history, &mut sink).await {
-                    let _ = tx.send(UiEvent::Error(format!("{error:#}")));
+                match agent::run(config, &session, &prompt, history, &mut sink).await {
+                    Ok(_) => { let _ = tx.send(UiEvent::Done); }
+                    Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); }
                 }
             });
             st.task = Some(handle);
