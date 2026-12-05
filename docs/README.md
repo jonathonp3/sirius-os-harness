@@ -9,6 +9,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Installation](install.md)
 - [Features](features.md)
 - [Models and providers](models.md)
+- [Verification and routing](verification-routing.md)
 - [Troubleshooting](troubleshooting.md)
 
 These docs replace the older `sirius-os-localharness` install and UI pages.
