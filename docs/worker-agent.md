@@ -25,8 +25,30 @@ free VRAM
 active leases
 ```
 
-If the user is active, or a game is running, the agent refuses new leases. This
-is admission control, not GPU partitioning.
+If the user is actively working, or a game is running, the agent refuses new
+leases. Passive video playback is the exception, with a reduced slot count.
+This is admission control, not GPU partitioning.
+
+## Passive media mode
+
+Watching YouTube or another video is not treated the same as gaming or active
+work. The agent allows a reduced pool only when all of these are true:
+
+```text
+a configured media application has an active audio stream
+no game/Proton/Wine process is running
+the user has been idle for media_idle_seconds (default 10s)
+CPU is below media_max_cpu_percent (default 60%)
+GPU is below media_max_gpu_percent (default 60%)
+```
+
+In passive media mode the worker advertises **one slot**, not its full slot
+count, so a 4B bulk job can share an 8 GB GPU with video decode without four
+parallel requests.
+
+Muted video is not detected through the audio stream; it falls back to the
+normal active-user rule. A video that is playing while the user is actively
+typing also falls back to the active-user rule.
 
 ## API
 
@@ -51,12 +73,14 @@ A capacity response includes:
     "cpu_percent": 1.7,
     "ram_available_mb": 20044,
     "vram_total_mb": 8176,
-    "vram_used_mb": 196,
-    "gpu_busy_percent": 0,
-    "user_idle_seconds": 29983,
-    "user_active": false,
-    "game_processes": []
-  }
+  "vram_used_mb": 196,
+  "gpu_busy_percent": 0,
+  "user_idle_seconds": 29983,
+  "user_active": false,
+  "game_processes": [],
+  "media_playing": false,
+  "media_apps": []
+}
 }
 ```
 

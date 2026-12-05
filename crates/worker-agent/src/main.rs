@@ -52,6 +52,14 @@ struct Config {
     max_gpu_percent: u32,
     #[serde(default = "default_game_processes")]
     game_processes: Vec<String>,
+    #[serde(default = "default_media_apps")]
+    media_apps: Vec<String>,
+    #[serde(default = "default_media_idle_seconds")]
+    media_idle_seconds: u64,
+    #[serde(default = "default_media_max_cpu")]
+    media_max_cpu_percent: f32,
+    #[serde(default = "default_media_max_gpu")]
+    media_max_gpu_percent: u32,
     #[serde(default)]
     token: Option<String>,
     #[serde(default)]
@@ -78,6 +86,18 @@ fn default_game_processes() -> Vec<String> {
     .map(|s| s.to_string())
     .collect()
 }
+fn default_media_apps() -> Vec<String> {
+    [
+        "firefox", "chrome", "chromium", "brave", "opera", "mpv", "vlc",
+        "celluloid", "totem", "spotify",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+fn default_media_idle_seconds() -> u64 { 10 }
+fn default_media_max_cpu() -> f32 { 60.0 }
+fn default_media_max_gpu() -> u32 { 60 }
 
 impl Config {
     fn bind_addr(&self) -> SocketAddr {
@@ -101,6 +121,8 @@ struct Resources {
     user_idle_seconds: Option<u64>,
     user_active: bool,
     game_processes: Vec<String>,
+    media_playing: bool,
+    media_apps: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -314,6 +336,38 @@ fn active_games(markers: &[String]) -> Vec<String> {
     found
 }
 
+fn active_media(markers: &[String]) -> (bool, Vec<String>) {
+    let output = Command::new("pactl").args(["list", "sink-inputs"]).output();
+    let Ok(output) = output else { return (false, Vec::new()); };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut app = String::new();
+    let mut corked = true;
+    let mut found = Vec::new();
+    let finish = |app: &str, corked: bool, found: &mut Vec<String>| {
+        if !app.is_empty() && !corked {
+            let lower = app.to_ascii_lowercase();
+            if markers.iter().any(|m| lower.contains(&m.to_ascii_lowercase())) {
+                found.push(app.to_string());
+            }
+        }
+    };
+    for line in text.lines() {
+        if line.trim_start().starts_with("Sink Input #") {
+            finish(&app, corked, &mut found);
+            app.clear();
+            corked = true;
+        } else if let Some(value) = line.trim().strip_prefix("application.name =") {
+            app = value.trim().trim_matches('"').to_string();
+        } else if line.trim() == "Corked: no" {
+            corked = false;
+        }
+    }
+    finish(&app, corked, &mut found);
+    found.sort();
+    found.dedup();
+    (!found.is_empty(), found)
+}
+
 fn sample(config: &Config) -> Resources {
     let cpu_percent = cpu_percent();
     let (ram_total_mb, ram_available_mb) = ram_mb();
@@ -321,6 +375,7 @@ fn sample(config: &Config) -> Resources {
     let user_idle_seconds = user_idle_seconds();
     let user_active = user_idle_seconds.map(|s| s < config.idle_seconds).unwrap_or(false);
     let game_processes = active_games(&config.game_processes);
+    let (media_playing, media_apps) = active_media(&config.media_apps);
     Resources {
         cpu_percent: (cpu_percent * 10.0).round() / 10.0,
         cpu_count: cpu_count(),
@@ -333,32 +388,45 @@ fn sample(config: &Config) -> Resources {
         user_idle_seconds,
         user_active,
         game_processes,
+        media_playing,
+        media_apps,
     }
 }
 
-fn hard_busy(resources: &Resources) -> bool {
-    resources.user_active || !resources.game_processes.is_empty()
+fn passive_media(config: &Config, resources: &Resources) -> bool {
+    resources.media_playing
+        && resources.game_processes.is_empty()
+        && resources.user_idle_seconds.map(|s| s >= config.media_idle_seconds).unwrap_or(false)
+}
+
+fn hard_busy(config: &Config, resources: &Resources) -> bool {
+    (resources.user_active && !passive_media(config, resources))
+        || !resources.game_processes.is_empty()
 }
 
 fn resource_busy(config: &Config, resources: &Resources) -> bool {
-    hard_busy(resources)
-        || resources.cpu_percent > config.max_cpu_percent
-        || resources.gpu_busy_percent.map(|v| v > config.max_gpu_percent).unwrap_or(false)
+    let passive = passive_media(config, resources);
+    let cpu_limit = if passive { config.media_max_cpu_percent } else { config.max_cpu_percent };
+    let gpu_limit = if passive { config.media_max_gpu_percent } else { config.max_gpu_percent };
+    hard_busy(config, resources)
+        || resources.cpu_percent > cpu_limit
+        || resources.gpu_busy_percent.map(|v| v > gpu_limit).unwrap_or(false)
 }
 
 fn capacity(config: &Config, inner: &Inner) -> Capacity {
     let leases = inner.leases.len();
-    let hb = hard_busy(&inner.resources);
+    let hb = hard_busy(config, &inner.resources);
     let rb = resource_busy(config, &inner.resources);
+    let slots = if passive_media(config, &inner.resources) { 1 } else { config.slots };
     Capacity {
         worker_id: config.worker_id.clone(),
         agent_version: env!("CARGO_PKG_VERSION"),
         model: config.model.clone(),
         model_endpoint: config.model_endpoint.clone(),
         classes: config.classes.clone(),
-        slots: config.slots,
+        slots,
         lease_count: leases,
-        accepting: !rb && leases < config.slots as usize,
+        accepting: !rb && leases < slots as usize,
         hard_busy: hb,
         resource_busy: rb,
         resources: inner.resources.clone(),
@@ -442,7 +510,7 @@ async fn renew_lease(
     if !authorized(&headers, &state.config.token) { return error(StatusCode::UNAUTHORIZED, "unauthorized"); }
     let mut inner = state.inner.write().await;
     let now = now_ms();
-    let busy = hard_busy(&inner.resources);
+    let busy = hard_busy(&state.config, &inner.resources);
     let Some(lease) = inner.leases.get_mut(&id) else {
         return error(StatusCode::NOT_FOUND, "lease not found or expired");
     };
@@ -534,6 +602,8 @@ async fn build_announcement(state: &Arc<AppState>) -> serde_json::Value {
         "vram_used_mb": cap.resources.vram_used_mb,
         "gpu_busy_percent": cap.resources.gpu_busy_percent,
         "user_idle_seconds": cap.resources.user_idle_seconds,
+        "media_playing": cap.resources.media_playing,
+        "media_apps": cap.resources.media_apps,
         "agent_version": cap.agent_version,
     })
 }
