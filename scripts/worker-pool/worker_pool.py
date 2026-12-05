@@ -369,6 +369,20 @@ TOOLS = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "dispatch_pair",
+        "description": "Convenience tool for exactly one bulk job and one reasoning job. Use this for a simple two-worker test; arguments are flat, not nested in a jobs array. Results are unverified drafts.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "bulk_prompt": {"type": "string"},
+                "reasoning_prompt": {"type": "string"},
+                "max_tokens": {"type": "integer", "default": 128},
+            },
+            "required": ["bulk_prompt", "reasoning_prompt"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -437,6 +451,12 @@ def mcp_main() -> int:
                     ))
                 elif name == "dispatch_many":
                     result = tool_result(pool.dispatch_many(arguments.get("jobs") or []))
+                elif name == "dispatch_pair":
+                    max_tokens = int(arguments.get("max_tokens") or 128)
+                    result = tool_result(pool.dispatch_many([
+                        {"prompt": str(arguments.get("bulk_prompt") or ""), "class": "bulk", "max_tokens": max_tokens},
+                        {"prompt": str(arguments.get("reasoning_prompt") or ""), "class": "reasoning", "max_tokens": max_tokens},
+                    ]))
                 else:
                     result = tool_result({"error": f"unknown tool: {name}"}, True)
             except Exception as error:

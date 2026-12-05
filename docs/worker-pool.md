@@ -113,6 +113,7 @@ Put it in `~/.harness/mcp.json` for Vega/Local Harness and
 workers_list    endpoint, model, classes, slots, health
 dispatch        one prompt, routed by class or explicit worker
 dispatch_many   concurrent independent prompts
+dispatch_pair   one bulk + one reasoning job, flat arguments
 ```
 
 `dispatch` arguments:
@@ -123,6 +124,16 @@ class        bulk | draft | reasoning | review | planning | verify
 worker       optional explicit id
 system       optional system prompt
 max_tokens   default 512
+```
+
+`dispatch_pair` avoids nested arrays and is the simplest two-worker test:
+
+```json
+{
+  "bulk_prompt": "Reply with exactly BULK",
+  "reasoning_prompt": "Reply with exactly REASON",
+  "max_tokens": 128
+}
 ```
 
 ## Routing rules
