@@ -233,6 +233,25 @@ impl ChatView {
         buffer.delete_mark(mark);
     }
 
+    /// Finish a streamed response without reading it back out of the GTK
+    /// buffer. GTK can crash in `gtk_text_btree_get_text` while a large
+    /// response is still attached to a live mark, so callers that already
+    /// accumulated the streamed text should use this instead.
+    pub fn finish_assistant_with(&self, mark: &gtk::TextMark, text: &str) {
+        let buffer = self.text.buffer();
+        self.ensure_tags();
+        let mut start = buffer.iter_at_mark(mark);
+        let mut end = buffer.end_iter();
+        if start < end {
+            buffer.delete(&mut start, &mut end);
+            self.append_markdown(text);
+            let body_start = buffer.iter_at_mark(mark);
+            let body_end = buffer.end_iter();
+            buffer.apply_tag_by_name("assistant-body", &body_start, &body_end);
+        }
+        buffer.delete_mark(mark);
+    }
+
     fn insert_inline(&self, widget: &impl IsA<gtk::Widget>) -> gtk::TextChildAnchor {
         let buffer = self.text.buffer();
         let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);

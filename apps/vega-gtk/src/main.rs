@@ -76,6 +76,7 @@ struct AppState {
     approval_session: bool,
     reasoning_row: Option<(gtk::Expander, gtk::Label)>,
     response_start: Option<gtk::TextMark>,
+    response_text: String,
     mcp_path: PathBuf,
     mcp_servers: Arc<Vec<Arc<McpServer>>>,
     mcp_failures: Vec<McpFailure>,
@@ -788,7 +789,7 @@ fn main() -> anyhow::Result<()> {
         runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, theme: Theme::System,
         endpoint: std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
-        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, response_start: None,
+        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file,
     }));
@@ -1205,6 +1206,7 @@ fn main() -> anyhow::Result<()> {
             chat_view_send.append_role("Agent");
             let response_mark = chat_view_send.begin_assistant();
             st.response_start = Some(response_mark);
+            st.response_text.clear();
             scroll_send.hadjustment().set_value(0.0);
             let endpoint = st.endpoint.clone(); let model = st.model.clone(); let workspace = st.workspace.clone(); let data = st.data.clone();
             let session_id = st.session.clone();
@@ -1300,7 +1302,10 @@ fn main() -> anyhow::Result<()> {
             let mut st = state_stop.borrow_mut();
             if let Some(cancel) = &st.cancel { cancel.store(true, Ordering::Relaxed); }
             if let Some(task) = st.task.take() { task.abort(); }
-            if let Some(mark) = st.response_start.take() { chat_view_stop.finish_assistant(&mark); }
+            if let Some(mark) = st.response_start.take() {
+                let content = std::mem::take(&mut st.response_text);
+                chat_view_stop.finish_assistant_with(&mark, &content);
+            }
             st.busy = false;
             st.cancel = None;
             st.approval_session = false;
@@ -1321,7 +1326,10 @@ fn main() -> anyhow::Result<()> {
             for event in events {
                 match event {
                     UiEvent::Session(id) => { st.session = Some(id); }
-                    UiEvent::Token(text) => chat_view_poll.append_text(&text),
+                    UiEvent::Token(text) => {
+                        st.response_text.push_str(&text);
+                        chat_view_poll.append_text(&text);
+                    }
                     UiEvent::Reasoning(text) => {
                         if let Some((_, label)) = &st.reasoning_row {
                             let mut current = label.text().to_string();
@@ -1365,12 +1373,9 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
                     UiEvent::Done => {
+                        let content = std::mem::take(&mut st.response_text);
                         let response = if let Some(mark) = st.response_start.take() {
-                            let buffer = text_poll.buffer();
-                            let start = buffer.iter_at_mark(&mark);
-                            let end = buffer.end_iter();
-                            let content = buffer.text(&start, &end, false).to_string();
-                            chat_view_poll.finish_assistant(&mark);
+                            chat_view_poll.finish_assistant_with(&mark, &content);
                             Some(content)
                         } else { None };
                         if let Some((expander, _)) = st.reasoning_row.take() {
@@ -1384,7 +1389,7 @@ fn main() -> anyhow::Result<()> {
                             add_message_actions(&chat_view_poll, &window_poll, &session, usize::MAX, &content, &state_poll, &session_list_poll, &status_poll);
                         }
                     }
-                    UiEvent::Error(error) => { st.busy = false; st.task = None; st.approval_session = false; status_poll.set_text(&error); chat_view_poll.append_text(&format!("\nError: {error}\n")); }
+                    UiEvent::Error(error) => { st.busy = false; st.task = None; st.approval_session = false; st.response_text.clear(); status_poll.set_text(&error); chat_view_poll.append_text(&format!("\nError: {error}\n")); }
                 }
             }
             drop(st);
@@ -1405,6 +1410,7 @@ fn main() -> anyhow::Result<()> {
                 st.session = None;
                 st.approval_session = false;
                 st.response_start = None;
+                st.response_text.clear();
                 st.reasoning_row = None;
                 st.tool_rows.clear();
             }
