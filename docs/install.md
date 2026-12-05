@@ -69,7 +69,8 @@ flatpak run org.siriusos.Lyra.Electron
 rm /tmp/sirius-os-harness.gpg
 ```
 
-Both remotes are signed and expose AppStream metadata to GNOME Software.
+The published remotes are signed and expose AppStream metadata to GNOME
+Software.
 
 ### Update
 
@@ -107,8 +108,9 @@ https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk
 https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-lyra-electron
 ```
 
-Both AppImages embed GitHub zsync update information and publish a matching
-`.AppImage.zsync` asset.
+The published AppImages embed GitHub zsync update information and a matching
+`.AppImage.zsync` asset. They do not self-update without Gearlever,
+AppImageUpdate, or another AppImage update tool.
 
 ### Gearlever
 

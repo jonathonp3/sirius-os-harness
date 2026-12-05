@@ -84,7 +84,24 @@ settings panel has no API-key or billing sections.
   download progress.
 - **Local only:** `http://127.0.0.1:8080`, remote providers hidden.
 
+**Why local only:** Lyra is the Electron equivalent of Vega. It deliberately
+omits remote-provider, API-key, secrets, and billing UI so a local-model user
+gets a focused offline workspace without accidental cloud configuration.
+
 ---
+
+## Shared engine
+
+`crates/harness-engine` supports both provider modes through the same agent
+loop and tool layer:
+
+- **Remote:** OpenAI-compatible providers (DeepSeek, Kimi, OpenAI, OpenRouter,
+  Gemini, Grok, and custom endpoints), selected by `providers.rs`.
+- **Local:** a `llama.cpp` OpenAI-compatible endpoint, with `remote: false` and
+  the local tool policy used by Vega and Lyra.
+
+The app owns which providers are visible; the engine does not hard-code an app
+to one provider family.
 
 ## Install Altair Native
 
@@ -299,6 +316,7 @@ File:        Lyra-*.AppImage
 
 All AppImages embed GitHub zsync update information and publish matching
 `.zsync` assets, so Gearlever and AppImageUpdate can update them in place.
+They do not self-update without one of those external tools.
 
 ---
 
@@ -310,7 +328,8 @@ All AppImages embed GitHub zsync update information and publish matching
   GGUF models under `~/.local/share/llama.cpp/models`.
 - **Lyra Electron:** a configured `llama-server` on `127.0.0.1:8080` with
   GGUF models under `~/.local/share/llama.cpp/models`.
-- All Flatpaks use the shared signing key above; the GTK apps use GNOME 51.
+- All Flatpaks use the shared signing key above. The GTK apps target the
+  `org.gnome.Platform`/`org.gnome.Sdk` Flatpak runtime version `51`.
 
 Model switching in Vega GTK uses
 `~/.local/bin/local-harness-modelctl`, which restarts the user
@@ -343,35 +362,72 @@ This creates `~/.harness/mcp.json` if absent, installs
 
 ## Development
 
+Build dependencies on Fedora:
+
 ```bash
-cargo check
-cargo test
-cargo build --release -p vega-gtk
+sudo dnf install gtk4-devel libadwaita-devel gtksourceview5-devel libspelling-devel
 ```
+
+Ubuntu equivalents:
+
+```bash
+sudo apt-get install libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev libspelling-1-dev
+```
+
+Rust and UI checks:
+
+```bash
+cargo test --workspace
+cargo build -p local-harness -p altair
+cargo build --release -p vega-gtk
+pnpm install --frozen-lockfile
+pnpm --filter @sirius/altair-ui build
+pnpm --filter @sirius/lyra-ui build
+```
+
+## CI and release builds
+
+| Workflow | What it builds |
+| --- | --- |
+| `.github/workflows/ci.yml` | Rust tests, local-harness/Altair builds, Altair UI and Lyra UI |
+| `.github/workflows/altair-gtk.yml` | Altair Native AppImage |
+| `.github/workflows/desktop.yml` | Deneb Electron AppImage |
+| `.github/workflows/gtk-appimage.yml` | Vega GTK AppImage |
+| `.github/workflows/flatpak.yml` | Deneb, Altair, Vega, and legacy local-harness Flatpaks |
+
+The Vega jobs install `libgtksourceview-5-dev` and `libspelling-1-dev` explicitly;
+the Fedora equivalents are `gtksourceview5-devel` and `libspelling-devel`.
 
 Flatpak manifests:
 
 ```text
-apps/altair-gtk/flatpak.yml
-apps/altair/flatpak-native/org.siriusos.Deneb.Electron.yml
-apps/vega-gtk/flatpak.yml
+apps/altair-gtk/flatpak.yml                              Altair Native
+apps/altair/flatpak-native/org.siriusos.Deneb.Electron.yml  Deneb Electron
+apps/vega-gtk/flatpak.yml                               Vega GTK
+apps/lyra/flatpak-native/org.siriusos.Lyra.Electron.yml Lyra Electron
+apps/local-harness/flatpak/org.jonathonp3.LocalHarness.yml  legacy local web app
 ```
 
 AppImage packaging:
 
 ```text
-apps/vega-gtk/packaging/package-appimage.sh
+apps/altair-gtk/packaging/package-appimage.sh
 apps/altair/desktop/scripts/package-appimage.sh
+apps/vega-gtk/packaging/package-appimage.sh
 ```
 
 ## Repository layout
 
-```text
-crates/harness-engine/   shared engine primitives
-crates/harness-server/   optional web/API host
-apps/altair-gtk/         Altair Native, native API client
-apps/altair/             Deneb Electron shell and Harness API backend
-apps/vega-gtk/           Vega GTK, native local-model client
-apps/local-harness/      legacy local web app
-docs/                    current install and usage docs
-```
+The folder names do not always match the product names:
+
+| Directory | Product |
+| --- | --- |
+| `apps/altair-gtk/` | Altair Native (GTK API client) |
+| `apps/altair/` | Deneb Electron shell, UI, backend, and Flatpak |
+| `apps/vega-gtk/` | Vega GTK (GTK local-model client) |
+| `apps/lyra/` | Lyra Electron (Electron local-model client) |
+| `apps/local-harness/` | legacy local web app |
+| `apps/local-harness-native/` | legacy native local app |
+| `crates/harness-engine/` | shared engine primitives |
+| `crates/harness-server/` | optional web/API host |
+| `docs/` | install and usage docs |
