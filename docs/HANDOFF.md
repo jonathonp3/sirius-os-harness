@@ -396,6 +396,21 @@ plugins, or their packaged commands change. See [updates.md](updates.md).
 Lyra Electron 0.1.8 runs `backend/altair --update` before starting the backend
 and shows the same native `Plugins and skills updated` dialog.
 
+## Live Flatpak MCP verification
+
+On 2026-12-06, the Lyra Flatpak (0.1.8) successfully made a live PhotoCraft
+MCP call through `flatpak-spawn --host`:
+
+```text
+tool:   mcp__photocraft__run_spec
+path:   /var/home/jonathon/Documents/flatpak-build/flatpak-mcp-simple.spec.json
+result: design_check.valid = true, score = 100
+output: /var/home/jonathon/Documents/flatpak-build/flatpak-mcp-test.png
+```
+
+The prompt used a fixed spec file and a single `run_spec` call, avoiding fragile
+inline shape arguments. This closes the Flatpak MCP bridge test.
+
 ## Known issues / next steps
 
 1. **Agent API is unauthenticated by default.** Add `token` to each agent
