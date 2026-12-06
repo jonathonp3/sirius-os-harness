@@ -299,7 +299,14 @@ signature instead of following `main`.
 
 ## Flatpak behavior
 
-The current Flatpak manifests already grant:
+Flatpak bundles are built and installed locally:
+
+```text
+VegaGtk-1.0.7.flatpak
+Lyra-0.1.6.flatpak
+```
+
+The manifests grant:
 
 ```text
 --share=network
@@ -309,7 +316,7 @@ The current Flatpak manifests already grant:
 
 ### Content updates inside Flatpak
 
-In principle the same startup update runs:
+The same startup update runs:
 
 ```text
 backend/altair --update
@@ -320,12 +327,14 @@ plugin packages, and the update state are written under the app's Flatpak home
 (`~/.var/app/<app-id>/`), so they survive Flatpak app updates but are separate
 from a native/AppImage install.
 
-What works:
+Implemented and compile-tested:
 
 - downloading `updates.json` and the repository archive;
 - installing skills;
-- installing pure script plugins that live inside the sandbox;
-- showing the native update dialog.
+- running Lyra's `backend/altair --update` inside the Flatpak (tested);
+- showing the native update dialog;
+- merging plugin MCP bundles into Lyra's own config before the backend starts
+  (code path tested by compilation, not yet with a live MCP bundle).
 
 ### What differs from AppImage
 
@@ -336,7 +345,7 @@ What works:
 | Lyra “Check for updates” | Reports that Flatpak updates use `flatpak update org.siriusos.Lyra.Electron`. |
 | Config location | Per-app Flatpak home; not the native `~/.config/local-harness` tree. |
 | Host commands | Must go through `flatpak-spawn --host`; sandbox paths are not host paths. |
-| MCP config | Lyra uses a separate `mcp-flatpak.json`; a content update that writes `.harness/mcp.json` does not automatically update it. |
+| MCP config | Lyra writes `mcp.json`, then converts it to `mcp-flatpak.json` with `flatpak-spawn --host` before backend startup. |
 
 ### MCP and plugin gaps
 
@@ -371,24 +380,49 @@ Flatpak updates replace `/app`. Content updates in the app's `~/.var/app`
 directory are user data and normally survive. Rebuilding the Flatpak itself is
 still required for new Rust/Electron code.
 
-### Making Flatpak first-class
+### Building Flatpak bundles
 
-If Flatpak becomes a supported primary target:
+`flatpak-builder` is available through the Builder Flatpak:
 
-1. Route skill/plugin update state to a deliberate shared or per-app path.
-2. Merge MCP bundles into Lyra's Flatpak MCP config as well as `.harness`.
-3. Rewrite plugin commands and paths through `flatpak-spawn --host` after an
-   update, not only at app startup.
-4. Keep app updates exclusively through `flatpak update`, or implement a
-   host-mediated updater.
-5. Revisit `--filesystem=home` and `--talk-name=org.freedesktop.Flatpak`; both
-   are broad permissions for automatically installed code.
+```bash
+flatpak run --filesystem=home --command=flatpak-builder org.flatpak.Builder \
+  --force-clean --install-deps-from=flathub \
+  --repo=REPO --state-dir=STATE BUILD_DIR MANIFEST
+```
+
+Use the manifest directory for relative sources, or absolute source paths under
+the Flatpak-visible home (`/home/<user>/...`, not `/var/home/...`).
+
+Create installable bundles with:
+
+```bash
+flatpak build-bundle REPO VegaGtk-1.0.7.flatpak org.jonathonp3.Vega.Gtk
+flatpak build-bundle REPO Lyra-0.1.6.flatpak org.siriusos.Lyra.Electron
+```
+
+The built bundles were test-installed with:
+
+```bash
+flatpak install --user --bundle VegaGtk-1.0.7.flatpak
+flatpak install --user --bundle Lyra-0.1.6.flatpak
+```
+
+### Remaining Flatpak caveats
+
+- App binaries update through `flatpak update`, not through the AppImage updater.
+- Host-command plugins still need host-visible executables.
+- `--filesystem=home` and `--talk-name=org.freedesktop.Flatpak` are broad
+  permissions for automatically installed code and should be reviewed before
+  public distribution.
+- A Flatpak installed from a local bundle has no remote; auto-update requires a
+  configured Flatpak remote/repository.
 
 ## Limitations
 
 - Vega's content check is synchronous at startup and can delay opening by up to
   the HTTP timeout.
-- Flatpak Lyra does not currently run the pre-start `--update` helper.
+- Flatpak Lyra runs the pre-start `--update` helper; its app binary updates
+  through `flatpak update`.
 - A failed update remains pending and retries on the next start.
 - Removed managed plugins are pruned; unmanaged plugins remain.
 - MCP entries owned by a removed plugin are pruned from both known configs.
