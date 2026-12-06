@@ -297,6 +297,93 @@ skills. This is intended for the trusted house setup.
 For public distribution, pin immutable release assets and verify SHA-256 or a
 signature instead of following `main`.
 
+## Flatpak behavior
+
+The current Flatpak manifests already grant:
+
+```text
+--share=network
+--filesystem=home
+--talk-name=org.freedesktop.Flatpak
+```
+
+### Content updates inside Flatpak
+
+In principle the same startup update runs:
+
+```text
+backend/altair --update
+```
+
+The sandbox can reach GitHub because `--share=network` is present. Skills,
+plugin packages, and the update state are written under the app's Flatpak home
+(`~/.var/app/<app-id>/`), so they survive Flatpak app updates but are separate
+from a native/AppImage install.
+
+What works:
+
+- downloading `updates.json` and the repository archive;
+- installing skills;
+- installing pure script plugins that live inside the sandbox;
+- showing the native update dialog.
+
+### What differs from AppImage
+
+| Area | Flatpak behavior |
+| --- | --- |
+| App binary update | Only `flatpak update`; in-app AppImage self-update does nothing. |
+| Vega `.zsync` | Not used. |
+| Lyra “Check for updates” | Reports that self-update is AppImage-only. |
+| Config location | Per-app Flatpak home; not the native `~/.config/local-harness` tree. |
+| Host commands | Must go through `flatpak-spawn --host`; sandbox paths are not host paths. |
+| MCP config | Lyra uses a separate `mcp-flatpak.json`; a content update that writes `.harness/mcp.json` does not automatically update it. |
+
+### MCP and plugin gaps
+
+Vega converts MCP commands to `flatpak-spawn --host` at startup, so a host
+binary such as `photocraft-design-mcp` can work if it exists on the host.
+
+Lyra already converts its MCP config to `flatpak-spawn --host` when starting the
+backend, but plugin MCP bundles are merged into `.harness/mcp.json`, not Lyra's
+`~/.config/lyra/mcp.json` / `mcp-flatpak.json`. A newly installed MCP bundle
+would therefore not appear in Lyra's Flatpak MCP list until that config path is
+bridged.
+
+Plugins that call host tools also need care:
+
+- a plugin script installed inside the sandbox cannot be executed by
+  `flatpak-spawn --host` unless it is also visible on the host;
+- the manifest's `--filesystem=home` grants file access, but it does not make
+  sandbox-installed executables host-installed executables;
+- `--talk-name=org.freedesktop.Flatpak` allows the escape hatch, not automatic
+  path translation.
+
+### App updates
+
+Use Flatpak for the app:
+
+```bash
+flatpak update org.jonathonp3.Vega.Gtk
+flatpak update org.siriusos.Lyra.Electron
+```
+
+Flatpak updates replace `/app`. Content updates in the app's `~/.var/app`
+directory are user data and normally survive. Rebuilding the Flatpak itself is
+still required for new Rust/Electron code.
+
+### Making Flatpak first-class
+
+If Flatpak becomes a supported primary target:
+
+1. Route skill/plugin update state to a deliberate shared or per-app path.
+2. Merge MCP bundles into Lyra's Flatpak MCP config as well as `.harness`.
+3. Rewrite plugin commands and paths through `flatpak-spawn --host` after an
+   update, not only at app startup.
+4. Keep app updates exclusively through `flatpak update`, or implement a
+   host-mediated updater.
+5. Revisit `--filesystem=home` and `--talk-name=org.freedesktop.Flatpak`; both
+   are broad permissions for automatically installed code.
+
 ## Limitations
 
 - Vega's content check is synchronous at startup and can delay opening by up to
