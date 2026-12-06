@@ -1,6 +1,6 @@
 # Automatic updates
 
-Vega 1.0.3 checks for skill and plugin updates when it starts.
+Vega 1.0.4 checks for skill and plugin updates when it starts.
 
 ## Flow
 
@@ -44,7 +44,8 @@ The version is the update trigger; file contents alone do not trigger a check.
 - newly added and modified items are installed and enabled;
 - managed items are removed from Vega/Lyra disabled lists;
 - managed items no longer listed in the manifest are removed from the managed
-  install on the next update.
+  install on the next update, including their MCP server entry in
+  `~/.harness/mcp.json` and `~/.config/lyra/mcp.json`.
 
 Keep both arrays complete when editing the manifest.
 
@@ -74,7 +75,7 @@ assets and verify a SHA-256 or signature instead of following `main`.
 
 ## Lyra
 
-Lyra Electron 0.1.2 runs the same updater before starting its backend:
+Lyra Electron 0.1.3 runs the same updater before starting its backend:
 
 ```text
 resources/backend/altair --update

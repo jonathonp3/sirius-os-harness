@@ -908,16 +908,45 @@ fn save_update_state(state: &UpdateState) -> Result<()> {
 }
 
 fn remove_managed_plugin(name: &str) -> Result<()> {
+    let package_path = registry_dir().join(name);
+    let mcp_name = std::fs::read_to_string(package_path.join("plugin.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<PackageFile>(&text).ok())
+        .and_then(|package| package.mcp.map(|bundle| bundle.name));
     let mut registry = load_registry()?;
     registry.plugins.retain(|entry| entry.name != name);
     save_registry(&registry)?;
-    let destination = registry_dir().join(name);
+    if let Some(mcp_name) = mcp_name {
+        remove_mcp_entry(&mcp_name)?;
+    }
+    let destination = package_path;
     if destination.exists() {
         std::fs::remove_dir_all(&destination)?;
     }
     let versions = registry_dir().join("versions").join(name);
     if versions.exists() {
         std::fs::remove_dir_all(&versions)?;
+    }
+    Ok(())
+}
+
+fn remove_mcp_entry(name: &str) -> Result<()> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    for path in [
+        home.join(".harness/mcp.json"),
+        home.join(".config/lyra/mcp.json"),
+    ] {
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else { continue; };
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else { continue; };
+        let Some(servers) = value.get_mut("servers").and_then(serde_json::Value::as_array_mut) else { continue; };
+        let before = servers.len();
+        servers.retain(|server| server.get("name").and_then(serde_json::Value::as_str) != Some(name));
+        if servers.len() != before {
+            std::fs::write(&path, serde_json::to_string_pretty(&value)? + "\n")?;
+        }
     }
     Ok(())
 }
