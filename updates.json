@@ -2,7 +2,11 @@
   "version": "2026-12-06.3",
   "archive": "https://github.com/jonathonp3/sirius-os-harness/releases/download/latest-updates/content-2026-12-06.3.tar.gz",
   "sha256": "5c1ba54d00756730becee9b8912a454bde0144fdaef282f5673a507f85b6f7ea",
-  "plugins": ["linux-ops", "markdown-formatter", "photocraft"],
+  "plugins": [
+    "linux-ops",
+    "markdown-formatter",
+    "photocraft"
+  ],
   "skills": [
     "journal-check",
     "markdown-formatter",
@@ -13,5 +17,6 @@
     "subagent-review",
     "chunked-reasoning",
     "planner-critic"
-  ]
+  ],
+  "signature": "1b290246e934ab2b3ba3920c2d192b55407fe1fa085ee105a89f9113d52fab957d034a1463ffdb319d0153ca8a1b6e1a42c8580312d038a24967d32d5bc65002"
 }

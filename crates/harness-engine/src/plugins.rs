@@ -582,6 +582,9 @@ pub const CATALOG_URL: &str = "https://raw.githubusercontent.com/jonathonp3/siri
 pub const UPDATE_MANIFEST_URL: &str =
     "https://github.com/jonathonp3/sirius-os-harness/releases/download/latest-updates/updates.json";
 
+const UPDATE_PUBLIC_KEY_HEX: &str =
+    "4b20663046e42d7f22eaea034fc6eb7595b9d3b1e3e93b9852377ef0430c3350";
+
 pub async fn catalog(url: Option<&str>) -> Result<serde_json::Value> {
     let url = url.unwrap_or(CATALOG_URL);
     let response = reqwest::get(url).await.context("downloading plugin catalog")?;
@@ -911,9 +914,43 @@ struct UpdateManifest {
     #[serde(default)]
     sha256: Option<String>,
     #[serde(default)]
+    signature: Option<String>,
+    #[serde(default)]
     plugins: Vec<String>,
     #[serde(default)]
     skills: Vec<String>,
+}
+
+fn update_signing_payload(manifest: &UpdateManifest) -> Vec<u8> {
+    format!(
+        "sirius-updates-v1\n{}\n{}\n{}\n{}\n{}",
+        manifest.version,
+        manifest.archive,
+        manifest.sha256.as_deref().unwrap_or(""),
+        manifest.plugins.join(","),
+        manifest.skills.join(","),
+    )
+    .into_bytes()
+}
+
+fn verify_update_signature(manifest: &UpdateManifest) -> Result<()> {
+    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+    let signature_hex = manifest
+        .signature
+        .as_deref()
+        .context("update manifest is unsigned")?;
+    let signature_bytes = hex::decode(signature_hex).context("decoding update signature")?;
+    let signature = Signature::from_slice(&signature_bytes).context("invalid update signature")?;
+    let key_bytes = hex::decode(UPDATE_PUBLIC_KEY_HEX).context("decoding update public key")?;
+    let key = VerifyingKey::from_bytes(
+        key_bytes
+            .as_slice()
+            .try_into()
+            .context("invalid update public key length")?,
+    )
+    .context("invalid update public key")?;
+    key.verify(&update_signing_payload(manifest), &signature)
+        .context("update manifest signature verification failed")
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -1119,6 +1156,7 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
         .json()
         .await
         .context("parsing update manifest")?;
+    verify_update_signature(&manifest)?;
     if manifest.version.trim().is_empty() {
         bail!("update manifest has no version");
     }

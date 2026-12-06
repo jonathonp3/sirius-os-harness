@@ -11,8 +11,8 @@ They are separate mechanisms. A content update does not replace the app binary.
 ## Current releases
 
 ```text
-Vega GTK        1.0.9
-Lyra Electron   0.1.8
+Vega GTK        1.0.10
+Lyra Electron   0.1.9
 ```
 
 ## Content updates
@@ -94,6 +94,45 @@ Fields:
 The archive is limited to 40 MB. Content archives are published as immutable
 release assets on `latest-updates`; the manifest itself is an overwriteable
 release asset to avoid raw-GitHub caching.
+
+### Manifest authenticity
+
+The manifest is signed with Ed25519 before the archive hash is trusted.
+
+Public key pinned in the app:
+
+```text
+4b20663046e42d7f22eaea034fc6eb7595b9d3b1e3e93b9852377ef0430c3350
+```
+
+The manifest contains:
+
+```json
+"signature": "…128 hex characters…"
+```
+
+Verification covers:
+
+```text
+sirius-updates-v1
+version
+archive
+sha256
+comma-separated plugins
+comma-separated skills
+```
+
+The signature is checked before the archive is downloaded or installed. A
+missing or invalid signature aborts the update.
+
+Private key (not in the repository, mode 600):
+
+```text
+~/.config/sirius-update/ed25519.pem
+```
+
+The private key is the trust anchor. Losing it requires shipping a new app
+build with a replacement public key.
 
 ### Managed set semantics
 
@@ -420,6 +459,54 @@ flatpak install --user --bundle Lyra-0.1.8.flatpak
   public distribution.
 - A Flatpak installed from a local bundle has no remote; auto-update requires a
   configured Flatpak remote/repository.
+
+## Hosted Flatpak repository
+
+A GPG-signed Flatpak repository is served from the Host:
+
+```text
+http://192.168.50.249:8768/vega
+http://192.168.50.249:8768/lyra
+```
+
+Repository metadata:
+
+```text
+~/.config/sirius-flatpak-gpg
+GPG fingerprint: E805F829BB8B673B9D24C8CAD2BCBD00325CF48B
+Service: sirius-flatpak-repo.service (user)
+```
+
+The served files are:
+
+```text
+/var/home/jonathon/Documents/flatpak-host/vega
+/var/home/jonathon/Documents/flatpak-host/lyra
+```
+
+Add a remote from a normal user session:
+
+```bash
+flatpak remote-add --user \
+  --gpg-import=/var/home/jonathon/Documents/flatpak-build/sirius-flatpak.gpg \
+  house-vega http://192.168.50.249:8768/vega
+
+flatpak remote-add --user \
+  --gpg-import=/var/home/jonathon/Documents/flatpak-build/sirius-flatpak.gpg \
+  house-lyra http://192.168.50.249:8768/lyra
+```
+
+Then install or update:
+
+```bash
+flatpak install --user house-vega org.jonathonp3.Vega.Gtk
+flatpak install --user house-lyra org.siriusos.Lyra.Electron
+flatpak update --user org.jonathonp3.Vega.Gtk
+flatpak update --user org.siriusos.Lyra.Electron
+```
+
+The repository summaries are signed by the GPG key. `flatpak` verifies the
+summary against the imported key.
 
 ## Limitations
 
