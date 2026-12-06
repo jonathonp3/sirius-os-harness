@@ -28,13 +28,37 @@ from typing import Any
 CONFIG_ENV = "WORKER_POOL_CONFIG"
 
 DEFAULT_CLASS_MAX_TOKENS = {
-    "bulk": 256,
-    "draft": 512,
-    "reasoning": 2048,
-    "review": 2048,
-    "planning": 1024,
-    "verify": 1024,
+    "bulk": 1200,
+    "draft": 1200,
+    "reasoning": 3000,
+    "review": 3000,
+    "planning": 2000,
+    "verify": 2000,
 }
+
+# Sampling is part of the reasoning policy, not a global debug setting.
+SAMPLING_PROFILES = {
+    "coding": {"temperature": 0.2, "top_p": 0.9, "top_k": 20},
+    "thinking": {"temperature": 1.0, "top_p": 0.95, "top_k": 20},
+    "instruct": {"temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5},
+}
+
+# Coding defaults to thinking off. `reasoning` is the explicit high-effort path.
+CLASS_POLICY = {
+    "bulk": {"thinking": False, "reasoning_effort": "off", "profile": "coding"},
+    "draft": {"thinking": False, "reasoning_effort": "off", "profile": "coding"},
+    "reasoning": {"thinking": True, "reasoning_effort": "high", "profile": "thinking"},
+    "review": {"thinking": True, "reasoning_effort": "medium", "profile": "thinking"},
+    "planning": {"thinking": True, "reasoning_effort": "high", "profile": "thinking"},
+    "verify": {"thinking": True, "reasoning_effort": "medium", "profile": "thinking"},
+}
+
+CODING_SYSTEM = (
+    "You are a precise coding assistant working in the user's repository. "
+    "Read the code before changing it, make small and correct edits, keep the "
+    "existing style, and never invent file contents. Return only the requested "
+    "code unless an explanation is explicitly requested."
+)
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "workers": [
@@ -208,23 +232,42 @@ class Worker:
 
     def chat(
         self,
-        prompt: str,
+        prompt: str | None = None,
         *,
         system: str | None = None,
+        messages: list[dict[str, Any]] | None = None,
+        tools: list[dict[str, Any]] | None = None,
         max_tokens: int = 512,
-        temperature: float = 0.0,
+        thinking: bool = False,
+        reasoning_effort: str | None = None,
+        reasoning_budget_tokens: int | None = None,
+        sampling: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        messages: list[dict[str, str]] = []
-        if system:
-            messages.append({"role": "system", "content": system})
-        messages.append({"role": "user", "content": prompt})
+        if messages is not None:
+            request_messages = [dict(message) for message in messages]
+            if system:
+                request_messages.insert(0, {"role": "system", "content": system})
+        else:
+            request_messages = []
+            if system:
+                request_messages.append({"role": "system", "content": system})
+            request_messages.append({"role": "user", "content": prompt or ""})
+        template_kwargs: dict[str, Any] = {"enable_thinking": bool(thinking)}
+        if reasoning_effort:
+            template_kwargs["reasoning_effort"] = reasoning_effort
+        if reasoning_budget_tokens is not None:
+            template_kwargs["reasoning_budget_tokens"] = max(0, int(reasoning_budget_tokens))
         payload = {
             "model": self.model,
-            "messages": messages,
+            "messages": request_messages,
             "max_tokens": max(1, max_tokens),
-            "temperature": temperature,
-            "chat_template_kwargs": {"enable_thinking": False},
+            "chat_template_kwargs": template_kwargs,
         }
+        if tools:
+            payload["tools"] = tools
+        for key, value in (sampling or {}).items():
+            if value is not None:
+                payload[key] = value
         headers = {"Content-Type": "application/json"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -243,6 +286,7 @@ class Worker:
         return {
             "content": message.get("content") or "",
             "reasoning_content": message.get("reasoning_content") or "",
+            "tool_calls": message.get("tool_calls") or [],
             "finish_reason": choice.get("finish_reason"),
             "usage": body.get("usage") or {},
             "timings": body.get("timings") or {},
@@ -362,6 +406,40 @@ class Pool:
             return max(1, int(requested))
         return self.class_max_tokens.get(task_class, 512)
 
+    def policy_for(
+        self,
+        task_class: str,
+        *,
+        thinking: bool | None = None,
+        reasoning_effort: str | None = None,
+        profile: str | None = None,
+    ) -> dict[str, Any]:
+        policy = dict(CLASS_POLICY.get(task_class, CLASS_POLICY["bulk"]))
+        if thinking is not None:
+            policy["thinking"] = bool(thinking)
+        if reasoning_effort is not None:
+            policy["reasoning_effort"] = reasoning_effort
+        if profile is not None:
+            policy["profile"] = profile
+        return policy
+
+    @staticmethod
+    def sampling_for(
+        profile: str,
+        *,
+        temperature: float | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
+    ) -> dict[str, Any]:
+        sampling = dict(SAMPLING_PROFILES.get(profile, SAMPLING_PROFILES["coding"]))
+        if temperature is not None:
+            sampling["temperature"] = temperature
+        if top_p is not None:
+            sampling["top_p"] = top_p
+        if top_k is not None:
+            sampling["top_k"] = top_k
+        return sampling
+
     def log_job(self, result: dict[str, Any]) -> None:
         """Append a compact, worker-keyed record for accuracy analysis."""
         record = {
@@ -373,8 +451,20 @@ class Pool:
                 "class",
                 "model",
                 "max_tokens",
+                "thinking",
+                "reasoning_effort",
+                "reasoning_budget_tokens",
+                "profile",
+                "attempt_count",
+                "retried",
+                "first_finish_reason",
                 "finish_reason",
                 "truncated",
+                "reasoning_chars",
+                "answer_chars",
+                "reasoning_tokens_est",
+                "answer_tokens_est",
+                "completion_tokens",
                 "duration_s",
                 "error",
             )
@@ -417,37 +507,155 @@ class Pool:
         worker_id: str | None = None,
         system: str | None = None,
         max_tokens: int | None = None,
+        messages: list[dict[str, Any]] | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        thinking: bool | None = None,
+        reasoning_effort: str | None = None,
+        reasoning_budget_tokens: int | None = None,
+        profile: str | None = None,
+        temperature: float | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
     ) -> dict[str, Any]:
         job_id = uuid.uuid4().hex
-        worker = self.choose(task_class, worker_id)
-        with self.dynamic_lock:
-            self.active_jobs[worker.id] = self.active_jobs.get(worker.id, 0) + 1
+        policy = self.policy_for(
+            task_class,
+            thinking=thinking,
+            reasoning_effort=reasoning_effort,
+            profile=profile,
+        )
+        thinking = bool(policy["thinking"])
+        reasoning_effort = str(policy["reasoning_effort"])
+        profile = str(policy["profile"])
+        sampling = self.sampling_for(profile, temperature=temperature, top_p=top_p, top_k=top_k)
         limit = self.max_tokens_for(task_class, max_tokens)
+        if reasoning_budget_tokens is None:
+            reasoning_budget_tokens = max(0, limit // 2) if thinking else 0
+        effective_system = system
+        if effective_system is None and messages is None and profile == "coding":
+            effective_system = CODING_SYSTEM
+        with self.dynamic_lock:
+            worker = self.choose(task_class, worker_id)
+            self.active_jobs[worker.id] = self.active_jobs.get(worker.id, 0) + 1
         started = time.perf_counter()
         try:
             with self.semaphore_for(worker):
                 lease_id: str | None = None
                 try:
                     if worker.agent_endpoint:
-                        lease_id = worker.acquire_lease(task_class, ttl_seconds=300)
-                    result = worker.chat(
-                        prompt, system=system, max_tokens=limit
+                        for attempt in range(3):
+                            try:
+                                lease_id = worker.acquire_lease(task_class, ttl_seconds=300)
+                                break
+                            except RuntimeError as error:
+                                if "capacity limit" in str(error) and attempt < 2:
+                                    time.sleep(2 * (attempt + 1))
+                                    continue
+                                raise
+
+                    def attempt(
+                        *,
+                        attempt_thinking: bool,
+                        attempt_effort: str,
+                        attempt_profile: str,
+                        attempt_limit: int,
+                    ) -> dict[str, Any]:
+                        return worker.chat(
+                            prompt,
+                            system=effective_system,
+                            messages=messages,
+                            tools=tools,
+                            max_tokens=attempt_limit,
+                            thinking=attempt_thinking,
+                            reasoning_effort=attempt_effort,
+                            reasoning_budget_tokens=reasoning_budget_tokens,
+                            sampling=self.sampling_for(attempt_profile),
+                        )
+
+                    attempts: list[dict[str, Any]] = []
+                    result = attempt(
+                        attempt_thinking=thinking,
+                        attempt_effort=reasoning_effort,
+                        attempt_profile=profile,
+                        attempt_limit=limit,
                     )
+                    attempts.append({
+                        "thinking": thinking,
+                        "reasoning_effort": reasoning_effort,
+                        "profile": profile,
+                        "max_tokens": limit,
+                        "finish_reason": result.get("finish_reason"),
+                    })
+                    first_finish = result.get("finish_reason")
+                    retried = False
+                    if first_finish == "length":
+                        retried = True
+                        if thinking:
+                            retry_thinking = False
+                            retry_effort = "off"
+                            retry_profile = "coding"
+                            retry_limit = max(limit, 2000)
+                        else:
+                            retry_thinking = False
+                            retry_effort = "off"
+                            retry_profile = "coding"
+                            retry_limit = min(max(limit * 2, limit + 800), 6000)
+                        result = attempt(
+                            attempt_thinking=retry_thinking,
+                            attempt_effort=retry_effort,
+                            attempt_profile=retry_profile,
+                            attempt_limit=retry_limit,
+                        )
+                        attempts.append({
+                            "thinking": retry_thinking,
+                            "reasoning_effort": retry_effort,
+                            "profile": retry_profile,
+                            "max_tokens": retry_limit,
+                            "finish_reason": result.get("finish_reason"),
+                        })
+                    truncated = result.get("finish_reason") == "length"
+                    usage = result.get("usage") or {}
+                    details = usage.get("completion_tokens_details") or {}
+                    reasoning_chars = len(result.get("reasoning_content") or "")
+                    answer_chars = len(result.get("content") or "")
+                    reasoning_tokens = details.get("reasoning_tokens")
+                    if reasoning_tokens is None:
+                        reasoning_tokens = (reasoning_chars + 3) // 4
+                    answer_tokens = details.get("answer_tokens")
+                    if answer_tokens is None:
+                        answer_tokens = (answer_chars + 3) // 4
                     output = {
                         "job_id": job_id,
-                        "ok": True,
+                        "ok": not truncated,
                         "worker": worker.id,
                         "endpoint": worker.endpoint,
                         "model": worker.model,
                         "class": task_class,
                         "agent": bool(worker.agent_endpoint),
                         "max_tokens": limit,
-                        "truncated": result.get("finish_reason") == "length",
+                        "thinking": thinking,
+                        "reasoning_effort": reasoning_effort,
+                        "reasoning_budget_tokens": reasoning_budget_tokens,
+                        "profile": profile,
+                        "sampling": sampling,
+                        "attempts": attempts,
+                        "attempt_count": len(attempts),
+                        "retried": retried,
+                        "first_finish_reason": first_finish,
+                        "finish_reason": result.get("finish_reason"),
+                        "truncated": truncated,
+                        "reasoning_chars": reasoning_chars,
+                        "answer_chars": answer_chars,
+                        "reasoning_tokens_est": reasoning_tokens,
+                        "answer_tokens_est": answer_tokens,
+                        "completion_tokens": usage.get("completion_tokens"),
                         "verified": False,
-                        "gate": "unverified",
+                        "gate": "failed-truncated" if truncated else "unverified",
                         **result,
                         "duration_s": round(time.perf_counter() - started, 3),
                     }
+                    if truncated:
+                        output["error"] = "truncated after retry"
                 except Exception as error:
                     output = {
                         "job_id": job_id,
@@ -458,6 +666,10 @@ class Pool:
                         "class": task_class,
                         "agent": bool(worker.agent_endpoint),
                         "max_tokens": limit,
+                        "thinking": thinking,
+                        "reasoning_effort": reasoning_effort,
+                        "reasoning_budget_tokens": reasoning_budget_tokens,
+                        "profile": profile,
                         "truncated": None,
                         "verified": False,
                         "gate": "unverified",
@@ -486,6 +698,15 @@ class Pool:
                     worker_id=job.get("worker"),
                     system=job.get("system"),
                     max_tokens=job.get("max_tokens"),
+                    messages=job.get("messages"),
+                    tools=job.get("tools"),
+                    thinking=job.get("thinking"),
+                    reasoning_effort=job.get("reasoning_effort"),
+                    reasoning_budget_tokens=job.get("reasoning_budget_tokens"),
+                    profile=job.get("profile"),
+                    temperature=job.get("temperature"),
+                    top_p=job.get("top_p"),
+                    top_k=job.get("top_k"),
                 )
                 for job in jobs
             ]
@@ -528,6 +749,14 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--prompt")
     parser.add_argument("--system")
     parser.add_argument("--max-tokens", type=int)
+    parser.add_argument("--messages", help="JSON file containing a messages array")
+    parser.add_argument("--thinking", choices=["on", "off"])
+    parser.add_argument("--reasoning-effort", choices=["off", "low", "medium", "high", "xhigh"])
+    parser.add_argument("--reasoning-budget-tokens", type=int)
+    parser.add_argument("--profile", choices=sorted(SAMPLING_PROFILES))
+    parser.add_argument("--temperature", type=float)
+    parser.add_argument("--top-p", type=float)
+    parser.add_argument("--top-k", type=int)
     parser.add_argument("--json", help="JSON file containing a jobs array for dispatch-many")
     args = parser.parse_args(argv)
     if args.config:
@@ -547,12 +776,23 @@ def main(argv: list[str]) -> int:
         elif args.command == "dispatch":
             if not args.prompt:
                 raise SystemExit("dispatch requires --prompt")
+            messages = None
+            if args.messages:
+                messages = json.loads(Path(args.messages).read_text(encoding="utf-8"))
             emit(pool.dispatch(
                 args.prompt,
                 task_class=args.task_class,
                 worker_id=args.worker,
                 system=args.system,
                 max_tokens=args.max_tokens,
+                messages=messages,
+                thinking=(None if args.thinking is None else args.thinking == "on"),
+                reasoning_effort=args.reasoning_effort,
+                reasoning_budget_tokens=args.reasoning_budget_tokens,
+                profile=args.profile,
+                temperature=args.temperature,
+                top_p=args.top_p,
+                top_k=args.top_k,
             ))
         elif args.command == "dispatch-many":
             if args.json:
@@ -591,6 +831,13 @@ TOOLS = [
                 "worker": {"type": "string"},
                 "system": {"type": "string"},
                 "max_tokens": {"type": "integer"},
+                "thinking": {"type": "boolean"},
+                "reasoning_effort": {"type": "string", "enum": ["off", "low", "medium", "high", "xhigh"]},
+                "reasoning_budget_tokens": {"type": "integer"},
+                "profile": {"type": "string", "enum": sorted(SAMPLING_PROFILES)},
+                "temperature": {"type": "number"},
+                "top_p": {"type": "number"},
+                "top_k": {"type": "integer"},
             },
             "required": ["prompt"],
             "additionalProperties": False,
@@ -612,6 +859,13 @@ TOOLS = [
                             "worker": {"type": "string"},
                             "system": {"type": "string"},
                             "max_tokens": {"type": "integer"},
+                            "thinking": {"type": "boolean"},
+                            "reasoning_effort": {"type": "string", "enum": ["off", "low", "medium", "high", "xhigh"]},
+                            "reasoning_budget_tokens": {"type": "integer"},
+                            "profile": {"type": "string", "enum": sorted(SAMPLING_PROFILES)},
+                            "temperature": {"type": "number"},
+                            "top_p": {"type": "number"},
+                            "top_k": {"type": "integer"},
                         },
                         "required": ["prompt"],
                         "additionalProperties": False,
@@ -702,6 +956,13 @@ def mcp_main() -> int:
                         worker_id=arguments.get("worker"),
                         system=arguments.get("system"),
                         max_tokens=arguments.get("max_tokens"),
+                        thinking=arguments.get("thinking"),
+                        reasoning_effort=arguments.get("reasoning_effort"),
+                        reasoning_budget_tokens=arguments.get("reasoning_budget_tokens"),
+                        profile=arguments.get("profile"),
+                        temperature=arguments.get("temperature"),
+                        top_p=arguments.get("top_p"),
+                        top_k=arguments.get("top_k"),
                     ))
                 elif name == "dispatch_many":
                     result = tool_result(pool.dispatch_many(arguments.get("jobs") or []))

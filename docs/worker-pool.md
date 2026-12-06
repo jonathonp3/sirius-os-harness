@@ -97,6 +97,13 @@ Put it in `~/.harness/mcp.json` for Vega/Local Harness and
   --max-tokens 1024 \
   --prompt 'Compare these two designs and list tradeoffs: ...'
 
+# Coding with thinking explicitly enabled
+~/.local/bin/sirius-worker-pool dispatch \
+  --class bulk \
+  --thinking on \
+  --reasoning-effort high \
+  --prompt 'Debug this failure and explain the fix: ...'
+
 # Parallel independent jobs from JSON
 ~/.local/bin/sirius-worker-pool dispatch-many --json jobs.json
 ```
@@ -126,7 +133,76 @@ prompt       required
 class        bulk | draft | reasoning | review | planning | verify
 worker       optional explicit id
 system       optional system prompt
-max_tokens   default 512
+max_tokens   class default below
+thinking     true | false
+reasoning_effort  off | low | medium | high | xhigh
+reasoning_budget_tokens  integer
+profile      coding | thinking | instruct
+temperature, top_p, top_k  optional sampling overrides
+```
+
+## Reasoning policy
+
+Reasoning is no longer a single global request shape.
+
+| Class | Thinking | Effort | Sampling |
+| --- | --- | --- | --- |
+| `bulk`, `draft` | off | off | coding: 0.2 / 0.9 / 20 |
+| `reasoning` | on | high | thinking: 1.0 / 0.95 / 20 |
+| `review` | on | medium | thinking |
+| `planning` | on | high | thinking |
+| `verify` | on | medium | thinking |
+
+The `reasoning` class is the explicit high-effort path. Coding defaults to
+thinking off, because a reasoning model that spends its whole output budget on
+`<think>` produces no usable code.
+
+Jobs can override the class policy:
+
+```json
+{
+  "prompt": "Fix this parser and explain the edge cases",
+  "class": "bulk",
+  "thinking": true,
+  "reasoning_effort": "high",
+  "reasoning_budget_tokens": 1200,
+  "max_tokens": 2500
+}
+```
+
+Sampling is no longer hard-coded to `temperature: 0.0`. The pool uses the
+coding/thinking profiles above unless a job overrides them.
+
+On `finish_reason: length`, the pool retries once:
+
+```text
+thinking job → thinking off, effort off
+coding job   → same profile with a larger budget
+```
+
+If the retry still ends at `length`, the result is marked:
+
+```text
+ok: false
+truncated: true
+gate: failed-truncated
+```
+
+Every result records:
+
+```text
+thinking
+reasoning_effort
+reasoning_budget_tokens
+profile
+attempt_count
+retried
+first_finish_reason
+reasoning_chars
+answer_chars
+reasoning_tokens_est
+answer_tokens_est
+completion_tokens
 ```
 
 `dispatch_pair` avoids nested arrays and is the simplest two-worker test:
@@ -159,12 +235,12 @@ PC5, and PC6 share bulk work instead of one machine taking every request.
 `max_tokens` is optional. When omitted, the pool uses a class default:
 
 ```text
-bulk       256
-draft      512
-planning   1024
-verify     1024
-reasoning  2048
-review     2048
+bulk       1200
+draft      1200
+planning   2000
+verify     2000
+reasoning  3000
+review     3000
 ```
 
 Override the defaults in the config:
@@ -196,8 +272,33 @@ as a quality failure. The pool appends compact, worker-keyed records to:
 ```
 
 The log records job ID, stable worker ID, class, model, token cap, finish
-reason, truncation, duration, and error. It does not store prompt or response
-text.
+reason, truncation, reasoning/answer estimates, retry count, duration, and
+error. It does not store prompt or response text.
+
+## Agent-turn benchmark
+
+`scripts/worker-pool/agent_turns_bench.py` runs real multi-turn agent sessions
+over a temporary copy of the repository. The model can call:
+
+```text
+read_file
+grep
+edit_file
+run  (python3 -m py_compile or git diff only)
+```
+
+Run one session:
+
+```bash
+python3 scripts/worker-pool/agent_turns_bench.py \
+  --session plugin-mcp \
+  --max-turns 6 \
+  --max-tokens 3000
+```
+
+The output records per-turn finish reason, truncation, reasoning/answer token
+estimates, tool-call count, and duration. Edits happen only in the temporary
+workspace.
 
 ## Slot behavior
 
