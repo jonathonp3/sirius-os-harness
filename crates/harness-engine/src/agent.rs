@@ -12,7 +12,9 @@ use crate::approval::{ApprovalRequest, Approver};
 use crate::governor::Governor;
 use crate::mcp::McpServer;
 use crate::plugins::Plugin;
-use crate::llm::{Client, Message, Usage};
+use futures_util::future::join_all;
+
+use crate::llm::{Client, Message, ToolCall, Usage};
 use crate::session::Session;
 use crate::tools::{ToolPolicy, ToolScopes, ToolSet};
 
@@ -306,6 +308,34 @@ pub async fn run_with_images(
                 return Ok(Outcome { content, usage: final_usage });
             }
 
+            if turn.tool_calls.len() > 1
+                && turn
+                    .tool_calls
+                    .iter()
+                    .all(|call| call.function.name == "subagent")
+            {
+                for call in &turn.tool_calls {
+                    sink.tool_call(&call.function.name, &call.function.arguments);
+                }
+                let results = handle_subagents_parallel(
+                    &config,
+                    &turn.tool_calls,
+                    &session.id,
+                    sink,
+                    &mut children,
+                )
+                .await;
+                for (call, result) in turn.tool_calls.iter().zip(results) {
+                    sink.tool_result(&result);
+                    let message = Message::tool(call.id.clone(), result);
+                    messages.push(message.clone());
+                    session
+                        .append(serde_json::json!({ "type": "message", "message": message }))
+                        .await?;
+                }
+                continue;
+            }
+
             for call in &turn.tool_calls {
                 let tool_key = format!("{}:{}", call.function.name, call.function.arguments);
                 if last_tool_key.as_deref() == Some(tool_key.as_str()) {
@@ -329,7 +359,7 @@ pub async fn run_with_images(
                 }
                 sink.tool_call(&call.function.name, &call.function.arguments);
                 let result = if call.function.name == "subagent" {
-                    handle_subagent(&config, &call.function.arguments, session, sink, &mut children).await
+                    handle_subagent(&config, &call.function.arguments, &session.id, sink, &mut children).await
                 } else if config.dry_run {
                     execute_tool(&tools, &call.function.name, &call.function.arguments).await
                 } else if let Some(reason) = crate::tools::destructive_reason(&call.function.name, &call.function.arguments)
@@ -536,7 +566,7 @@ fn web_approval_reason(name: &str, arguments: &str) -> Option<String> {
 async fn handle_subagent(
     config: &Config,
     arguments: &str,
-    parent: &Session,
+    parent_id: &str,
     sink: &mut dyn EventSink,
     children: &mut usize,
 ) -> String {
@@ -601,7 +631,7 @@ async fn handle_subagent(
     let _ = child_session
         .append(serde_json::json!({
             "type": "subagent",
-            "parent": parent.id,
+            "parent": parent_id,
             "task": task,
         }))
         .await;
@@ -654,6 +684,74 @@ async fn handle_subagent(
         worker.release(&lease_id).await;
     }
     result
+}
+
+async fn handle_subagents_parallel(
+    config: &Config,
+    calls: &[ToolCall],
+    parent_id: &str,
+    sink: &mut dyn EventSink,
+    children: &mut usize,
+) -> Vec<String> {
+    let remote = crate::worker_pool::select_worker(&["reasoning", "review", "draft", "bulk"])
+        .await
+        .ok()
+        .flatten();
+    let limit = remote
+        .as_ref()
+        .map(|worker| config.max_children.min(worker.total_slots.max(1)))
+        .unwrap_or(config.max_children);
+    let available = limit.saturating_sub(*children).min(calls.len());
+    if available == 0 {
+        return calls
+            .iter()
+            .map(|_| format!("subagent error: child limit ({limit}) reached"))
+            .collect();
+    }
+
+    // Reserve the batch up front so parallel children cannot oversubscribe the
+    // parent's child budget. Each child still leases its own worker slot.
+    *children += available;
+    sink.notice(&format!(
+        "running {} subagent{} in parallel",
+        available,
+        if available == 1 { "" } else { "s" }
+    ));
+    let futures = calls[..available].iter().map(|call| {
+        let config = config.clone();
+        let parent_id = parent_id.to_string();
+        let arguments = call.function.arguments.clone();
+        async move {
+            let mut child_sink = CollectingSink::default();
+            let mut local_children = 0usize;
+            let result = handle_subagent(
+                &config,
+                &arguments,
+                &parent_id,
+                &mut child_sink,
+                &mut local_children,
+            )
+            .await;
+            (child_sink.notices, result)
+        }
+    });
+    let batch = join_all(futures).await;
+    let mut results = Vec::with_capacity(calls.len());
+    for (notices, result) in batch {
+        for notice in notices {
+            sink.notice(&notice);
+        }
+        results.push(result);
+    }
+
+    // If a model asks for more children than currently available, run the rest
+    // sequentially so capacity can be re-checked between calls.
+    for call in &calls[available..] {
+        results.push(
+            handle_subagent(config, &call.function.arguments, parent_id, sink, children).await,
+        );
+    }
+    results
 }
 
 fn subagent_definition() -> Value {
@@ -899,6 +997,17 @@ fn truncate(text: &str, limit: usize) -> String {
 struct NullSink;
 
 impl EventSink for NullSink {}
+
+#[derive(Default)]
+struct CollectingSink {
+    notices: Vec<String>,
+}
+
+impl EventSink for CollectingSink {
+    fn notice(&mut self, text: &str) {
+        self.notices.push(text.to_string());
+    }
+}
 
 #[cfg(test)]
 mod history_projection_tests {
