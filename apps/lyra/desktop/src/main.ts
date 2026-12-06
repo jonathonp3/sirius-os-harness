@@ -174,8 +174,8 @@ async function createWindow(): Promise<void> {
   mainWindow = window;
   await window.loadURL(`http://127.0.0.1:${PORT}/?token=${TOKEN}`);
   if (skillUpdate?.updated) {
-    const updatedSkills = JSON.stringify(skillUpdate.skills ?? []);
-    const updatedPlugins = JSON.stringify(skillUpdate.plugins ?? []);
+    const updatedSkills = JSON.stringify(skillUpdate.managedSkills ?? skillUpdate.skills ?? []);
+    const updatedPlugins = JSON.stringify(skillUpdate.managedPlugins ?? skillUpdate.plugins ?? []);
     await window.webContents.executeJavaScript(`(() => {
       const drop = (key, names) => {
         try {
@@ -194,7 +194,14 @@ async function createWindow(): Promise<void> {
   }
 }
 
-type SkillUpdate = { updated: boolean; message: string; skills?: string[]; plugins?: string[] };
+type SkillUpdate = {
+  updated: boolean;
+  message: string;
+  skills?: string[];
+  plugins?: string[];
+  managedSkills?: string[];
+  managedPlugins?: string[];
+};
 
 function checkSkillUpdates(): Promise<SkillUpdate | null> {
   if (!existsSync(BUNDLED_BACKEND)) return Promise.resolve(null);
@@ -220,6 +227,8 @@ function checkSkillUpdates(): Promise<SkillUpdate | null> {
           version?: string;
           plugins?: string[];
           skills?: string[];
+          managed_plugins?: string[];
+          managed_skills?: string[];
           errors?: string[];
         } : {};
         const plugins = report.plugins ?? [];
@@ -234,6 +243,8 @@ function checkSkillUpdates(): Promise<SkillUpdate | null> {
           message: parts.join("\n\n") || "Plugins and skills are already up to date.",
           skills,
           plugins,
+          managedSkills: report.managed_skills ?? skills,
+          managedPlugins: report.managed_plugins ?? plugins,
         });
       } catch {
         resolve(null);

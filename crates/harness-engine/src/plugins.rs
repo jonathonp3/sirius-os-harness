@@ -837,6 +837,8 @@ pub struct UpdateReport {
     pub version: String,
     pub plugins: Vec<String>,
     pub skills: Vec<String>,
+    pub managed_plugins: Vec<String>,
+    pub managed_skills: Vec<String>,
     pub errors: Vec<String>,
 }
 
@@ -1037,6 +1039,8 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
     if state.version == manifest.version && !needs_managed_sync {
         return Ok(UpdateReport {
             version: manifest.version,
+            managed_plugins: manifest.plugins,
+            managed_skills: manifest.skills,
             ..UpdateReport::default()
         });
     }
@@ -1060,6 +1064,8 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
     let root = unpack_update_archive(&bytes)?;
     let mut report = UpdateReport {
         version: manifest.version.clone(),
+        managed_plugins: manifest.plugins.clone(),
+        managed_skills: manifest.skills.clone(),
         ..UpdateReport::default()
     };
     let previous = state;

@@ -1,6 +1,6 @@
 # Automatic updates
 
-Vega checks for skill and plugin updates when it starts.
+Vega 1.0.3 checks for skill and plugin updates when it starts.
 
 ## Flow
 
@@ -74,7 +74,7 @@ assets and verify a SHA-256 or signature instead of following `main`.
 
 ## Lyra
 
-Lyra Electron 0.1.1 runs the same updater before starting its backend:
+Lyra Electron 0.1.2 runs the same updater before starting its backend:
 
 ```text
 resources/backend/altair --update
