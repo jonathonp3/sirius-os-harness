@@ -289,10 +289,15 @@ fn session_id() -> Option<String> {
 }
 
 fn user_idle_seconds() -> Option<u64> {
-    if let Ok(output) = Command::new("xprintidle").output() {
-        if output.status.success() {
-            let ms: u64 = String::from_utf8_lossy(&output.stdout).trim().parse().ok()?;
-            return Some(ms / 1000);
+    if let Some(seconds) = mutter_idle_seconds() {
+        return Some(seconds);
+    }
+    if std::env::var("XDG_SESSION_TYPE").map(|value| value != "wayland").unwrap_or(true) {
+        if let Ok(output) = Command::new("xprintidle").output() {
+            if output.status.success() {
+                let ms: u64 = String::from_utf8_lossy(&output.stdout).trim().parse().ok()?;
+                return Some(ms / 1000);
+            }
         }
     }
     let id = session_id()?;
@@ -310,8 +315,34 @@ fn user_idle_seconds() -> Option<u64> {
         let idle = uptime_seconds() - (since_us as f64 / 1_000_000.0);
         Some(idle.max(0.0) as u64)
     } else {
-        Some(0)
+        None
     }
+}
+
+fn mutter_idle_seconds() -> Option<u64> {
+    let output = Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.gnome.Mutter.IdleMonitor",
+            "--object-path",
+            "/org/gnome/Mutter/IdleMonitor/Core",
+            "--method",
+            "org.gnome.Mutter.IdleMonitor.GetIdletime",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let start = text.find("uint64 ")? + "uint64 ".len();
+    let digits = text[start..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>();
+    digits.parse::<u64>().ok().map(|ms| ms / 1000)
 }
 
 fn active_games(markers: &[String]) -> Vec<String> {
