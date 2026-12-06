@@ -257,19 +257,6 @@ jobs:
           touch public/.nojekyll
           find public -maxdepth 3 -type f | sort | head -40
 
-      - name: Release Flatpak bundles
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest-build
-          name: "Sirius OS Harness - Latest Flatpaks"
-          files: |
-            public/deneb-electron-stable.flatpak
-            public/altair-native-stable.flatpak
-            public/vega-gtk-stable.flatpak
-            sirius-os-harness.gpg
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Settle Pages artifact
         run: sleep 20
 
