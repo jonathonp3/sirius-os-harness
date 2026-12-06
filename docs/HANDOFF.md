@@ -374,6 +374,28 @@ image failure.
 
 PhotoCraft docs: [photocraft.md](photocraft.md).
 
+## Automatic skills and plugins updates
+
+Vega 1.0.2 checks this manifest on startup:
+
+```text
+https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/updates.json
+```
+
+If the manifest version differs from
+`~/.config/local-harness/update-state.json`, Vega downloads the repository
+archive, updates skills and plugin packages, then shows:
+
+```text
+Plugins and skills updated
+```
+
+The dialog lists the updated names. Bump `updates.json` whenever skills,
+plugins, or their packaged commands change. See [updates.md](updates.md).
+
+Lyra uses the same shared engine but does not yet call the startup updater or
+show the dialog.
+
 ## Known issues / next steps
 
 1. **Agent API is unauthenticated by default.** Add `token` to each agent
