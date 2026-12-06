@@ -40,9 +40,6 @@ The older `sirius-os-localharness` GitHub repository has been deleted and is no
 longer a supported install source. A local reference copy is kept at
 `/var/home/jonathon/sirius-os-localharness`; it is historical only.
 
-Do not confuse this with the older `org.jonathonp3.LocalHarness` Flatpak. That
-is a legacy app and is not part of the current Vega/Lyra setup.
-
 ## 2. Host baseline
 
 Verified host:
@@ -811,14 +808,6 @@ These are real state notes so a new session does not guess:
 - `altair.service` was crash-looping on `deepseek-v4.1-flash` not existing in
   the Altair registry at last verification.
 - Vega/Lyra installed versions are older than current releases.
-- `local-harness-flatpak.service` is absent.
-- Legacy files still exist:
-  ```text
-  ~/.local/bin/local-harness-serve
-  ~/.config/local-harness/flatpak.env
-  ```
-  They reference `org.jonathonp3.LocalHarness` and port `8787`; do not use them
-  for the current stack.
 - `local-harness` and `local-harness-gtk` remotes returned no refs.
 - The signed repository test used a writable
   `FLATPAK_USER_DIR=/var/home/jonathon/Documents/flatpak-user` because the
