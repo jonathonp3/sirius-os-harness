@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 harness-cli = { path = "../../crates/harness-cli" }
 harness-server = { path = "../../crates/harness-server" }
+harness-engine = { path = "../../crates/harness-engine" }
 anyhow = "1"
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

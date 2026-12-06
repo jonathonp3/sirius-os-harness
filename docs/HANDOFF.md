@@ -393,8 +393,8 @@ Plugins and skills updated
 The dialog lists the updated names. Bump `updates.json` whenever skills,
 plugins, or their packaged commands change. See [updates.md](updates.md).
 
-Lyra uses the same shared engine but does not yet call the startup updater or
-show the dialog.
+Lyra Electron 0.1.1 runs `backend/altair --update` before starting the backend
+and shows the same native `Plugins and skills updated` dialog.
 
 ## Known issues / next steps
 

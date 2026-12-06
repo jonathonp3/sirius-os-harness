@@ -125,6 +125,7 @@ async function startServer(): Promise<void> {
 
 async function createWindow(): Promise<void> {
   PORT = await choosePort();
+  const skillUpdate = await checkSkillUpdates();
   await startServer();
   const ready = await waitForServer();
   const window = new BrowserWindow({
@@ -172,6 +173,59 @@ async function createWindow(): Promise<void> {
   });
   mainWindow = window;
   await window.loadURL(`http://127.0.0.1:${PORT}/?token=${TOKEN}`);
+  if (skillUpdate?.updated) {
+    void dialog.showMessageBox(window, {
+      type: "info",
+      title: "Plugins and skills updated",
+      message: skillUpdate.message,
+    });
+  }
+}
+
+type SkillUpdate = { updated: boolean; message: string };
+
+function checkSkillUpdates(): Promise<SkillUpdate | null> {
+  if (!existsSync(BUNDLED_BACKEND)) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const child = spawn(BUNDLED_BACKEND, ["--update"], {
+      env: { ...process.env },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.on("data", (chunk) => { stdout += String(chunk); });
+    child.stderr?.on("data", (chunk) => { stderr += String(chunk); });
+    child.on("error", () => resolve(null));
+    child.on("close", (code) => {
+      if (code !== 0) {
+        if (stderr.trim()) process.stderr.write(stderr);
+        resolve(null);
+        return;
+      }
+      try {
+        const line = stdout.trim().split("\n").reverse().find((item) => item.trim().startsWith("{"));
+        const report = line ? JSON.parse(line) as {
+          version?: string;
+          plugins?: string[];
+          skills?: string[];
+          errors?: string[];
+        } : {};
+        const plugins = report.plugins ?? [];
+        const skills = report.skills ?? [];
+        const errors = report.errors ?? [];
+        const parts: string[] = [];
+        if (plugins.length) parts.push(`Plugins updated: ${plugins.join(", ")}`);
+        if (skills.length) parts.push(`Skills updated: ${skills.join(", ")}`);
+        if (errors.length) parts.push(`Some updates failed: ${errors.join("; ")}`);
+        resolve({
+          updated: plugins.length > 0 || skills.length > 0,
+          message: parts.join("\n\n") || "Plugins and skills are already up to date.",
+        });
+      } catch {
+        resolve(null);
+      }
+    });
+  });
 }
 
 async function restartBackend(): Promise<void> {

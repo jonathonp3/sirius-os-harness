@@ -63,6 +63,13 @@ assets and verify a SHA-256 or signature instead of following `main`.
 
 ## Lyra
 
-The shared engine has the updater, but the Vega GTK startup currently calls it.
-Lyra will need a backend endpoint or equivalent startup hook if the same dialog
-is wanted there.
+Lyra Electron 0.1.1 runs the same updater before starting its backend:
+
+```text
+resources/backend/altair --update
+```
+
+The backend returns the same report, and Electron shows the native
+`Plugins and skills updated` dialog after the window loads. This ordering means
+updated skills and MCP configuration are loaded by the backend that serves the
+session.
