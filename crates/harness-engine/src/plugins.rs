@@ -462,8 +462,30 @@ pub fn list_installed() -> Result<Vec<Installed>> {
     Ok(load_registry()?.plugins)
 }
 
+fn hydrate_registry_mcp(registry: &mut Registry) -> bool {
+    for entry in &mut registry.plugins {
+        if !entry.mcp.is_empty() {
+            continue;
+        }
+        let plugin_path = registry_dir().join(&entry.path).join("plugin.json");
+        let Some(name) = std::fs::read_to_string(plugin_path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<PackageFile>(&text).ok())
+            .and_then(|package| package.mcp.map(|bundle| bundle.name))
+        else {
+            continue;
+        };
+        entry.mcp.push(name);
+    }
+    true
+}
+
 pub fn load_installed() -> Result<Vec<Plugin>> {
-    let registry = load_registry()?;
+    let mut registry = load_registry()?;
+    // Rewriting the registry also materialises the `mcp` placeholder for
+    // records created before MCP ownership was tracked.
+    hydrate_registry_mcp(&mut registry);
+    save_registry(&registry)?;
     let mut plugins = Vec::new();
     for entry in registry.plugins.into_iter().filter(|entry| entry.enabled && crate::capabilities::plugin_visible(&entry.name)) {
         let path = registry_dir().join(&entry.path);
