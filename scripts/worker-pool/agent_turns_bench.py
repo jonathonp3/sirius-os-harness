@@ -9,6 +9,7 @@ temporary copy of the repository.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shlex
 import shutil
@@ -193,13 +194,21 @@ def execute_tool(workspace: Path, name: str, arguments: dict[str, Any]) -> str:
     return f"error: unknown tool {name}"
 
 
-def run_session(pool: Pool, name: str, task: str, max_turns: int, max_tokens: int) -> dict[str, Any]:
+def run_session(
+    pool: Pool,
+    name: str,
+    task: str,
+    max_turns: int,
+    max_tokens: int,
+    session_id: str | None = None,
+) -> dict[str, Any]:
     workspace = prepare_workspace()
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": task},
     ]
     turns: list[dict[str, Any]] = []
+    final_content = ""
     try:
         for turn in range(max_turns):
             started = time.perf_counter()
@@ -211,6 +220,7 @@ def run_session(pool: Pool, name: str, task: str, max_turns: int, max_tokens: in
                 max_tokens=max_tokens,
                 thinking=True,
                 reasoning_effort="high",
+                session_id=session_id,
             )
             turns.append({
                 "turn": turn,
@@ -223,6 +233,12 @@ def run_session(pool: Pool, name: str, task: str, max_turns: int, max_tokens: in
                 "reasoning_tokens_est": result.get("reasoning_tokens_est"),
                 "answer_tokens_est": result.get("answer_tokens_est"),
                 "completion_tokens": result.get("completion_tokens"),
+                "prompt_tokens_actual": result.get("prompt_tokens_actual"),
+                "predicted_tokens_actual": result.get("predicted_tokens_actual"),
+                "prompt_per_second": result.get("prompt_per_second"),
+                "predicted_per_second": result.get("predicted_per_second"),
+                "cache_tokens": result.get("cache_tokens"),
+                "draft_accepted": result.get("draft_accepted"),
                 "duration_s": round(time.perf_counter() - started, 3),
                 "tool_calls": len(result.get("tool_calls") or []),
             })
@@ -238,6 +254,7 @@ def run_session(pool: Pool, name: str, task: str, max_turns: int, max_tokens: in
                 assistant["tool_calls"] = tool_calls
             messages.append(assistant)
             if not tool_calls:
+                final_content = result.get("content") or ""
                 break
             for call in tool_calls:
                 function = call.get("function") or {}
@@ -252,7 +269,14 @@ def run_session(pool: Pool, name: str, task: str, max_turns: int, max_tokens: in
                     "tool_call_id": call.get("id") or f"call-{turn}",
                     "content": output,
                 })
-        return {"session": name, "turns": turns, "workspace": str(workspace), "completed": bool(turns and turns[-1].get("ok"))}
+        return {
+            "session": name,
+            "session_id": session_id,
+            "turns": turns,
+            "workspace": str(workspace),
+            "completed": bool(turns and turns[-1].get("ok")),
+            "final_content_sha256": hashlib.sha256(final_content.encode("utf-8")).hexdigest(),
+        }
     finally:
         shutil.rmtree(workspace, ignore_errors=True)
 
@@ -261,13 +285,26 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--max-turns", type=int, default=6)
     parser.add_argument("--max-tokens", type=int, default=3000)
+    parser.add_argument("--reps", type=int, default=1, help="repeat the stable prompt set")
     parser.add_argument("--session", action="append", choices=[name for name, _, _ in SESSIONS])
     parser.add_argument("--output", help="write JSON results here")
     args = parser.parse_args()
     selected = [item for item in SESSIONS if not args.session or item[0] in args.session]
     pool = Pool(load_config())
-    results = [run_session(pool, name, task, args.max_turns, args.max_tokens) for name, task, _ in selected]
-    payload = {"sessions": results}
+    reps = max(1, args.reps)
+    results = [
+        run_session(
+            pool,
+            name,
+            task,
+            args.max_turns,
+            args.max_tokens,
+            session_id=f"bench-{name}-{rep}",
+        )
+        for rep in range(reps)
+        for name, task, _ in selected
+    ]
+    payload = {"reps": reps, "sessions": results}
     text = json.dumps(payload, indent=2)
     print(text)
     if args.output:

@@ -300,7 +300,24 @@ async fn asset(
 }
 
 async fn health() -> Response {
-    Json(json!({ "status": "ok" })).into_response()
+    Json(json!({
+        "status": "ok",
+        "capabilities": {
+            "max_tokens_cap": 65536,
+            "token_budget_aliases": [
+                "max_tokens",
+                "max_completion_tokens",
+                "max_output_tokens"
+            ],
+            "timings": true,
+            "sse_keepalive_seconds": 10,
+            "not_implemented": [
+                "response_format.json_schema",
+                "constrained_decoding"
+            ]
+        }
+    }))
+    .into_response()
 }
 
 async fn models(
@@ -1840,6 +1857,29 @@ async fn chat(
             }
         };
         let mut config = task_state.config.clone();
+        let supplied_limits: Vec<u32> = [
+            body.max_tokens,
+            body.max_completion_tokens,
+            body.max_output_tokens,
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if supplied_limits.windows(2).any(|pair| pair[0] != pair[1]) {
+            let _ = tx.send(SseEvent::Error {
+                message: "conflicting token limits: max_tokens, max_completion_tokens and max_output_tokens must agree".to_string(),
+            });
+            return;
+        }
+        if let Some(limit) = supplied_limits.first().copied() {
+            if limit > 65536 {
+                let _ = tx.send(SseEvent::Error {
+                    message: format!("max_tokens {limit} exceeds the 65536 cap"),
+                });
+                return;
+            }
+            config.max_tokens = limit;
+        }
         if let Some(path) = workspace_path {
             if !std::path::Path::new(&path).is_dir() {
                 let _ = tx.send(SseEvent::Error { message: format!("workspace is not a directory: {path}") });
@@ -1912,7 +1952,7 @@ async fn chat(
     let mut response = Sse::new(stream)
         .keep_alive(
             KeepAlive::new()
-                .interval(Duration::from_millis(250))
+                .interval(Duration::from_secs(10))
                 .text("keep-alive"),
         )
         .into_response();
@@ -2355,6 +2395,12 @@ struct ChatBody {
     attachments: Vec<ChatAttachment>,
     #[serde(default)]
     effort: Option<String>,
+    #[serde(default)]
+    max_tokens: Option<u32>,
+    #[serde(default)]
+    max_completion_tokens: Option<u32>,
+    #[serde(default)]
+    max_output_tokens: Option<u32>,
     #[serde(default)]
     teamwork: Option<bool>,
     #[serde(default, alias = "disabledSkills")]

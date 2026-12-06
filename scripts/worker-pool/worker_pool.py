@@ -36,6 +36,10 @@ DEFAULT_CLASS_MAX_TOKENS = {
     "verify": 2000,
 }
 
+# The pool's own request ceiling. A request above this is a client error, not
+# a silent truncation. Individual classes and workers use smaller limits.
+DEFAULT_MAX_TOKENS_CAP = 8192
+
 # Sampling is part of the reasoning policy, not a global debug setting.
 SAMPLING_PROFILES = {
     "coding": {"temperature": 0.2, "top_p": 0.9, "top_k": 20},
@@ -118,6 +122,7 @@ class Worker:
     classes: list[str]
     slots: int = 1
     api_key: str | None = None
+    agent_token: str | None = None
     timeout: int = 900
     agent_endpoint: str | None = None
 
@@ -130,6 +135,7 @@ class Worker:
             classes=[str(item) for item in value.get("classes", [])],
             slots=max(1, int(value.get("slots", 1))),
             api_key=str(value["api_key"]) if value.get("api_key") else None,
+            agent_token=str(value["agent_token"]) if value.get("agent_token") else None,
             timeout=max(5, int(value.get("timeout", 900))),
             agent_endpoint=str(value["agent_endpoint"]).rstrip("/") if value.get("agent_endpoint") else None,
         )
@@ -159,8 +165,9 @@ class Worker:
         if not self.agent_endpoint:
             raise RuntimeError("worker has no lease agent")
         headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
+        token = self.agent_token
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         request = urllib.request.Request(
             f"{self.agent_endpoint}{path}",
             data=json.dumps(payload).encode("utf-8") if payload is not None else None,
@@ -191,6 +198,14 @@ class Worker:
             self.agent_request(f"/v1/lease/{lease_id}/release", {}, method="POST", timeout=3)
         except Exception:
             pass
+
+    def renew_lease(self, lease_id: str, ttl_seconds: int = 300) -> None:
+        self.agent_request(
+            f"/v1/lease/{lease_id}/renew",
+            {"ttl_seconds": ttl_seconds},
+            method="POST",
+            timeout=4,
+        )
 
     def health(self) -> dict[str, Any]:
         started = time.perf_counter()
@@ -319,6 +334,9 @@ class Pool:
                 for key, value in (config.get("class_max_tokens") or {}).items()
             },
         }
+        self.max_tokens_cap = max(
+            1, int(config.get("max_tokens_cap", DEFAULT_MAX_TOKENS_CAP))
+        )
         self.log_path = Path(
             os.environ.get(
                 "WORKER_POOL_LOG",
@@ -326,6 +344,7 @@ class Pool:
             )
         ).expanduser()
         self.log_lock = threading.Lock()
+        self.affinity: dict[str, str] = {}
         if self.discovery_enabled:
             threading.Thread(target=self._discovery_loop, daemon=True).start()
 
@@ -406,6 +425,33 @@ class Pool:
             return max(1, int(requested))
         return self.class_max_tokens.get(task_class, 512)
 
+    def resolve_max_tokens(
+        self,
+        task_class: str,
+        *,
+        max_tokens: int | None,
+        max_completion_tokens: int | None,
+        max_output_tokens: int | None,
+    ) -> int:
+        values = {
+            "max_tokens": max_tokens,
+            "max_completion_tokens": max_completion_tokens,
+            "max_output_tokens": max_output_tokens,
+        }
+        supplied = {key: int(value) for key, value in values.items() if value is not None}
+        if len(set(supplied.values())) > 1:
+            raise ValueError(
+                "conflicting token limits: "
+                + ", ".join(f"{key}={value}" for key, value in supplied.items())
+            )
+        requested = next(iter(supplied.values()), None)
+        limit = self.max_tokens_for(task_class, requested)
+        if limit > self.max_tokens_cap:
+            raise ValueError(
+                f"max_tokens {limit} exceeds pool cap {self.max_tokens_cap}"
+            )
+        return limit
+
     def policy_for(
         self,
         task_class: str,
@@ -465,6 +511,15 @@ class Pool:
                 "reasoning_tokens_est",
                 "answer_tokens_est",
                 "completion_tokens",
+                "prompt_tokens_actual",
+                "predicted_tokens_actual",
+                "prompt_ms",
+                "predicted_ms",
+                "prompt_per_second",
+                "predicted_per_second",
+                "cache_tokens",
+                "draft_tokens",
+                "draft_accepted",
                 "duration_s",
                 "error",
             )
@@ -476,7 +531,9 @@ class Pool:
         except Exception:
             pass
 
-    def choose(self, task_class: str, worker_id: str | None = None) -> Worker:
+    def choose(
+        self, task_class: str, worker_id: str | None = None, session_id: str | None = None
+    ) -> Worker:
         workers = self.current_workers()
         if worker_id:
             worker = next((item for item in workers if item.id == worker_id), None)
@@ -495,8 +552,20 @@ class Pool:
             if worker.agent_endpoint:
                 status = worker.status()
                 capacity = status.get("capacity") or {}
-                if not status.get("ok") or not capacity.get("accepting"):
-                    rejected.append((worker.id, capacity.get("accepting"), capacity.get("hard_busy")))
+                model_health = status.get("health") or {}
+                if (
+                    not status.get("ok")
+                    or not capacity.get("accepting")
+                    or not model_health.get("ok")
+                ):
+                    rejected.append(
+                        (
+                            worker.id,
+                            capacity.get("accepting"),
+                            capacity.get("hard_busy"),
+                            model_health.get("ok"),
+                        )
+                    )
                     continue
             candidates.append(worker)
         if not candidates:
@@ -505,6 +574,13 @@ class Pool:
                 f"classes: {sorted({item for worker in workers for item in worker.classes})}; "
                 f"rejected: {rejected}"
             )
+        if session_id:
+            with self.dynamic_lock:
+                preferred = self.affinity.get(session_id)
+            if preferred:
+                for worker in candidates:
+                    if worker.id == preferred:
+                        return worker
         # Spread work across equal-capability workers; prefer the least loaded.
         return min(candidates, key=lambda worker: (
             self.active_jobs.get(worker.id, 0) / max(1, worker.slots),
@@ -519,6 +595,9 @@ class Pool:
         worker_id: str | None = None,
         system: str | None = None,
         max_tokens: int | None = None,
+        max_completion_tokens: int | None = None,
+        max_output_tokens: int | None = None,
+        session_id: str | None = None,
         messages: list[dict[str, Any]] | None = None,
         tools: list[dict[str, Any]] | None = None,
         thinking: bool | None = None,
@@ -540,19 +619,28 @@ class Pool:
         reasoning_effort = str(policy["reasoning_effort"])
         profile = str(policy["profile"])
         sampling = self.sampling_for(profile, temperature=temperature, top_p=top_p, top_k=top_k)
-        limit = self.max_tokens_for(task_class, max_tokens)
+        limit = self.resolve_max_tokens(
+            task_class,
+            max_tokens=max_tokens,
+            max_completion_tokens=max_completion_tokens,
+            max_output_tokens=max_output_tokens,
+        )
         if reasoning_budget_tokens is None:
             reasoning_budget_tokens = max(0, limit // 2) if thinking else 0
         effective_system = system
         if effective_system is None and messages is None and profile == "coding":
             effective_system = CODING_SYSTEM
         with self.dynamic_lock:
-            worker = self.choose(task_class, worker_id)
+            worker = self.choose(task_class, worker_id, session_id)
             self.active_jobs[worker.id] = self.active_jobs.get(worker.id, 0) + 1
+            if session_id:
+                self.affinity[session_id] = worker.id
         started = time.perf_counter()
         try:
             with self.semaphore_for(worker):
                 lease_id: str | None = None
+                lease_stop = threading.Event()
+                lease_renewer: threading.Thread | None = None
                 try:
                     if worker.agent_endpoint:
                         for attempt in range(3):
@@ -564,6 +652,20 @@ class Pool:
                                     time.sleep(2 * (attempt + 1))
                                     continue
                                 raise
+                    if lease_id:
+                        def renew_lease() -> None:
+                            while not lease_stop.wait(60):
+                                try:
+                                    worker.renew_lease(lease_id, ttl_seconds=300)
+                                except Exception:
+                                    # The request will fail visibly if the lease
+                                    # is genuinely gone; do not mask the model error.
+                                    return
+
+                        lease_renewer = threading.Thread(
+                            target=renew_lease, name=f"lease-{worker.id}", daemon=True
+                        )
+                        lease_renewer.start()
 
                     def attempt(
                         *,
@@ -627,6 +729,7 @@ class Pool:
                         })
                     truncated = result.get("finish_reason") == "length"
                     usage = result.get("usage") or {}
+                    timings = result.get("timings") or {}
                     details = usage.get("completion_tokens_details") or {}
                     reasoning_chars = len(result.get("reasoning_content") or "")
                     answer_chars = len(result.get("content") or "")
@@ -661,6 +764,15 @@ class Pool:
                         "reasoning_tokens_est": reasoning_tokens,
                         "answer_tokens_est": answer_tokens,
                         "completion_tokens": usage.get("completion_tokens"),
+                        "prompt_tokens_actual": timings.get("prompt_n", usage.get("prompt_tokens")),
+                        "predicted_tokens_actual": timings.get("predicted_n", usage.get("completion_tokens")),
+                        "prompt_ms": timings.get("prompt_ms"),
+                        "predicted_ms": timings.get("predicted_ms"),
+                        "prompt_per_second": timings.get("prompt_per_second"),
+                        "predicted_per_second": timings.get("predicted_per_second"),
+                        "cache_tokens": timings.get("cache_n"),
+                        "draft_tokens": timings.get("draft_n"),
+                        "draft_accepted": timings.get("draft_n_accepted"),
                         "verified": False,
                         "gate": "failed-truncated" if truncated else "unverified",
                         **result,
@@ -689,6 +801,9 @@ class Pool:
                         "duration_s": round(time.perf_counter() - started, 3),
                     }
                 finally:
+                    lease_stop.set()
+                    if lease_renewer:
+                        lease_renewer.join(timeout=2)
                     if lease_id and worker.agent_endpoint:
                         worker.release_lease(lease_id)
                 self.log_job(output)
@@ -710,6 +825,9 @@ class Pool:
                     worker_id=job.get("worker"),
                     system=job.get("system"),
                     max_tokens=job.get("max_tokens"),
+                    max_completion_tokens=job.get("max_completion_tokens"),
+                    max_output_tokens=job.get("max_output_tokens"),
+                    session_id=job.get("session_id"),
                     messages=job.get("messages"),
                     tools=job.get("tools"),
                     thinking=job.get("thinking"),
@@ -733,6 +851,20 @@ class Pool:
                 "model": worker.model,
                 "classes": worker.classes,
                 "slots": worker.slots,
+                "capabilities": {
+                    "max_tokens_cap": self.max_tokens_cap,
+                    "token_budget_aliases": [
+                        "max_tokens",
+                        "max_completion_tokens",
+                        "max_output_tokens",
+                    ],
+                    "timings": True,
+                    "reasoning_controls": [
+                        "thinking",
+                        "reasoning_effort",
+                        "reasoning_budget_tokens",
+                    ],
+                },
                 **({"status": worker.status()} if check_health else {}),
             }
             for worker in self.current_workers()
@@ -758,9 +890,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--config", help="path to workers.json")
     parser.add_argument("--class", dest="task_class", default="bulk")
     parser.add_argument("--worker")
+    parser.add_argument("--session-id")
     parser.add_argument("--prompt")
     parser.add_argument("--system")
     parser.add_argument("--max-tokens", type=int)
+    parser.add_argument("--max-completion-tokens", type=int)
+    parser.add_argument("--max-output-tokens", type=int)
     parser.add_argument("--messages", help="JSON file containing a messages array")
     parser.add_argument("--thinking", choices=["on", "off"])
     parser.add_argument("--reasoning-effort", choices=["off", "low", "medium", "high", "xhigh"])
@@ -797,6 +932,9 @@ def main(argv: list[str]) -> int:
                 worker_id=args.worker,
                 system=args.system,
                 max_tokens=args.max_tokens,
+                max_completion_tokens=args.max_completion_tokens,
+                max_output_tokens=args.max_output_tokens,
+                session_id=args.session_id,
                 messages=messages,
                 thinking=(None if args.thinking is None else args.thinking == "on"),
                 reasoning_effort=args.reasoning_effort,
@@ -841,8 +979,11 @@ TOOLS = [
                     "default": "bulk",
                 },
                 "worker": {"type": "string"},
+                "session_id": {"type": "string"},
                 "system": {"type": "string"},
                 "max_tokens": {"type": "integer"},
+                "max_completion_tokens": {"type": "integer"},
+                "max_output_tokens": {"type": "integer"},
                 "thinking": {"type": "boolean"},
                 "reasoning_effort": {"type": "string", "enum": ["off", "low", "medium", "high", "xhigh"]},
                 "reasoning_budget_tokens": {"type": "integer"},
@@ -869,8 +1010,11 @@ TOOLS = [
                             "prompt": {"type": "string"},
                             "class": {"type": "string"},
                             "worker": {"type": "string"},
+                            "session_id": {"type": "string"},
                             "system": {"type": "string"},
                             "max_tokens": {"type": "integer"},
+                            "max_completion_tokens": {"type": "integer"},
+                            "max_output_tokens": {"type": "integer"},
                             "thinking": {"type": "boolean"},
                             "reasoning_effort": {"type": "string", "enum": ["off", "low", "medium", "high", "xhigh"]},
                             "reasoning_budget_tokens": {"type": "integer"},
@@ -966,8 +1110,11 @@ def mcp_main() -> int:
                         str(arguments.get("prompt") or ""),
                         task_class=str(arguments.get("class") or "bulk"),
                         worker_id=arguments.get("worker"),
+                        session_id=arguments.get("session_id"),
                         system=arguments.get("system"),
                         max_tokens=arguments.get("max_tokens"),
+                        max_completion_tokens=arguments.get("max_completion_tokens"),
+                        max_output_tokens=arguments.get("max_output_tokens"),
                         thinking=arguments.get("thinking"),
                         reasoning_effort=arguments.get("reasoning_effort"),
                         reasoning_budget_tokens=arguments.get("reasoning_budget_tokens"),

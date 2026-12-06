@@ -55,9 +55,13 @@ Structure:
 Optional worker fields:
 
 ```text
-api_key   bearer token for the endpoint
-timeout   request timeout in seconds
+api_key      bearer token for the model endpoint
+agent_token  bearer token for the worker-agent API
+timeout      request timeout in seconds
 ```
+
+`agent_token` is sent on capacity, lease create, renew, and release. It is
+separate from the model endpoint's `api_key`.
 
 ## Install
 
@@ -132,14 +136,20 @@ dispatch_pair   one bulk + one reasoning job, flat arguments
 prompt       required
 class        bulk | draft | reasoning | review | planning | verify
 worker       optional explicit id
+session_id   optional affinity key for prompt-cache locality
 system       optional system prompt
 max_tokens   class default below
+max_completion_tokens / max_output_tokens  aliases for max_tokens
 thinking     true | false
 reasoning_effort  off | low | medium | high | xhigh
 reasoning_budget_tokens  integer
 profile      coding | thinking | instruct
 temperature, top_p, top_k  optional sampling overrides
 ```
+
+Any one token-limit alias is accepted. Supplying two different values is
+rejected instead of guessed. The default cap is `8192`; set `max_tokens_cap`
+in the pool config to change it.
 
 ## Reasoning policy
 
@@ -203,7 +213,24 @@ answer_chars
 reasoning_tokens_est
 answer_tokens_est
 completion_tokens
+prompt_tokens_actual
+predicted_tokens_actual
+prompt_ms
+predicted_ms
+prompt_per_second
+predicted_per_second
+cache_tokens
+draft_tokens
+draft_accepted
 ```
+
+The `_actual` and rate fields come from llama.cpp-style `timings` when
+available. The pool renews the lease every 60 seconds while a request is in
+flight, so a long request does not outlive its original 300-second lease.
+
+`session_id` is an affinity hint, not a capacity lease. Reusing the same key
+keeps a conversation on the same worker where possible, preserving that
+worker's prompt cache.
 
 `dispatch_pair` avoids nested arrays and is the simplest two-worker test:
 
@@ -348,13 +375,15 @@ Run one session:
 ```bash
 python3 scripts/worker-pool/agent_turns_bench.py \
   --session plugin-mcp \
+  --reps 3 \
   --max-turns 6 \
   --max-tokens 3000
 ```
 
 The output records per-turn finish reason, truncation, reasoning/answer token
-estimates, tool-call count, and duration. Edits happen only in the temporary
-workspace.
+estimates, actual engine timings, tool-call count, and duration. `--reps`
+repeats the fixed prompt set for mean/spread comparisons. Edits happen only in
+the temporary workspace.
 
 ## Slot behavior
 

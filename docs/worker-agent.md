@@ -161,7 +161,7 @@ continue to refresh.
 ## Security
 
 The HTTP API is unauthenticated by default. Set `token` in the worker config and
-`api_key` on the matching host worker to require:
+`agent_token` on the matching host worker to require:
 
 ```text
 Authorization: Bearer <token>

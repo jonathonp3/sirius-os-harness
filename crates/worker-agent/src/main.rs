@@ -169,6 +169,10 @@ struct Capacity {
     hard_busy: bool,
     resource_busy: bool,
     resources: Resources,
+    max_tokens_cap: u64,
+    token_budget_aliases: Vec<&'static str>,
+    timings: bool,
+    not_implemented: Vec<&'static str>,
 }
 
 fn now_ms() -> u128 {
@@ -461,6 +465,14 @@ fn capacity(config: &Config, inner: &Inner) -> Capacity {
         hard_busy: hb,
         resource_busy: rb,
         resources: inner.resources.clone(),
+        max_tokens_cap: 8192,
+        token_budget_aliases: vec![
+            "max_tokens",
+            "max_completion_tokens",
+            "max_output_tokens",
+        ],
+        timings: true,
+        not_implemented: vec!["response_format.json_schema", "constrained_decoding"],
     }
 }
 
