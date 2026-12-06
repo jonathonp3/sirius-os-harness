@@ -775,8 +775,12 @@ fn main() -> anyhow::Result<()> {
     let loaded_mcp = if mcp_path.is_file() { runtime.block_on(mcp::load(&mcp_path)).ok() } else { None };
     let (mcp_servers, mcp_failures) = match loaded_mcp { Some(load) => (Arc::new(load.servers), load.failures), None => (Arc::new(Vec::new()), Vec::new()) };
     let tasks = runtime.block_on(automations::load(&data.join("automations.json"))).unwrap_or_default();
-    let skills = agent::load_skills(&workspace);
     let _ = plugins::bootstrap_bundled();
+    let update_report = match runtime.block_on(plugins::auto_update()) {
+        Ok(report) => Some(report),
+        Err(error) => { eprintln!("startup update check failed: {error:#}"); None }
+    };
+    let skills = agent::load_skills(&workspace);
     let plugins = Arc::new(plugins::load_installed().unwrap_or_default());
     let disabled_file = home.join(".config/local-harness/gtk-disabled.json");
     let disabled_value = std::fs::read_to_string(&disabled_file).ok()
@@ -810,6 +814,7 @@ fn main() -> anyhow::Result<()> {
     let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
     let font_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
 
+    let update_notice = update_report.clone();
     let app = adw::Application::builder().application_id("org.jonathonp3.Vega.Gtk").build();
     app.connect_activate(move |app| {
         let window = adw::ApplicationWindow::builder().application(app).title("Vega GTK").default_width(1100).default_height(760).build();
@@ -2039,6 +2044,17 @@ fn main() -> anyhow::Result<()> {
 
         apply_theme(initial_theme, &theme_provider);
         window.present();
+        if let Some(report) = update_notice.as_ref() {
+            if report.updated() {
+                let dialog = adw::MessageDialog::new(
+                    Some(&window),
+                    Some("Plugins and skills updated"),
+                    Some(&report.summary()),
+                );
+                dialog.add_response("ok", "OK");
+                dialog.present();
+            }
+        }
         let state_idle = state.clone();
         let list_idle = session_list.clone();
         gtk::glib::idle_add_local_once(move || { refresh_sessions(&state_idle, &list_idle); });

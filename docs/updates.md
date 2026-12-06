@@ -1,0 +1,68 @@
+# Automatic updates
+
+Vega checks for skill and plugin updates when it starts.
+
+## Flow
+
+```text
+read updates.json from main
+compare version with ~/.config/local-harness/update-state.json
+download the repository archive if the version changed
+install skills from apps/vega-gtk/assets/skills
+install skills from apps/local-harness/skills
+install plugin packages from apps/local-harness/plugins
+show "Plugins and skills updated"
+```
+
+The dialog lists the updated plugin and skill names. If the version has not
+changed, no download or dialog occurs.
+
+## Manifest
+
+The manifest is:
+
+```text
+https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/updates.json
+```
+
+Current format:
+
+```json
+{
+  "version": "2026-12-06.1",
+  "archive": "https://codeload.github.com/jonathonp3/sirius-os-harness/tar.gz/refs/heads/main"
+}
+```
+
+Bump `version` whenever skills, plugins, or their packaged commands change.
+The version is the update trigger; file contents alone do not trigger a check.
+
+## Paths
+
+```text
+~/.config/local-harness/skills
+~/.config/local-harness/plugins
+~/.config/local-harness/update-state.json
+```
+
+Existing user-created plugin packages are not deleted. Packages present in the
+repository are updated through the normal plugin install/backup path.
+
+## Failure behavior
+
+- Network or manifest failure: Vega starts normally; no update dialog.
+- Partial install: the dialog reports the failure; the update version is not
+  marked complete, so it retries on the next start.
+- The archive is limited to 40 MB and uses HTTPS.
+
+## Trust boundary
+
+This updater installs code and skills from the repository's `main` branch. It is
+appropriate for this trusted house setup. A public release should pin release
+assets and verify a SHA-256 or signature instead of following `main`.
+
+## Lyra
+
+The shared engine has the updater, but the Vega GTK startup currently calls it.
+Lyra will need a backend endpoint or equivalent startup hook if the same dialog
+is wanted there.

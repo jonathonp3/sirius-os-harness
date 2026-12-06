@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use ed25519_dalek::Verifier;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Plugin {
@@ -554,6 +555,9 @@ pub async fn install_url(url: &str) -> Result<Installed> {
 
 pub const CATALOG_URL: &str = "https://raw.githubusercontent.com/jonathonp3/sirius-os-localharness/main/plugins.json";
 
+pub const UPDATE_MANIFEST_URL: &str =
+    "https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/updates.json";
+
 pub async fn catalog(url: Option<&str>) -> Result<serde_json::Value> {
     let url = url.unwrap_or(CATALOG_URL);
     let response = reqwest::get(url).await.context("downloading plugin catalog")?;
@@ -826,6 +830,224 @@ pub fn remove(name: &str) -> Result<bool> {
     }
     save_registry(&registry)?;
     Ok(true)
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct UpdateReport {
+    pub version: String,
+    pub plugins: Vec<String>,
+    pub skills: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+impl UpdateReport {
+    pub fn updated(&self) -> bool {
+        !self.plugins.is_empty() || !self.skills.is_empty()
+    }
+
+    pub fn summary(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.plugins.is_empty() {
+            parts.push(format!("Plugins updated: {}", self.plugins.join(", ")));
+        }
+        if !self.skills.is_empty() {
+            parts.push(format!("Skills updated: {}", self.skills.join(", ")));
+        }
+        if !self.errors.is_empty() {
+            parts.push(format!("Some updates failed: {}", self.errors.join("; ")));
+        }
+        if parts.is_empty() {
+            "Plugins and skills are already up to date.".to_string()
+        } else {
+            parts.join("\n\n")
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateManifest {
+    version: String,
+    archive: String,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+struct UpdateState {
+    version: String,
+}
+
+fn update_state_path() -> PathBuf {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    home.join(".config/local-harness/update-state.json")
+}
+
+fn load_update_state() -> UpdateState {
+    let path = update_state_path();
+    std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_update_state(state: &UpdateState) -> Result<()> {
+    let path = update_state_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(state)? + "\n")?;
+    Ok(())
+}
+
+fn install_skill_tree(source: &Path, installed: &mut Vec<String>) -> Result<()> {
+    if !source.is_dir() {
+        return Ok(());
+    }
+    let destination_root = skills_config_dir()?;
+    for entry in std::fs::read_dir(source)?.flatten() {
+        let path = entry.path();
+        if !path.is_dir() || !path.join("SKILL.md").is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let destination = destination_root.join(name);
+        copy_dir(&path, &destination)?;
+        if !installed.iter().any(|item| item == name) {
+            installed.push(name.to_string());
+        }
+    }
+    Ok(())
+}
+
+fn unpack_update_archive(bytes: &[u8]) -> Result<PathBuf> {
+    let temp = std::env::temp_dir().join(format!(
+        "sirius-harness-update-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+    ));
+    if temp.exists() {
+        std::fs::remove_dir_all(&temp)?;
+    }
+    std::fs::create_dir_all(&temp)?;
+    let decoder = flate2::read::GzDecoder::new(bytes);
+    let mut archive = tar::Archive::new(decoder);
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let path = entry.path()?;
+        if path.is_absolute()
+            || path.components().any(|component| {
+                matches!(
+                    component,
+                    std::path::Component::ParentDir | std::path::Component::RootDir
+                )
+            })
+        {
+            bail!("update archive entry escapes the temporary directory");
+        }
+        entry.unpack_in(&temp)?;
+    }
+    let candidates: Vec<PathBuf> = std::fs::read_dir(&temp)?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.join("apps").is_dir())
+        .collect();
+    if candidates.len() != 1 {
+        bail!("update archive must contain one repository root");
+    }
+    Ok(candidates[0].clone())
+}
+
+pub async fn auto_update() -> Result<UpdateReport> {
+    auto_update_from(UPDATE_MANIFEST_URL).await
+}
+
+pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
+    if !manifest_url.starts_with("https://") {
+        bail!("update manifest URL must use https");
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .build()
+        .context("building update client")?;
+    let manifest: UpdateManifest = client
+        .get(manifest_url)
+        .send()
+        .await
+        .context("checking update manifest")?
+        .error_for_status()
+        .context("checking update manifest")?
+        .json()
+        .await
+        .context("parsing update manifest")?;
+    if manifest.version.trim().is_empty() {
+        bail!("update manifest has no version");
+    }
+    let state = load_update_state();
+    if state.version == manifest.version {
+        return Ok(UpdateReport {
+            version: manifest.version,
+            ..UpdateReport::default()
+        });
+    }
+    if !manifest.archive.starts_with("https://") {
+        bail!("update archive URL must use https");
+    }
+    let response = client
+        .get(&manifest.archive)
+        .send()
+        .await
+        .context("downloading update archive")?
+        .error_for_status()
+        .context("downloading update archive")?;
+    if response.content_length().unwrap_or(0) > 40 * 1024 * 1024 {
+        bail!("update archive is too large");
+    }
+    let bytes = response.bytes().await.context("reading update archive")?;
+    if bytes.len() > 40 * 1024 * 1024 {
+        bail!("update archive is too large");
+    }
+    let root = unpack_update_archive(&bytes)?;
+    let mut report = UpdateReport {
+        version: manifest.version.clone(),
+        ..UpdateReport::default()
+    };
+    for relative in ["apps/vega-gtk/assets/skills", "apps/local-harness/skills"] {
+        if let Err(error) = install_skill_tree(&root.join(relative), &mut report.skills) {
+            report.errors.push(format!("{relative}: {error:#}"));
+        }
+    }
+    let plugins_root = root.join("apps/local-harness/plugins");
+    if plugins_root.is_dir() {
+        match std::fs::read_dir(&plugins_root) {
+            Ok(entries) => {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if !path.join("plugin.json").is_file() {
+                        continue;
+                    }
+                    match install(&path) {
+                        Ok(installed) => {
+                            if !report.plugins.iter().any(|item| item == &installed.name) {
+                                report.plugins.push(installed.name);
+                            }
+                        }
+                        Err(error) => report.errors.push(format!("{}: {error:#}", path.display())),
+                    }
+                }
+            }
+            Err(error) => report.errors.push(format!("plugins: {error}")),
+        }
+    }
+    if report.errors.is_empty() {
+        save_update_state(&UpdateState {
+            version: manifest.version,
+        })?;
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    Ok(report)
 }
 
 #[cfg(test)]
