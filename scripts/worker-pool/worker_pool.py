@@ -487,11 +487,23 @@ class Pool:
             if worker is None:
                 raise ValueError(f"unknown worker: {worker_id}")
             return worker
-        candidates = [worker for worker in workers if task_class in worker.classes]
+        candidates = []
+        rejected = []
+        for worker in workers:
+            if task_class not in worker.classes:
+                continue
+            if worker.agent_endpoint:
+                status = worker.status()
+                capacity = status.get("capacity") or {}
+                if not status.get("ok") or not capacity.get("accepting"):
+                    rejected.append((worker.id, capacity.get("accepting"), capacity.get("hard_busy")))
+                    continue
+            candidates.append(worker)
         if not candidates:
             raise ValueError(
-                f"no worker advertises class {task_class!r}; "
-                f"classes: {sorted({item for worker in workers for item in worker.classes})}"
+                f"no accepting worker for class {task_class!r}; "
+                f"classes: {sorted({item for worker in workers for item in worker.classes})}; "
+                f"rejected: {rejected}"
             )
         # Spread work across equal-capability workers; prefer the least loaded.
         return min(candidates, key=lambda worker: (

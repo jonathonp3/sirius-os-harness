@@ -230,6 +230,39 @@ worker is a better draft source, not a trusted authority.
 Workers with the same class are selected by least active load, so PC2, PC4,
 PC5, and PC6 share bulk work instead of one machine taking every request.
 
+### Dynamic capacity
+
+Before choosing a worker, the pool checks the worker agent's
+`/v1/capacity` response. Workers with:
+
+```text
+accepting: false
+```
+
+are skipped, so a busy PC is not selected just because it advertises a class.
+If every worker for a class is busy, the dispatch fails with:
+
+```text
+no accepting worker for class '<class>'
+```
+
+The pool uses each accepting worker's advertised `slots` as its concurrency
+limit. When more PCs are idle, more slots become available automatically; when
+they become active, capacity is withdrawn.
+
+## Subagents vs workers
+
+The pool workers are **inference-only drafts**. They do not run tools, edit
+files, or spawn DSH subagents.
+
+DSH subagents are created by the Host agent and currently use the Host model
+configuration. Raising `max_children` increases Host-side subagent concurrency;
+it does not spread subagents across PC2/PC3/PC4/PC5/PC6.
+
+Spreading real subagents across the PCs would require routing each child agent's
+model calls to a worker endpoint while keeping its tools on the Host. That is a
+separate feature from worker-pool `dispatch_many`.
+
 ## Token defaults and truncation
 
 `max_tokens` is optional. When omitted, the pool uses a class default:
