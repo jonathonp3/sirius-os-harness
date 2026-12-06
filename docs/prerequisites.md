@@ -425,9 +425,9 @@ you are in a sandbox. Use a normal session, or use a writable test installation:
 export FLATPAK_USER_DIR=/var/home/jonathon/Documents/flatpak-user
 ```
 
-### GitHub Pages remotes
+### Legacy GitHub Pages remotes
 
-The older app remotes are still configured:
+Both of these are **system** remotes, not user remotes:
 
 ```text
 local-harness
@@ -437,8 +437,40 @@ local-harness-gtk
   https://jonathonp3.github.io/sirius-os-harness/local-harness-gtk/
 ```
 
-They returned no refs during the last verification. Treat `house-vega` and
-`house-lyra` as the current install source.
+What they actually are:
+
+- `local-harness` still serves an old static repository containing
+  `app/org.jonathonp3.LocalHarness/x86_64/stable`. That is the deleted legacy
+  LocalHarness app, not Vega or Lyra. GitHub Pages kept serving the old files
+  after the repository was deleted.
+- `local-harness-gtk` now returns HTTP 404 for its summary. Flatpak reports
+  `GPG verification enabled, but no summary found`.
+
+Neither remote is a source for Vega GTK or Lyra Electron. The installed Vega and
+Lyra builds came from the side-loaded `gtk-origin` and `electron-origin`
+origins.
+
+Do not use `flatpak remote-ls --user` to inspect these; that queries the user
+installation and returns nothing even when the system remotes exist. Use:
+
+```bash
+flatpak remotes --columns=name,url,options
+flatpak remote-ls local-harness
+```
+
+The current signed sources are the user remotes `house-vega` and `house-lyra`
+described above. They are not configured by default on this host; follow the
+`flatpak remote-add --user` commands before installing from them.
+
+Optional cleanup of the dead legacy remotes:
+
+```bash
+sudo flatpak remote-delete local-harness-gtk
+sudo flatpak remote-delete local-harness
+```
+
+Removing them deletes only the stale remote configuration; it does not remove
+the old LocalHarness app if one is installed.
 
 ### App IDs
 
