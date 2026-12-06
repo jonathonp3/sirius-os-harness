@@ -17,8 +17,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Automatic updates](updates.md)
 - [Troubleshooting](troubleshooting.md)
 
-These docs replace the older `sirius-os-localharness` install and UI pages.
-They describe the current apps:
+These docs describe the current apps:
 
 | Product | Directory | Provider mode |
 | --- | --- | --- |

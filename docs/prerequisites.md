@@ -36,10 +36,6 @@ Vega GTK        1.0.10
 Lyra Electron   0.1.9
 ```
 
-The older `sirius-os-localharness` GitHub repository has been deleted and is no
-longer a supported install source. A local reference copy is kept at
-`/var/home/jonathon/sirius-os-localharness`; it is historical only.
-
 ## 2. Host baseline
 
 Verified host:
@@ -425,53 +421,6 @@ you are in a sandbox. Use a normal session, or use a writable test installation:
 export FLATPAK_USER_DIR=/var/home/jonathon/Documents/flatpak-user
 ```
 
-### Legacy GitHub Pages remotes
-
-Both of these are **system** remotes, not user remotes:
-
-```text
-local-harness
-  https://jonathonp3.github.io/sirius-os-harness/local-harness/
-
-local-harness-gtk
-  https://jonathonp3.github.io/sirius-os-harness/local-harness-gtk/
-```
-
-What they actually are:
-
-- `local-harness` still serves an old static repository containing
-  `app/org.jonathonp3.LocalHarness/x86_64/stable`. That is the deleted legacy
-  LocalHarness app, not Vega or Lyra. GitHub Pages kept serving the old files
-  after the repository was deleted.
-- `local-harness-gtk` now returns HTTP 404 for its summary. Flatpak reports
-  `GPG verification enabled, but no summary found`.
-
-Neither remote is a source for Vega GTK or Lyra Electron. The installed Vega and
-Lyra builds came from the side-loaded `gtk-origin` and `electron-origin`
-origins.
-
-Do not use `flatpak remote-ls --user` to inspect these; that queries the user
-installation and returns nothing even when the system remotes exist. Use:
-
-```bash
-flatpak remotes --columns=name,url,options
-flatpak remote-ls local-harness
-```
-
-The current signed sources are the user remotes `house-vega` and `house-lyra`
-described above. They are not configured by default on this host; follow the
-`flatpak remote-add --user` commands before installing from them.
-
-Optional cleanup of the dead legacy remotes:
-
-```bash
-sudo flatpak remote-delete local-harness-gtk
-sudo flatpak remote-delete local-harness
-```
-
-Removing them deletes only the stale remote configuration; it does not remove
-the old LocalHarness app if one is installed.
-
 ### App IDs
 
 ```text
@@ -834,13 +783,9 @@ Expected current content version:
 
 These are real state notes so a new session does not guess:
 
-- The legacy `sirius-os-localharness` GitHub repository was deleted. The local
-  copy under `/var/home/jonathon/sirius-os-localharness` is reference material,
-  not a supported install or update source.
 - `altair.service` was crash-looping on `deepseek-v4.1-flash` not existing in
   the Altair registry at last verification.
 - Vega/Lyra installed versions are older than current releases.
-- `local-harness` and `local-harness-gtk` remotes returned no refs.
 - The signed repository test used a writable
   `FLATPAK_USER_DIR=/var/home/jonathon/Documents/flatpak-user` because the
   default Flatpak user directory was read-only in the agent sandbox.
