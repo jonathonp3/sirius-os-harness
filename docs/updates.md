@@ -333,7 +333,7 @@ What works:
 | --- | --- |
 | App binary update | Only `flatpak update`; in-app AppImage self-update does nothing. |
 | Vega `.zsync` | Not used. |
-| Lyra “Check for updates” | Reports that self-update is AppImage-only. |
+| Lyra “Check for updates” | Reports that Flatpak updates use `flatpak update org.siriusos.Lyra.Electron`. |
 | Config location | Per-app Flatpak home; not the native `~/.config/local-harness` tree. |
 | Host commands | Must go through `flatpak-spawn --host`; sandbox paths are not host paths. |
 | MCP config | Lyra uses a separate `mcp-flatpak.json`; a content update that writes `.harness/mcp.json` does not automatically update it. |
@@ -343,11 +343,11 @@ What works:
 Vega converts MCP commands to `flatpak-spawn --host` at startup, so a host
 binary such as `photocraft-design-mcp` can work if it exists on the host.
 
-Lyra already converts its MCP config to `flatpak-spawn --host` when starting the
-backend, but plugin MCP bundles are merged into `.harness/mcp.json`, not Lyra's
-`~/.config/lyra/mcp.json` / `mcp-flatpak.json`. A newly installed MCP bundle
-would therefore not appear in Lyra's Flatpak MCP list until that config path is
-bridged.
+Lyra now sets `HARNESS_MCP_CONFIG=~/.config/lyra/mcp.json` when running the
+pre-start updater, then converts that file into `mcp-flatpak.json` with
+`flatpak-spawn --host` before the backend starts. A newly installed MCP bundle
+therefore appears in Lyra's Flatpak MCP list on the next launch. Removed MCP
+entries are pruned from the native, Lyra, and Flatpak-converted configs.
 
 Plugins that call host tools also need care:
 

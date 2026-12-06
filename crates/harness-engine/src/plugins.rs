@@ -673,7 +673,9 @@ fn install_skills(package_dir: &Path, plugins: &[Plugin]) -> Result<Vec<String>>
 
 fn merge_mcp_config(bundle: &McpBundle) -> Result<PathBuf> {
     let home = std::env::var_os("HOME").context("HOME is not set")?;
-    let path = PathBuf::from(home).join(".harness/mcp.json");
+    let path = std::env::var_os("HARNESS_MCP_CONFIG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(home).join(".harness/mcp.json"));
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -973,10 +975,18 @@ fn remove_managed_plugin(name: &str) -> Result<()> {
 
 fn remove_mcp_entry(name: &str) -> Result<()> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    for path in [
+    let mut paths = vec![
         home.join(".harness/mcp.json"),
         home.join(".config/lyra/mcp.json"),
-    ] {
+        home.join(".config/lyra/mcp-flatpak.json"),
+    ];
+    if let Some(path) = std::env::var_os("HARNESS_MCP_CONFIG") {
+        let path = PathBuf::from(path);
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    for path in paths {
         if !path.is_file() {
             continue;
         }

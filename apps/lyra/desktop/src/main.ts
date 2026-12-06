@@ -14,6 +14,7 @@ app.disableHardwareAcceleration();
 
 const HOME = homedir();
 const CONFIG = join(HOME, ".config", "lyra");
+const LYRA_MCP = join(CONFIG, "mcp.json");
 app.setPath("userData", CONFIG);
 const USER_MODELS = join(CONFIG, "models.json");
 const RESOURCES = process.resourcesPath;
@@ -65,7 +66,7 @@ async function startServer(): Promise<void> {
     writeFileSync(profilePath, "local-qwen\n", { mode: 0o600 });
   }
 
-  let mcpPath = join(CONFIG, "mcp.json");
+  let mcpPath = LYRA_MCP;
   if (!existsSync(mcpPath)) {
     writeFileSync(mcpPath, "{\"servers\":[]}\n", { mode: 0o600 });
   }
@@ -90,6 +91,7 @@ async function startServer(): Promise<void> {
     HARNESS_PROVIDER_DIR: CONFIG,
     HARNESS_PROFILE_FILE: profilePath,
     HARNESS_MCP: mcpPath,
+    HARNESS_MCP_CONFIG: LYRA_MCP,
     HARNESS_APP_PROFILE: "vega",
     HARNESS_HIDE_LOCAL_PROVIDER: "0",
     HARNESS_HIDE_REMOTE_PROVIDERS: "1",
@@ -107,7 +109,8 @@ async function startServer(): Promise<void> {
       `--env=HARNESS_REGISTRY=${USER_MODELS}`,
       `--env=HARNESS_PROVIDER_DIR=${CONFIG}`,
       `--env=HARNESS_PROFILE_FILE=${CONFIG}/profile`,
-      `--env=HARNESS_MCP=${CONFIG}/mcp.json`,
+      `--env=HARNESS_MCP=${mcpPath}`,
+      `--env=HARNESS_MCP_CONFIG=${LYRA_MCP}`,
       "--env=HARNESS_APP_PROFILE=vega",
       "--env=HARNESS_HIDE_LOCAL_PROVIDER=0",
       "--env=HARNESS_HIDE_REMOTE_PROVIDERS=1",
@@ -207,7 +210,7 @@ function checkSkillUpdates(): Promise<SkillUpdate | null> {
   if (!existsSync(BUNDLED_BACKEND)) return Promise.resolve(null);
   return new Promise((resolve) => {
     const child = spawn(BUNDLED_BACKEND, ["--update"], {
-      env: { ...process.env },
+      env: { ...process.env, HARNESS_MCP_CONFIG: LYRA_MCP },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -294,6 +297,9 @@ ipcMain.handle("altair:save-model", (_event, model: unknown) => {
 });
 
 async function checkForUpdates(): Promise<{ updated: boolean; message: string }> {
+  if (process.env.FLATPAK_ID) {
+    return { updated: false, message: "Flatpak updates are managed by `flatpak update org.siriusos.Lyra.Electron`." };
+  }
   if (!process.env.APPIMAGE) return { updated: false, message: "Self-update is available in the AppImage build." };
   const response = await fetch("https://api.github.com/repos/jonathonp3/sirius-os-harness/releases/tags/latest-lyra-electron", {
     headers: { "User-Agent": "Lyra-Electron" },
