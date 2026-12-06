@@ -1,87 +1,316 @@
-# Automatic updates
+# Update Features
 
-Vega 1.0.6 checks for skill and plugin updates when it starts.
+This document covers both update paths in Sirius Harness:
 
-## Flow
+1. **Content updates** — skills and plugins updated automatically when Vega or
+   Lyra starts.
+2. **App updates** — replacing the Vega AppImage or Lyra Electron AppImage.
+
+They are separate mechanisms. A content update does not replace the app binary.
+
+## Current releases
 
 ```text
-read updates.json from main
-compare version with ~/.config/local-harness/update-state.json
-download the repository archive if the version changed
-install skills from apps/vega-gtk/assets/skills
-install skills from apps/local-harness/skills
-install plugin packages from apps/local-harness/plugins
-show "Plugins and skills updated"
+Vega GTK        1.0.6
+Lyra Electron   0.1.5
 ```
 
-The dialog lists the updated plugin and skill names. If the version has not
-changed, no download or dialog occurs.
+## Content updates
 
-## Manifest
+### What happens on startup
 
-The manifest is:
+Vega:
+
+```text
+Vega starts
+  → bootstrap bundled plugins
+  → check updates.json
+  → install changed skills/plugins
+  → load updated MCP configuration
+  → load installed plugins/skills
+  → open the main window
+  → if changed, show "Plugins and skills updated"
+```
+
+Lyra:
+
+```text
+Lyra starts
+  → run resources/backend/altair --update
+  → install changed skills/plugins
+  → start the backend with updated skills/MCP
+  → load the UI
+  → clear disabled flags for managed items
+  → show native "Plugins and skills updated" dialog
+```
+
+The ordering matters: updates happen before the backend loads the MCP
+configuration and skill set.
+
+### Manifest
+
+Source of truth:
 
 ```text
 https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/updates.json
 ```
 
-Current format:
+Current shape:
 
 ```json
 {
   "version": "2026-12-06.2",
+  "archive": "https://codeload.github.com/jonathonp3/sirius-os-harness/tar.gz/refs/heads/main",
+  "plugins": [
+    "linux-ops",
+    "markdown-formatter",
+    "photocraft"
+  ],
+  "skills": [
+    "journal-check",
+    "markdown-formatter",
+    "long-document-formatter",
+    "cloudflare-fetch",
+    "photocraft-design",
+    "automation-health",
+    "subagent-review",
+    "chunked-reasoning",
+    "planner-critic"
+  ]
+}
+```
+
+Fields:
+
+| Field | Meaning |
+| --- | --- |
+| `version` | Update trigger. Must change for an update to run. |
+| `archive` | HTTPS repository tarball. The updater extracts `apps/` from it. |
+| `plugins` | Complete managed plugin-package set. |
+| `skills` | Complete managed skill set. |
+
+The archive is limited to 40 MB.
+
+### Managed set semantics
+
+`plugins` and `skills` are authoritative for items managed by the updater.
+
+| Change in repository | Result on next app start |
+| --- | --- |
+| Plugin added | Installed and enabled. |
+| Plugin modified | Reinstalled, registry updated, enabled. |
+| Plugin removed from manifest | Registry/package/backup removed; its MCP entry pruned. |
+| Skill added | Installed and available. |
+| Skill modified | Overwritten and removed from disabled lists. |
+| Skill removed from manifest | Managed skill directory removed. |
+| User-created item not listed | Left alone. |
+
+A managed item removed from the manifest is only removed if it was recorded in
+the previous managed state. This avoids deleting arbitrary user-installed
+plugins or skills.
+
+### Enabling behavior
+
+Plugins:
+
+- `install` sets `enabled: true`.
+- Vega’s `gtk-disabled.json` entries for managed plugins are cleared.
+- Lyra’s `altair-disabled-plugins` localStorage entries are cleared.
+
+Skills:
+
+- Vega’s `gtk-disabled.json` entries for managed skills are cleared.
+- Lyra’s `altair-disabled-skills` localStorage entries are cleared.
+- New skills have no disabled entry and are available immediately.
+
+User-disabled **unmanaged** items are not changed.
+
+### MCP ownership and pruning
+
+When a plugin package includes an MCP bundle, its registry record stores the
+owned MCP server name:
+
+```json
+{
+  "name": "photocraft",
+  "version": "1.0.0",
+  "enabled": true,
+  "tools": [],
+  "mcp": ["photocraft"]
+}
+```
+
+Non-MCP plugins always have the placeholder:
+
+```json
+"mcp": []
+```
+
+On removal, the updater:
+
+1. reads MCP names from the registry;
+2. falls back to the installed `plugin.json` if needed;
+3. removes matching servers from:
+   - `~/.harness/mcp.json`
+   - `~/.config/lyra/mcp.json`
+4. removes the registry entry, package, backups, and managed skills.
+
+The registry migration that materialises `mcp` runs when installed plugins are
+loaded. Existing records gain `[]` or the discovered server name.
+
+### Files and state
+
+```text
+~/.config/local-harness/update-state.json
+~/.config/local-harness/plugins/registry.json
+~/.config/local-harness/plugins/
+~/.config/local-harness/plugins/versions/
+~/.config/local-harness/skills/
+~/.harness/mcp.json
+~/.config/lyra/mcp.json
+```
+
+`update-state.json` shape:
+
+```json
+{
+  "version": "2026-12-06.2",
+  "plugins": ["linux-ops", "markdown-formatter", "photocraft"],
+  "skills": ["journal-check", "markdown-formatter"]
+}
+```
+
+The managed arrays allow the next update to detect removals.
+
+### Publishing a content update
+
+1. Edit skills under:
+
+```text
+apps/vega-gtk/assets/skills/
+apps/local-harness/skills/
+```
+
+2. Edit plugin packages under:
+
+```text
+apps/local-harness/plugins/
+```
+
+3. Update `updates.json`:
+
+```json
+{
+  "version": "2026-12-07.1",
   "archive": "https://codeload.github.com/jonathonp3/sirius-os-harness/tar.gz/refs/heads/main",
   "plugins": ["linux-ops", "markdown-formatter", "photocraft"],
   "skills": ["journal-check", "markdown-formatter", "photocraft-design"]
 }
 ```
 
-Bump `version` whenever skills, plugins, or their packaged commands change.
-The version is the update trigger; file contents alone do not trigger a check.
+4. Commit and push.
 
-`plugins` and `skills` are the managed set:
+Do not reuse a version. Changing files without changing `version` does not
+trigger installation.
 
-- newly added and modified items are installed and enabled;
-- managed items are removed from Vega/Lyra disabled lists;
-- managed items no longer listed in the manifest are removed from the managed
-  install on the next update, including their MCP server entry in
-  `~/.harness/mcp.json` and `~/.config/lyra/mcp.json`.
+### Failure behavior
 
-Keep both arrays complete when editing the manifest.
+| Condition | Result |
+| --- | --- |
+| Network/manifest unavailable | App opens normally; no dialog. |
+| Archive download fails | App opens normally; no state write. |
+| Some installs fail | Dialog reports failures; version is not marked complete. |
+| Next start after failure | Update retries. |
+| Version already recorded | No download, no dialog. |
 
-## Paths
+A partial update does not advance `update-state.json`; the next start retries.
+That can repeat a failing plugin until it is fixed.
 
-```text
-~/.config/local-harness/skills
-~/.config/local-harness/plugins
-~/.config/local-harness/update-state.json
+### Manual verification
+
+Engine updater:
+
+```bash
+cd /var/home/jonathon/sirius-os-harness
+cargo run -q -p harness-engine --example update
 ```
 
-Existing user-created plugin packages are not deleted. Packages present in the
-repository are updated through the normal plugin install/backup path.
+Lyra backend update mode:
 
-## Failure behavior
+```bash
+./target/release/altair --update
+```
 
-- Network or manifest failure: Vega starts normally; no update dialog.
-- Partial install: the dialog reports the failure; the update version is not
-  marked complete, so it retries on the next start.
-- The archive is limited to 40 MB and uses HTTPS.
+Inspect state:
+
+```bash
+cat ~/.config/local-harness/update-state.json
+cat ~/.config/local-harness/plugins/registry.json
+```
+
+Force a recheck by removing the state file:
+
+```bash
+rm ~/.config/local-harness/update-state.json
+```
+
+## App updates
+
+### Lyra Electron
+
+Lyra has an in-app **Check for updates** action:
+
+```text
+Settings → Check for updates
+```
+
+It uses IPC `altair:update`, reads the latest `latest-lyra-electron` release,
+downloads a newer AppImage, replaces the current AppImage, and relaunches.
+
+This is not automatic. It only works for the AppImage build and only when the
+release asset version differs from `app.getVersion()`.
+
+The content updater and the app updater are independent:
+
+```text
+content updater: backend/altair --update
+app updater:     Electron IPC / latest-lyra-electron AppImage
+```
+
+### Vega GTK
+
+Vega release assets include an AppImage and `.zsync`:
+
+```text
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk
+```
+
+The AppImage carries update information for `latest-vega-gtk`. AppImageUpdate or
+an equivalent zsync client can update it. Vega does not currently have an
+in-app AppImage self-update button.
 
 ## Trust boundary
 
-This updater installs code and skills from the repository's `main` branch. It is
-appropriate for this trusted house setup. A public release should pin release
-assets and verify a SHA-256 or signature instead of following `main`.
+Content updates follow the repository `main` branch and install plugin code and
+skills. This is intended for the trusted house setup.
 
-## Lyra
+For public distribution, pin immutable release assets and verify SHA-256 or a
+signature instead of following `main`.
 
-Lyra Electron 0.1.5 runs the same updater before starting its backend:
+## Limitations
 
-```text
-resources/backend/altair --update
-```
+- Vega's content check is synchronous at startup and can delay opening by up to
+  the HTTP timeout.
+- Flatpak Lyra does not currently run the pre-start `--update` helper.
+- A failed update remains pending and retries on the next start.
+- Removed managed plugins are pruned; unmanaged plugins remain.
+- MCP entries owned by a removed plugin are pruned from both known configs.
+- The content updater does not replace the app binary.
+- Lyra's native dialog appears after the window loads, not before.
 
-The backend returns the same report, and Electron shows the native
-`Plugins and skills updated` dialog after the window loads. This ordering means
-updated skills and MCP configuration are loaded by the backend that serves the
-session.
+## Related
+
+- [Worker agent](worker-agent.md)
+- [Worker pool](worker-pool.md)
+- [Verification and routing](verification-routing.md)
+- [Handoff](HANDOFF.md)
