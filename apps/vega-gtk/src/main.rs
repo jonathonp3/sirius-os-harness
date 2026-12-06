@@ -741,6 +741,11 @@ fn main() -> anyhow::Result<()> {
     let (workspace_id, workspace) = ws_list.iter().find(|item| item.id == home_ws.id)
         .map(|item| (item.id.clone(), PathBuf::from(&item.path)))
         .unwrap_or((home_ws.id, PathBuf::from(&home_ws.path)));
+    let _ = plugins::bootstrap_bundled();
+    let update_report = match runtime.block_on(plugins::auto_update()) {
+        Ok(report) => Some(report),
+        Err(error) => { eprintln!("startup update check failed: {error:#}"); None }
+    };
     let mcp_path = home.join(".harness/mcp.json");
     if !mcp_path.is_file() {
         if let Some(parent) = mcp_path.parent() {
@@ -775,11 +780,6 @@ fn main() -> anyhow::Result<()> {
     let loaded_mcp = if mcp_path.is_file() { runtime.block_on(mcp::load(&mcp_path)).ok() } else { None };
     let (mcp_servers, mcp_failures) = match loaded_mcp { Some(load) => (Arc::new(load.servers), load.failures), None => (Arc::new(Vec::new()), Vec::new()) };
     let tasks = runtime.block_on(automations::load(&data.join("automations.json"))).unwrap_or_default();
-    let _ = plugins::bootstrap_bundled();
-    let update_report = match runtime.block_on(plugins::auto_update()) {
-        Ok(report) => Some(report),
-        Err(error) => { eprintln!("startup update check failed: {error:#}"); None }
-    };
     let skills = agent::load_skills(&workspace);
     let plugins = Arc::new(plugins::load_installed().unwrap_or_default());
     let disabled_file = home.join(".config/local-harness/gtk-disabled.json");
