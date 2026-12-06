@@ -19,10 +19,10 @@ modules:
     build-commands:
       - install -Dm755 vega-gtk /app/bin/vega-gtk-bin
       - install -Dm755 vega-gtk-wrapper /app/bin/vega-gtk
-      - install -Dm755 libspelling-1.so.1 /app/lib/libspelling-1.so.1
-      - install -Dm755 libicuuc.so.74 /app/lib/libicuuc.so.74
-      - install -Dm755 libicudata.so.74 /app/lib/libicudata.so.74
-      - install -Dm755 libicui18n.so.74 /app/lib/libicui18n.so.74
+      - install -Dm755 libspelling-1.so.2 /app/lib/libspelling-1.so.2
+      - install -Dm755 libicuuc.so.78 /app/lib/libicuuc.so.78
+      - install -Dm755 libicudata.so.78 /app/lib/libicudata.so.78
+      - install -Dm755 libicui18n.so.78 /app/lib/libicui18n.so.78
       - install -Dm644 org.jonathonp3.Vega.Gtk.desktop /app/share/applications/org.jonathonp3.Vega.Gtk.desktop
       - install -Dm644 org.jonathonp3.Vega.Gtk.png /app/share/icons/hicolor/512x512/apps/org.jonathonp3.Vega.Gtk.png
       - install -Dm644 org.jonathonp3.Vega.Gtk.metainfo.xml /app/share/metainfo/org.jonathonp3.Vega.Gtk.metainfo.xml
@@ -35,13 +35,13 @@ modules:
       - type: file
         path: packaging/vega-gtk-wrapper
       - type: file
-        path: packaging/libspelling-1.so.1
+        path: packaging/libspelling-1.so.2
       - type: file
-        path: packaging/libicuuc.so.74
+        path: packaging/libicuuc.so.78
       - type: file
-        path: packaging/libicudata.so.74
+        path: packaging/libicudata.so.78
       - type: file
-        path: packaging/libicui18n.so.74
+        path: packaging/libicui18n.so.78
       - type: file
         path: packaging/org.jonathonp3.Vega.Gtk.desktop
       - type: file
