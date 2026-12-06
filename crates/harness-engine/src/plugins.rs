@@ -691,7 +691,16 @@ fn merge_mcp_config(bundle: &McpBundle) -> Result<PathBuf> {
         .context("mcp.json has no servers array")?;
     servers.retain(|server| server.get("name").and_then(serde_json::Value::as_str) != Some(&bundle.name));
     let home = std::env::var("HOME").context("HOME is not set")?;
-    let expand = |value: &str| value.replace("%h", &home);
+    let host_home = std::env::var("HARNESS_HOST_HOME").unwrap_or_else(|_| {
+        if std::env::var_os("FLATPAK_ID").is_some() {
+            std::env::var("USER")
+                .map(|user| format!("/home/{user}"))
+                .unwrap_or_else(|_| home.clone())
+        } else {
+            home.clone()
+        }
+    });
+    let expand = |value: &str| value.replace("%h", &host_home);
     let args: Vec<String> = bundle.args.iter().map(|arg| expand(arg)).collect();
     let env: std::collections::HashMap<String, String> = bundle
         .env
@@ -901,6 +910,8 @@ impl UpdateReport {
 struct UpdateManifest {
     version: String,
     archive: String,
+    #[serde(default)]
+    sha256: Option<String>,
     #[serde(default)]
     plugins: Vec<String>,
     #[serde(default)]
@@ -1140,6 +1151,12 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
     let bytes = response.bytes().await.context("reading update archive")?;
     if bytes.len() > 40 * 1024 * 1024 {
         bail!("update archive is too large");
+    }
+    if let Some(expected) = manifest.sha256.as_deref() {
+        let actual = sha256_hex(&bytes);
+        if !expected.eq_ignore_ascii_case(&actual) {
+            bail!("update archive SHA-256 mismatch: expected {expected}, got {actual}");
+        }
     }
     let root = unpack_update_archive(&bytes)?;
     let mut report = UpdateReport {

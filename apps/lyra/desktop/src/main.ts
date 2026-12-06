@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "ele
 import { spawn, ChildProcess } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
 import { spawn as spawnProcess } from "node:child_process";
 
@@ -13,6 +13,7 @@ const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))]
 app.disableHardwareAcceleration();
 
 const HOME = homedir();
+const HOST_HOME = process.env.FLATPAK_ID ? join("/home", userInfo().username) : HOME;
 const CONFIG = join(HOME, ".config", "lyra");
 const LYRA_MCP = join(CONFIG, "mcp.json");
 app.setPath("userData", CONFIG);
@@ -92,6 +93,7 @@ async function startServer(): Promise<void> {
     HARNESS_PROFILE_FILE: profilePath,
     HARNESS_MCP: mcpPath,
     HARNESS_MCP_CONFIG: LYRA_MCP,
+    HARNESS_HOST_HOME: HOST_HOME,
     HARNESS_APP_PROFILE: "vega",
     HARNESS_HIDE_LOCAL_PROVIDER: "0",
     HARNESS_HIDE_REMOTE_PROVIDERS: "1",
@@ -111,6 +113,7 @@ async function startServer(): Promise<void> {
       `--env=HARNESS_PROFILE_FILE=${CONFIG}/profile`,
       `--env=HARNESS_MCP=${mcpPath}`,
       `--env=HARNESS_MCP_CONFIG=${LYRA_MCP}`,
+      `--env=HARNESS_HOST_HOME=${HOST_HOME}`,
       "--env=HARNESS_APP_PROFILE=vega",
       "--env=HARNESS_HIDE_LOCAL_PROVIDER=0",
       "--env=HARNESS_HIDE_REMOTE_PROVIDERS=1",
@@ -210,7 +213,7 @@ function checkSkillUpdates(): Promise<SkillUpdate | null> {
   if (!existsSync(BUNDLED_BACKEND)) return Promise.resolve(null);
   return new Promise((resolve) => {
     const child = spawn(BUNDLED_BACKEND, ["--update"], {
-      env: { ...process.env, HARNESS_MCP_CONFIG: LYRA_MCP },
+      env: { ...process.env, HARNESS_MCP_CONFIG: LYRA_MCP, HARNESS_HOST_HOME: HOST_HOME },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
