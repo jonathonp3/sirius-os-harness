@@ -373,6 +373,8 @@ pub struct Installed {
     #[serde(default)]
     pub tools: Vec<String>,
     #[serde(default)]
+    pub mcp: Vec<String>,
+    #[serde(default)]
     pub previous: Option<String>,
 }
 
@@ -427,6 +429,7 @@ pub fn bootstrap_bundled() -> Result<()> {
         enabled: true,
         path: "linux-ops".to_string(),
         tools: loaded.iter().map(|plugin| plugin.name.clone()).collect(),
+        mcp: Vec::new(),
         previous: None,
     });
     save_registry(&registry)?;
@@ -698,6 +701,7 @@ fn install_mcp_bundle(source: &Path) -> Result<Installed> {
     merge_mcp_config(&bundle)?;
     let mut registry = load_registry()?;
     registry.plugins.retain(|entry| entry.name != package.name);
+    let mcp_names = vec![bundle.name.clone()];
     let entry = Installed {
         name: package.name.clone(),
         version: package.version,
@@ -707,6 +711,7 @@ fn install_mcp_bundle(source: &Path) -> Result<Installed> {
         enabled: true,
         path: package.name,
         tools: Vec::new(),
+        mcp: mcp_names,
         previous: None,
     };
     registry.plugins.push(entry.clone());
@@ -752,6 +757,7 @@ fn install_from_dir(source: &Path) -> Result<Installed> {
         enabled: true,
         path: package_name,
         tools: loaded.iter().map(|plugin| plugin.name.clone()).collect(),
+        mcp: Vec::new(),
         previous,
     };
     registry.plugins.push(entry.clone());
@@ -796,6 +802,7 @@ pub fn rollback(name: &str) -> Result<bool> {
         enabled: entry.enabled,
         path: entry.path,
         tools: loaded.iter().map(|plugin| plugin.name.clone()).collect(),
+        mcp: entry.mcp,
         previous: Some(current_version),
     };
     registry.plugins[index] = updated;
@@ -909,14 +916,26 @@ fn save_update_state(state: &UpdateState) -> Result<()> {
 
 fn remove_managed_plugin(name: &str) -> Result<()> {
     let package_path = registry_dir().join(name);
-    let mcp_name = std::fs::read_to_string(package_path.join("plugin.json"))
+    let package_mcp = std::fs::read_to_string(package_path.join("plugin.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<PackageFile>(&text).ok())
         .and_then(|package| package.mcp.map(|bundle| bundle.name));
+    let registry = load_registry()?;
+    let mut mcp_names = registry
+        .plugins
+        .iter()
+        .find(|entry| entry.name == name)
+        .map(|entry| entry.mcp.clone())
+        .unwrap_or_default();
+    if let Some(mcp_name) = package_mcp {
+        mcp_names.push(mcp_name);
+    }
+    mcp_names.sort();
+    mcp_names.dedup();
     let mut registry = load_registry()?;
     registry.plugins.retain(|entry| entry.name != name);
     save_registry(&registry)?;
-    if let Some(mcp_name) = mcp_name {
+    for mcp_name in mcp_names {
         remove_mcp_entry(&mcp_name)?;
     }
     let destination = package_path;
