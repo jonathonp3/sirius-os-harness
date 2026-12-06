@@ -75,10 +75,18 @@ pub async fn select_worker(classes: &[&str]) -> Result<Option<RemoteWorker>> {
         let Some(agent_endpoint) = worker.agent_endpoint.clone() else {
             continue;
         };
-        let class = classes
-            .iter()
-            .find(|class| worker.classes.iter().any(|served| served == *class));
-        let Some(class) = class else {
+        let mut matched_class = None;
+        for candidate in classes {
+            if worker
+                .classes
+                .iter()
+                .any(|served| served.as_str() == *candidate)
+            {
+                matched_class = Some((*candidate).to_string());
+                break;
+            }
+        }
+        let Some(class) = matched_class else {
             continue;
         };
         let mut request = client.get(format!("{}/v1/capacity", agent_endpoint.trim_end_matches('/')));
@@ -115,7 +123,7 @@ pub async fn select_worker(classes: &[&str]) -> Result<Option<RemoteWorker>> {
             agent_endpoint: agent_endpoint.trim_end_matches('/').to_string(),
             api_key: worker.api_key,
             agent_token: worker.agent_token,
-            class: (*class).to_string(),
+            class,
             total_slots,
         };
         if best.as_ref().map(|(_, current)| ratio < *current).unwrap_or(true) {
