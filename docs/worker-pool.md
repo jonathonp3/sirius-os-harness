@@ -276,8 +276,15 @@ With three idle 4B PCs, that can be up to 12 children. With one PC3 14B slot, it
 is one child. If no remote worker is accepting, the child falls back to the
 Host model.
 
-Subagent tool calls are still processed in the Host agent loop; leasing controls
-model inference, not tool execution.
+When one assistant turn contains multiple `subagent` calls and no other tools,
+the Host runs those children concurrently. Each child leases its own worker
+slot and the results are returned to the parent in the original tool-call order.
+If a turn mixes `subagent` with other tools, the calls run sequentially so tool
+side effects stay ordered.
+
+The child limit is reserved before the batch starts, so parallel children cannot
+oversubscribe the parent's capacity. Requests beyond the current worker slots
+are run sequentially and re-check capacity first.
 
 ## Token defaults and truncation
 
