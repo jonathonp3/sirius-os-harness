@@ -14,6 +14,12 @@ Four harness apps built on one shared Rust engine:
 The shared engine lives in `crates/harness-engine`. Apps own their UI, provider
 selection, branding, and packaging.
 
+## Before installing Vega GTK or Lyra Electron
+
+Vega GTK and Lyra Electron need a local llama.cpp server at
+`http://127.0.0.1:8080`; installing the app does not provide the model runtime.
+Complete [Prerequisites and host setup](docs/prerequisites.md) first.
+
 ## Which app should I use?
 
 - **On GNOME:** use **Altair Native** for API chats and **Vega GTK** for local
@@ -146,10 +152,15 @@ flatpak install --system -y deneb-electron org.siriusos.Deneb.Electron
 Lyra Electron is the local-model Electron client. A Flatpak bundle and AppImage
 are produced from the same release.
 
-### Install the local Flatpak bundle
+### 1. Set up the prerequisites
+
+Complete [Prerequisites and host setup](docs/prerequisites.md) first, including
+the `llama-server` user service and model store.
+
+### 2. Install from the signed house repository
 
 ```bash
-flatpak install --user -y ./Lyra-0.1.0.flatpak
+flatpak install --user house-lyra org.siriusos.Lyra.Electron
 flatpak run org.siriusos.Lyra.Electron
 ```
 
@@ -163,13 +174,19 @@ model helpers or start the user service before the first chat.
 Vega GTK is the GNOME-first local client: GTK4, libadwaita, llama.cpp models,
 and the Golden Sand theme alongside the terminal themes.
 
-### 1. Add the Flathub remote
+### 1. Set up the prerequisites
+
+Complete [Prerequisites and host setup](docs/prerequisites.md) first. Vega
+requires the `llama-server` user service at `127.0.0.1:8080` and
+`~/.local/bin/local-harness-modelctl`.
+
+### 2. Add the Flathub remote
 
 ```bash
 sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 ```
 
-### 2. Download the public GPG key
+### 3. Download the public GPG key
 
 Skip this if you already added the Sirius signing key for another app.
 
@@ -177,7 +194,7 @@ Skip this if you already added the Sirius signing key for another app.
 wget2 -q -O /tmp/sirius-os-harness.gpg https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/sirius-os-harness.gpg
 ```
 
-### 3. Add the remote and import the key
+### 4. Add the remote and import the key
 
 ```bash
 sudo flatpak remote-add --system --if-not-exists \
@@ -185,13 +202,13 @@ sudo flatpak remote-add --system --if-not-exists \
   vega-gtk https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
 ```
 
-### 4. Install Vega GTK
+### 5. Install Vega GTK
 
 ```bash
 flatpak install --system -y vega-gtk org.jonathonp3.Vega.Gtk
 ```
 
-### 5. Clean up
+### 6. Clean up
 
 ```bash
 rm /tmp/sirius-os-harness.gpg

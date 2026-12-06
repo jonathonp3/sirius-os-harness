@@ -15,6 +15,12 @@ Vega GTK                org.jonathonp3.Vega.Gtk
 Lyra Electron           org.siriusos.Lyra.Electron
 ```
 
+## Before installing Vega GTK or Lyra Electron
+
+Both local-model apps require the host-side llama.cpp service, model store, and
+model helper. Complete [Prerequisites and host setup](prerequisites.md) first.
+The Flatpak does not contain llama.cpp or the model files.
+
 ## Flatpak
 
 ### Add Flathub and the signing key
@@ -46,6 +52,10 @@ flatpak install --system -y deneb-electron org.siriusos.Deneb.Electron
 
 ### Vega GTK
 
+**First step:** complete
+[Prerequisites and host setup](prerequisites.md), including the
+`llama-server` user service at `127.0.0.1:8080`.
+
 ```bash
 sudo flatpak remote-add --system --if-not-exists \
   --gpg-import=/tmp/sirius-os-harness.gpg \
@@ -56,10 +66,15 @@ flatpak install --system -y vega-gtk org.jonathonp3.Vega.Gtk
 
 ### Lyra Electron
 
-Lyra is currently distributed as a local Flatpak bundle:
+**First step:** complete
+[Prerequisites and host setup](prerequisites.md), including the
+`llama-server` user service at `127.0.0.1:8080`.
+
+Lyra is installed from the signed house repository described in
+[Prerequisites and host setup](prerequisites.md):
 
 ```bash
-flatpak install --user -y ./Lyra-0.1.0.flatpak
+flatpak install --user house-lyra org.siriusos.Lyra.Electron
 flatpak run org.siriusos.Lyra.Electron
 ```
 

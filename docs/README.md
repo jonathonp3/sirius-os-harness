@@ -7,6 +7,7 @@ https://github.com/jonathonp3/sirius-os-harness
 ```
 
 - [Current multi-PC handoff](HANDOFF.md)
+- [Prerequisites and host setup](prerequisites.md)
 - [Installation](install.md)
 - [Features](features.md)
 - [Models and providers](models.md)
