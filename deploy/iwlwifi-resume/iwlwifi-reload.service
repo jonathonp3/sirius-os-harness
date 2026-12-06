@@ -1,0 +1,13 @@
+[Unit]
+Description=Reload Intel WiFi around sleep
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /etc/iwlwifi-sleep.sh pre
+ExecStop=/bin/sh /etc/iwlwifi-sleep.sh post
+
+[Install]
+WantedBy=sleep.target
