@@ -543,12 +543,6 @@ async fn handle_subagent(
     if config.depth >= config.max_depth {
         return "subagent error: delegation depth limit reached".to_string();
     }
-    if *children >= config.max_children {
-        return format!(
-            "subagent error: max children ({}) reached for this run",
-            config.max_children
-        );
-    }
     let task = match serde_json::from_str::<Value>(arguments)
         .ok()
         .and_then(|value| value.get("task").and_then(Value::as_str).map(ToString::to_string))
@@ -557,15 +551,50 @@ async fn handle_subagent(
         _ => return "subagent error: missing `task`".to_string(),
     };
 
+    let remote = match crate::worker_pool::select_worker(&["reasoning", "review", "draft", "bulk"]).await {
+        Ok(worker) => worker,
+        Err(error) => {
+            sink.notice(&format!("subagent worker discovery failed: {error:#}"));
+            None
+        }
+    };
+    let child_limit = remote
+        .as_ref()
+        .map(|worker| config.max_children.min(worker.total_slots.max(1)))
+        .unwrap_or(config.max_children);
+    if *children >= child_limit {
+        return format!(
+            "subagent error: child limit ({child_limit}) reached; accepting worker slots={}",
+            remote.as_ref().map(|worker| worker.total_slots).unwrap_or(0)
+        );
+    }
+
     *children += 1;
+    let lease = if let Some(worker) = remote.as_ref() {
+        match worker.acquire().await {
+            Ok(lease) => Some((worker.clone(), lease)),
+            Err(error) => {
+                sink.notice(&format!("subagent worker lease failed: {error:#}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let remote_worker = lease.as_ref().map(|(worker, _)| worker.clone());
     sink.notice(&format!(
-        "subagent {}/{} started: {}",
+        "subagent {}/{} started{}: {}",
         *children,
-        config.max_children,
+        child_limit,
+        remote_worker.as_ref().map(|worker| format!(" on {}", worker.id)).unwrap_or_else(|| " on Host".to_string()),
         summary(&task, 80)
     ));
 
-    let child_session = match Session::create(&config.data_dir, &config.model).await {
+    let child_model = remote_worker
+        .as_ref()
+        .map(|worker| worker.model.clone())
+        .unwrap_or_else(|| config.model.clone());
+    let child_session = match Session::create(&config.data_dir, &child_model).await {
         Ok(session) => session,
         Err(error) => return format!("subagent error: {error:#}"),
     };
@@ -583,9 +612,15 @@ async fn handle_subagent(
         max_tokens: config.max_tokens.min(1024),
         ..config.clone()
     };
+    if let Some(worker) = remote_worker.as_ref() {
+        child_config.endpoint = worker.endpoint.clone();
+        child_config.model = worker.model.clone();
+        child_config.api_key = worker.api_key.clone();
+        child_config.remote = false;
+    }
     child_config.governor.max_tokens = child_config.max_tokens as usize;
     let mut child_sink = NullSink;
-    match Box::pin(run(
+    let result = match Box::pin(run(
         child_config,
         &child_session,
         &task,
@@ -612,7 +647,13 @@ async fn handle_subagent(
             sink.notice(&format!("subagent {} failed", child_session.id));
             format!("subagent error: {error:#}")
         }
+    };
+    // The lease is released after the child has finished; tools and
+    // verification ran on the Host, only model inference was remote.
+    if let Some((worker, lease_id)) = lease {
+        worker.release(&lease_id).await;
     }
+    result
 }
 
 fn subagent_definition() -> Value {

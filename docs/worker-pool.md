@@ -252,16 +252,32 @@ they become active, capacity is withdrawn.
 
 ## Subagents vs workers
 
-The pool workers are **inference-only drafts**. They do not run tools, edit
-files, or spawn DSH subagents.
+DSH subagents are created by the Host agent. Their **model inference** can now
+run on a worker, while all tools, file writes, approvals, and verification stay
+on the Host.
 
-DSH subagents are created by the Host agent and currently use the Host model
-configuration. Raising `max_children` increases Host-side subagent concurrency;
-it does not spread subagents across PC2/PC3/PC4/PC5/PC6.
+For each child, the Host:
 
-Spreading real subagents across the PCs would require routing each child agent's
-model calls to a worker endpoint while keeping its tools on the Host. That is a
-separate feature from worker-pool `dispatch_many`.
+1. Reads `~/.config/worker-pool/workers.json`.
+2. Checks candidate workers through `/v1/capacity`.
+3. Picks a worker that is `accepting: true` and serves the requested class.
+4. Acquires a `/v1/lease` slot.
+5. Runs the child agent with the Host workspace/tools but the worker's
+   `endpoint` and `model`.
+6. Releases the lease and returns the child result to the parent.
+
+`max_children` now defaults to `12`, but the runtime cap is:
+
+```text
+min(max_children, current accepting worker slots)
+```
+
+With three idle 4B PCs, that can be up to 12 children. With one PC3 14B slot, it
+is one child. If no remote worker is accepting, the child falls back to the
+Host model.
+
+Subagent tool calls are still processed in the Host agent loop; leasing controls
+model inference, not tool execution.
 
 ## Token defaults and truncation
 

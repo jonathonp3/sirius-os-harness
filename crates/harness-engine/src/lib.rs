@@ -18,6 +18,7 @@ pub mod bundles;
 pub mod automations;
 pub mod workspaces;
 pub mod paths;
+pub mod worker_pool;
 
 /// XDG config root. Flatpak maps this into the app sandbox.
 pub fn config_home() -> std::path::PathBuf {

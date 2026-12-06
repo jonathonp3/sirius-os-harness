@@ -102,7 +102,7 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         max_depth: usize,
         /// Maximum child agents started by one run.
-        #[arg(long, default_value_t = 4)]
+        #[arg(long, default_value_t = 12)]
         max_children: usize,
     },
     /// Serve the browser client over HTTP + SSE on loopback.
@@ -138,7 +138,7 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         max_depth: usize,
         /// Maximum child agents started by one run.
-        #[arg(long, default_value_t = 4)]
+        #[arg(long, default_value_t = 12)]
         max_children: usize,
     },
     /// Run a sequential workflow from a JSON file.
