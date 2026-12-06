@@ -360,6 +360,7 @@ This creates `~/.harness/mcp.json` if absent, installs
 - [Verification and routing](docs/verification-routing.md)
 - [Worker pool](docs/worker-pool.md)
 - [Worker agent](docs/worker-agent.md)
+- [Automatic updates](docs/updates.md)
 - [Plugins](docs/plugins.md)
 - [Skills](docs/skills.md)
 - [PhotoCraft MCP](docs/photocraft.md)
