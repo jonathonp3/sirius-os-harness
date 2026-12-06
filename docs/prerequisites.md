@@ -36,6 +36,10 @@ Vega GTK        1.0.10
 Lyra Electron   0.1.9
 ```
 
+The older `sirius-os-localharness` GitHub repository has been deleted and is no
+longer a supported install source. A local reference copy is kept at
+`/var/home/jonathon/sirius-os-localharness`; it is historical only.
+
 Do not confuse this with the older `org.jonathonp3.LocalHarness` Flatpak. That
 is a legacy app and is not part of the current Vega/Lyra setup.
 
@@ -801,6 +805,9 @@ Expected current content version:
 
 These are real state notes so a new session does not guess:
 
+- The legacy `sirius-os-localharness` GitHub repository was deleted. The local
+  copy under `/var/home/jonathon/sirius-os-localharness` is reference material,
+  not a supported install or update source.
 - `altair.service` was crash-looping on `deepseek-v4.1-flash` not existing in
   the Altair registry at last verification.
 - Vega/Lyra installed versions are older than current releases.
