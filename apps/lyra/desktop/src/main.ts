@@ -14,7 +14,7 @@ app.disableHardwareAcceleration();
 
 const HOME = homedir();
 const HOST_HOME = process.env.FLATPAK_ID ? join("/home", userInfo().username) : HOME;
-const CONFIG = join(HOME, ".config", "lyra");
+const CONFIG = process.env.XDG_CONFIG_HOME ? join(process.env.XDG_CONFIG_HOME, "lyra") : join(HOME, ".config", "lyra");
 const LYRA_MCP = join(CONFIG, "mcp.json");
 app.setPath("userData", CONFIG);
 const USER_MODELS = join(CONFIG, "models.json");

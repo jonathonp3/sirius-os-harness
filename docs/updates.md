@@ -11,8 +11,8 @@ They are separate mechanisms. A content update does not replace the app binary.
 ## Current releases
 
 ```text
-Vega GTK        1.0.6
-Lyra Electron   0.1.5
+Vega GTK        1.0.9
+Lyra Electron   0.1.8
 ```
 
 ## Content updates
@@ -52,15 +52,16 @@ configuration and skill set.
 Source of truth:
 
 ```text
-https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/updates.json
+https://github.com/jonathonp3/sirius-os-harness/releases/download/latest-updates/updates.json
 ```
 
 Current shape:
 
 ```json
 {
-  "version": "2026-12-06.2",
-  "archive": "https://codeload.github.com/jonathonp3/sirius-os-harness/tar.gz/refs/heads/main",
+  "version": "2026-12-06.3",
+  "archive": "https://github.com/jonathonp3/sirius-os-harness/releases/download/latest-updates/content-2026-12-06.3.tar.gz",
+  "sha256": "5c1ba54d00756730becee9b8912a454bde0144fdaef282f5673a507f85b6f7ea",
   "plugins": [
     "linux-ops",
     "markdown-formatter",
@@ -85,11 +86,14 @@ Fields:
 | Field | Meaning |
 | --- | --- |
 | `version` | Update trigger. Must change for an update to run. |
-| `archive` | HTTPS repository tarball. The updater extracts `apps/` from it. |
+| `archive` | HTTPS content tarball. The updater extracts `apps/` from it. |
+| `sha256` | Required digest; the archive is rejected before install if it differs. |
 | `plugins` | Complete managed plugin-package set. |
 | `skills` | Complete managed skill set. |
 
-The archive is limited to 40 MB.
+The archive is limited to 40 MB. Content archives are published as immutable
+release assets on `latest-updates`; the manifest itself is an overwriteable
+release asset to avoid raw-GitHub caching.
 
 ### Managed set semantics
 
@@ -302,8 +306,8 @@ signature instead of following `main`.
 Flatpak bundles are built and installed locally:
 
 ```text
-VegaGtk-1.0.7.flatpak
-Lyra-0.1.6.flatpak
+VegaGtk-1.0.9.flatpak
+Lyra-0.1.8.flatpak
 ```
 
 The manifests grant:
@@ -396,15 +400,15 @@ the Flatpak-visible home (`/home/<user>/...`, not `/var/home/...`).
 Create installable bundles with:
 
 ```bash
-flatpak build-bundle REPO VegaGtk-1.0.7.flatpak org.jonathonp3.Vega.Gtk
-flatpak build-bundle REPO Lyra-0.1.6.flatpak org.siriusos.Lyra.Electron
+flatpak build-bundle REPO VegaGtk-1.0.9.flatpak org.jonathonp3.Vega.Gtk
+flatpak build-bundle REPO Lyra-0.1.8.flatpak org.siriusos.Lyra.Electron
 ```
 
 The built bundles were test-installed with:
 
 ```bash
-flatpak install --user --bundle VegaGtk-1.0.7.flatpak
-flatpak install --user --bundle Lyra-0.1.6.flatpak
+flatpak install --user --bundle VegaGtk-1.0.9.flatpak
+flatpak install --user --bundle Lyra-0.1.8.flatpak
 ```
 
 ### Remaining Flatpak caveats

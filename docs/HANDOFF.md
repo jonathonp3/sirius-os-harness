@@ -376,7 +376,7 @@ PhotoCraft docs: [photocraft.md](photocraft.md).
 
 ## Automatic skills and plugins updates
 
-Vega 1.0.7 checks this manifest on startup:
+Vega 1.0.9 checks this manifest on startup:
 
 ```text
 https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/updates.json
@@ -393,7 +393,7 @@ Plugins and skills updated
 The dialog lists the updated names. Bump `updates.json` whenever skills,
 plugins, or their packaged commands change. See [updates.md](updates.md).
 
-Lyra Electron 0.1.6 runs `backend/altair --update` before starting the backend
+Lyra Electron 0.1.8 runs `backend/altair --update` before starting the backend
 and shows the same native `Plugins and skills updated` dialog.
 
 ## Known issues / next steps

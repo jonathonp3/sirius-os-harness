@@ -385,8 +385,7 @@ struct Registry {
 }
 
 pub fn registry_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    home.join(".config/local-harness/plugins")
+    crate::config_home().join("local-harness/plugins")
 }
 
 pub fn bootstrap_bundled() -> Result<()> {
@@ -581,7 +580,7 @@ pub async fn install_url(url: &str) -> Result<Installed> {
 pub const CATALOG_URL: &str = "https://raw.githubusercontent.com/jonathonp3/sirius-os-localharness/main/plugins.json";
 
 pub const UPDATE_MANIFEST_URL: &str =
-    "https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/updates.json";
+    "https://github.com/jonathonp3/sirius-os-harness/releases/download/latest-updates/updates.json";
 
 pub async fn catalog(url: Option<&str>) -> Result<serde_json::Value> {
     let url = url.unwrap_or(CATALOG_URL);
@@ -629,8 +628,7 @@ pub fn install(source: &Path) -> Result<Installed> {
 }
 
 fn skills_config_dir() -> Result<PathBuf> {
-    let home = std::env::var_os("HOME").context("HOME is not set")?;
-    Ok(PathBuf::from(home).join(".config/local-harness/skills"))
+    Ok(crate::config_home().join("local-harness/skills"))
 }
 
 fn install_skill_files(package_dir: &Path, skills: &[String], fallback_name: &str) -> Result<Vec<String>> {
@@ -928,8 +926,7 @@ struct UpdateState {
 }
 
 fn update_state_path() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    home.join(".config/local-harness/update-state.json")
+    crate::config_home().join("local-harness/update-state.json")
 }
 
 fn load_update_state() -> UpdateState {
@@ -988,8 +985,8 @@ fn remove_mcp_entry(name: &str) -> Result<()> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     let mut paths = vec![
         home.join(".harness/mcp.json"),
-        home.join(".config/lyra/mcp.json"),
-        home.join(".config/lyra/mcp-flatpak.json"),
+        crate::config_home().join("lyra/mcp.json"),
+        crate::config_home().join("lyra/mcp-flatpak.json"),
     ];
     if let Some(path) = std::env::var_os("HARNESS_MCP_CONFIG") {
         let path = PathBuf::from(path);
@@ -1022,8 +1019,7 @@ fn remove_managed_skill(name: &str) -> Result<()> {
 }
 
 fn clear_managed_disabled(plugins: &[String], skills: &[String]) -> Result<()> {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    let path = home.join(".config/local-harness/gtk-disabled.json");
+    let path = crate::config_home().join("local-harness/gtk-disabled.json");
     let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()); };
     let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else { return Ok(()); };
     for (key, names) in [("plugins", plugins), ("skills", skills)] {
@@ -1086,6 +1082,9 @@ fn unpack_update_archive(bytes: &[u8]) -> Result<PathBuf> {
             bail!("update archive entry escapes the temporary directory");
         }
         entry.unpack_in(&temp)?;
+    }
+    if temp.join("apps").is_dir() {
+        return Ok(temp.clone());
     }
     let candidates: Vec<PathBuf> = std::fs::read_dir(&temp)?
         .flatten()

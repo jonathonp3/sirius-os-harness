@@ -741,19 +741,25 @@ fn main() -> anyhow::Result<()> {
     let (workspace_id, workspace) = ws_list.iter().find(|item| item.id == home_ws.id)
         .map(|item| (item.id.clone(), PathBuf::from(&item.path)))
         .unwrap_or((home_ws.id, PathBuf::from(&home_ws.path)));
+    let config_home = harness_engine::config_home();
+    if std::env::var_os("FLATPAK_ID").is_some() {
+        std::env::set_var("HARNESS_MCP_CONFIG", config_home.join("harness/mcp.json"));
+    }
     let _ = plugins::bootstrap_bundled();
     let update_report = match runtime.block_on(plugins::auto_update()) {
         Ok(report) => Some(report),
         Err(error) => { eprintln!("startup update check failed: {error:#}"); None }
     };
-    let mcp_path = home.join(".harness/mcp.json");
+    let mcp_path = std::env::var_os("HARNESS_MCP_CONFIG")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".harness/mcp.json"));
     if !mcp_path.is_file() {
         if let Some(parent) = mcp_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
         let _ = std::fs::write(&mcp_path, "{\"servers\":[]}\n");
     }
-    let native_mcp = home.join(".harness/mcp-native.json");
+    let native_mcp = mcp_path.with_file_name("mcp-native.json");
     if let Ok(text) = std::fs::read_to_string(&mcp_path) {
         if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
             if let Some(servers) = value.get("servers").and_then(|value| value.as_array()) {
@@ -782,7 +788,7 @@ fn main() -> anyhow::Result<()> {
     let tasks = runtime.block_on(automations::load(&data.join("automations.json"))).unwrap_or_default();
     let skills = agent::load_skills(&workspace);
     let plugins = Arc::new(plugins::load_installed().unwrap_or_default());
-    let disabled_file = home.join(".config/local-harness/gtk-disabled.json");
+    let disabled_file = config_home.join("local-harness/gtk-disabled.json");
     let disabled_value = std::fs::read_to_string(&disabled_file).ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .unwrap_or_else(|| serde_json::json!({}));
@@ -804,7 +810,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    let theme_file = home.join(".config/local-harness/gtk-theme");
+    let theme_file = config_home.join("local-harness/gtk-theme");
     let initial_theme = std::fs::read_to_string(&theme_file).ok().and_then(|value| match value.trim() {
         "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Xterm), "solarized-light" | "golden-sand" | "golden_sand" => Some(Theme::SolarizedLight), "xterm" => Some(Theme::Xterm),
         "dracula" => Some(Theme::Dracula), "nord" => Some(Theme::Nord), "catppuccin-frappe" | "catppuccin" => Some(Theme::CatppuccinFrappe),
@@ -1702,7 +1708,7 @@ fn main() -> anyhow::Result<()> {
             let list = gtk::ListBox::new();
             let models_dir = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(".")).join(".local/share/llama.cpp/models");
             let current_model = state_models.borrow().model.clone();
-            let selected_path = std::fs::read_to_string(std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join(".config/local-harness/selected-model.json")).ok()
+            let selected_path = std::fs::read_to_string(harness_engine::config_home().join("local-harness/selected-model.json")).ok()
                 .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
                 .and_then(|value| value.get("path").and_then(|path| path.as_str()).map(str::to_string));
             let mut models = Vec::new();
@@ -1860,7 +1866,7 @@ fn main() -> anyhow::Result<()> {
         let provider_settings = theme_provider.clone();
         let file_settings = theme_file.clone();
         let font_settings = font_provider.clone();
-        let font_file = home.join(".config/local-harness/gtk-font");
+        let font_file = harness_engine::config_home().join("local-harness/gtk-font");
         settings_button.connect_clicked(move |_| {
             if let Some(old) = active_settings.borrow_mut().take() { old.close(); }
             let st = state_settings.borrow();
