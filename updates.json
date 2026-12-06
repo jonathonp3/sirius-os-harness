@@ -1,4 +1,16 @@
 {
-  "version": "2026-12-06.1",
-  "archive": "https://codeload.github.com/jonathonp3/sirius-os-harness/tar.gz/refs/heads/main"
+  "version": "2026-12-06.2",
+  "archive": "https://codeload.github.com/jonathonp3/sirius-os-harness/tar.gz/refs/heads/main",
+  "plugins": ["linux-ops", "markdown-formatter", "photocraft"],
+  "skills": [
+    "journal-check",
+    "markdown-formatter",
+    "long-document-formatter",
+    "cloudflare-fetch",
+    "photocraft-design",
+    "automation-health",
+    "subagent-review",
+    "chunked-reasoning",
+    "planner-critic"
+  ]
 }

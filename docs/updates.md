@@ -29,13 +29,24 @@ Current format:
 
 ```json
 {
-  "version": "2026-12-06.1",
-  "archive": "https://codeload.github.com/jonathonp3/sirius-os-harness/tar.gz/refs/heads/main"
+  "version": "2026-12-06.2",
+  "archive": "https://codeload.github.com/jonathonp3/sirius-os-harness/tar.gz/refs/heads/main",
+  "plugins": ["linux-ops", "markdown-formatter", "photocraft"],
+  "skills": ["journal-check", "markdown-formatter", "photocraft-design"]
 }
 ```
 
 Bump `version` whenever skills, plugins, or their packaged commands change.
 The version is the update trigger; file contents alone do not trigger a check.
+
+`plugins` and `skills` are the managed set:
+
+- newly added and modified items are installed and enabled;
+- managed items are removed from Vega/Lyra disabled lists;
+- managed items no longer listed in the manifest are removed from the managed
+  install on the next update.
+
+Keep both arrays complete when editing the manifest.
 
 ## Paths
 

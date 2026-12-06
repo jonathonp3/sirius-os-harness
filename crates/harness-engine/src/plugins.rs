@@ -868,11 +868,19 @@ impl UpdateReport {
 struct UpdateManifest {
     version: String,
     archive: String,
+    #[serde(default)]
+    plugins: Vec<String>,
+    #[serde(default)]
+    skills: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
 struct UpdateState {
     version: String,
+    #[serde(default)]
+    plugins: Vec<String>,
+    #[serde(default)]
+    skills: Vec<String>,
 }
 
 fn update_state_path() -> PathBuf {
@@ -894,6 +902,43 @@ fn save_update_state(state: &UpdateState) -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(&path, serde_json::to_string_pretty(state)? + "\n")?;
+    Ok(())
+}
+
+fn remove_managed_plugin(name: &str) -> Result<()> {
+    let mut registry = load_registry()?;
+    registry.plugins.retain(|entry| entry.name != name);
+    save_registry(&registry)?;
+    let destination = registry_dir().join(name);
+    if destination.exists() {
+        std::fs::remove_dir_all(&destination)?;
+    }
+    let versions = registry_dir().join("versions").join(name);
+    if versions.exists() {
+        std::fs::remove_dir_all(&versions)?;
+    }
+    Ok(())
+}
+
+fn remove_managed_skill(name: &str) -> Result<()> {
+    let destination = skills_config_dir()?.join(name);
+    if destination.exists() {
+        std::fs::remove_dir_all(&destination)?;
+    }
+    Ok(())
+}
+
+fn clear_managed_disabled(plugins: &[String], skills: &[String]) -> Result<()> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let path = home.join(".config/local-harness/gtk-disabled.json");
+    let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()); };
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else { return Ok(()); };
+    for (key, names) in [("plugins", plugins), ("skills", skills)] {
+        if let Some(items) = value.get_mut(key).and_then(serde_json::Value::as_array_mut) {
+            items.retain(|item| item.as_str().map(|name| !names.iter().any(|managed| managed == name)).unwrap_or(true));
+        }
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&value)? + "\n")?;
     Ok(())
 }
 
@@ -986,7 +1031,10 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
         bail!("update manifest has no version");
     }
     let state = load_update_state();
-    if state.version == manifest.version {
+    let needs_managed_sync = !manifest.plugins.is_empty()
+        && state.plugins.is_empty()
+        && state.skills.is_empty();
+    if state.version == manifest.version && !needs_managed_sync {
         return Ok(UpdateReport {
             version: manifest.version,
             ..UpdateReport::default()
@@ -1014,6 +1062,21 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
         version: manifest.version.clone(),
         ..UpdateReport::default()
     };
+    let previous = state;
+    if !manifest.plugins.is_empty() {
+        for name in previous.plugins.iter().filter(|name| !manifest.plugins.iter().any(|next| next == *name)) {
+            if let Err(error) = remove_managed_plugin(name) {
+                report.errors.push(format!("removing plugin {name}: {error:#}"));
+            }
+        }
+    }
+    if !manifest.skills.is_empty() {
+        for name in previous.skills.iter().filter(|name| !manifest.skills.iter().any(|next| next == *name)) {
+            if let Err(error) = remove_managed_skill(name) {
+                report.errors.push(format!("removing skill {name}: {error:#}"));
+            }
+        }
+    }
     for relative in ["apps/vega-gtk/assets/skills", "apps/local-harness/skills"] {
         if let Err(error) = install_skill_tree(&root.join(relative), &mut report.skills) {
             report.errors.push(format!("{relative}: {error:#}"));
@@ -1042,8 +1105,15 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
         }
     }
     if report.errors.is_empty() {
+        if let Err(error) = clear_managed_disabled(&manifest.plugins, &manifest.skills) {
+            report.errors.push(format!("enabling managed items: {error:#}"));
+        }
+    }
+    if report.errors.is_empty() {
         save_update_state(&UpdateState {
             version: manifest.version,
+            plugins: manifest.plugins,
+            skills: manifest.skills,
         })?;
     }
     let _ = std::fs::remove_dir_all(&root);

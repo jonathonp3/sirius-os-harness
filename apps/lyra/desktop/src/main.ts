@@ -174,6 +174,18 @@ async function createWindow(): Promise<void> {
   mainWindow = window;
   await window.loadURL(`http://127.0.0.1:${PORT}/?token=${TOKEN}`);
   if (skillUpdate?.updated) {
+    const updatedSkills = JSON.stringify(skillUpdate.skills ?? []);
+    const updatedPlugins = JSON.stringify(skillUpdate.plugins ?? []);
+    await window.webContents.executeJavaScript(`(() => {
+      const drop = (key, names) => {
+        try {
+          const current = JSON.parse(localStorage.getItem(key) || "[]");
+          if (Array.isArray(current)) localStorage.setItem(key, JSON.stringify(current.filter((name) => !names.includes(name))));
+        } catch {}
+      };
+      drop("altair-disabled-skills", ${updatedSkills});
+      drop("altair-disabled-plugins", ${updatedPlugins});
+    })()`, true).catch(() => {});
     void dialog.showMessageBox(window, {
       type: "info",
       title: "Plugins and skills updated",
@@ -182,7 +194,7 @@ async function createWindow(): Promise<void> {
   }
 }
 
-type SkillUpdate = { updated: boolean; message: string };
+type SkillUpdate = { updated: boolean; message: string; skills?: string[]; plugins?: string[] };
 
 function checkSkillUpdates(): Promise<SkillUpdate | null> {
   if (!existsSync(BUNDLED_BACKEND)) return Promise.resolve(null);
@@ -220,6 +232,8 @@ function checkSkillUpdates(): Promise<SkillUpdate | null> {
         resolve({
           updated: plugins.length > 0 || skills.length > 0,
           message: parts.join("\n\n") || "Plugins and skills are already up to date.",
+          skills,
+          plugins,
         });
       } catch {
         resolve(null);
