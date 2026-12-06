@@ -5,7 +5,7 @@ Skills are Markdown procedures loaded lazily by the local agent.
 ## Locations
 
 ```text
-~/.config/local-harness/skills/<name>/SKILL.md
+~/.config/sirius-harness/skills/<name>/SKILL.md
 ```
 
 Plugin packages may also ship skills. Installing the plugin copies them into the same directory.

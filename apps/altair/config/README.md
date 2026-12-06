@@ -9,7 +9,7 @@ Default profile: `deepseek-chat`.
 3. Add the key to your secrets file:
 
 ```bash
-# ~/.config/local-harness/secrets.env, mode 600
+# ~/.config/sirius-harness/secrets.env, mode 600
 DEEPSEEK_API_KEY=sk-...
 ```
 
@@ -87,7 +87,7 @@ llama.cpp server, LiteLLM, and LocalAI.
 ## Apply keys
 
 ```bash
-chmod 600 ~/.config/local-harness/secrets.env
+chmod 600 ~/.config/sirius-harness/secrets.env
 systemctl --user restart altair.service
 ```
 

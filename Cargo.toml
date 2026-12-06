@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "apps/*"]
-exclude = ["apps/lyra"]
+exclude = ["apps/lyra", "apps/local-harness"]
 
 [workspace.package]
 edition = "2021"

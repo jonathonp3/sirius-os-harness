@@ -153,9 +153,9 @@ chmod +x ~/Downloads/VegaGtk-*.AppImage
 - **Vega GTK:** a running `llama-server` at
   `http://127.0.0.1:8080`, GGUF files in
   `~/.local/share/llama.cpp/models`, and
-  `~/.local/bin/local-harness-modelctl`.
+  `~/.local/bin/sirius-harness-modelctl`.
 - **Lyra Electron:** the same local `llama-server`, GGUF models, and
-  `local-harness-modelctl` helper as Vega GTK.
+  `sirius-harness-modelctl` helper as Vega GTK.
 
 Check the local model service:
 

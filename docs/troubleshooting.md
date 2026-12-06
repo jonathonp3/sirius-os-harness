@@ -36,14 +36,14 @@ journalctl --user -u llama-server -n 100 --no-pager
 Check the selected file:
 
 ```bash
-cat ~/.config/local-harness/selected-model.json
+cat ~/.config/sirius-harness/selected-model.json
 ```
 
 Check the helper and the service:
 
 ```bash
-~/.local/bin/local-harness-modelctl list
-~/.local/bin/local-harness-modelctl select /path/to/model.gguf
+~/.local/bin/sirius-harness-modelctl list
+~/.local/bin/sirius-harness-modelctl select /path/to/model.gguf
 journalctl --user -u llama-server -n 100 --no-pager
 ```
 

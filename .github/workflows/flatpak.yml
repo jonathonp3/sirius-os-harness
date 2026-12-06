@@ -42,13 +42,6 @@ jobs:
             app_id: org.jonathonp3.Vega.Gtk
             bundle: vega-gtk-stable.flatpak
             build_ui: false
-          - app: local-harness
-            package: local-harness
-            binary: harness
-            manifest: apps/local-harness/flatpak/org.jonathonp3.LocalHarness.yml
-            app_id: org.jonathonp3.LocalHarness
-            bundle: local-harness-stable.flatpak
-            build_ui: false
     steps:
       - uses: actions/checkout@v4
 
@@ -194,12 +187,10 @@ jobs:
           mkdir -p public
           cp -a artifacts/vega-gtk-flatpak/deploy-repo-vega-gtk public/vega-gtk
           cp -a artifacts/altair-gtk-flatpak/deploy-repo-altair-gtk public/altair-native
-          cp -a artifacts/local-harness-flatpak/deploy-repo-local-harness public/local-harness
           cp -a artifacts/deneb-electron-flatpak/deploy-repo-deneb-electron public/deneb-electron
           cp artifacts/deneb-electron-flatpak/deneb-electron-stable.flatpak public/
           cp artifacts/vega-gtk-flatpak/vega-gtk-stable.flatpak public/
           cp artifacts/altair-gtk-flatpak/altair-native-stable.flatpak public/
-          cp artifacts/local-harness-flatpak/local-harness-stable.flatpak public/
           KEY=$(base64 -w0 sirius-os-harness.gpg)
 
           cat > public/deneb-electron/deneb-electron.flatpakrepo <<EOF
@@ -224,15 +215,6 @@ jobs:
           [Flatpak Repo]
           Title=Vega GTK
           Url=https://jonathonp3.github.io/sirius-os-harness/vega-gtk/
-          Homepage=https://github.com/jonathonp3/sirius-os-harness
-          RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
-          GPGKey=${KEY}
-          EOF
-
-          cat > public/local-harness/local-harness.flatpakrepo <<EOF
-          [Flatpak Repo]
-          Title=Local Harness
-          Url=https://jonathonp3.github.io/sirius-os-harness/local-harness/
           Homepage=https://github.com/jonathonp3/sirius-os-harness
           RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
           GPGKey=${KEY}
@@ -268,11 +250,6 @@ jobs:
             https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
           flatpak install vega-gtk org.jonathonp3.Vega.Gtk</pre>
 
-          <h2>Local Harness</h2>
-          <pre>flatpak remote-add --if-not-exists local-harness \
-            https://jonathonp3.github.io/sirius-os-harness/local-harness/local-harness.flatpakrepo
-          flatpak install local-harness org.jonathonp3.LocalHarness</pre>
-
           <p><a href="https://github.com/jonathonp3/sirius-os-harness">Source</a>
           · key <code>C3DF0C1C2392163FDF3FD7680CAB45D12A1F9434</code></p>
           </html>
@@ -289,7 +266,6 @@ jobs:
             public/deneb-electron-stable.flatpak
             public/altair-native-stable.flatpak
             public/vega-gtk-stable.flatpak
-            public/local-harness-stable.flatpak
             sirius-os-harness.gpg
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

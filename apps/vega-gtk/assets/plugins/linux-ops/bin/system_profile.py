@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HOME = Path.home()
-OUT = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "local-harness"
+OUT = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "sirius-harness"
 JSON_PATH = OUT / "system-profile.json"
 MD_PATH = OUT / "system-profile.md"
 
@@ -165,7 +165,7 @@ def storage() -> list[dict[str, str]]:
 
 def services() -> dict[str, str]:
     result = {}
-    for unit in ("llama-server", "local-harness-flatpak"):
+    for unit in ("llama-server", "altair"):
         result[unit] = run(["systemctl", "--user", "is-active", unit], timeout=3) or "unknown"
     return result
 

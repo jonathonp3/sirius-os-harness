@@ -98,7 +98,7 @@ harness plugins rollback example
 Previous versions are preserved under:
 
 ```text
-~/.config/local-harness/plugins/versions/
+~/.config/sirius-harness/plugins/versions/
 ```
 
 ## Signatures
@@ -122,7 +122,7 @@ The catalog also supports SHA-256 archive digests.
 When a plugin declares `skills`, installation copies them to:
 
 ```text
-~/.config/local-harness/skills/<name>/SKILL.md
+~/.config/sirius-harness/skills/<name>/SKILL.md
 ```
 
 Bootstrap installs the bundled `linux-ops` skills the same way.

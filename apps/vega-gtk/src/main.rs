@@ -572,8 +572,10 @@ fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &std:
 
 fn modelctl_json(args: &[&str]) -> Result<serde_json::Value, String> {
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
-    let modelctl = home.join(".local/bin/local-harness-modelctl");
-    if !modelctl.is_file() { return Err("local-harness-modelctl is not installed".to_string()); }
+    let modelctl = [home.join(".local/bin/sirius-harness-modelctl"), home.join(".local/bin/local-harness-modelctl")]
+        .into_iter()
+        .find(|path| path.is_file())
+        .ok_or_else(|| "sirius-harness-modelctl is not installed".to_string())?;
     let output = std::process::Command::new(modelctl).args(args).output().map_err(|error| error.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
@@ -731,11 +733,14 @@ fn show_hf_search(parent: &impl IsA<gtk::Window>, data: &serde_json::Value) {
 }
 
 fn main() -> anyhow::Result<()> {
+    if let Err(error) = harness_engine::migrate_legacy_state() {
+        eprintln!("state migration failed: {error:#}");
+    }
     std::env::set_var("HARNESS_APP_PROFILE", "vega");
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     let base = std::env::current_dir().unwrap_or_else(|_| home.clone());
-    let data = home.join(".local/share/local-harness");
+    let data = harness_engine::data_root();
     let ws_list = runtime.block_on(workspaces::list(&data, &base)).unwrap_or_default();
     let home_ws = workspaces::home_workspace(&base);
     let (workspace_id, workspace) = ws_list.iter().find(|item| item.id == home_ws.id)
@@ -788,7 +793,7 @@ fn main() -> anyhow::Result<()> {
     let tasks = runtime.block_on(automations::load(&data.join("automations.json"))).unwrap_or_default();
     let skills = agent::load_skills(&workspace);
     let plugins = Arc::new(plugins::load_installed().unwrap_or_default());
-    let disabled_file = config_home.join("local-harness/gtk-disabled.json");
+    let disabled_file = config_home.join("sirius-harness/gtk-disabled.json");
     let disabled_value = std::fs::read_to_string(&disabled_file).ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .unwrap_or_else(|| serde_json::json!({}));
@@ -810,7 +815,7 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
-    let theme_file = config_home.join("local-harness/gtk-theme");
+    let theme_file = config_home.join("sirius-harness/gtk-theme");
     let initial_theme = std::fs::read_to_string(&theme_file).ok().and_then(|value| match value.trim() {
         "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Xterm), "solarized-light" | "golden-sand" | "golden_sand" => Some(Theme::SolarizedLight), "xterm" => Some(Theme::Xterm),
         "dracula" => Some(Theme::Dracula), "nord" => Some(Theme::Nord), "catppuccin-frappe" | "catppuccin" => Some(Theme::CatppuccinFrappe),
@@ -1708,7 +1713,7 @@ fn main() -> anyhow::Result<()> {
             let list = gtk::ListBox::new();
             let models_dir = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(".")).join(".local/share/llama.cpp/models");
             let current_model = state_models.borrow().model.clone();
-            let selected_path = std::fs::read_to_string(harness_engine::config_home().join("local-harness/selected-model.json")).ok()
+            let selected_path = std::fs::read_to_string(harness_engine::config_home().join("sirius-harness/selected-model.json")).ok()
                 .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
                 .and_then(|value| value.get("path").and_then(|path| path.as_str()).map(str::to_string));
             let mut models = Vec::new();
@@ -1771,7 +1776,10 @@ fn main() -> anyhow::Result<()> {
                             let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
                             let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
                             status_use.set_text(&format!("Switching to {alias}… waiting for llama-server"));
-                            let modelctl = home.join(".local/bin/local-harness-modelctl");
+                            let modelctl = [home.join(".local/bin/sirius-harness-modelctl"), home.join(".local/bin/local-harness-modelctl")]
+                                .into_iter()
+                                .find(|path| path.is_file())
+                                .unwrap_or_else(|| home.join(".local/bin/sirius-harness-modelctl"));
                             let path_string = path_use.to_string_lossy().to_string();
                             let (sender, receiver) = std::sync::mpsc::channel();
                             std::thread::spawn(move || {
@@ -1866,7 +1874,7 @@ fn main() -> anyhow::Result<()> {
         let provider_settings = theme_provider.clone();
         let file_settings = theme_file.clone();
         let font_settings = font_provider.clone();
-        let font_file = harness_engine::config_home().join("local-harness/gtk-font");
+        let font_file = harness_engine::config_home().join("sirius-harness/gtk-font");
         settings_button.connect_clicked(move |_| {
             if let Some(old) = active_settings.borrow_mut().take() { old.close(); }
             let st = state_settings.borrow();

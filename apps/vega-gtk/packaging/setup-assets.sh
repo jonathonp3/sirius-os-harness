@@ -6,11 +6,21 @@ if [ -d "$SELF_DIR/assets" ]; then ASSETS="$SELF_DIR/assets"; else ASSETS="$SELF
 HOME="${HOME:?HOME is not set}"
 BIN="$HOME/.local/bin"
 HARNESS="$HOME/.harness"
-CONFIG="$HOME/.config/local-harness"
+CONFIG="$HOME/.config/sirius-harness"
+LEGACY_CONFIG="$HOME/.config/local-harness"
 UNIT="$HOME/.config/systemd/user"
 
-install -Dm755 "$ASSETS/helpers/local-harness-modelctl" "$BIN/local-harness-modelctl"
-install -Dm755 "$ASSETS/helpers/local-harness-llama-start" "$BIN/local-harness-llama-start"
+if [ ! -e "$CONFIG" ] && [ -d "$LEGACY_CONFIG" ]; then
+  cp -a "$LEGACY_CONFIG" "$CONFIG"
+fi
+
+install -Dm755 "$ASSETS/helpers/sirius-harness-modelctl" "$BIN/sirius-harness-modelctl"
+install -Dm755 "$ASSETS/helpers/sirius-harness-llama-start" "$BIN/sirius-harness-llama-start"
+ln -sfn "$BIN/sirius-harness-modelctl" "$BIN/local-harness-modelctl"
+ln -sfn "$BIN/sirius-harness-llama-start" "$BIN/local-harness-llama-start"
+if [ -x "$BIN/local-harness-health" ]; then
+  ln -sfn "$BIN/local-harness-health" "$BIN/sirius-harness-health"
+fi
 
 mkdir -p "$HARNESS/examples" "$CONFIG/plugins" "$CONFIG/skills" "$UNIT"
 for file in mcp.json mcp-http.json mcp_echo.py mcp_http.py; do
@@ -42,8 +52,8 @@ systemctl --user daemon-reload 2>/dev/null || true
 systemctl --user enable llama-server.service 2>/dev/null || true
 
 echo "Vega setup installed"
-echo "  modelctl:  $BIN/local-harness-modelctl"
-echo "  llama:     $BIN/local-harness-llama-start"
+echo "  modelctl:  $BIN/sirius-harness-modelctl"
+echo "  llama:     $BIN/sirius-harness-llama-start"
 echo "  MCP:       $HARNESS/mcp.json"
 echo "  plugins:   $CONFIG/plugins"
 echo "  skills:    $CONFIG/skills"

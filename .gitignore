@@ -11,13 +11,8 @@ node_modules/
 .flatpak-repo/
 .flatpak-*/
 apps/altair/flatpak/altair
-apps/local-harness/flatpak/harness
 .signing-key
 apps/altair/desktop/release/
 apps/lyra/desktop/release/
 apps/vega-gtk/*.AppImage
 apps/vega-gtk/*.AppImage.zsync
-apps/local-harness-gtk/*.AppImage
-apps/local-harness-gtk/*.AppImage.zsync
-apps/local-harness-gtk/packaging/libspelling-1.so.1
-apps/local-harness-gtk/packaging/libicu*.so.74

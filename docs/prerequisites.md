@@ -171,7 +171,7 @@ Qwen3.8-9B-Q4_K_M.gguf
 Selected-model state:
 
 ```text
-~/.config/local-harness/selected-model.json
+~/.config/sirius-harness/selected-model.json
 ```
 
 Current content:
@@ -193,7 +193,7 @@ deliberately.
 Current executable:
 
 ```text
-~/.local/bin/local-harness-llama-start
+~/.local/bin/sirius-harness-llama-start
 ```
 
 It starts:
@@ -231,7 +231,7 @@ After=default.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/local-harness-llama-start
+ExecStart=%h/.local/bin/sirius-harness-llama-start
 ExecStop=/usr/bin/podman stop --time 10 --ignore llama-dev
 Restart=on-failure
 RestartSec=5
@@ -254,12 +254,12 @@ curl -sS http://127.0.0.1:8080/health
 ### Model switching
 
 ```bash
-~/.local/bin/local-harness-modelctl list
-~/.local/bin/local-harness-modelctl select /path/to/model.gguf
+~/.local/bin/sirius-harness-modelctl list
+~/.local/bin/sirius-harness-modelctl select /path/to/model.gguf
 systemctl --user restart llama-server
 ```
 
-`local-harness-modelctl` writes `selected-model.json`, restarts the unit, waits
+`sirius-harness-modelctl` writes `selected-model.json`, restarts the unit, waits
 for `/health`, and rolls back on failure.
 
 ## 4. Harness build prerequisites
@@ -476,7 +476,7 @@ Environment=HARNESS_REGISTRY=%h/.local/share/altair/models.json
 Environment=HARNESS_MCP=%h/.config/altair/mcp.json
 Environment=ALTAIR_UI_DIR=%h/.local/share/altair/ui
 Environment=HARNESS_RESTART_UNIT=altair
-EnvironmentFile=-%h/.config/local-harness/secrets.env
+EnvironmentFile=-%h/.config/sirius-harness/secrets.env
 
 [Install]
 WantedBy=default.target
@@ -755,7 +755,7 @@ curl -sI http://127.0.0.1:8768/vega/summary
 
 ```bash
 curl -s http://127.0.0.1:8080/v1/models
-~/.local/bin/local-harness-modelctl list
+~/.local/bin/sirius-harness-modelctl list
 ```
 
 ### Flatpak
@@ -779,7 +779,41 @@ Expected current content version:
 2026-12-06.3
 ```
 
-## 12. Current host deviations
+## 12. Migration from `local-harness`
+
+The current namespace is `sirius-harness`:
+
+```text
+~/.config/sirius-harness
+~/.local/share/sirius-harness
+content/plugins
+content/skills
+```
+
+On first start, the app copies the old tree once:
+
+```text
+~/.config/local-harness      → ~/.config/sirius-harness
+~/.local/share/local-harness → ~/.local/share/sirius-harness
+```
+
+The old tree is intentionally left in place for rollback. Existing installs
+continue to work during the transition because:
+
+- the model helpers accept the old helper names;
+- the updater accepts both `content/` and `apps/local-harness/` archives;
+- `setup-assets.sh` installs new helper names and creates old-name symlinks.
+
+New installs should use only:
+
+```text
+~/.local/bin/sirius-harness-modelctl
+~/.local/bin/sirius-harness-llama-start
+~/.local/bin/sirius-harness-health
+~/.config/sirius-harness/
+```
+
+## 13. Current host deviations
 
 These are real state notes so a new session does not guess:
 

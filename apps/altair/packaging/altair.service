@@ -14,7 +14,7 @@ Environment=HARNESS_REGISTRY=%h/.local/share/altair/models.json
 Environment=HARNESS_MCP=%h/.config/altair/mcp.json
 Environment=ALTAIR_UI_DIR=%h/.local/share/altair/ui
 Environment=HARNESS_RESTART_UNIT=altair
-EnvironmentFile=-%h/.config/local-harness/secrets.env
+EnvironmentFile=-%h/.config/sirius-harness/secrets.env
 
 [Install]
 WantedBy=default.target

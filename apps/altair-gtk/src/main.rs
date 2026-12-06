@@ -761,10 +761,13 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
 }
 
 fn main() -> anyhow::Result<()> {
+    if let Err(error) = harness_engine::migrate_legacy_state() {
+        eprintln!("state migration failed: {error:#}");
+    }
     std::env::set_var("HARNESS_APP_PROFILE", "altair");
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     let base = std::env::current_dir().unwrap_or_else(|_| home.clone());
-    let data_dir = home.join(".local/share/local-harness");
+    let data_dir = harness_engine::data_root();
     let profiles = load_profiles(&home);
     if profiles.is_empty() { anyhow::bail!("no Altair profiles found"); }
     let saved = load_settings(&home);

@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Local Harness Native
-Comment=Native egui Local Harness
-Exec=local-harness-native
-Icon=org.jonathonp3.LocalHarness.Native
-Terminal=false
-Categories=Development;
-StartupWMClass=local-harness-native

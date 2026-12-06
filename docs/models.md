@@ -19,7 +19,7 @@ The server and its models are host services, not part of the Flatpak sandbox.
 ### Selected model
 
 ```text
-~/.config/local-harness/selected-model.json
+~/.config/sirius-harness/selected-model.json
 ```
 
 ### Switch or restart a model
@@ -27,7 +27,7 @@ The server and its models are host services, not part of the Flatpak sandbox.
 The Models panel uses:
 
 ```text
-~/.local/bin/local-harness-modelctl select <path>
+~/.local/bin/sirius-harness-modelctl select <path>
 ```
 
 That helper:
@@ -54,7 +54,7 @@ The Models panel supports:
 Search → Files → Download
 ```
 
-Downloads use `local-harness-modelctl`, show progress, can be cancelled, and
+Downloads use `sirius-harness-modelctl`, show progress, can be cancelled, and
 verify the GGUF and available SHA-256 data. A downloaded model is not activated
 automatically.
 
@@ -66,8 +66,8 @@ authoritative; restarting the active model does not restart the GTK app.
 ### Troubleshooting a switch
 
 ```bash
-~/.local/bin/local-harness-modelctl list
-~/.local/bin/local-harness-modelctl select /path/to/model.gguf
+~/.local/bin/sirius-harness-modelctl list
+~/.local/bin/sirius-harness-modelctl select /path/to/model.gguf
 journalctl --user -u llama-server -n 100 --no-pager
 ```
 
@@ -81,7 +81,7 @@ Lyra Electron uses the same local llama.cpp server and model store as Vega GTK:
 ```text
 endpoint: http://127.0.0.1:8080
 models:   ~/.local/share/llama.cpp/models
-helper:   ~/.local/bin/local-harness-modelctl
+helper:   ~/.local/bin/sirius-harness-modelctl
 ```
 
 Settings → **Models** lists installed GGUFs. Selecting one opens an 8-second

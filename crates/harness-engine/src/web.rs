@@ -13,7 +13,7 @@ use url::Url;
 const MAX_BODY: usize = 2_000_000;
 const MAX_TEXT: usize = 20_000;
 const MAX_RESULTS: usize = 8;
-const USER_AGENT: &str = "LocalHarness/0.1 (read-only web tools)";
+const USER_AGENT: &str = "SiriusHarness/0.1 (read-only web tools)";
 
 fn client() -> Result<reqwest::Client> {
     reqwest::Client::builder()

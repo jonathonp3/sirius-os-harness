@@ -385,7 +385,7 @@ struct Registry {
 }
 
 pub fn registry_dir() -> PathBuf {
-    crate::config_home().join("local-harness/plugins")
+    crate::config_root().join("plugins")
 }
 
 pub fn bootstrap_bundled() -> Result<()> {
@@ -498,7 +498,7 @@ pub fn load_installed() -> Result<Vec<Plugin>> {
 }
 
 fn install_archive(source: &Path) -> Result<Installed> {
-    let temp = std::env::temp_dir().join(format!("local-harness-plugin-{}", std::process::id()));
+    let temp = std::env::temp_dir().join(format!("sirius-harness-plugin-{}", std::process::id()));
     if temp.exists() {
         std::fs::remove_dir_all(&temp)?;
     }
@@ -566,7 +566,7 @@ async fn download_plugin(url: &str) -> Result<Vec<u8>> {
 }
 
 fn install_archive_bytes(bytes: &[u8]) -> Result<Installed> {
-    let temp = std::env::temp_dir().join(format!("local-harness-download-{}.tar.gz", std::process::id()));
+    let temp = std::env::temp_dir().join(format!("sirius-harness-download-{}.tar.gz", std::process::id()));
     std::fs::write(&temp, bytes).with_context(|| format!("writing {}", temp.display()))?;
     let result = install_archive(&temp);
     let _ = std::fs::remove_file(&temp);
@@ -631,7 +631,7 @@ pub fn install(source: &Path) -> Result<Installed> {
 }
 
 fn skills_config_dir() -> Result<PathBuf> {
-    Ok(crate::config_home().join("local-harness/skills"))
+    Ok(crate::config_root().join("skills"))
 }
 
 fn install_skill_files(package_dir: &Path, skills: &[String], fallback_name: &str) -> Result<Vec<String>> {
@@ -963,7 +963,7 @@ struct UpdateState {
 }
 
 fn update_state_path() -> PathBuf {
-    crate::config_home().join("local-harness/update-state.json")
+    crate::config_root().join("update-state.json")
 }
 
 fn load_update_state() -> UpdateState {
@@ -1056,7 +1056,7 @@ fn remove_managed_skill(name: &str) -> Result<()> {
 }
 
 fn clear_managed_disabled(plugins: &[String], skills: &[String]) -> Result<()> {
-    let path = crate::config_home().join("local-harness/gtk-disabled.json");
+    let path = crate::config_root().join("gtk-disabled.json");
     let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()); };
     let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else { return Ok(()); };
     for (key, names) in [("plugins", plugins), ("skills", skills)] {
@@ -1217,12 +1217,20 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
             }
         }
     }
-    for relative in ["apps/vega-gtk/assets/skills", "apps/local-harness/skills"] {
-        if let Err(error) = install_skill_tree(&root.join(relative), &mut report.skills) {
+    for relative in ["apps/vega-gtk/assets/skills", "content/skills", "apps/local-harness/skills"] {
+        let path = root.join(relative);
+        if !path.is_dir() {
+            continue;
+        }
+        if let Err(error) = install_skill_tree(&path, &mut report.skills) {
             report.errors.push(format!("{relative}: {error:#}"));
         }
     }
-    let plugins_root = root.join("apps/local-harness/plugins");
+    let plugins_root = ["content/plugins", "apps/local-harness/plugins"]
+        .into_iter()
+        .map(|relative| root.join(relative))
+        .find(|path| path.is_dir())
+        .unwrap_or_else(|| root.join("content/plugins"));
     if plugins_root.is_dir() {
         match std::fs::read_dir(&plugins_root) {
             Ok(entries) => {

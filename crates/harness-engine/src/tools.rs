@@ -419,7 +419,7 @@ impl ToolSet {
                 "type": "function",
                 "function": {
                     "name": "host_bash",
-                    "description": "Run a non-interactive bash command on the host, outside the Flatpak sandbox. Use for systemctl, journalctl, podman, flatpak, rpm-ostree, and host hardware or network inspection. For llama-server and local-harness use systemctl --user and journalctl --user.",
+                    "description": "Run a non-interactive bash command on the host, outside the Flatpak sandbox. Use for systemctl, journalctl, podman, flatpak, rpm-ostree, and host hardware or network inspection. For llama-server and sirius-harness use systemctl --user and journalctl --user.",
                     "parameters": {
                         "type": "object",
                         "properties": { "command": { "type": "string", "description": "Command to run with host bash -lc" } },
@@ -591,9 +591,7 @@ impl ToolSet {
                     bail!("invalid skill name");
                 }
                 let mut roots = Vec::new();
-                if let Some(home) = std::env::var_os("HOME") {
-                    roots.push(std::path::PathBuf::from(home).join(".config/local-harness/skills"));
-                }
+                roots.push(crate::config_root().join("skills"));
                 roots.push(self.root.join(".localharness/skills"));
                 for root in roots {
                     let path = root.join(&name).join("SKILL.md");
@@ -859,15 +857,15 @@ impl ToolSet {
                 let host = name == "host_bash";
                 let command = string_arg(&arguments, "command")?;
                 if host && (command.to_ascii_lowercase().contains("llama-server")
-                    || command.to_ascii_lowercase().contains("local-harness"))
+                    || command.to_ascii_lowercase().contains("sirius-harness"))
                     && (command.contains("systemctl") || command.contains("journalctl"))
                     && !command.contains("--user")
                 {
-                    bail!("user units llama-server and local-harness require --user: use systemctl --user or journalctl --user");
+                    bail!("user units llama-server and sirius-harness require --user: use systemctl --user or journalctl --user");
                 }
                 if host
                     && command.contains("journalctl")
-                    && (command.contains("llama-server") || command.contains("local-harness"))
+                    && (command.contains("llama-server") || command.contains("sirius-harness"))
                     && !command.contains("--since")
                     && !command.contains("-n ")
                     && !command.contains("--lines")

@@ -37,10 +37,7 @@ pub struct Bundle {
 }
 
 pub fn profile_root() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".config/local-harness/bundles")
+    crate::config_root().join("bundles")
 }
 
 pub fn load() -> Vec<Bundle> {

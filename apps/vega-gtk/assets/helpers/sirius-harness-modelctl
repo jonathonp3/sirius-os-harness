@@ -1,0 +1,550 @@
+#!/usr/bin/env python3
+"""List and switch installed llama.cpp models for the user service."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import shlex
+import signal
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+HOME = Path.home()
+MODELS = (HOME / ".local" / "share" / "llama.cpp" / "models").resolve()
+CONFIG_BASE = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
+CONFIG = CONFIG_BASE / "sirius-harness"
+LEGACY_CONFIG = CONFIG_BASE / "local-harness"
+if not CONFIG.exists() and LEGACY_CONFIG.is_dir():
+    shutil.copytree(LEGACY_CONFIG, CONFIG)
+SELECTED = CONFIG / "selected-model.json"
+DEFAULT = MODELS / "Qwen3.5-9B-Q4_K_M.gguf"
+SERVICE = "llama-server.service"
+HF = "https://huggingface.co"
+DOWNLOAD = CONFIG / "download.json"
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+HEALTH = "http://127.0.0.1:8080/health"
+MODELS_API = "http://127.0.0.1:8080/v1/models"
+
+
+def env():
+    result = os.environ.copy()
+    uid = os.getuid()
+    result.setdefault("XDG_RUNTIME_DIR", f"/run/user/{uid}")
+    result.setdefault("DBUS_SESSION_BUS_ADDRESS", f"unix:path=/run/user/{uid}/bus")
+    return result
+
+
+def fail(message):
+    print(json.dumps({"error": message}))
+    sys.exit(1)
+
+
+def read_selected():
+    try:
+        data = json.loads(SELECTED.read_text(encoding="utf-8"))
+    except Exception:
+        data = {}
+    path = Path(str(data.get("path") or DEFAULT)).expanduser()
+    if not path.is_file():
+        path = DEFAULT
+    alias = str(data.get("alias") or path.stem)
+    return {"path": str(path), "alias": alias, "name": path.stem}
+
+
+def active_alias():
+    try:
+        with urllib.request.urlopen(MODELS_API, timeout=2) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        models = data.get("models") or []
+        if models:
+            return models[0].get("name") or models[0].get("model") or ""
+    except Exception:
+        pass
+    return ""
+
+
+def healthy():
+    try:
+        with urllib.request.urlopen(HEALTH, timeout=2) as response:
+            return response.status == 200
+    except Exception:
+        return False
+
+
+def models():
+    selected = read_selected()
+    result = []
+    if not MODELS.is_dir():
+        return result
+    for path in sorted(MODELS.glob("*.gguf")):
+        if path.name.startswith("ggml-vocab-") or not path.is_file():
+            continue
+        result.append({
+            "name": path.stem,
+            "alias": path.stem,
+            "path": str(path),
+            "size": path.stat().st_size,
+            "selected": str(path) == selected["path"],
+        })
+    return result
+
+
+def run_systemctl(action):
+    return subprocess.run(
+        ["systemctl", "--user", action, SERVICE],
+        env=env(),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def wait_healthy(seconds=120):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if healthy():
+            return True
+        time.sleep(1)
+    return False
+
+
+def write_selected(path, mmproj=None):
+    data = {"path": str(path), "alias": path.stem, "name": path.stem}
+    if mmproj:
+        data["mmproj"] = str(mmproj)
+    CONFIG.mkdir(parents=True, exist_ok=True)
+    temp = SELECTED.with_suffix(".json.tmp")
+    temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(temp, SELECTED)
+    return data
+
+
+def hf_token():
+    token = os.environ.get("HF_TOKEN", "").strip()
+    if token:
+        return token
+    try:
+        return (HOME / ".cache" / "huggingface" / "token").read_text(encoding="utf-8").strip()
+    except Exception:
+        return ""
+
+
+def hf_request(url):
+    headers = {"User-Agent": "sirius-harness-modelctl/1", "Accept": "application/json"}
+    token = hf_token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def valid_repo(repo):
+    if not REPO_RE.match(repo or ""):
+        fail("expected a Hugging Face repo like owner/name")
+    return repo
+
+
+def repo_files(repo):
+    valid_repo(repo)
+    url = f"{HF}/api/models/{urllib.parse.quote(repo, safe='/')}/tree/main?recursive=true&expand=true"
+    data = hf_request(url)
+    files = []
+    if not isinstance(data, list):
+        fail("unexpected Hugging Face response")
+    for entry in data:
+        if entry.get("type") != "file":
+            continue
+        path = str(entry.get("path") or "")
+        if not path.lower().endswith(".gguf") or path.startswith("ggml-vocab-"):
+            continue
+        if path.startswith("/") or ".." in path.split("/"):
+            continue
+        lfs = entry.get("lfs") or {}
+        size = int(lfs.get("size") or entry.get("size") or 0)
+        digest = str(lfs.get("oid") or "")
+        files.append({
+            "name": path,
+            "size": size,
+            "sha256": digest if re.fullmatch(r"[0-9a-fA-F]{64}", digest) else "",
+        })
+    files.sort(key=lambda item: item["name"].lower())
+    return files
+
+
+def write_download(data):
+    CONFIG.mkdir(parents=True, exist_ok=True)
+    temp = DOWNLOAD.with_suffix(".json.tmp")
+    temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(temp, DOWNLOAD)
+
+
+def read_download():
+    try:
+        return json.loads(DOWNLOAD.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def cmd_search(args):
+    query = args.query.strip()
+    if not query:
+        fail("search query is required")
+    url = f"{HF}/api/models?" + urllib.parse.urlencode({
+        "search": query,
+        "limit": 12,
+        "sort": "downloads",
+        "direction": -1,
+        "filter": "gguf",
+    })
+    data = hf_request(url)
+    results = []
+    for item in data if isinstance(data, list) else []:
+        results.append({
+            "id": item.get("id", ""),
+            "downloads": item.get("downloads", 0),
+            "likes": item.get("likes", 0),
+            "pipeline_tag": item.get("pipeline_tag", ""),
+        })
+    print(json.dumps({"results": results}))
+
+
+def cmd_files(args):
+    print(json.dumps({"repo": args.repo, "files": repo_files(args.repo)}))
+
+
+def cmd_install(args):
+    repo = valid_repo(args.repo)
+    current = read_download()
+    if current.get("state") == "downloading":
+        old_pid = int(current.get("pid") or 0)
+        if old_pid > 0:
+            try:
+                os.kill(old_pid, 0)
+                fail("a model download is already running")
+            except OSError:
+                pass
+    files = repo_files(repo)
+    target = next((item for item in files if item["name"] == args.file), None)
+    if target is None:
+        fail("file is not a GGUF in this repo")
+    name = Path(target["name"]).name
+    destination = MODELS / name
+    if destination.exists():
+        fail(f"model already exists: {destination}")
+
+    aux = None
+    if args.mmproj:
+        aux = next((item for item in files if item["name"] == args.mmproj), None)
+        if aux is None:
+            fail("mmproj is not a file in this repo")
+        aux_destination = MODELS / Path(aux["name"]).name
+        if aux_destination.exists():
+            fail(f"mmproj already exists: {aux_destination}")
+    else:
+        aux_destination = None
+
+    size = int(target.get("size") or 0)
+    if size <= 0:
+        fail("could not determine model size")
+    aux_size = int(aux.get("size") or 0) if aux else 0
+    MODELS.mkdir(parents=True, exist_ok=True)
+    part = destination.with_suffix(destination.suffix + ".part")
+    resume_from = part.stat().st_size if part.exists() else 0
+    if resume_from > size:
+        part.unlink(missing_ok=True)
+        resume_from = 0
+    needed = max(0, size - resume_from) + aux_size + 1024 ** 3
+    free = shutil.disk_usage(MODELS).free
+    if free < needed:
+        fail(f"not enough free disk space: need {needed} bytes")
+    token = uuid.uuid4().hex
+    status = {
+        "state": "downloading",
+        "repo": repo,
+        "file": target["name"],
+        "destination": str(destination),
+        "total": size + aux_size,
+        "downloaded": resume_from,
+        "sha256": target.get("sha256", ""),
+        "pid": os.getpid(),
+        "token": token,
+        "started": int(time.time()),
+        "message": "resuming download" if resume_from else "starting download",
+    }
+    if aux:
+        status["mmproj"] = aux["name"]
+        status["mmproj_destination"] = str(aux_destination)
+        Path(str(destination) + ".mmproj").write_text(str(aux_destination) + "\n", encoding="utf-8")
+    write_download(status)
+
+    script = str(Path(__file__).resolve())
+    commands = [[sys.executable, script, "_download", repo, target["name"], str(size), target.get("sha256", ""), str(destination), token]]
+    if aux:
+        commands.append([sys.executable, script, "_download", repo, aux["name"], str(aux_size), aux.get("sha256", ""), str(aux_destination), token])
+    shell = " && ".join(" ".join(shlex.quote(part) for part in command) for command in commands)
+    process = subprocess.Popen(
+        ["/bin/sh", "-c", shell],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=env(),
+    )
+    status["pid"] = process.pid
+    status["message"] = "downloading"
+    write_download(status)
+    print(json.dumps({"started": True, "download": status}))
+
+
+def cmd_download_status(_args):
+    status = read_download()
+    if not status:
+        print(json.dumps({"state": "idle"}))
+        return
+    if status.get("state") == "downloading":
+        pid = int(status.get("pid") or 0)
+        alive = False
+        if pid > 0:
+            try:
+                os.kill(pid, 0)
+                alive = True
+            except OSError:
+                alive = False
+        if not alive:
+            status["state"] = "error"
+            status["error"] = "download worker stopped"
+            write_download(status)
+    print(json.dumps(status))
+
+
+def cmd_download_cancel(_args):
+    status = read_download()
+    if status.get("state") != "downloading":
+        fail("no download is running")
+    pid = int(status.get("pid") or 0)
+    if pid > 0:
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGTERM)
+        except OSError:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+    destination = Path(str(status.get("destination") or ""))
+    if destination.name:
+        part = destination.with_suffix(destination.suffix + ".part")
+        try:
+            part.unlink()
+        except OSError:
+            pass
+    status["state"] = "cancelled"
+    status["message"] = "download cancelled"
+    write_download(status)
+    print(json.dumps(status))
+
+
+def cmd_download_worker(args):
+    download_token = args.token
+    current = read_download()
+    if current.get("token") != download_token:
+        return
+    destination = Path(args.destination)
+    part = destination.with_suffix(destination.suffix + ".part")
+    url = f"{HF}/{urllib.parse.quote(args.repo, safe='/')}/resolve/main/{urllib.parse.quote(args.file, safe='/')}?download=true"
+    headers = {"User-Agent": "sirius-harness-modelctl/1"}
+    hf_token_value = hf_token()
+    if hf_token_value:
+        headers["Authorization"] = f"Bearer {hf_token_value}"
+    total = int(args.size or 0)
+    existing = part.stat().st_size if part.exists() else 0
+    if existing > total:
+        part.unlink(missing_ok=True)
+        existing = 0
+    if existing:
+        headers["Range"] = f"bytes={existing}-"
+    digest = hashlib.sha256()
+    downloaded = existing
+    last = 0.0
+    try:
+        MODELS.mkdir(parents=True, exist_ok=True)
+        if existing:
+            with open(part, "rb") as resume:
+                while True:
+                    chunk = resume.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+        request = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(request, timeout=60) as response:
+            append = existing > 0 and getattr(response, "status", 0) == 206
+            if existing and not append:
+                existing = 0
+                downloaded = 0
+                digest = hashlib.sha256()
+            length = response.headers.get("Content-Length")
+            if length and total <= 0:
+                total = int(length) + existing
+            with open(part, "ab" if append else "wb") as handle:
+              while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                handle.write(chunk)
+                digest.update(chunk)
+                downloaded += len(chunk)
+                now = time.time()
+                if now - last >= 1:
+                    last = now
+                    status = read_download()
+                    if status.get("token") != download_token or status.get("state") == "cancelled":
+                        raise RuntimeError("cancelled")
+                    status.update({"pid": os.getpid(), "token": download_token, "downloaded": downloaded, "total": total, "message": "downloading"})
+                    write_download(status)
+        if args.sha256 and digest.hexdigest().lower() != args.sha256.lower():
+            raise RuntimeError("SHA-256 checksum mismatch")
+        with open(part, "rb") as handle:
+            if handle.read(4) != b"GGUF":
+                raise RuntimeError("downloaded file is not GGUF")
+        os.replace(part, destination)
+        status = read_download()
+        if status.get("token") != download_token:
+            return
+        status.update({
+            "pid": os.getpid(),
+            "token": download_token,
+            "state": "complete",
+            "downloaded": downloaded,
+            "total": total or downloaded,
+            "message": "installed",
+            "destination": str(destination),
+        })
+        write_download(status)
+    except Exception as error:
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        status = read_download()
+        if status.get("token") != download_token:
+            return
+        if status.get("state") == "cancelled":
+            return
+        status.update({"pid": os.getpid(), "token": download_token, "state": "error", "error": str(error), "message": "download failed"})
+        write_download(status)
+
+
+def cmd_list(_args):
+    selected = read_selected()
+    print(json.dumps({
+        "models": models(),
+        "selected": selected,
+        "active": active_alias(),
+        "healthy": healthy(),
+    }))
+
+
+def cmd_status(_args):
+    print(json.dumps({
+        "selected": read_selected(),
+        "active": active_alias(),
+        "healthy": healthy(),
+    }))
+
+
+def cmd_select(args):
+    target = Path(args.path).expanduser().resolve()
+    if not target.is_file() or target.suffix != ".gguf" or target.name.startswith("ggml-vocab-"):
+        fail(f"not a model file: {target}")
+    try:
+        target.relative_to(MODELS)
+    except ValueError:
+        fail("model must be under the llama.cpp models directory")
+    previous = read_selected()
+    if str(target) == previous["path"] and healthy():
+        print(json.dumps({"ok": True, "selected": previous, "active": active_alias()}))
+        return
+    previous_file = SELECTED.read_text(encoding="utf-8") if SELECTED.exists() else None
+    sidecar = Path(str(target) + ".mmproj")
+    mmproj = None
+    if sidecar.is_file():
+        candidate = Path(sidecar.read_text(encoding="utf-8").strip()).expanduser()
+        if candidate.is_file():
+            mmproj = candidate
+    selected = write_selected(target, mmproj)
+    result = run_systemctl("restart")
+    if result.returncode != 0:
+        if previous_file is not None:
+            SELECTED.write_text(previous_file, encoding="utf-8")
+        elif SELECTED.exists():
+            SELECTED.unlink()
+        fail((result.stderr or "systemctl restart failed").strip())
+    if not wait_healthy(120):
+        # Roll back to the previous model.
+        if previous_file is not None:
+            SELECTED.write_text(previous_file, encoding="utf-8")
+        elif SELECTED.exists():
+            SELECTED.unlink()
+        run_systemctl("restart")
+        wait_healthy(120)
+        fail("new model did not become healthy; rolled back")
+    print(json.dumps({
+        "ok": True,
+        "selected": selected,
+        "active": active_alias(),
+    }))
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("list")
+    sub.add_parser("status")
+    select = sub.add_parser("select")
+    select.add_argument("path")
+    search = sub.add_parser("search")
+    search.add_argument("query")
+    files = sub.add_parser("files")
+    files.add_argument("repo")
+    install = sub.add_parser("install")
+    install.add_argument("repo")
+    install.add_argument("file")
+    install.add_argument("--mmproj", default=None)
+    sub.add_parser("download-status")
+    sub.add_parser("download-cancel")
+    worker = sub.add_parser("_download")
+    worker.add_argument("repo")
+    worker.add_argument("file")
+    worker.add_argument("size")
+    worker.add_argument("sha256")
+    worker.add_argument("destination")
+    worker.add_argument("token")
+    args = parser.parse_args()
+    if args.command == "list":
+        cmd_list(args)
+    elif args.command == "status":
+        cmd_status(args)
+    elif args.command == "select":
+        cmd_select(args)
+    elif args.command == "search":
+        cmd_search(args)
+    elif args.command == "files":
+        cmd_files(args)
+    elif args.command == "install":
+        cmd_install(args)
+    elif args.command == "download-status":
+        cmd_download_status(args)
+    elif args.command == "download-cancel":
+        cmd_download_cancel(args)
+    elif args.command == "_download":
+        cmd_download_worker(args)
+
+
+if __name__ == "__main__":
+    main()

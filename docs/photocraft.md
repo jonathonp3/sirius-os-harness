@@ -218,7 +218,7 @@ path in backticks; use one absolute path per line.
 The workflow is installed at:
 
 ```text
-~/.config/local-harness/skills/photocraft-design/SKILL.md
+~/.config/sirius-harness/skills/photocraft-design/SKILL.md
 ```
 
 Repository copy:

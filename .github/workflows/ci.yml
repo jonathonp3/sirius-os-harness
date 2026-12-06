@@ -23,7 +23,7 @@ jobs:
       - name: Rust tests
         run: cargo test --workspace
       - name: Build apps
-        run: cargo build -p local-harness -p altair && cargo build --release -p vega-gtk
+        run: cargo build -p altair && cargo build --release -p vega-gtk
       - name: UI build
         run: |
           pnpm install --frozen-lockfile

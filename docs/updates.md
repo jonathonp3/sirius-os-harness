@@ -204,11 +204,11 @@ loaded. Existing records gain `[]` or the discovered server name.
 ### Files and state
 
 ```text
-~/.config/local-harness/update-state.json
-~/.config/local-harness/plugins/registry.json
-~/.config/local-harness/plugins/
-~/.config/local-harness/plugins/versions/
-~/.config/local-harness/skills/
+~/.config/sirius-harness/update-state.json
+~/.config/sirius-harness/plugins/registry.json
+~/.config/sirius-harness/plugins/
+~/.config/sirius-harness/plugins/versions/
+~/.config/sirius-harness/skills/
 ~/.harness/mcp.json
 ~/.config/lyra/mcp.json
 ```
@@ -231,13 +231,13 @@ The managed arrays allow the next update to detect removals.
 
 ```text
 apps/vega-gtk/assets/skills/
-apps/local-harness/skills/
+content/skills/
 ```
 
 2. Edit plugin packages under:
 
 ```text
-apps/local-harness/plugins/
+content/plugins/
 ```
 
 3. Update `updates.json`:
@@ -287,14 +287,14 @@ Lyra backend update mode:
 Inspect state:
 
 ```bash
-cat ~/.config/local-harness/update-state.json
-cat ~/.config/local-harness/plugins/registry.json
+cat ~/.config/sirius-harness/update-state.json
+cat ~/.config/sirius-harness/plugins/registry.json
 ```
 
 Force a recheck by removing the state file:
 
 ```bash
-rm ~/.config/local-harness/update-state.json
+rm ~/.config/sirius-harness/update-state.json
 ```
 
 ## App updates
@@ -386,7 +386,7 @@ Implemented and compile-tested:
 | App binary update | Only `flatpak update`; in-app AppImage self-update does nothing. |
 | Vega `.zsync` | Not used. |
 | Lyra “Check for updates” | Reports that Flatpak updates use `flatpak update org.siriusos.Lyra.Electron`. |
-| Config location | Per-app Flatpak home; not the native `~/.config/local-harness` tree. |
+| Config location | Per-app Flatpak home; not the native `~/.config/sirius-harness` tree. |
 | Host commands | Must go through `flatpak-spawn --host`; sandbox paths are not host paths. |
 | MCP config | Lyra writes `mcp.json`, then converts it to `mcp-flatpak.json` with `flatpak-spawn --host` before backend startup. |
 

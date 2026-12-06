@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Linux operations for LocalHarness; runs host commands from the Flatpak."""
+"""Linux operations for SiriusHarness; runs host commands from the Flatpak."""
 import json, os, subprocess, sys, urllib.request
 from pathlib import Path
 

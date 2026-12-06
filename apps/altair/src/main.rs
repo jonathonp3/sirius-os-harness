@@ -36,6 +36,9 @@ fn merge_bundled_models(path: &PathBuf, bundled_text: &str) {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if let Err(error) = harness_engine::migrate_legacy_state() {
+        eprintln!("state migration failed: {error:#}");
+    }
     if std::env::args().any(|arg| arg == "--update") {
         let report = harness_engine::plugins::auto_update().await?;
         println!("{}", serde_json::to_string(&report)?);

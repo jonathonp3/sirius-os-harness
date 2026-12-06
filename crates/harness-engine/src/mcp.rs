@@ -155,7 +155,7 @@ impl McpServer {
                 json!({
                     "protocolVersion": "2024-11-05",
                     "capabilities": {},
-                    "clientInfo": { "name": "local-harness", "version": env!("CARGO_PKG_VERSION") }
+                    "clientInfo": { "name": "sirius-harness", "version": env!("CARGO_PKG_VERSION") }
                 }),
                 Duration::from_secs(20),
             )

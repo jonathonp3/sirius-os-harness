@@ -68,6 +68,8 @@ fn safe_automation_command(arguments: &str) -> bool {
         "dnf makecache",
         "journalctl --user",
         "journalctl -u",
+        "/var/home/jonathon/.local/bin/sirius-harness-health",
+        "/home/jonathon/.local/bin/sirius-harness-health",
         "/var/home/jonathon/.local/bin/local-harness-health",
         "/home/jonathon/.local/bin/local-harness-health",
     ];

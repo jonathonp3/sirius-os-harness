@@ -642,9 +642,7 @@ async fn execute_tool(tools: &ToolSet, name: &str, arguments: &str) -> String {
 pub fn load_skills(workspace: &std::path::Path) -> Vec<(String, String)> {
     let mut skills = Vec::new();
     let mut roots = Vec::new();
-    if let Some(home) = std::env::var_os("HOME") {
-        roots.push(std::path::PathBuf::from(home).join(".config/local-harness/skills"));
-    }
+    roots.push(crate::config_root().join("skills"));
     roots.push(workspace.join(".localharness/skills"));
     for root in roots {
         let Ok(entries) = std::fs::read_dir(root) else { continue };
@@ -739,9 +737,7 @@ fn system_prompt(workspace: &std::path::Path, tools: &[String], depth: usize, re
     } else {
         "- You are a subagent: return a concise, self-contained result and do not ask follow-up questions.\n"
     };
-    let profile_path = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .map(|home| home.join(".config/local-harness/system-profile.md"));
+    let profile_path = Some(crate::config_root().join("system-profile.md"));
     let profile = profile_path
         .and_then(|path| std::fs::read_to_string(path).ok())
         .filter(|text| !text.trim().is_empty())
@@ -826,7 +822,7 @@ fn system_prompt(workspace: &std::path::Path, tools: &[String], depth: usize, re
            3. Do not paste or repeat full log output back into the chat; summarize the verdict and a few relevant lines.\n\
            4. If a request exceeds the context window, do not retry the same prompt. Reduce pasted content, drop old logs, or start a fresh chat.\n\
            5. Do not recommend restarting a service when the only errors are request/context-size errors.\n\
-         - llama-server and local-harness are USER systemd units. Always use `systemctl --user` and `journalctl --user` for them. A system-level query reporting inactive is not authoritative.\n\
+         - llama-server and sirius-harness are USER systemd units. Always use `systemctl --user` and `journalctl --user` for them. A system-level query reporting inactive is not authoritative.\n\
          - For current questions, run the live check before the final answer; do not quote the cached profile value as if it were live.\n\
          - The latest live tool result is authoritative for current state. It overrides earlier chat messages and compacted summaries, even if they said active, healthy, or normal. Do not reconcile toward the old answer.\n\
          - Historical summaries are background only; never repeat a current status from them without re-checking.\n\

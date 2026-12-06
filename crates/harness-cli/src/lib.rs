@@ -18,7 +18,7 @@ struct Cli {
     /// Registry profile to use (defaults to the registry's `default`).
     #[arg(long, global = true, env = "HARNESS_PROFILE")]
     profile: Option<String>,
-    /// Path to models.json (defaults to ~/.config/local-harness/models.json).
+    /// Path to models.json (defaults to ~/.config/sirius-harness/models.json).
     #[arg(long, global = true, env = "HARNESS_REGISTRY")]
     registry: Option<PathBuf>,
     /// llama.cpp base URL; overrides the profile.
@@ -797,11 +797,7 @@ fn split_patterns(value: &str) -> Vec<String> {
 }
 
 fn default_data_dir() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("XDG_DATA_HOME") {
-        return Ok(PathBuf::from(path).join("local-harness"));
-    }
-    let home = std::env::var_os("HOME").context("HOME is not set")?;
-    Ok(PathBuf::from(home).join(".local/share/local-harness"))
+    Ok(harness_engine::data_root())
 }
 
 #[derive(Default)]

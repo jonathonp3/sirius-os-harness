@@ -178,7 +178,7 @@ and the Golden Sand theme alongside the terminal themes.
 
 Complete [Prerequisites and host setup](docs/prerequisites.md) first. Vega
 requires the `llama-server` user service at `127.0.0.1:8080` and
-`~/.local/bin/local-harness-modelctl`.
+`~/.local/bin/sirius-harness-modelctl`.
 
 ### 2. Add the Flathub remote
 
@@ -351,7 +351,7 @@ They do not self-update without one of those external tools.
   `org.gnome.Platform`/`org.gnome.Sdk` Flatpak runtime version `51`.
 
 Model switching in Vega GTK uses
-`~/.local/bin/local-harness-modelctl`, which restarts the user
+`~/.local/bin/sirius-harness-modelctl`, which restarts the user
 `llama-server` service and waits for `/health`.
 
 ---
@@ -366,7 +366,7 @@ apps/vega-gtk/packaging/setup-assets.sh
 ```
 
 This creates `~/.harness/mcp.json` if absent, installs
-`local-harness-modelctl` and `local-harness-llama-start`, and adds the
+`sirius-harness-modelctl` and `sirius-harness-llama-start`, and adds the
 `llama-server.service` user unit.
 
 ## Documentation
@@ -401,7 +401,7 @@ Rust and UI checks:
 
 ```bash
 cargo test --workspace
-cargo build -p local-harness -p altair
+cargo build -p altair
 cargo build --release -p vega-gtk
 pnpm install --frozen-lockfile
 pnpm --filter @sirius/altair-ui build
@@ -412,11 +412,11 @@ pnpm --filter @sirius/lyra-ui build
 
 | Workflow | What it builds |
 | --- | --- |
-| `.github/workflows/ci.yml` | Rust tests, local-harness/Altair builds, Altair UI and Lyra UI |
+| `.github/workflows/ci.yml` | Rust tests, Altair build, Altair UI and Lyra UI |
 | `.github/workflows/altair-gtk.yml` | Altair Native AppImage |
 | `.github/workflows/desktop.yml` | Deneb Electron AppImage |
 | `.github/workflows/gtk-appimage.yml` | Vega GTK AppImage |
-| `.github/workflows/flatpak.yml` | Deneb, Altair, Vega, and legacy local-harness Flatpaks |
+| `.github/workflows/flatpak.yml` | Deneb, Altair, Vega, and Lyra Flatpaks |
 
 The Vega jobs install `libgtksourceview-5-dev` and `libspelling-1-dev` explicitly;
 the Fedora equivalents are `gtksourceview5-devel` and `libspelling-devel`.
@@ -428,7 +428,6 @@ apps/altair-gtk/flatpak.yml                              Altair Native
 apps/altair/flatpak-native/org.siriusos.Deneb.Electron.yml  Deneb Electron
 apps/vega-gtk/flatpak.yml                               Vega GTK
 apps/lyra/flatpak-native/org.siriusos.Lyra.Electron.yml Lyra Electron
-apps/local-harness/flatpak/org.jonathonp3.LocalHarness.yml  legacy local web app
 ```
 
 AppImage packaging:
@@ -449,8 +448,7 @@ The folder names do not always match the product names:
 | `apps/altair/` | Deneb Electron shell, UI, backend, and Flatpak |
 | `apps/vega-gtk/` | Vega GTK (GTK local-model client) |
 | `apps/lyra/` | Lyra Electron (Electron local-model client) |
-| `apps/local-harness/` | legacy local web app |
-| `apps/local-harness-native/` | legacy native local app |
+| `content/` | managed plugin and skill content |
 | `crates/harness-engine/` | shared engine primitives |
 | `crates/harness-server/` | optional web/API host |
 | `docs/` | install and usage docs |

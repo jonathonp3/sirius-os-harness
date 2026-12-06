@@ -123,7 +123,7 @@ pub fn create(title: String, prompt: String, frequency: String, time: String, we
     let mut prompt = prompt.trim().to_string();
     if kind == "health" {
         if prompt.is_empty() {
-            prompt = "Run the local-harness-health snapshot and report a deterministic verdict.".to_string();
+            prompt = "Run the sirius-harness-health snapshot and report a deterministic verdict.".to_string();
         }
     } else if title.is_empty() || prompt.is_empty() {
         bail!("title and prompt are required");

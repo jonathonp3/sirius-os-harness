@@ -1,7 +1,7 @@
 ---
 name: automation-health
 display-name: Automation Health
-description: Use for scheduled or manual system-health automation. Run the local-harness-health snapshot once, then report HEALTHY, DEGRADED, or FAILED.
+description: Use for scheduled or manual system-health automation. Run the sirius-harness-health snapshot once, then report HEALTHY, DEGRADED, or FAILED.
 ---
 
 # Automation Health
@@ -9,7 +9,7 @@ description: Use for scheduled or manual system-health automation. Run the local
 Run this command exactly once:
 
 ```text
-host_bash command="/var/home/jonathon/.local/bin/local-harness-health"
+host_bash command="/var/home/jonathon/.local/bin/sirius-harness-health"
 ```
 
 The snapshot already covers services, Podman, Distrobox, disk, rpm-ostree,

@@ -46,11 +46,7 @@ pub struct Registry {
 }
 
 pub fn default_path() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME") {
-        return Ok(PathBuf::from(dir).join("local-harness/models.json"));
-    }
-    let home = std::env::var_os("HOME").context("HOME is not set")?;
-    Ok(PathBuf::from(home).join(".config/local-harness/models.json"))
+    Ok(crate::config_root().join("models.json"))
 }
 
 /// Find the nearest `.harness/<file>` walking up from the workspace.

@@ -383,7 +383,7 @@ https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/updates.json
 ```
 
 If the manifest version differs from
-`~/.config/local-harness/update-state.json`, Vega downloads the repository
+`~/.config/sirius-harness/update-state.json`, Vega downloads the repository
 archive, updates skills and plugin packages, then shows:
 
 ```text

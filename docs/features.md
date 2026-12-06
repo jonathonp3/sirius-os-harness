@@ -44,7 +44,7 @@ Vega GTK is the native desktop app for local llama.cpp models.
 ### Models
 
 - Installed GGUF cards with active-model highlighting.
-- Restart the active model through `local-harness-modelctl`.
+- Restart the active model through `sirius-harness-modelctl`.
 - Hugging Face GGUF repository search.
 - File picker with size, download progress, and cancel.
 - Downloads are not loaded automatically; select the model card afterward.
@@ -53,7 +53,7 @@ Vega GTK is the native desktop app for local llama.cpp models.
 
 - MCP server, tool, and failure browser with reload.
 - Skills and plugins switches, persisted in
-  `~/.config/local-harness/gtk-disabled.json`.
+  `~/.config/sirius-harness/gtk-disabled.json`.
 - Themes: System, Light, Dark, Sepia, Solarized Dark, Solarized Light
   (Golden Sand).
 - Font family, text size, and window size.

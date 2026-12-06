@@ -102,11 +102,7 @@ fn config_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("HARNESS_PROVIDER_DIR") {
         return Ok(PathBuf::from(dir));
     }
-    if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME") {
-        return Ok(PathBuf::from(dir).join("local-harness"));
-    }
-    let home = std::env::var_os("HOME").context("HOME is not set")?;
-    Ok(PathBuf::from(home).join(".config/local-harness"))
+    Ok(crate::config_root())
 }
 
 pub fn selection_path() -> Result<PathBuf> {
@@ -115,8 +111,7 @@ pub fn selection_path() -> Result<PathBuf> {
 
 pub fn secrets_paths() -> Result<Vec<PathBuf>> {
     let primary = config_dir()?.join("secrets.env");
-    let home = std::env::var_os("HOME").context("HOME is not set")?;
-    let host = PathBuf::from(home).join(".config/local-harness/secrets.env");
+    let host = crate::config_root().join("secrets.env");
     if primary == host {
         Ok(vec![primary])
     } else {

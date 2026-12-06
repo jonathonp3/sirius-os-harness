@@ -17,6 +17,7 @@ pub mod agent;
 pub mod bundles;
 pub mod automations;
 pub mod workspaces;
+pub mod paths;
 
 /// XDG config root. Flatpak maps this into the app sandbox.
 pub fn config_home() -> std::path::PathBuf {
@@ -25,4 +26,5 @@ pub fn config_home() -> std::path::PathBuf {
         .or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config")))
         .unwrap_or_else(|| std::path::PathBuf::from(".config"))
 }
+pub use paths::{config_root, data_root, migrate_legacy_state};
 pub mod workflow;

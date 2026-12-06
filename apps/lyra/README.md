@@ -10,8 +10,9 @@ remote providers: hidden
 app profile: vega
 ```
 
-The local llama.cpp server must already be running. Vega's `local-harness`
-service and model switcher use the same endpoint and model store.
+The local llama.cpp server must already be running. Vega's
+`sirius-harness-modelctl` helper and model switcher use the same endpoint and
+model store.
 
 ## Build
 
