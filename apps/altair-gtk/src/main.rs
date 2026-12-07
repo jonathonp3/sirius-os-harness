@@ -720,9 +720,12 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
     let window = adw::Window::builder().title("Model provider").transient_for(manager).modal(true).default_width(560).default_height(500).build();
     let header = adw::HeaderBar::new();
     let cancel = gtk::Button::with_label("Cancel");
+    let delete = gtk::Button::with_label("Delete provider");
     let save = gtk::Button::with_label("Save");
     save.add_css_class("suggested-action");
-    header.pack_start(&cancel); header.pack_end(&save);
+    delete.set_visible(existing.is_some());
+    delete.add_css_class("destructive-action");
+    header.pack_start(&cancel); header.pack_start(&delete); header.pack_end(&save);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
     body.set_margin_top(12); body.set_margin_bottom(12); body.set_margin_start(12); body.set_margin_end(12);
     let id = gtk::Entry::new(); id.set_text(existing.as_ref().map(|p| p.id.as_str()).unwrap_or(""));
@@ -882,6 +885,27 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
     });
     let window_cancel = window.clone();
     cancel.connect_clicked(move |_| window_cancel.close());
+    if let Some(provider_id) = existing.as_ref().map(|provider| provider.id.clone()) {
+        let parent_delete = parent.clone(); let manager_delete = manager.clone(); let state_delete = state.clone(); let path_delete = path.to_path_buf(); let window_delete = window.clone();
+        delete.connect_clicked(move |_| {
+            let dialog = adw::MessageDialog::new(Some(&window_delete), Some("Delete provider?"), Some(&format!("Delete provider “{provider_id}” and all of its models?")));
+            dialog.add_response("cancel", "Cancel"); dialog.add_response("delete", "Delete");
+            dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+            let provider_id = provider_id.clone(); let state_after = state_delete.clone(); let parent_after = parent_delete.clone(); let manager_after = manager_delete.clone(); let path_after = path_delete.clone(); let window_after = window_delete.clone();
+            dialog.connect_response(None, move |_, response| {
+                if response != "delete" { return; }
+                let _ = provider_manager::remove(&path_after, &provider_id);
+                let home = state_after.borrow().home.clone();
+                let profiles = load_profiles(&home);
+                let mut st = state_after.borrow_mut(); st.profiles = profiles; st.current = 0;
+                window_after.close();
+                manager_after.close();
+                let parent_defer = parent_after.clone(); let state_defer = state_after.clone();
+                gtk::glib::idle_add_local_once(move || show_provider_manager(&parent_defer, &state_defer));
+            });
+            dialog.present();
+        });
+    }
     window.present();
 }
 

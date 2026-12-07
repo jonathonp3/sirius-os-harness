@@ -312,6 +312,9 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
             </div>
           )}
           <div className="action-row">
+            {providers.some((provider) => provider.id === draft.id) && (
+              <button className="danger" onClick={() => { const id = draft.id; setDraft(null); void remove(id); }}>Delete provider</button>
+            )}
             <button onClick={() => { setDraft(null); setDiscovered([]); setError(""); }}>Cancel</button>
             <button className="primary" onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save provider"}</button>
           </div>

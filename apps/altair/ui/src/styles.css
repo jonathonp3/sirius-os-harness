@@ -798,3 +798,5 @@ html body .composer-actions .spell-toggle.active {
 .discovered-row code { flex: 0 0 auto; }
 
 .discovered-search { width: 100%; margin: .4rem 0; }
+
+button.danger { color: #ff8f8f; border-color: #71343a; }
