@@ -1015,6 +1015,13 @@ fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppS
     window.set_content(Some(&content)); window.present();
 }
 
+fn show_about(parent: &impl IsA<gtk::Window>) {
+    let dialog = adw::MessageDialog::new(Some(parent), Some("Altair Native"),
+        Some(&format!("Version {}\nApplication ID: org.siriusos.Altair.Native\n\nOpenAI-compatible desktop harness client.", env!("CARGO_PKG_VERSION"))));
+    dialog.add_response("close", "Close");
+    dialog.present();
+}
+
 fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
     let window = gtk::Window::builder().title("Altair Native settings").transient_for(parent).modal(true).default_width(680).default_height(680).build();
     let header = adw::HeaderBar::new();
@@ -1335,13 +1342,18 @@ fn main() -> anyhow::Result<()> {
         export_format.set_active_id(Some("md"));
         let settings = gtk::Button::from_icon_name("emblem-system-symbolic");
         settings.set_tooltip_text(Some("Altair settings"));
+        let about_button = gtk::Button::from_icon_name("help-about-symbolic");
+        about_button.set_tooltip_text(Some(&format!("About Altair Native {}", env!("CARGO_PKG_VERSION"))));
         header.pack_end(&settings);
+        header.pack_end(&about_button);
         header.pack_end(&tools_button);
         header.pack_end(&mcp_button);
         header.pack_end(&providers_button);
         header.pack_end(&export_selected);
         let state_settings = state.clone(); let window_settings = window.clone();
         settings.connect_clicked(move |_| show_settings(&window_settings, &state_settings));
+        let window_about = window.clone();
+        about_button.connect_clicked(move |_| show_about(&window_about));
         let state_providers_button = state.clone(); let window_providers_button = window.clone();
         providers_button.connect_clicked(move |_| show_provider_manager(&window_providers_button, &state_providers_button));
 
