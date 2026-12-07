@@ -941,6 +941,11 @@ fn main() -> anyhow::Result<()> {
     app.connect_activate(move |app| {
         let window = adw::ApplicationWindow::builder().application(app).title("Altair Native").default_width(1100).default_height(740).build();
         let header = adw::HeaderBar::new();
+        let sidebar_toggle = gtk::ToggleButton::new();
+        sidebar_toggle.set_icon_name("sidebar-show-symbolic");
+        sidebar_toggle.set_active(true);
+        sidebar_toggle.set_tooltip_text(Some("Toggle chat sidebar"));
+        header.pack_start(&sidebar_toggle);
         let chat_title = gtk::Label::new(Some("New chat"));
         chat_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
         chat_title.set_max_width_chars(36);
@@ -960,6 +965,8 @@ fn main() -> anyhow::Result<()> {
         header.pack_start(&new_chat);
         let mcp_button = gtk::Button::with_label("MCP");
         let tools_button = gtk::Button::with_label("Tools");
+        let provider_button = gtk::Button::with_label("Provider");
+        header.pack_end(&provider_button);
         let export_selected = gtk::Button::with_label("Export");
         let export_format = gtk::ComboBoxText::new();
         for (id, label) in [("md", "Markdown"), ("json", "JSON"), ("html", "HTML"), ("txt", "Text")] { export_format.append(Some(id), label); }
@@ -1109,6 +1116,11 @@ fn main() -> anyhow::Result<()> {
         let split = gtk::Paned::new(gtk::Orientation::Horizontal);
         split.set_start_child(Some(&sidebar)); split.set_end_child(Some(&chat_box));
         split.set_position(270); split.set_resize_start_child(false); split.set_shrink_start_child(false);
+        let sidebar_pane = sidebar.clone(); let split_pane = split.clone();
+        sidebar_toggle.connect_toggled(move |toggle| {
+            sidebar_pane.set_visible(toggle.is_active());
+            if toggle.is_active() { split_pane.set_position(270); }
+        });
         let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&split));
         window.set_content(Some(&toolbar));
 
@@ -1312,6 +1324,24 @@ fn main() -> anyhow::Result<()> {
 
         let state_profile = state.clone(); let refresh_profile = refresh_labels.clone();
         profile_combo.connect_changed(move |combo| { if let Some(index) = combo.active() { state_profile.borrow_mut().current = index as usize; refresh_profile(); save_settings(&state_profile); } });
+        let state_provider = state.clone(); let combo_provider = profile_combo.clone();
+        provider_button.connect_clicked(move |button| {
+            let popover = gtk::Popover::new();
+            popover.set_parent(button);
+            let menu = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            let st = state_provider.borrow();
+            for (index, entry) in st.profiles.iter().enumerate() {
+                let item = gtk::Button::with_label(&entry.name);
+                item.add_css_class("flat"); item.set_halign(gtk::Align::Start);
+                if index == st.current { item.add_css_class("suggested-action"); }
+                let combo = combo_provider.clone(); let pop = popover.clone();
+                item.connect_clicked(move |_| { combo.set_active(Some(index as u32)); pop.popdown(); });
+                menu.append(&item);
+            }
+            drop(st);
+            popover.set_child(Some(&menu));
+            popover.popup();
+        });
         let state_search = state.clone(); let list_search = session_list.clone();
         search.connect_search_changed(move |entry| { state_search.borrow_mut().search = entry.text().to_string(); refresh_sessions(&state_search, &list_search); });
         let state_select_all = state.clone(); let list_select_all = session_list.clone();
