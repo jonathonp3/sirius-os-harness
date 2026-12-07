@@ -594,7 +594,12 @@ pub async fn run_with_images(
                             serde_json::to_string_pretty(&snapshot)
                                 .map(|snapshot| {
                                     format!(
-                                        "all subagents complete={complete}\n{snapshot}"
+                                        "all subagents complete={complete}\n{snapshot}{}",
+                                        if complete {
+                                            "\nAll tasks are terminal. Do not call wait_subagents again. Write the final report now."
+                                        } else {
+                                            ""
+                                        }
                                     )
                                 })
                                 .unwrap_or_else(|_| "[]".to_string())
@@ -1539,6 +1544,8 @@ fn system_prompt(
              - Do not ask follow-up questions and do not spawn other subagents.\n\
              - Do not invent tool output; if a tool fails, report the exact error.\n\
              - Shell commands must be non-interactive.\n\
+             - To create or edit a file, call write_file with BOTH arguments: `path` and `content`. Never omit `path`.\n\
+             - If a tool says `path` is missing, retry once with an explicit path such as `sober-shader-web/index.html`.\n\
              - Keep the final report short: what changed, where, and what you verified.\n",
             workspace.display()
         );
