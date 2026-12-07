@@ -874,10 +874,15 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
     let content = adw::ToolbarView::new(); content.add_top_bar(&header); content.set_content(Some(&body_scroll));
     window.set_content(Some(&content));
     window.set_resizable(true);
-    let state_save = state.clone(); let path_save = path.to_path_buf(); let parent_save = parent.clone(); let manager_save = manager.clone(); let window_save = window.clone();
+    let state_save = state.clone(); let path_save = path.to_path_buf(); let parent_save = parent.clone(); let manager_save = manager.clone(); let window_save = window.clone(); let checks_save = discovered_checks.clone();
     save.connect_clicked(move |_| {
         let id_value = id.text().to_string();
-        let models_value = parse_provider_models(&models.buffer().text(&models.buffer().start_iter(), &models.buffer().end_iter(), true).to_string());
+        let mut models_value = parse_provider_models(&models.buffer().text(&models.buffer().start_iter(), &models.buffer().end_iter(), true).to_string());
+        for (model, check) in checks_save.borrow().iter() {
+            let present = models_value.iter().any(|item| item.id == model.id);
+            if check.is_active() && !present { models_value.push(model.clone()); }
+            else if !check.is_active() && present { models_value.retain(|item| item.id != model.id); }
+        }
         let provider = ManagedProvider {
             id: id_value.trim().to_string(),
             display_name: if display.text().trim().is_empty() { id_value.trim().to_string() } else { display.text().to_string() },

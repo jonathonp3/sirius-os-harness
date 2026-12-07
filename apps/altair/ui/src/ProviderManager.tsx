@@ -121,6 +121,15 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
   async function save() {
     if (!draft) return;
     const models = parseModels(draft.models);
+    for (const model of discovered) {
+      const present = models.some((item) => item.id === model.id);
+      if (picked.has(model.id) && !present) {
+        models.push({ id: model.id, name: model.name || model.id, context_window: model.context_window, max_tokens: model.max_tokens });
+      } else if (!picked.has(model.id) && present) {
+        const index = models.findIndex((item) => item.id === model.id);
+        if (index >= 0) models.splice(index, 1);
+      }
+    }
     if (!draft.id.trim() || !draft.base_url.trim() || !models.length) {
       setError("Provider ID, base URL, and at least one model are required.");
       return;
