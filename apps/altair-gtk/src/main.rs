@@ -689,6 +689,13 @@ fn show_tasks_panel(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &st
     window.present();
 }
 
+fn block_combo_scroll(combo: &gtk::ComboBoxText) {
+    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL | gtk::EventControllerScrollFlags::HORIZONTAL);
+    scroll.set_propagation_phase(gtk::PropagationPhase::Capture);
+    scroll.connect_scroll(|_, _, _| gtk::glib::Propagation::Stop);
+    combo.add_controller(scroll);
+}
+
 fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
     let window = gtk::Window::builder().title("Altair Native settings").transient_for(parent).modal(true).default_width(680).default_height(680).build();
     let header = adw::HeaderBar::new();
@@ -762,7 +769,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         for (id, label) in [("read-only", "Read Only"), ("write", "Workspace write (default)"), ("full", "Full Access")] { combo.append(Some(id), label); }
         let full_active = st.policy_override == Some(ToolPolicy::Full) && !st.workspace_write;
         let current = if st.workspace_write || full_active { "write" } else { st.policy_override.map(|value| value.label()).unwrap_or_else(|| st.profiles[st.current].profile.tool_policy.as_deref().unwrap_or("read-only")) };
-        combo.set_active_id(Some(current)); combo.set_valign(gtk::Align::Center);
+        combo.set_active_id(Some(current)); combo.set_valign(gtk::Align::Center); block_combo_scroll(&combo);
         let state_policy = state.clone();
         let previous = current.to_string();
         let dialog_window = window.clone();
@@ -814,7 +821,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         let work_combo = gtk::ComboBoxText::new();
         for (id, label) in [("compact", "Compact"), ("standard", "Standard"), ("detailed", "Detailed (default)"), ("verbose", "Verbose")] { work_combo.append(Some(id), label); }
         work_combo.set_active_id(Some(match st.work_detail { WorkDetail::Compact => "compact", WorkDetail::Standard => "standard", WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose" }));
-        work_combo.set_valign(gtk::Align::Center);
+        work_combo.set_valign(gtk::Align::Center); block_combo_scroll(&work_combo);
         let state_work = state.clone();
         work_combo.connect_changed(move |combo| {
             state_work.borrow_mut().work_detail = combo.active_id().as_deref().and_then(WorkDetail::parse).unwrap_or_default();
@@ -825,7 +832,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         let collapse_row = adw::ActionRow::new(); collapse_row.set_title("Collapse work details");
         let collapse_combo = gtk::ComboBoxText::new();
         for (id, label) in [("completion", "On completion"), ("next", "On next message")] { collapse_combo.append(Some(id), label); }
-        collapse_combo.set_active_id(Some(&st.collapse_work)); collapse_combo.set_valign(gtk::Align::Center);
+        collapse_combo.set_active_id(Some(&st.collapse_work)); collapse_combo.set_valign(gtk::Align::Center); block_combo_scroll(&collapse_combo);
         let state_collapse = state.clone();
         collapse_combo.connect_changed(move |combo| {
             state_collapse.borrow_mut().collapse_work = combo.active_id().unwrap_or_else(|| "completion".into()).to_string();
