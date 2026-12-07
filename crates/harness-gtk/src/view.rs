@@ -372,14 +372,18 @@ impl ChatView {
                 let path_open = path.clone();
                 open.connect_clicked(move |_| { let _ = std::process::Command::new("xdg-open").arg(&path_open).spawn(); });
                 header.append(&title); header.append(&stats); header.append(&copy); header.append(&open);
+                let detail = self.work_detail.get();
                 let details = gtk::Expander::new(Some("Details"));
                 let detail_box = gtk::Box::new(gtk::Orientation::Vertical, 4); detail_box.append(&args); detail_box.append(&result);
                 details.set_child(Some(&detail_box));
+                details.set_expanded(matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
+                self.work_expanders.borrow_mut().push(details.clone());
                 let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
                 body.set_margin_top(8); body.set_margin_bottom(8); body.set_margin_start(10); body.set_margin_end(10);
                 body.append(&header); body.append(&details);
                 let frame = gtk::Frame::new(None); frame.add_css_class("file-card"); frame.set_child(Some(&body));
                 frame.set_margin_start(12); frame.set_margin_end(12); frame.set_margin_bottom(4);
+                frame.set_visible(detail != WorkDetail::Compact);
                 let anchor = self.insert_inline(&frame);
                 self.track_tool(anchor, frame.upcast());
                 return ToolCard { args, result, file: Some((stats, path)) };
