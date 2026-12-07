@@ -156,8 +156,10 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
         draft.key.trim() || undefined,
         draft.id.trim() || undefined,
       );
+      const currentIds = new Set(parseModels(draft.models).map((model) => model.id));
+      const previous = new Set(picked);
       setDiscovered(found);
-      setPicked(new Set(found.map((model) => model.id)));
+      setPicked(new Set(found.filter((model) => currentIds.has(model.id) || previous.has(model.id)).map((model) => model.id)));
       setError("");
     } catch (err) {
       setError(String(err));
@@ -273,7 +275,7 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
           </div>
           {discovered.length > 0 && (
             <div className="discovered-models">
-              <div className="setting-note">Select models to add or update · {discovered.length} found · {picked.size} selected</div>
+              <div className="setting-note">Select models to add or update · {discovered.length} found · {picked.size} selected · only already-added models start checked</div>
               <input
                 className="discovered-search"
                 placeholder="Search discovered models, e.g. nemo free"

@@ -765,7 +765,7 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
     let apply_discovered = gtk::Button::with_label("Apply selected models");
     apply_discovered.set_sensitive(false);
     let discovered_checks: Rc<RefCell<Vec<(ManagedModel, gtk::CheckButton)>>> = Rc::new(RefCell::new(Vec::new()));
-    let state_fetch = state.clone(); let base_fetch = base.clone(); let key_fetch = key.clone(); let window_fetch = window.clone(); let existing_id = existing.as_ref().map(|provider| provider.id.clone());
+    let state_fetch = state.clone(); let base_fetch = base.clone(); let key_fetch = key.clone(); let models_fetch = models.clone(); let window_fetch = window.clone(); let existing_id = existing.as_ref().map(|provider| provider.id.clone());
     let list_fetch = discovered_list.clone(); let checks_fetch = discovered_checks.clone(); let apply_fetch = apply_discovered.clone();
     fetch.connect_clicked(move |_| {
         let runtime = state_fetch.borrow().runtime.clone();
@@ -776,9 +776,11 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
             Ok(found) => {
                 while let Some(child) = list_fetch.first_child() { list_fetch.remove(&child); }
                 let mut checks = checks_fetch.borrow_mut(); checks.clear();
+                let existing_text = models_fetch.buffer().text(&models_fetch.buffer().start_iter(), &models_fetch.buffer().end_iter(), true).to_string();
+                let existing_ids: std::collections::HashSet<String> = parse_provider_models(&existing_text).into_iter().map(|model| model.id).collect();
                 for model in found {
                     let check = gtk::CheckButton::new();
-                    check.set_active(true);
+                    check.set_active(existing_ids.contains(&model.id));
                     let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                     row.set_margin_top(4); row.set_margin_bottom(4);
                     row.append(&check);
