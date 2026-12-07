@@ -1902,6 +1902,15 @@ fn main() -> anyhow::Result<()> {
             let page = adw::PreferencesPage::new();
             page.add_css_class("settings-page");
 
+            let about_group = adw::PreferencesGroup::new();
+            about_group.set_title("About");
+            let about = adw::ActionRow::new();
+            about.set_title("Vega GTK");
+            about.set_subtitle(&format!("Version {}\nApplication ID: org.jonathonp3.Vega.Gtk", env!("CARGO_PKG_VERSION")));
+            about.set_subtitle_selectable(true);
+            about_group.add(&about);
+            page.add(&about_group);
+
             let appearance = adw::PreferencesGroup::new();
             appearance.set_title("Appearance");
             let theme_model = gtk::StringList::new(&["System", "Light", "Dark", "Sepia", "Golden Sand", "Xterm", "Dracula", "Nord", "Catppuccin Frappe", "Cobalt Neon", "Everblush", "Horizon", "IR Black"]);
@@ -2072,17 +2081,6 @@ fn main() -> anyhow::Result<()> {
                 help_group.add(&row);
             }
             page.add(&help_group);
-
-            let about_group = adw::PreferencesGroup::new();
-            about_group.set_title("About");
-            let about = adw::ActionRow::new();
-            about.set_title("Vega GTK");
-            let about_text = format!("Version {}\nApplication ID: org.jonathonp3.Vega.Gtk", env!("CARGO_PKG_VERSION"));
-            about.set_subtitle(&about_text);
-            about.set_subtitle_selectable(true);
-            about.add_suffix(&copy_button(&about_text));
-            about_group.add(&about);
-            page.add(&about_group);
 
             toolbar.set_content(Some(&page));
             panel.set_content(Some(&toolbar));
