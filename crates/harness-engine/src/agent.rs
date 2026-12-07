@@ -471,6 +471,22 @@ pub async fn run_with_images(
                              without a completed child task; delegate the work and report the result"
                         );
                     }
+                    let tasks = async_registry
+                        .as_ref()
+                        .map(|registry| scoped_tasks(registry, &session.id, plan_id.as_deref()))
+                        .unwrap_or_default();
+                    let failed = tasks
+                        .iter()
+                        .any(|task| matches!(task.state.as_str(), "failed" | "terminated"));
+                    let discloses_failure = ["fail", "error", "blocked", "terminated"]
+                        .iter()
+                        .any(|needle| lower.contains(needle));
+                    if failed && !discloses_failure {
+                        bail!(
+                            "orchestrator policy violation: a child task failed but the final \
+                             report claimed success; report the failed task and unresolved work"
+                        );
+                    }
                 }
                 return Ok(Outcome { content, usage: final_usage });
             }
@@ -966,6 +982,9 @@ async fn handle_subagent(
         child_config.model = worker.model.clone();
         child_config.api_key = worker.api_key.clone();
         child_config.remote = false;
+        let remote_ctx = 32_768;
+        child_config.governor.model_ctx = remote_ctx;
+        child_config.governor.context_limit = remote_ctx;
     }
     child_config.governor.max_tokens = child_config.max_tokens as usize;
     let mut child_sink = NullSink;
