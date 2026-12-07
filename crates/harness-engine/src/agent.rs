@@ -139,13 +139,14 @@ pub async fn run(
 }
 
 pub async fn run_with_images(
-    config: Config,
+    mut config: Config,
     session: &Session,
     prompt: &str,
     history: Vec<Message>,
     images: Vec<String>,
     sink: &mut dyn EventSink,
 ) -> Result<Outcome> {
+    apply_orchestrator_routing(&mut config);
     let client = Client::new(&config.endpoint, &config.model, config.api_key.as_deref(), config.remote)?;
     let active_plugins: Vec<Plugin> = config
         .plugins
@@ -413,6 +414,24 @@ pub async fn run_with_images(
             if turn.tool_calls.is_empty() {
                 if turn.finish_reason.as_deref() == Some("length") {
                     sink.notice("output truncated at max_tokens");
+                }
+                let auto_wait = std::env::var("HARNESS_AUTO_WAIT_SECONDS")
+                    .ok()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(0)
+                    .min(900);
+                if auto_wait > 0 {
+                    if let Some(registry) = async_registry.as_ref() {
+                        if registry.active_for_session(&session.id) > 0 {
+                            let complete = registry
+                                .wait_for_session(&session.id, std::time::Duration::from_secs(auto_wait))
+                                .await;
+                            sink.notice(&format!(
+                                "auto-wait: subagents complete={complete} for session {}",
+                                session.id
+                            ));
+                        }
+                    }
                 }
                 if let (Some(ledger), Some(plan)) = (ledger.as_ref(), plan_id.as_deref()) {
                     let active = async_registry
@@ -796,7 +815,14 @@ async fn handle_subagent(
         _ => return "subagent error: missing `task`".to_string(),
     };
 
-    let remote = match crate::worker_pool::select_worker(&["reasoning", "review", "draft", "bulk"]).await {
+    let role = spec.get("role").and_then(Value::as_str).unwrap_or("reasoning");
+    let classes: Vec<&str> = match role {
+        "bulk" | "draft" => vec!["bulk", "draft"],
+        "review" => vec!["review", "reasoning"],
+        "verify" => vec!["verify", "review"],
+        _ => vec!["reasoning", "review"],
+    };
+    let remote = match crate::worker_pool::select_worker(&classes).await {
         Ok(worker) => worker,
         Err(error) => {
             sink.notice(&format!("subagent worker discovery failed: {error:#}"));
@@ -1351,6 +1377,36 @@ fn explicit_forced_tool(prompt: &str, tools: &[String], config: &Config) -> Opti
         return Some("date_math");
     }
     None
+}
+
+fn apply_orchestrator_routing(config: &mut Config) {
+    if config.mode != AgentMode::Orchestrator {
+        return;
+    }
+    if std::env::var("HARNESS_ORCHESTRATOR_CLOUD").as_deref() == Ok("1") {
+        if let Ok(endpoint) = std::env::var("HARNESS_CLOUD_ENDPOINT") {
+            config.endpoint = endpoint;
+            config.remote = true;
+        }
+        if let Ok(model) = std::env::var("HARNESS_CLOUD_MODEL") {
+            config.model = model;
+        }
+        if let Ok(key) = std::env::var("HARNESS_CLOUD_API_KEY") {
+            config.api_key = Some(key);
+        }
+    } else {
+        if let Ok(endpoint) = std::env::var("HARNESS_ORCHESTRATOR_ENDPOINT") {
+            config.endpoint = endpoint;
+        }
+        if let Ok(model) = std::env::var("HARNESS_ORCHESTRATOR_MODEL") {
+            config.model = model;
+        }
+    }
+    if let Ok(value) = std::env::var("HARNESS_ORCHESTRATOR_CONTEXT") {
+        if let Ok(limit) = value.parse::<usize>() {
+            config.governor.context_limit = limit.min(config.governor.model_ctx).max(512);
+        }
+    }
 }
 
 fn system_prompt(
