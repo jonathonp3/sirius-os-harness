@@ -28,6 +28,7 @@ const RESOURCES = process.resourcesPath;
 const BUNDLED_BACKEND = join(RESOURCES, "backend", "altair");
 const BUNDLED_UI = join(RESOURCES, "ui");
 const BUNDLED_MODELS = join(RESOURCES, "models.json");
+const REGISTRY = join(CONFIG, "models.json");
 let server: ChildProcess | null = null;
 let mainWindow: BrowserWindow | null = null;
 
@@ -68,6 +69,12 @@ async function waitForServer(): Promise<boolean> {
 
 async function startServer(): Promise<void> {
   mkdirSync(CONFIG, { recursive: true });
+  if (!existsSync(REGISTRY)) {
+    const seed = existsSync(BUNDLED_MODELS) ? BUNDLED_MODELS : join(LEGACY_CONFIG, "models.json");
+    if (existsSync(seed)) {
+      try { cpSync(seed, REGISTRY); } catch (error) { console.error(`Deneb registry seed failed: ${String(error)}`); }
+    }
+  }
   if (!existsSync(SECRETS)) {
     writeFileSync(SECRETS, "", { mode: 0o600 });
   }
@@ -93,7 +100,7 @@ async function startServer(): Promise<void> {
   delete env.OPENAI_API_KEY;
   Object.assign(env, {
     ALTAIR_UI_DIR: existsSync(BUNDLED_UI) ? BUNDLED_UI : "/app/share/altair/ui",
-    HARNESS_REGISTRY: existsSync(BUNDLED_MODELS) ? BUNDLED_MODELS : "/app/share/altair/models.json",
+    HARNESS_REGISTRY: REGISTRY,
     HARNESS_PROVIDER_DIR: CONFIG,
     HARNESS_PROFILE_FILE: join(CONFIG, "profile"),
     HARNESS_MCP: mcpPath,
@@ -111,7 +118,7 @@ async function startServer(): Promise<void> {
     const args = [
       "run", "--command=altair",
       "--env=ALTAIR_UI_DIR=/app/share/altair/ui",
-      "--env=HARNESS_REGISTRY=/app/share/altair/models.json",
+      `--env=HARNESS_REGISTRY=${REGISTRY}`,
       `--env=HARNESS_PROVIDER_DIR=${CONFIG}`,
       `--env=HARNESS_PROFILE_FILE=${CONFIG}/profile`,
       `--env=HARNESS_MCP=${CONFIG}/mcp.json`,
