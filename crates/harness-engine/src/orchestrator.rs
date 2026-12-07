@@ -563,6 +563,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn scopes_and_terminates_tasks() {
+        let registry = AsyncRegistry::new();
+        let _ = registry.register("task-a", "session-a", "plan-a", "model", "pc2");
+        let _ = registry.register("task-b", "session-b", "plan-b", "model", "pc3");
+        assert_eq!(registry.snapshot_for_session("session-a").len(), 1);
+        assert_eq!(registry.active_for_session("session-a"), 1);
+        assert_eq!(registry.active_for_session("session-b"), 1);
+        assert!(registry.terminate("task-a"));
+        assert_eq!(registry.active_for_session("session-a"), 0);
+        assert_eq!(registry.active_for_session("session-b"), 1);
+    }
+
+    #[test]
     fn records_spawn_and_state_durably() {
         let root = std::env::temp_dir().join(format!(
             "harness-orchestrator-test-{}-{}",
