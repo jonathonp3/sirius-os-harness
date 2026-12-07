@@ -1199,6 +1199,11 @@ fn main() -> anyhow::Result<()> {
                 state_open.borrow_mut().session = Some(id);
             }
             scroll_open.hadjustment().set_value(0.0);
+            let scroll_deferred = scroll_open.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
+                let adjustment = scroll_deferred.vadjustment();
+                adjustment.set_value(adjustment.upper());
+            });
             list_open.unselect_all();
         });
 
