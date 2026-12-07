@@ -85,6 +85,7 @@ pub struct ToolSet {
     allow_downloads: bool,
     hide_tool_result_get: bool,
     automation_mode: bool,
+    disabled_skills: Vec<String>,
     session_path: Option<PathBuf>,
     history_dir: Option<PathBuf>,
 }
@@ -102,7 +103,7 @@ impl ToolSet {
         hide_tool_result_get: bool,
         automation_mode: bool,
     ) -> Self {
-        Self { root, policy, plugins, mcp, scopes, dry_run, web, allow_downloads, hide_tool_result_get, automation_mode, session_path: None, history_dir: None }
+        Self { root, policy, plugins, mcp, scopes, dry_run, web, allow_downloads, hide_tool_result_get, automation_mode, disabled_skills: Vec::new(), session_path: None, history_dir: None }
     }
 
     pub fn set_session_path(&mut self, path: PathBuf) {
@@ -111,6 +112,10 @@ impl ToolSet {
 
     pub fn set_history_dir(&mut self, path: PathBuf) {
         self.history_dir = Some(path);
+    }
+
+    pub fn set_disabled_skills(&mut self, skills: Vec<String>) {
+        self.disabled_skills = skills;
     }
 
     pub fn names(&self) -> Vec<String> {
@@ -589,6 +594,9 @@ impl ToolSet {
                 let name = string_arg(&arguments, "name")?;
                 if !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)) {
                     bail!("invalid skill name");
+                }
+                if self.disabled_skills.iter().any(|disabled| disabled == &name) {
+                    bail!("skill `{name}` is disabled in Settings");
                 }
                 let mut roots = Vec::new();
                 roots.push(crate::config_root().join("skills"));

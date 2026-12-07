@@ -1425,9 +1425,22 @@ fn main() -> anyhow::Result<()> {
         let state_delete_chat = state.clone(); let list_delete_chat = session_list.clone(); let window_delete_chat = window.clone();
         let chat_delete = chat.clone(); let tools_delete = tools.clone(); let title_delete = chat_title.clone(); let status_delete = status.clone();
         delete_chat.connect_clicked(move |_| {
-            let Some(row) = list_delete_chat.selected_row() else { return; };
-            let id = row.widget_name().to_string();
-            let dialog = adw::MessageDialog::new(Some(&window_delete_chat), Some("Delete chat?"), Some("This moves the chat to trash."));
+            let ids: Vec<String> = {
+                let st = state_delete_chat.borrow();
+                if !st.selected.is_empty() {
+                    st.selected.iter().cloned().collect()
+                } else if let Some(row) = list_delete_chat.selected_row() {
+                    vec![row.widget_name().to_string()]
+                } else {
+                    Vec::new()
+                }
+            };
+            if ids.is_empty() {
+                status_delete.set_text("select one or more chats first");
+                return;
+            }
+            let message = if ids.len() == 1 { "This moves the chat to trash.".to_string() } else { format!("This moves {} chats to trash.", ids.len()) };
+            let dialog = adw::MessageDialog::new(Some(&window_delete_chat), Some("Delete chats?"), Some(&message));
             dialog.add_response("cancel", "Cancel"); dialog.add_response("delete", "Delete");
             dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
             let state_delete = state_delete_chat.clone(); let list_delete = list_delete_chat.clone();
@@ -1435,17 +1448,22 @@ fn main() -> anyhow::Result<()> {
             dialog.connect_response(None, move |_, response| {
                 if response != "delete" { return; }
                 let (runtime, data) = { let st = state_delete.borrow(); (st.runtime.clone(), st.data_dir.clone()) };
-                if let Ok(session) = runtime.block_on(Session::open(&data, &id)) { let _ = runtime.block_on(session.trash(&data)); }
-                let is_current = state_delete.borrow().session.as_deref() == Some(id.as_str());
+                let mut current_deleted = false;
+                for id in &ids {
+                    if let Ok(session) = runtime.block_on(Session::open(&data, id)) { let _ = runtime.block_on(session.trash(&data)); }
+                    if state_delete.borrow().session.as_deref() == Some(id.as_str()) { current_deleted = true; }
+                }
                 let mut st = state_delete.borrow_mut();
-                st.sessions.retain(|item| item.id != id);
-                if is_current { st.session = None; }
+                st.sessions.retain(|item| !ids.contains(&item.id));
+                for id in &ids { st.selected.remove(id); }
+                if current_deleted { st.session = None; }
                 drop(st);
-                if is_current {
+                if current_deleted {
                     chat_delete.buffer().set_text("");
                     while let Some(child) = tools_delete.first_child() { tools_delete.remove(&child); }
                     title_delete.set_text("New chat"); status_delete.set_text("ready");
                 }
+                status_delete.set_text(&format!("deleted {} chat(s)", ids.len()));
                 refresh_sessions(&state_delete, &list_delete);
             });
             dialog.present();

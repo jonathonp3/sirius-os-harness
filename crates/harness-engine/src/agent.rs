@@ -157,6 +157,7 @@ pub async fn run_with_images(
     let mut tools = ToolSet::new(config.workspace.clone(), config.policy, Arc::new(active_plugins), config.mcp.clone(), config.scopes.clone(), config.dry_run, config.web, config.allow_downloads, config.hide_tool_result_get, config.automation_mode);
     tools.set_session_path(session.path().to_path_buf());
     tools.set_history_dir(config.data_dir.join("file-history"));
+    tools.set_disabled_skills(config.disabled_skills.clone());
     let orchestrator = config.mode == AgentMode::Orchestrator;
     let ledger = orchestrator.then(crate::orchestrator::Ledger::new);
     let async_registry = orchestrator
