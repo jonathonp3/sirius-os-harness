@@ -22,9 +22,9 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
-    <release version="1.1.7" date="2026-12-07">
+    <release version="1.1.8" date="2026-12-07">
       <description>
-        <p>Hard-enforces orchestrator delegation and rejects self-authored implementation.</p>
+        <p>Expands PC3 child context and rejects success reports with failed children.</p>
       </description>
     </release>
     <release version="1.0.1" date="2026-12-04">
