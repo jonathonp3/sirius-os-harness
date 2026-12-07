@@ -308,11 +308,17 @@ pub fn save(path: &Path, provider: &ManagedProvider, key: Option<&str>) -> Resul
 pub fn remove(path: &Path, provider: &str) -> Result<()> {
     if !path.exists() { return Ok(()); }
     let mut root: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    let mut replacement = None;
+    let default_name = root.get("default").and_then(Value::as_str).map(str::to_string);
     if let Some(models) = root.get_mut("models").and_then(Value::as_object_mut) {
         models.retain(|_, profile| {
             !(profile.get("provider").and_then(Value::as_str) == Some(provider) && profile.get("provider_name").is_some())
         });
+        if let Some(default) = default_name.as_deref() {
+            if !models.contains_key(default) { replacement = models.keys().next().cloned(); }
+        }
     }
+    if let Some(replacement) = replacement { root["default"] = Value::String(replacement); }
     std::fs::write(path, serde_json::to_string_pretty(&root)? + "\n")?;
     let mut order = load_order(path);
     order.providers.retain(|entry| entry.id != provider);
