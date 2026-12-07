@@ -90,6 +90,7 @@ struct AppState {
     disabled_skills: HashSet<String>,
     disabled_plugins: HashSet<String>,
     disabled_file: PathBuf,
+    orchestrator: bool,
 }
 
 fn input_text(view: &sourceview5::View) -> String {
@@ -799,6 +800,8 @@ fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|| serde_json::json!({}));
     let disabled_skills: HashSet<String> = disabled_value.get("skills").and_then(|value| value.as_array()).into_iter().flatten().filter_map(|value| value.as_str().map(str::to_string)).collect();
     let disabled_plugins: HashSet<String> = disabled_value.get("plugins").and_then(|value| value.as_array()).into_iter().flatten().filter_map(|value| value.as_str().map(str::to_string)).collect();
+    let orchestrator_file = config_home.join("sirius-harness/gtk-orchestrator");
+    let orchestrator = std::fs::read_to_string(&orchestrator_file).map(|value| value.trim() == "on").unwrap_or(false);
     let (tx, rx) = unbounded_channel();
     let state = Rc::new(RefCell::new(AppState {
         runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, theme: Theme::System,
@@ -806,7 +809,7 @@ fn main() -> anyhow::Result<()> {
         model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
-        plugins, skills, disabled_skills, disabled_plugins, disabled_file,
+        plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator,
     }));
     {
         let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
@@ -1230,6 +1233,7 @@ fn main() -> anyhow::Result<()> {
             let plugins = st.plugins.clone();
             let disabled_skills: Vec<String> = st.disabled_skills.iter().cloned().collect();
             let disabled_plugins: Vec<String> = st.disabled_plugins.iter().cloned().collect();
+            let orchestrator = st.orchestrator;
             let cancel = Arc::new(AtomicBool::new(false));
             st.cancel = Some(cancel.clone());
             let (tx, rx) = unbounded_channel(); st.tx = tx.clone(); st.rx = Some(rx);
@@ -1250,11 +1254,15 @@ fn main() -> anyhow::Result<()> {
                     approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort: None,
                     disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
                     governor: Governor::new(ModelInfo { model, n_ctx: 16_384, slots: 1 }, 16_384, 512),
-                    cancel: Some(cancel), depth: 0, max_depth: 0, max_children: 0, web: false, allow_downloads: false,
-                    mode: std::env::var("HARNESS_MODE")
-                        .ok()
-                        .and_then(|value| harness_engine::agent::AgentMode::parse(&value))
-                        .unwrap_or(harness_engine::agent::AgentMode::Chat),
+                    cancel: Some(cancel), depth: 0,
+                    max_depth: if orchestrator { 2 } else { 0 },
+                    max_children: if orchestrator { 4 } else { 0 },
+                    web: false, allow_downloads: false,
+                    mode: if orchestrator {
+                        harness_engine::agent::AgentMode::Orchestrator
+                    } else {
+                        harness_engine::agent::AgentMode::Chat
+                    },
                     hide_tool_result_get: true, automation_mode: false,
                 };
                 let mut sink = Sink(tx.clone());
@@ -1958,6 +1966,23 @@ fn main() -> anyhow::Result<()> {
             });
             appearance.add(&screen_row);
             page.add(&appearance);
+
+            let agent_group = adw::PreferencesGroup::new();
+            agent_group.set_title("Agent");
+            let orchestrator_row = adw::SwitchRow::new();
+            orchestrator_row.set_title("Orchestrator mode");
+            orchestrator_row.set_subtitle(" Plans and delegates; it does not edit files directly.");
+            orchestrator_row.set_active(st.orchestrator);
+            let state_orchestrator = state_settings.clone();
+            orchestrator_row.connect_active_notify(move |row| {
+                let enabled = row.is_active();
+                state_orchestrator.borrow_mut().orchestrator = enabled;
+                let path = harness_engine::config_home().join("sirius-harness/gtk-orchestrator");
+                if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+                let _ = std::fs::write(path, if enabled { "on\n" } else { "off\n" });
+            });
+            agent_group.add(&orchestrator_row);
+            page.add(&agent_group);
 
             let skills_group = adw::PreferencesGroup::new();
             skills_group.set_title("Skills");
