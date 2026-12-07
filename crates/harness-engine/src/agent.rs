@@ -303,6 +303,10 @@ pub async fn run_with_images(
             bail!("cancelled");
         }
         sink.step(step);
+        if orchestrator && step + 1 >= config.max_steps {
+            definitions.clear();
+            sink.notice("orchestrator finalization step: tools disabled, write the final report now");
+        }
 
         let compact_budget = config.governor.prompt_budget();
         if config.governor.estimate(&messages, &definitions) >= compact_budget * 3 / 4 {
@@ -513,7 +517,7 @@ pub async fn run_with_images(
                 } else if orchestrator && call.function.name == "subagent_status" {
                     match async_registry.as_ref() {
                         Some(registry) => {
-                            let snapshot = registry.snapshot();
+                            let snapshot = scoped_tasks(registry, &session.id, plan_id.as_deref());
                             emit_subagents(sink, &snapshot);
                             serde_json::to_string_pretty(&snapshot)
                                 .unwrap_or_else(|_| "[]".to_string())
@@ -541,10 +545,14 @@ pub async fn run_with_images(
                         .clamp(1, 900);
                     match async_registry.as_ref() {
                         Some(registry) => {
-                            let complete = registry
-                                .wait(std::time::Duration::from_secs(timeout))
-                                .await;
-                            let snapshot = registry.snapshot();
+                            let complete = wait_scoped(
+                                registry,
+                                &session.id,
+                                plan_id.as_deref(),
+                                std::time::Duration::from_secs(timeout),
+                            )
+                            .await;
+                            let snapshot = scoped_tasks(registry, &session.id, plan_id.as_deref());
                             emit_subagents(sink, &snapshot);
                             serde_json::to_string_pretty(&snapshot)
                                 .map(|snapshot| {
@@ -923,12 +931,16 @@ async fn handle_subagent(
 
     let mut child_config = Config {
         depth: config.depth + 1,
-        max_steps: config
-            .max_steps
-            .min(spawn_record.as_ref().map(|record| record.max_turns).unwrap_or(6)),
-        max_tokens: config
-            .max_tokens
-            .min(spawn_record.as_ref().map(|record| record.max_tokens).unwrap_or(1024)),
+        max_steps: spawn_record
+            .as_ref()
+            .map(|record| record.max_turns)
+            .unwrap_or(12)
+            .clamp(8, 12),
+        max_tokens: spawn_record
+            .as_ref()
+            .map(|record| record.max_tokens)
+            .unwrap_or(4096)
+            .clamp(512, 8192),
         mode: AgentMode::Chat,
         ..config.clone()
     };
@@ -1272,6 +1284,40 @@ fn emit_subagents(
 ) {
     for task in tasks {
         sink.subagent(&task.task_id, &task.state, &task.detail);
+    }
+}
+
+fn scoped_tasks(
+    registry: &crate::orchestrator::AsyncRegistry,
+    session: &str,
+    plan: Option<&str>,
+) -> Vec<crate::orchestrator::AsyncTaskSnapshot> {
+    registry
+        .snapshot_for_session(session)
+        .into_iter()
+        .filter(|task| plan.map(|plan| task.plan_id == plan).unwrap_or(true))
+        .collect()
+}
+
+async fn wait_scoped(
+    registry: &crate::orchestrator::AsyncRegistry,
+    session: &str,
+    plan: Option<&str>,
+    timeout: std::time::Duration,
+) -> bool {
+    let deadline = tokio::time::Instant::now() + timeout;
+    loop {
+        let active = scoped_tasks(registry, session, plan)
+            .iter()
+            .filter(|task| matches!(task.state.as_str(), "queued" | "running"))
+            .count();
+        if active == 0 {
+            return true;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     }
 }
 
