@@ -124,6 +124,18 @@ pub async fn run_with_images(
     tools.set_session_path(session.path().to_path_buf());
     tools.set_history_dir(config.data_dir.join("file-history"));
     let orchestrator = config.mode == AgentMode::Orchestrator;
+    let ledger = orchestrator.then(crate::orchestrator::Ledger::new);
+    let mut plan_id: Option<String> = ledger.as_ref().and_then(|ledger| {
+        let objective = if prompt.trim().is_empty() {
+            "orchestrator run"
+        } else {
+            prompt
+        };
+        ledger
+            .create_plan(&crate::orchestrator::summary(objective, 240))
+            .ok()
+            .map(|plan| plan.plan_id)
+    });
     let can_delegate = orchestrator || config.depth < config.max_depth;
     let mut definitions = tools.definitions();
     let mut names = tools.names();
@@ -132,16 +144,18 @@ pub async fn run_with_images(
         names.push("subagent".to_string());
     }
     if orchestrator {
+        definitions.push(plan_definition());
+        names.push("create_plan".to_string());
         // The orchestrator is a coordinator, not an executor. Remove every
         // workspace, shell, MCP, plugin, and web tool from its advertised set.
         definitions.retain(|definition| {
-            definition
+            let name = definition
                 .get("function")
                 .and_then(|function| function.get("name"))
-                .and_then(serde_json::Value::as_str)
-                == Some("subagent")
+                .and_then(serde_json::Value::as_str);
+            matches!(name, Some("subagent" | "create_plan"))
         });
-        names.retain(|name| name == "subagent");
+        names.retain(|name| matches!(name.as_str(), "subagent" | "create_plan"));
     }
     let mut system = system_prompt(
         &config.workspace,
@@ -349,6 +363,9 @@ pub async fn run_with_images(
                 if turn.finish_reason.as_deref() == Some("length") {
                     sink.notice("output truncated at max_tokens");
                 }
+                if let (Some(ledger), Some(plan)) = (ledger.as_ref(), plan_id.as_deref()) {
+                    let _ = ledger.finish_plan(plan, "complete");
+                }
                 let content = if log_degraded { degraded_wording(&turn.content) } else { turn.content };
                 return Ok(Outcome { content, usage: final_usage });
             }
@@ -366,6 +383,8 @@ pub async fn run_with_images(
                     &config,
                     &turn.tool_calls,
                     &session.id,
+                    plan_id.as_deref(),
+                    ledger.as_ref(),
                     sink,
                     &mut children,
                 )
@@ -403,7 +422,15 @@ pub async fn run_with_images(
                     );
                 }
                 sink.tool_call(&call.function.name, &call.function.arguments);
-                let result = if orchestrator && call.function.name != "subagent" {
+                let result = if orchestrator && call.function.name == "create_plan" {
+                    match handle_create_plan(ledger.as_ref(), &call.function.arguments, sink) {
+                        Some(id) => {
+                            plan_id = Some(id.clone());
+                            format!("plan created: {id}")
+                        }
+                        None => "orchestrator error: create_plan requires a non-empty objective".to_string(),
+                    }
+                } else if orchestrator && call.function.name != "subagent" {
                     sink.notice(&format!(
                         "orchestrator blocked tool `{}`; work must be delegated",
                         call.function.name
@@ -414,7 +441,16 @@ pub async fn run_with_images(
                         call.function.name
                     )
                 } else if call.function.name == "subagent" {
-                    handle_subagent(&config, &call.function.arguments, &session.id, sink, &mut children).await
+                    handle_subagent(
+                        &config,
+                        &call.function.arguments,
+                        &session.id,
+                        plan_id.as_deref(),
+                        ledger.as_ref(),
+                        sink,
+                        &mut children,
+                    )
+                    .await
                 } else if config.dry_run {
                     execute_tool(&tools, &call.function.name, &call.function.arguments).await
                 } else if let Some(reason) = crate::tools::destructive_reason(&call.function.name, &call.function.arguments)
@@ -622,16 +658,19 @@ async fn handle_subagent(
     config: &Config,
     arguments: &str,
     parent_id: &str,
+    plan_id: Option<&str>,
+    ledger: Option<&crate::orchestrator::Ledger>,
     sink: &mut dyn EventSink,
     children: &mut usize,
 ) -> String {
     if config.depth >= config.max_depth {
         return "subagent error: delegation depth limit reached".to_string();
     }
-    let task = match serde_json::from_str::<Value>(arguments)
-        .ok()
-        .and_then(|value| value.get("task").and_then(Value::as_str).map(ToString::to_string))
-    {
+    let spec: Value = match serde_json::from_str(arguments) {
+        Ok(value) => value,
+        Err(_) => return "subagent error: invalid arguments".to_string(),
+    };
+    let task = match spec.get("task").and_then(Value::as_str).map(ToString::to_string) {
         Some(task) if !task.trim().is_empty() => task,
         _ => return "subagent error: missing `task`".to_string(),
     };
@@ -679,6 +718,38 @@ async fn handle_subagent(
         .as_ref()
         .map(|worker| worker.model.clone())
         .unwrap_or_else(|| config.model.clone());
+    let task_plan_id = if let Some(id) = plan_id {
+        Some(id.to_string())
+    } else {
+        ledger.and_then(|ledger| {
+            ledger
+                .create_plan(&summary(&task, 200))
+                .ok()
+                .map(|plan| plan.plan_id)
+        })
+    };
+    let spawn_record = match (ledger, task_plan_id.as_deref()) {
+        (Some(ledger), Some(plan)) => {
+            let machine = remote_worker
+                .as_ref()
+                .map(|worker| worker.id.clone())
+                .unwrap_or_else(|| "host".to_string());
+            match ledger.spawn(plan, parent_id, &spec, &child_model, &machine) {
+                Ok(record) => {
+                    let _ = ledger.state(plan, &record.task_id, "running", None);
+                    Some(record)
+                }
+                Err(error) => {
+                    sink.notice(&format!("subagent ledger write failed: {error:#}"));
+                    if let Some((worker, lease_id)) = lease {
+                        worker.release(&lease_id).await;
+                    }
+                    return format!("subagent error: ledger write failed: {error:#}");
+                }
+            }
+        }
+        _ => None,
+    };
     let child_session = match Session::create(&config.data_dir, &child_model).await {
         Ok(session) => session,
         Err(error) => return format!("subagent error: {error:#}"),
@@ -693,8 +764,12 @@ async fn handle_subagent(
 
     let mut child_config = Config {
         depth: config.depth + 1,
-        max_steps: config.max_steps.min(6),
-        max_tokens: config.max_tokens.min(1024),
+        max_steps: config
+            .max_steps
+            .min(spawn_record.as_ref().map(|record| record.max_turns).unwrap_or(6)),
+        max_tokens: config
+            .max_tokens
+            .min(spawn_record.as_ref().map(|record| record.max_tokens).unwrap_or(1024)),
         mode: AgentMode::Chat,
         ..config.clone()
     };
@@ -724,8 +799,9 @@ async fn handle_subagent(
                 content
             };
             format!(
-                "subagent {} result:\n{}",
+                "subagent {} [{}] result:\n{}",
                 child_session.id,
+                spawn_record.as_ref().map(|record| record.task_id.as_str()).unwrap_or("unrecorded"),
                 truncate(content, 8_000)
             )
         }
@@ -736,6 +812,20 @@ async fn handle_subagent(
     };
     // The lease is released after the child has finished; tools and
     // verification ran on the Host, only model inference was remote.
+    if let (Some(ledger), Some(record), Some(plan)) = (ledger, spawn_record.as_ref(), task_plan_id.as_deref()) {
+        let state = if result.starts_with("subagent error:") { "failed" } else { "complete" };
+        let _ = ledger.report(
+            plan,
+            &record.task_id,
+            &serde_json::json!({
+                "task_id": record.task_id,
+                "state": state,
+                "child_session": child_session.id,
+                "result": result,
+            }),
+        );
+        let _ = ledger.state(plan, &record.task_id, state, None);
+    }
     if let Some((worker, lease_id)) = lease {
         worker.release(&lease_id).await;
     }
@@ -746,6 +836,8 @@ async fn handle_subagents_parallel(
     config: &Config,
     calls: &[ToolCall],
     parent_id: &str,
+    plan_id: Option<&str>,
+    ledger: Option<&crate::orchestrator::Ledger>,
     sink: &mut dyn EventSink,
     children: &mut usize,
 ) -> Vec<String> {
@@ -773,9 +865,13 @@ async fn handle_subagents_parallel(
         available,
         if available == 1 { "" } else { "s" }
     ));
+    let batch_plan_id = plan_id.map(ToString::to_string);
+    let batch_ledger = ledger.cloned();
     let futures = calls[..available].iter().map(|call| {
         let config = config.clone();
         let parent_id = parent_id.to_string();
+        let plan_id = batch_plan_id.clone();
+        let ledger = batch_ledger.clone();
         let arguments = call.function.arguments.clone();
         async move {
             let mut child_sink = CollectingSink::default();
@@ -784,6 +880,8 @@ async fn handle_subagents_parallel(
                 &config,
                 &arguments,
                 &parent_id,
+                plan_id.as_deref(),
+                ledger.as_ref(),
                 &mut child_sink,
                 &mut local_children,
             )
@@ -804,7 +902,16 @@ async fn handle_subagents_parallel(
     // sequentially so capacity can be re-checked between calls.
     for call in &calls[available..] {
         results.push(
-            handle_subagent(config, &call.function.arguments, parent_id, sink, children).await,
+            handle_subagent(
+                config,
+                &call.function.arguments,
+                parent_id,
+                plan_id,
+                ledger,
+                sink,
+                children,
+            )
+            .await,
         );
     }
     results
@@ -815,16 +922,72 @@ fn subagent_definition() -> Value {
         "type": "function",
         "function": {
             "name": "subagent",
-            "description": "Delegate ONE self-contained task to a child agent with its own context and return its final text. Use it to isolate noisy work; do not use it for tasks you can answer directly.",
+            "description": "Delegate ONE self-contained task to a child agent with its own fixed context. Returns the child's final text. In orchestrator mode every implementation task must use this tool.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "task": { "type": "string", "description": "Complete, self-contained task for the child agent" }
+                    "task": { "type": "string", "description": "Complete, self-contained task for the child agent" },
+                    "task_id": { "type": "string", "description": "Optional durable task id; generated when omitted" },
+                    "role": { "type": "string", "enum": ["bulk", "reasoning", "review", "verify", "draft"] },
+                    "model": { "type": "string", "description": "Optional requested model pin" },
+                    "machine": { "type": "string", "description": "Optional requested machine pin" },
+                    "context_ref": { "type": "string", "description": "Durable reference to the exact task context" },
+                    "deliverable": { "type": "string" },
+                    "acceptance_criteria": { "type": "array", "items": { "type": "string" } },
+                    "max_turns": { "type": "integer", "minimum": 1, "maximum": 12 },
+                    "max_tokens": { "type": "integer", "minimum": 1, "maximum": 8192 },
+                    "deadline_seconds": { "type": "integer", "minimum": 15, "maximum": 7200 },
+                    "keep_context_fixed": { "type": "boolean", "default": true },
+                    "prune_context": { "type": "boolean", "default": false }
                 },
                 "required": ["task"]
             }
         }
     })
+}
+
+fn plan_definition() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "create_plan",
+            "description": "Create the durable orchestrator plan before spawning work. Returns a plan id used by all task records.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "objective": { "type": "string", "description": "The user objective and acceptance criteria" }
+                },
+                "required": ["objective"]
+            }
+        }
+    })
+}
+
+fn handle_create_plan(
+    ledger: Option<&crate::orchestrator::Ledger>,
+    arguments: &str,
+    sink: &mut dyn EventSink,
+) -> Option<String> {
+    let objective = serde_json::from_str::<Value>(arguments)
+        .ok()
+        .and_then(|value| value.get("objective").and_then(Value::as_str).map(ToString::to_string))?;
+    if objective.trim().is_empty() {
+        return None;
+    }
+    let ledger = match ledger {
+        Some(ledger) => ledger,
+        None => return None,
+    };
+    match ledger.create_plan(&objective) {
+        Ok(plan) => {
+            sink.notice(&format!("plan {} created", plan.plan_id));
+            Some(plan.plan_id)
+        }
+        Err(error) => {
+            sink.notice(&format!("plan write failed: {error:#}"));
+            None
+        }
+    }
 }
 
 async fn execute_tool(tools: &ToolSet, name: &str, arguments: &str) -> String {
