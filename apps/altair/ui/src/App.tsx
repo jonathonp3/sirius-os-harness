@@ -918,7 +918,10 @@ export function App() {
               <button className="ghost" onClick={() => setSettingsOpen(false)}>Close</button>
             </header>
             <section>
-              <h3>Model</h3>
+              <h3>Active model</h3>
+              <div className="setting-note">
+                This section is read-only status. To add or edit models, use <strong>Model providers</strong> below.
+              </div>
               <div className="setting-row"><span>Active profile</span><strong>{profiles?.active ?? "—"}</strong></div>
               <div className="setting-row"><span>Model</span><strong>{providers?.current_model ?? "—"}</strong></div>
               <div className="setting-row"><span>Provider</span><strong>{providers?.current_provider ?? "—"}</strong></div>
