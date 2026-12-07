@@ -2462,6 +2462,9 @@ fn to_event(event: SseEvent) -> Event {
             .event("tool_result")
             .data(json!({ "chars": chars, "preview": preview }).to_string()),
         SseEvent::Notice(message) => Event::default().event("notice").data(json!({ "message": message }).to_string()),
+        SseEvent::Subagent { task_id, state, detail } => Event::default()
+            .event("subagent")
+            .data(json!({ "task_id": task_id, "state": state, "detail": detail }).to_string()),
         SseEvent::Approval { id, name, arguments, reason } => Event::default()
             .event("approval")
             .data(json!({ "id": id, "name": name, "arguments": arguments, "reason": reason }).to_string()),
@@ -2593,6 +2596,14 @@ impl EventSink for ChannelSink {
 
     fn notice(&mut self, text: &str) {
         let _ = self.tx.send(SseEvent::Notice(text.to_string()));
+    }
+
+    fn subagent(&mut self, task_id: &str, state: &str, detail: &str) {
+        let _ = self.tx.send(SseEvent::Subagent {
+            task_id: task_id.to_string(),
+            state: state.to_string(),
+            detail: detail.to_string(),
+        });
     }
 
     fn usage(&mut self, _prompt: u64, _completion: u64, _cached: u64) {}

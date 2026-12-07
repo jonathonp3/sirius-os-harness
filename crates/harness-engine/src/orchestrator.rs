@@ -9,6 +9,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,6 +17,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use tokio::task::JoinHandle;
 
 static TASK_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -47,6 +49,126 @@ pub struct TaskRecord {
     pub prune_context: bool,
     pub state: String,
     pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AsyncTaskSnapshot {
+    pub task_id: String,
+    pub state: String,
+    pub model: String,
+    pub machine: String,
+    pub detail: String,
+    pub result: Option<String>,
+}
+
+struct AsyncEntry {
+    state: String,
+    model: String,
+    machine: String,
+    detail: String,
+    result: Option<String>,
+    cancel: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+#[derive(Clone, Default)]
+pub struct AsyncRegistry {
+    entries: Arc<Mutex<std::collections::HashMap<String, AsyncEntry>>>,
+}
+
+impl AsyncRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn register(&self, task_id: &str, model: &str, machine: &str) -> Arc<AtomicBool> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        entries.insert(
+            task_id.to_string(),
+            AsyncEntry {
+                state: "queued".to_string(),
+                model: model.to_string(),
+                machine: machine.to_string(),
+                detail: String::new(),
+                result: None,
+                cancel: cancel.clone(),
+                handle: None,
+            },
+        );
+        cancel
+    }
+
+    pub fn attach(&self, task_id: &str, handle: JoinHandle<()>) {
+        if let Some(entry) = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(task_id) {
+            entry.handle = Some(handle);
+        }
+    }
+
+    pub fn set_running(&self, task_id: &str, detail: &str) {
+        if let Some(entry) = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(task_id) {
+            entry.state = "running".to_string();
+            entry.detail = detail.to_string();
+        }
+    }
+
+    pub fn finish(&self, task_id: &str, result: &str) {
+        if let Some(entry) = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(task_id) {
+            entry.state = if result.starts_with("subagent error:") { "failed" } else { "complete" }.to_string();
+            entry.detail = summary(result, 240);
+            entry.result = Some(result.to_string());
+        }
+    }
+
+    pub fn terminate(&self, task_id: &str) -> bool {
+        let mut entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(entry) = entries.get_mut(task_id) else { return false };
+        entry.cancel.store(true, Ordering::Relaxed);
+        if let Some(handle) = entry.handle.take() {
+            handle.abort();
+        }
+        entry.state = "terminated".to_string();
+        entry.detail = "terminated by orchestrator".to_string();
+        true
+    }
+
+    pub fn snapshot(&self) -> Vec<AsyncTaskSnapshot> {
+        let entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut result = entries
+            .iter()
+            .map(|(task_id, entry)| AsyncTaskSnapshot {
+                task_id: task_id.clone(),
+                state: entry.state.clone(),
+                model: entry.model.clone(),
+                machine: entry.machine.clone(),
+                detail: entry.detail.clone(),
+                result: entry.result.clone(),
+            })
+            .collect::<Vec<_>>();
+        result.sort_by(|left, right| left.task_id.cmp(&right.task_id));
+        result
+    }
+
+    pub fn active_count(&self) -> usize {
+        let entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        entries
+            .values()
+            .filter(|entry| matches!(entry.state.as_str(), "queued" | "running"))
+            .count()
+    }
+
+    pub async fn wait(&self, timeout: std::time::Duration) -> bool {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            if self.active_count() == 0 {
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

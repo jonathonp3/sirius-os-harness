@@ -21,6 +21,7 @@ type Item = {
   tools?: ToolItem[];
   approval?: Approval | null;
 };
+type SubagentInfo = { task_id: string; state: string; detail: string };
 
 const makeId = () => crypto.randomUUID();
 
@@ -49,6 +50,7 @@ export function App() {
   const [exportFormat, setExportFormat] = useState(() => localStorage.getItem("altair-export-format") ?? "md");
   const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
   const [orchestrator, setOrchestrator] = useState(() => localStorage.getItem("altair-orchestrator") ?? "off");
+  const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -295,6 +297,12 @@ export function App() {
       }
     }
     if (event.type === "notice") update(id, (item) => ({ ...item, text: `${item.text}\n\n[${event.message}]` }));
+    if (event.type === "subagent") {
+      setSubagents((current) => ({
+        ...current,
+        [event.task_id]: { task_id: event.task_id, state: event.state, detail: event.detail },
+      }));
+    }
     if (event.type === "error") {
       setError(event.message);
       update(id, (item) => ({ ...item, text: `${item.text}\n\nError: ${event.message}`, reasoning: undefined }));
@@ -976,6 +984,17 @@ export function App() {
               </label>
               <div className="setting-note">Effort is sent as reasoning_effort. Orchestrator exposes only the subagent tool; it plans and delegates instead of editing files.</div>
             </section>
+            {Object.values(subagents).length > 0 && (
+              <section>
+                <h3>Subagents</h3>
+                {Object.values(subagents).map((task) => (
+                  <div className="setting-row" key={task.task_id}>
+                    <span>{task.task_id}</span>
+                    <code>{task.state} · {task.detail}</code>
+                  </div>
+                ))}
+              </section>
+            )}
             <section>
               <h3>Keys</h3>
               {providers?.providers.map((provider) => (

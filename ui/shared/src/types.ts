@@ -54,6 +54,7 @@ export type HarnessEvent =
   | { type: "tool_call"; name: string; arguments: string }
   | { type: "tool_result"; chars: number; preview: string }
   | { type: "notice"; message: string }
+  | { type: "subagent"; task_id: string; state: string; detail: string }
   | { type: "approval"; id: string; name: string; arguments: string; reason: string }
   | { type: "done"; session: string; prompt_tokens: number; completion_tokens: number; cached_tokens: number }
   | { type: "error"; message: string };

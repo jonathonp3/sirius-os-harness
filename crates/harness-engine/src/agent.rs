@@ -29,6 +29,7 @@ pub trait EventSink: Send {
     fn reasoning(&mut self, _text: &str) {}
     fn tool_call(&mut self, _name: &str, _arguments: &str) {}
     fn tool_result(&mut self, _result: &str) {}
+    fn subagent(&mut self, _task_id: &str, _state: &str, _detail: &str) {}
     fn usage(&mut self, _prompt: u64, _completion: u64, _cached: u64) {}
     fn finish(&mut self) {}
 }
@@ -125,6 +126,7 @@ pub async fn run_with_images(
     tools.set_history_dir(config.data_dir.join("file-history"));
     let orchestrator = config.mode == AgentMode::Orchestrator;
     let ledger = orchestrator.then(crate::orchestrator::Ledger::new);
+    let async_registry = orchestrator.then(crate::orchestrator::AsyncRegistry::new);
     let mut plan_id: Option<String> = ledger.as_ref().and_then(|ledger| {
         let objective = if prompt.trim().is_empty() {
             "orchestrator run"
@@ -146,6 +148,14 @@ pub async fn run_with_images(
     if orchestrator {
         definitions.push(plan_definition());
         names.push("create_plan".to_string());
+        for definition in async_tool_definitions() {
+            definitions.push(definition);
+        }
+        names.extend(
+            ["subagent_status", "terminate_subagent", "wait_subagents"]
+                .into_iter()
+                .map(ToString::to_string),
+        );
         // The orchestrator is a coordinator, not an executor. Remove every
         // workspace, shell, MCP, plugin, and web tool from its advertised set.
         definitions.retain(|definition| {
@@ -153,9 +163,17 @@ pub async fn run_with_images(
                 .get("function")
                 .and_then(|function| function.get("name"))
                 .and_then(serde_json::Value::as_str);
-            matches!(name, Some("subagent" | "create_plan"))
+            matches!(
+                name,
+                Some("subagent" | "create_plan" | "subagent_status" | "terminate_subagent" | "wait_subagents")
+            )
         });
-        names.retain(|name| matches!(name.as_str(), "subagent" | "create_plan"));
+        names.retain(|name| {
+            matches!(
+                name.as_str(),
+                "subagent" | "create_plan" | "subagent_status" | "terminate_subagent" | "wait_subagents"
+            )
+        });
     }
     let mut system = system_prompt(
         &config.workspace,
@@ -364,7 +382,17 @@ pub async fn run_with_images(
                     sink.notice("output truncated at max_tokens");
                 }
                 if let (Some(ledger), Some(plan)) = (ledger.as_ref(), plan_id.as_deref()) {
-                    let _ = ledger.finish_plan(plan, "complete");
+                    let active = async_registry
+                        .as_ref()
+                        .map(|registry| registry.active_count())
+                        .unwrap_or(0);
+                    if active == 0 {
+                        let _ = ledger.finish_plan(plan, "complete");
+                    } else {
+                        sink.notice(&format!(
+                            "plan {plan} left active: {active} subagent(s) still running"
+                        ));
+                    }
                 }
                 let content = if log_degraded { degraded_wording(&turn.content) } else { turn.content };
                 return Ok(Outcome { content, usage: final_usage });
@@ -430,6 +458,52 @@ pub async fn run_with_images(
                         }
                         None => "orchestrator error: create_plan requires a non-empty objective".to_string(),
                     }
+                } else if orchestrator && call.function.name == "subagent_status" {
+                    match async_registry.as_ref() {
+                        Some(registry) => {
+                            let snapshot = registry.snapshot();
+                            emit_subagents(sink, &snapshot);
+                            serde_json::to_string_pretty(&snapshot)
+                                .unwrap_or_else(|_| "[]".to_string())
+                        }
+                        None => "[]".to_string(),
+                    }
+                } else if orchestrator && call.function.name == "terminate_subagent" {
+                    let task_id = serde_json::from_str::<Value>(&call.function.arguments)
+                        .ok()
+                        .and_then(|value| value.get("task_id").and_then(Value::as_str).map(ToString::to_string));
+                    match (task_id, async_registry.as_ref()) {
+                        (Some(task_id), Some(registry)) if registry.terminate(&task_id) => {
+                            sink.notice(&format!("subagent {task_id} terminated"));
+                            sink.subagent(&task_id, "terminated", "terminated by orchestrator");
+                            format!("terminated {task_id}")
+                        }
+                        (Some(task_id), _) => format!("subagent {task_id} not found"),
+                        _ => "terminate_subagent requires `task_id`".to_string(),
+                    }
+                } else if orchestrator && call.function.name == "wait_subagents" {
+                    let timeout = serde_json::from_str::<Value>(&call.function.arguments)
+                        .ok()
+                        .and_then(|value| value.get("timeout_seconds").and_then(Value::as_u64))
+                        .unwrap_or(120)
+                        .clamp(1, 900);
+                    match async_registry.as_ref() {
+                        Some(registry) => {
+                            let complete = registry
+                                .wait(std::time::Duration::from_secs(timeout))
+                                .await;
+                            let snapshot = registry.snapshot();
+                            emit_subagents(sink, &snapshot);
+                            serde_json::to_string_pretty(&snapshot)
+                                .map(|snapshot| {
+                                    format!(
+                                        "all subagents complete={complete}\n{snapshot}"
+                                    )
+                                })
+                                .unwrap_or_else(|_| "[]".to_string())
+                        }
+                        None => "[]".to_string(),
+                    }
                 } else if orchestrator && call.function.name != "subagent" {
                     sink.notice(&format!(
                         "orchestrator blocked tool `{}`; work must be delegated",
@@ -440,6 +514,20 @@ pub async fn run_with_images(
                          Write the plan and use the `subagent` tool to delegate the work.",
                         call.function.name
                     )
+                } else if orchestrator && call.function.name == "subagent" {
+                    if let Some(registry) = async_registry.as_ref() {
+                        spawn_async_subagent(
+                            &config,
+                            &call.function.arguments,
+                            &session.id,
+                            plan_id.as_deref(),
+                            ledger.as_ref(),
+                            registry,
+                            sink,
+                        )
+                    } else {
+                        "orchestrator error: async registry unavailable".to_string()
+                    }
                 } else if call.function.name == "subagent" {
                     handle_subagent(
                         &config,
@@ -961,6 +1049,135 @@ fn plan_definition() -> Value {
             }
         }
     })
+}
+
+fn async_tool_definitions() -> Vec<Value> {
+    vec![
+        json!({
+            "type": "function",
+            "function": {
+                "name": "subagent_status",
+                "description": "List live subagents and their states. Use this while work is running.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "task_id": { "type": "string" }
+                    }
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "terminate_subagent",
+                "description": "Terminate a subagent that is off-task, looping, or beyond its deadline.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "task_id": { "type": "string" },
+                        "reason": { "type": "string" }
+                    },
+                    "required": ["task_id"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "wait_subagents",
+                "description": "Wait up to timeout_seconds for all live subagents to finish, then return their states.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 900 }
+                    }
+                }
+            }
+        }),
+    ]
+}
+
+fn spawn_async_subagent(
+    config: &Config,
+    arguments: &str,
+    parent_id: &str,
+    plan_id: Option<&str>,
+    ledger: Option<&crate::orchestrator::Ledger>,
+    registry: &crate::orchestrator::AsyncRegistry,
+    sink: &mut dyn EventSink,
+) -> String {
+    let mut spec: Value = match serde_json::from_str(arguments) {
+        Ok(value) => value,
+        Err(_) => return "subagent error: invalid arguments".to_string(),
+    };
+    let task = spec
+        .get("task")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if task.is_empty() {
+        return "subagent error: missing `task`".to_string();
+    }
+    if registry.active_count() >= config.max_children {
+        return format!("subagent error: child limit ({}) reached", config.max_children);
+    }
+    let task_id = spec
+        .get("task_id")
+        .and_then(Value::as_str)
+        .map(ToString::to_string)
+        .unwrap_or_else(|| {
+            format!(
+                "task-{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|duration| duration.as_nanos())
+                    .unwrap_or(0)
+            )
+        });
+    if spec.get("task_id").is_none() {
+        spec["task_id"] = Value::String(task_id.clone());
+    }
+    let arguments = spec.to_string();
+    let cancel = registry.register(&task_id, &config.model, "pending");
+    registry.set_running(&task_id, "dispatching");
+    let mut child_config = config.clone();
+    child_config.cancel = Some(cancel);
+    let plan_id = plan_id.map(ToString::to_string);
+    let ledger = ledger.cloned();
+    let registry_for_task = registry.clone();
+    let task_id_for_task = task_id.clone();
+    let parent_id = parent_id.to_string();
+    let handle = tokio::spawn(async move {
+        let mut child_sink = NullSink;
+        let mut local_children = 0usize;
+        let result = handle_subagent(
+            &child_config,
+            &arguments,
+            &parent_id,
+            plan_id.as_deref(),
+            ledger.as_ref(),
+            &mut child_sink,
+            &mut local_children,
+        )
+        .await;
+        registry_for_task.finish(&task_id_for_task, &result);
+    });
+    registry.attach(&task_id, handle);
+    sink.notice(&format!("subagent {task_id} spawned: {}", summary(&task, 80)));
+    sink.subagent(&task_id, "running", "spawned; awaiting report");
+    format!(
+        "spawned {task_id}; use subagent_status, wait_subagents, or terminate_subagent"
+    )
+}
+
+fn emit_subagents(
+    sink: &mut dyn EventSink,
+    tasks: &[crate::orchestrator::AsyncTaskSnapshot],
+) {
+    for task in tasks {
+        sink.subagent(&task.task_id, &task.state, &task.detail);
+    }
 }
 
 fn handle_create_plan(
