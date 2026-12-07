@@ -18,6 +18,38 @@ use crate::llm::{Client, Message, ToolCall, Usage};
 use crate::session::Session;
 use crate::tools::{ToolPolicy, ToolScopes, ToolSet};
 
+struct LeaseGuard {
+    worker: crate::worker_pool::RemoteWorker,
+    lease_id: String,
+    released: bool,
+}
+
+impl LeaseGuard {
+    fn new(worker: crate::worker_pool::RemoteWorker, lease_id: String) -> Self {
+        Self { worker, lease_id, released: false }
+    }
+
+    async fn release(mut self) {
+        self.released = true;
+        self.worker.release(&self.lease_id).await;
+    }
+}
+
+impl Drop for LeaseGuard {
+    fn drop(&mut self) {
+        if self.released {
+            return;
+        }
+        let worker = self.worker.clone();
+        let lease_id = self.lease_id.clone();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                worker.release(&lease_id).await;
+            });
+        }
+    }
+}
+
 const JOURNAL_SKILL: &str = include_str!("skills/journal-check/SKILL.md");
 
 /// Receives streaming progress. CLI prints it; the server forwards it as SSE.
@@ -794,7 +826,8 @@ async fn handle_subagent(
     } else {
         None
     };
-    let remote_worker = lease.as_ref().map(|(worker, _)| worker.clone());
+    let lease = lease.map(|(worker, lease_id)| LeaseGuard::new(worker, lease_id));
+    let remote_worker = lease.as_ref().map(|guard| guard.worker.clone());
     sink.notice(&format!(
         "subagent {}/{} started{}: {}",
         *children,
@@ -830,8 +863,8 @@ async fn handle_subagent(
                 }
                 Err(error) => {
                     sink.notice(&format!("subagent ledger write failed: {error:#}"));
-                    if let Some((worker, lease_id)) = lease {
-                        worker.release(&lease_id).await;
+                    if let Some(guard) = lease {
+                        guard.release().await;
                     }
                     return format!("subagent error: ledger write failed: {error:#}");
                 }
@@ -915,8 +948,8 @@ async fn handle_subagent(
         );
         let _ = ledger.state(plan, &record.task_id, state, None);
     }
-    if let Some((worker, lease_id)) = lease {
-        worker.release(&lease_id).await;
+    if let Some(guard) = lease {
+        guard.release().await;
     }
     result
 }
