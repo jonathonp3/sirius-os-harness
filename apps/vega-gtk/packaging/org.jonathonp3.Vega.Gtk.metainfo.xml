@@ -22,9 +22,9 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
-    <release version="1.1.11" date="2026-12-07">
+    <release version="1.1.12" date="2026-12-07">
       <description>
-        <p>Clarifies child write-file calls and stops repeated terminal waits.</p>
+        <p>Restricts child tools to fit local context budgets.</p>
       </description>
     </release>
     <release version="1.0.1" date="2026-12-04">
