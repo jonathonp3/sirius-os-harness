@@ -354,6 +354,7 @@ fn load_profiles(home: &Path) -> Vec<ProfileEntry> {
     let default = registry.default.clone();
     let mut entries: Vec<_> = registry.models.into_iter().map(|(name, profile)| ProfileEntry { name, profile }).collect();
     entries.sort_by(|a, b| a.name.cmp(&b.name));
+    entries.sort_by_key(|entry| provider_manager::order_rank(&path, entry.profile.provider.as_deref().unwrap_or(""), &entry.profile.model));
     if let Some(default) = default {
         if let Some(index) = entries.iter().position(|entry| entry.name == default) { entries.rotate_left(index); }
     }
@@ -734,10 +735,29 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
     models.buffer().set_text(&existing.as_ref().map(|p| p.models.iter().map(|m| format!("{} | {} | {} | {}", m.id, m.name, m.context_window.unwrap_or(131072), m.max_tokens.unwrap_or(8192))).collect::<Vec<_>>().join("
 ")).unwrap_or_default());
     let scroller = gtk::ScrolledWindow::builder().child(&models).min_content_height(120).build();
-    for (label, widget) in [("Provider ID", id.clone().upcast::<gtk::Widget>()), ("Display name", display.clone().upcast()), ("Base URL", base.clone().upcast()), ("API key", key.clone().upcast()), ("Models · id | name | context | max output", scroller.clone().upcast())] {
+    for (label, widget) in [("Provider ID", id.clone().upcast::<gtk::Widget>()), ("Display name", display.clone().upcast()), ("Base URL", base.clone().upcast()), ("API protocol", gtk::Label::new(Some("OpenAI Chat Completions")).upcast()), ("API key", key.clone().upcast()), ("Models · id | name | context | max output", scroller.clone().upcast())] {
         let label = gtk::Label::new(Some(label)); label.set_xalign(0.0); label.add_css_class("dim-label");
         body.append(&label); body.append(&widget);
     }
+    let fetch = gtk::Button::with_label("Fetch available models");
+    body.append(&fetch);
+    let state_fetch = state.clone(); let base_fetch = base.clone(); let key_fetch = key.clone(); let models_fetch = models.clone(); let window_fetch = window.clone(); let existing_id = existing.as_ref().map(|provider| provider.id.clone());
+    fetch.connect_clicked(move |_| {
+        let runtime = state_fetch.borrow().runtime.clone();
+        let base_url = base_fetch.text().to_string();
+        let key_value = key_fetch.text().to_string();
+        let key_value = if key_value.trim().is_empty() { existing_id.as_deref().and_then(provider_manager::keychain_get).unwrap_or_default() } else { key_value };
+        match runtime.block_on(provider_manager::discover(&base_url, Some(key_value.as_str()).filter(|value| !value.trim().is_empty()))) {
+            Ok(found) => {
+                let text = found.iter().map(|model| format!("{} | {} | {} | {}", model.id, model.name, model.context_window.unwrap_or(131072), model.max_tokens.unwrap_or(8192))).collect::<Vec<_>>().join("\n");
+                models_fetch.buffer().set_text(&text);
+            }
+            Err(error) => {
+                let dialog = adw::MessageDialog::new(Some(&window_fetch), Some("Model discovery failed"), Some(&format!("{error:#}")));
+                dialog.add_response("close", "Close"); dialog.present();
+            }
+        }
+    });
     let content = adw::ToolbarView::new(); content.add_top_bar(&header); content.set_content(Some(&body));
     window.set_content(Some(&content));
     let state_save = state.clone(); let path_save = path.to_path_buf(); let parent_save = parent.clone(); let manager_save = manager.clone(); let window_save = window.clone();
@@ -772,7 +792,8 @@ fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppS
     let window = adw::Window::builder().title("Model providers").transient_for(parent).modal(true).default_width(620).default_height(520).build();
     let header = adw::HeaderBar::new();
     let add = gtk::Button::with_label("Add provider");
-    header.pack_end(&add);
+    let gateway = gtk::Button::with_label("Add OpenRouter");
+    header.pack_end(&add); header.pack_end(&gateway);
     let list = gtk::ListBox::new();
     let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
     let path = state.borrow().home.join(".config/altair/models.json");
@@ -807,6 +828,16 @@ fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppS
     }
     let state_add = state.clone(); let path_add = path.clone(); let parent_add = parent.clone(); let manager_add = window.clone();
     add.connect_clicked(move |_| open_provider_form(&parent_add, &manager_add, &state_add, &path_add, None));
+    let state_gateway = state.clone(); let path_gateway = path.clone(); let parent_gateway = parent.clone(); let manager_gateway = window.clone();
+    gateway.connect_clicked(move |_| {
+        let preset = ManagedProvider {
+            id: "openrouter".into(), display_name: "OpenRouter gateway".into(),
+            base_url: "https://openrouter.ai/api/v1".into(), api: "openai-completions".into(),
+            api_key_env: String::new(), key_present: false,
+            models: vec![ManagedModel { id: "openrouter/auto".into(), name: "OpenRouter Auto".into(), context_window: Some(200000), max_tokens: Some(8192) }],
+        };
+        open_provider_form(&parent_gateway, &manager_gateway, &state_gateway, &path_gateway, Some(preset));
+    });
     let content = adw::ToolbarView::new(); content.add_top_bar(&header); content.set_content(Some(&scroll));
     window.set_content(Some(&content)); window.present();
 }

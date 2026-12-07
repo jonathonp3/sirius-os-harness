@@ -137,6 +137,7 @@ pub async fn run(
         .route("/api/profiles", get(profiles_status).post(select_profile))
         .route("/api/provider-manager", get(list_managed_providers).post(save_managed_provider))
         .route("/api/provider-manager/{id}", delete(delete_managed_provider))
+        .route("/api/provider-manager/discover", post(discover_managed_models))
         .route("/api/providers/select", post(select_provider))
         .route("/api/providers/restart", post(restart_provider))
         .route("/api/local-models", get(local_models))
@@ -523,6 +524,31 @@ async fn list_managed_providers(
     }
 }
 
+#[derive(Deserialize)]
+struct DiscoverBody {
+    base_url: String,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    key: Option<String>,
+}
+
+async fn discover_managed_models(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<DiscoverBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) { return unauthorized(); }
+    let key = body.key.as_deref().filter(|value| !value.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| body.provider.as_deref().and_then(harness_engine::provider_manager::keychain_get));
+    match harness_engine::provider_manager::discover(&body.base_url, key.as_deref()).await {
+        Ok(models) => Json(json!({ "models": models })).into_response(),
+        Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
 async fn save_managed_provider(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AuthQuery>,
@@ -593,7 +619,11 @@ async fn profiles_status(
     };
     let active = current_profile_name(loaded.default.as_ref());
     let hide_remote = hide_remote_providers();
-    let profiles: Vec<Value> = loaded.models.iter().filter(|(_, profile)| {
+    let mut ordered: Vec<_> = loaded.models.iter().collect();
+    if let Ok(path) = profile_registry_path() {
+        ordered.sort_by_key(|(_, profile)| harness_engine::provider_manager::order_rank(&path, profile.provider.as_deref().unwrap_or(""), &profile.model));
+    }
+    let profiles: Vec<Value> = ordered.into_iter().filter(|(_, profile)| {
         !hide_remote || profile.provider.as_deref().map(|provider| provider == "local").unwrap_or(true)
     }).map(|(name, profile)| json!({
         "name": name,

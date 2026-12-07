@@ -134,3 +134,10 @@ export type ManagedProvider = {
   key_present: boolean;
   models: ManagedModel[];
 };
+
+export type DiscoveredModel = {
+  id: string;
+  name: string;
+  context_window?: number | null;
+  max_tokens?: number | null;
+};

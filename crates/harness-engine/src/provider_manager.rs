@@ -6,6 +6,7 @@
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -98,6 +99,81 @@ pub fn preload_keychain(path: &Path) {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscoveredModel {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub context_window: Option<usize>,
+    #[serde(default)]
+    pub max_tokens: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct ProviderOrderEntry {
+    id: String,
+    #[serde(default)]
+    models: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct ProviderOrder {
+    #[serde(default)]
+    providers: Vec<ProviderOrderEntry>,
+}
+
+fn order_path(path: &Path) -> std::path::PathBuf {
+    path.parent().unwrap_or_else(|| Path::new(".")).join("provider-order.json")
+}
+
+fn load_order(path: &Path) -> ProviderOrder {
+    std::fs::read_to_string(order_path(path)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+fn save_order(path: &Path, order: &ProviderOrder) {
+    let target = order_path(path);
+    if let Some(parent) = target.parent() { let _ = std::fs::create_dir_all(parent); }
+    if let Ok(text) = serde_json::to_string_pretty(order) { let _ = std::fs::write(target, text + "\n"); }
+}
+
+pub async fn discover(base_url: &str, key: Option<&str>) -> Result<Vec<DiscoveredModel>> {
+    let url = format!("{}/models", base_url.trim_end_matches('/'));
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(20)).build()?;
+    let mut request = client.get(&url).header("Accept", "application/json");
+    if let Some(key) = key.filter(|value| !value.trim().is_empty()) {
+        request = request.bearer_auth(key);
+    }
+    let response = request.send().await.context("requesting model list")?;
+    if !response.status().is_success() {
+        bail!("model discovery failed: HTTP {} {}", response.status(), response.text().await.unwrap_or_default());
+    }
+    let value: Value = response.json().await.context("parsing model list")?;
+    let entries = value.get("data").and_then(Value::as_array)
+        .or_else(|| value.get("models").and_then(Value::as_array))
+        .cloned().unwrap_or_default();
+    let mut models = Vec::new();
+    for entry in entries {
+        let id = entry.get("id").or_else(|| entry.get("name")).and_then(Value::as_str).unwrap_or("").to_string();
+        if id.is_empty() { continue; }
+        let name = entry.get("name").and_then(Value::as_str).unwrap_or(&id).to_string();
+        let context_window = entry.get("context_length").or_else(|| entry.get("context_window")).and_then(Value::as_u64).map(|v| v as usize);
+        let max_tokens = entry.get("max_tokens").or_else(|| entry.get("max_output_tokens")).and_then(Value::as_u64).map(|v| v as u32);
+        models.push(DiscoveredModel { id, name, context_window, max_tokens });
+    }
+    Ok(models)
+}
+
+pub fn order_rank(path: &Path, provider: &str, model: &str) -> (usize, usize) {
+    let order = load_order(path);
+    let provider_rank = order.providers.iter().position(|entry| entry.id == provider).unwrap_or(usize::MAX);
+    let model_rank = order.providers.iter()
+        .find(|entry| entry.id == provider)
+        .and_then(|entry| entry.models.iter().position(|id| id == model))
+        .unwrap_or(usize::MAX);
+    (provider_rank, model_rank)
+}
+
 pub fn list(path: &Path) -> Result<Vec<ManagedProvider>> {
     if !path.exists() { return Ok(Vec::new()); }
     let root: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
@@ -128,7 +204,17 @@ pub fn list(path: &Path) -> Result<Vec<ManagedProvider>> {
             max_tokens: profile.get("max_tokens").and_then(Value::as_u64).map(|v| v as u32),
         });
     }
-    providers.sort_by(|a, b| a.id.cmp(&b.id));
+    let order = load_order(path);
+    let mut ranked: HashMap<String, usize> = HashMap::new();
+    for (index, entry) in order.providers.iter().enumerate() { ranked.insert(entry.id.clone(), index); }
+    providers.sort_by_key(|provider| (ranked.get(&provider.id).copied().unwrap_or(usize::MAX), provider.id.clone()));
+    for provider in &mut providers {
+        let model_order: HashMap<String, usize> = order.providers.iter()
+            .find(|entry| entry.id == provider.id)
+            .map(|entry| entry.models.iter().enumerate().map(|(index, id)| (id.clone(), index)).collect())
+            .unwrap_or_default();
+        provider.models.sort_by_key(|model| (model_order.get(&model.id).copied().unwrap_or(usize::MAX), model.id.clone()));
+    }
     Ok(providers)
 }
 
@@ -172,6 +258,14 @@ pub fn save(path: &Path, provider: &ManagedProvider, key: Option<&str>) -> Resul
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     let text = serde_json::to_string_pretty(&root)?;
     std::fs::write(path, text + "\n")?;
+    let mut order = load_order(path);
+    if !order.providers.iter().any(|entry| entry.id == provider.id) {
+        order.providers.push(ProviderOrderEntry { id: provider.id.clone(), models: Vec::new() });
+    }
+    if let Some(entry) = order.providers.iter_mut().find(|entry| entry.id == provider.id) {
+        entry.models = provider.models.iter().map(|model| model.id.clone()).collect();
+    }
+    save_order(path, &order);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -189,6 +283,9 @@ pub fn remove(path: &Path, provider: &str) -> Result<()> {
         });
     }
     std::fs::write(path, serde_json::to_string_pretty(&root)? + "\n")?;
+    let mut order = load_order(path);
+    order.providers.retain(|entry| entry.id != provider);
+    save_order(path, &order);
     keychain_clear(provider);
     Ok(())
 }

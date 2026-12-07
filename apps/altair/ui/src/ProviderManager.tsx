@@ -42,6 +42,7 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [discovering, setDiscovering] = useState(false);
 
   async function load() {
     try {
@@ -96,6 +97,32 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
     }
   }
 
+  async function discover() {
+    if (!draft) return;
+    setDiscovering(true);
+    try {
+      const found = await client().discoverManagedModels(draft.base_url, draft.key.trim() || undefined, draft.id.trim() || undefined);
+      const current = new Map(parseModels(draft.models).map((model) => [model.id, model]));
+      for (const model of found) current.set(model.id, {
+        id: model.id,
+        name: model.name || model.id,
+        context_window: model.context_window,
+        max_tokens: model.max_tokens,
+      });
+      setDraft({
+        ...draft,
+        models: [...current.values()]
+          .map((model) => [model.id, model.name, model.context_window ?? "", model.max_tokens ?? ""].join(" | "))
+          .join("\n"),
+      });
+      setError("");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setDiscovering(false);
+    }
+  }
+
   async function remove(id: string) {
     if (!window.confirm(`Remove provider “${id}” and its models?`)) return;
     try {
@@ -127,9 +154,16 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
       ))}
       {!providers.length && <div className="muted small">No custom providers yet.</div>}
       {!draft && (
-        <button className="primary" onClick={() => setDraft(emptyDraft())}>
-          Add model provider
-        </button>
+        <div className="action-row">
+          <button className="primary" onClick={() => setDraft(emptyDraft())}>Add model provider</button>
+          <button onClick={() => setDraft({
+            ...emptyDraft(),
+            id: "openrouter",
+            display_name: "OpenRouter gateway",
+            base_url: "https://openrouter.ai/api/v1",
+            models: "openrouter/auto | OpenRouter Auto | 200000 | 8192",
+          })}>Add OpenRouter gateway</button>
+        </div>
       )}
       {draft && (
         <div className="provider-form">
@@ -139,6 +173,9 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
           <label className="setting-field"><span>API protocol</span><input value="OpenAI Chat Completions" readOnly /></label>
           <label className="setting-field"><span>API key</span><input type="password" value={draft.key} placeholder="leave blank to keep saved key" onChange={(event) => setDraft({ ...draft, key: event.target.value })} /></label>
           <label className="setting-field provider-models"><span>Models · one per line: id | name | context | max output</span><textarea rows={5} value={draft.models} placeholder="nvidia/nemotron-3.5-lightning-30b-a3b | Nemotron 3.5 Lightning | 262144 | 32768" onChange={(event) => setDraft({ ...draft, models: event.target.value })} /></label>
+          <div className="action-row">
+            <button onClick={() => void discover()} disabled={discovering}>{discovering ? "Fetching…" : "Fetch available models"}</button>
+          </div>
           <div className="action-row">
             <button onClick={() => { setDraft(null); setError(""); }}>Cancel</button>
             <button className="primary" onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save provider"}</button>

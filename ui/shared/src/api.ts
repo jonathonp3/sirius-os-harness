@@ -1,6 +1,6 @@
 import { readSse } from "./sse";
 import type { SkillInfo, PluginInfo, McpStatus, AutomationTask } from "./types";
-import type { ChatRequest, HarnessEvent, ManagedModel, ManagedProvider, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
+import type { ChatRequest, DiscoveredModel, HarnessEvent, ManagedModel, ManagedProvider, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 export class HarnessClient {
   constructor(
@@ -328,6 +328,17 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await response.text());
     const data = await response.json();
     return data.providers ?? [];
+  }
+
+  async discoverManagedModels(base_url: string, key?: string, provider?: string): Promise<DiscoveredModel[]> {
+    const response = await fetch(this.url("/api/provider-manager/discover"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ base_url, key, provider }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    const data = await response.json();
+    return data.models ?? [];
   }
 
   async deleteManagedProvider(id: string): Promise<void> {
