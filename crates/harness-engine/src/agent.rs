@@ -973,7 +973,8 @@ async fn handle_subagent(
             .as_ref()
             .map(|record| record.max_tokens)
             .unwrap_or(4096)
-            .clamp(512, 8192),
+            .clamp(512, 8192)
+            .min(if remote_worker.is_some() { 8192 } else { 2048 }),
         mode: AgentMode::Chat,
         ..config.clone()
     };
