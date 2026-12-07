@@ -248,6 +248,23 @@ pub fn list(path: &Path) -> Result<Vec<ManagedProvider>> {
     Ok(providers)
 }
 
+fn backup_registry(path: &Path) -> Option<std::path::PathBuf> {
+    if !path.exists() { return None; }
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    let backup = path.with_extension(format!("json.bak-{stamp}"));
+    std::fs::copy(path, &backup).ok()?;
+    Some(backup)
+}
+
+fn audit(path: &Path, action: &str, provider: &str, removed: usize, backup: Option<&Path>) {
+    let log = path.parent().unwrap_or_else(|| Path::new(".")).join("provider-audit.log");
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|value| value.as_secs()).unwrap_or(0);
+    let backup = backup.map(|value| value.display().to_string()).unwrap_or_else(|| "-".into());
+    let line = format!("{stamp}\t{action}\t{provider}\tremoved={removed}\tbackup={backup}\n");
+    use std::io::Write as _;
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(log) { let _ = file.write_all(line.as_bytes()); }
+}
+
 pub fn save(path: &Path, provider: &ManagedProvider, key: Option<&str>) -> Result<()> {
     if provider.id.trim().is_empty() { bail!("provider id is required"); }
     if provider.base_url.trim().is_empty() { bail!("base URL is required"); }
@@ -262,6 +279,8 @@ pub fn save(path: &Path, provider: &ManagedProvider, key: Option<&str>) -> Resul
     } else {
         json!({ "default": provider.id, "models": {} })
     };
+    let backup = backup_registry(path);
+    let before = root.get("models").and_then(Value::as_object).map(|models| models.len()).unwrap_or(0);
     let models = root.get_mut("models").and_then(Value::as_object_mut).context("models.json has no models object")?;
     let prefix = format!("{}/", provider.id);
     models.retain(|name, profile| {
@@ -287,6 +306,8 @@ pub fn save(path: &Path, provider: &ManagedProvider, key: Option<&str>) -> Resul
         }));
     }
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+    let after = root.get("models").and_then(Value::as_object).map(|models| models.len()).unwrap_or(0);
+    audit(path, "save", &provider.id, before.saturating_sub(after), backup.as_deref());
     let text = serde_json::to_string_pretty(&root)?;
     std::fs::write(path, text + "\n")?;
     let mut order = load_order(path);
@@ -308,6 +329,8 @@ pub fn save(path: &Path, provider: &ManagedProvider, key: Option<&str>) -> Resul
 pub fn remove(path: &Path, provider: &str) -> Result<()> {
     if !path.exists() { return Ok(()); }
     let mut root: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    let backup = backup_registry(path);
+    let before = root.get("models").and_then(Value::as_object).map(|models| models.len()).unwrap_or(0);
     let mut replacement = None;
     let default_name = root.get("default").and_then(Value::as_str).map(str::to_string);
     if let Some(models) = root.get_mut("models").and_then(Value::as_object_mut) {
@@ -319,6 +342,8 @@ pub fn remove(path: &Path, provider: &str) -> Result<()> {
         }
     }
     if let Some(replacement) = replacement { root["default"] = Value::String(replacement); }
+    let after = root.get("models").and_then(Value::as_object).map(|models| models.len()).unwrap_or(0);
+    audit(path, "remove", provider, before.saturating_sub(after), backup.as_deref());
     std::fs::write(path, serde_json::to_string_pretty(&root)? + "\n")?;
     let mut order = load_order(path);
     order.providers.retain(|entry| entry.id != provider);
