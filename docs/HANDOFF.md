@@ -1,10 +1,43 @@
 # Current Multi-PC Setup
 
-Last updated: 2026-12-06  
-Repository HEAD when written: `8816011`
+Last updated: 2026-12-07  
+Repository HEAD when written: provider-manager release (0.3.0)
 
 This is the durable handoff for the local AI / Sirius Harness setup. Read this
 first when starting a new chat.
+
+## Latest desktop-app state (2026-12-07)
+
+Current builds:
+
+```text
+Altair Native  0.3.0  AppImage + Flatpak
+Deneb Electron 0.3.0  AppImage + Flatpak
+```
+
+GitHub channels:
+
+- <https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-altair-native>
+- <https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-deneb-electron>
+
+The app release tags contain only the latest 0.3.0 artifacts. The repository's
+global "Latest" badge still points at Lyra.
+
+Detailed provider-manager, keychain, discovery, ordering, registry, and
+packaging notes: [provider-manager.md](provider-manager.md).
+
+Deneb's Flatpak requires the Electron base before installation:
+
+```bash
+flatpak install flathub org.electronjs.Electron2.BaseApp/x86_64/25.08
+flatpak install --user ~/Downloads/Deneb-0.3.0.flatpak
+```
+
+Altair:
+
+```bash
+flatpak install --user ~/Downloads/AltairNative-0.3.0.flatpak
+```
 
 ## Machines
 

@@ -10,6 +10,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Prerequisites and host setup](prerequisites.md)
 - [Installation](install.md)
 - [Features](features.md)
+- [Provider manager and current app state](provider-manager.md)
 - [Models and providers](models.md)
 - [Verification and routing](verification-routing.md)
 - [Worker pool](worker-pool.md)
