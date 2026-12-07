@@ -55,6 +55,8 @@ pub struct TaskRecord {
 #[derive(Debug, Clone, Serialize)]
 pub struct AsyncTaskSnapshot {
     pub task_id: String,
+    pub parent_session: String,
+    pub plan_id: String,
     pub state: String,
     pub model: String,
     pub machine: String,
@@ -63,6 +65,8 @@ pub struct AsyncTaskSnapshot {
 }
 
 struct AsyncEntry {
+    parent_session: String,
+    plan_id: String,
     state: String,
     model: String,
     machine: String,
@@ -92,12 +96,14 @@ impl AsyncRegistry {
         GLOBAL.get_or_init(AsyncRegistry::default)
     }
 
-    pub fn register(&self, task_id: &str, model: &str, machine: &str) -> Arc<AtomicBool> {
+    pub fn register(&self, task_id: &str, parent_session: &str, plan_id: &str, model: &str, machine: &str) -> Arc<AtomicBool> {
         let cancel = Arc::new(AtomicBool::new(false));
         let mut entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         entries.insert(
             task_id.to_string(),
             AsyncEntry {
+                parent_session: parent_session.to_string(),
+                plan_id: plan_id.to_string(),
                 state: "queued".to_string(),
                 model: model.to_string(),
                 machine: machine.to_string(),
@@ -155,6 +161,8 @@ impl AsyncRegistry {
             .iter()
             .map(|(task_id, entry)| AsyncTaskSnapshot {
                 task_id: task_id.clone(),
+                parent_session: entry.parent_session.clone(),
+                plan_id: entry.plan_id.clone(),
                 state: entry.state.clone(),
                 model: entry.model.clone(),
                 machine: entry.machine.clone(),
@@ -171,6 +179,20 @@ impl AsyncRegistry {
         entries
             .values()
             .filter(|entry| matches!(entry.state.as_str(), "queued" | "running"))
+            .count()
+    }
+
+    pub fn snapshot_for_session(&self, session_id: &str) -> Vec<AsyncTaskSnapshot> {
+        self.snapshot()
+            .into_iter()
+            .filter(|task| task.parent_session == session_id)
+            .collect()
+    }
+
+    pub fn active_for_session(&self, session_id: &str) -> usize {
+        self.snapshot_for_session(session_id)
+            .iter()
+            .filter(|task| matches!(task.state.as_str(), "queued" | "running"))
             .count()
     }
 
@@ -192,6 +214,8 @@ impl AsyncRegistry {
             let entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             entries.get(task_id).map(|entry| AsyncTaskSnapshot {
                 task_id: task_id.to_string(),
+                parent_session: entry.parent_session.clone(),
+                plan_id: entry.plan_id.clone(),
                 state: entry.state.clone(),
                 model: entry.model.clone(),
                 machine: entry.machine.clone(),

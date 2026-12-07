@@ -172,6 +172,7 @@ pub async fn run(
         .route("/api/orchestrator/plans", get(orchestrator_plans))
         .route("/api/orchestrator/tasks", get(orchestrator_tasks))
         .route("/api/orchestrator/tasks/{id}/terminate", post(orchestrator_terminate))
+        .route("/api/orchestrator/plans/{id}/complete", post(orchestrator_complete))
         .route("/api/approval", post(approval))
         .with_state(state);
 
@@ -1942,8 +1943,12 @@ async fn chat(
             .collect();
         let mut subagent_events = harness_engine::orchestrator::AsyncRegistry::global().subscribe();
         let subagent_tx = tx.clone();
+        let subagent_session = session.id.clone();
         let subagent_forward = tokio::spawn(async move {
             while let Ok(task) = subagent_events.recv().await {
+                if task.parent_session != subagent_session {
+                    continue;
+                }
                 let _ = subagent_tx.send(SseEvent::Subagent {
                     task_id: task.task_id,
                     state: task.state,
@@ -2003,16 +2008,18 @@ async fn chat(
 
 async fn orchestrator_tasks(
     State(state): State<Arc<AppState>>,
-    Query(query): Query<AuthQuery>,
+    Query(query): Query<OrchestratorQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &query, &headers) {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
         return unauthorized();
     }
-    Json(json!({
-        "tasks": harness_engine::orchestrator::AsyncRegistry::global().snapshot()
-    }))
-    .into_response()
+    let registry = harness_engine::orchestrator::AsyncRegistry::global();
+    let tasks = match query.session.as_deref() {
+        Some(session) => registry.snapshot_for_session(session),
+        None => registry.snapshot(),
+    };
+    Json(json!({ "tasks": tasks })).into_response()
 }
 
 async fn orchestrator_plans(
@@ -2031,6 +2038,22 @@ async fn orchestrator_plans(
         }
     }
     Json(json!({ "plans": plans })).into_response()
+}
+
+async fn orchestrator_complete(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let ledger = harness_engine::orchestrator::Ledger::new();
+    match ledger.finish_plan(&id, "complete") {
+        Ok(()) => Json(json!({ "ok": true, "plan_id": id })).into_response(),
+        Err(error) => (StatusCode::NOT_FOUND, format!("{error:#}")).into_response(),
+    }
 }
 
 async fn orchestrator_terminate(
@@ -2467,6 +2490,12 @@ async fn automation_loop(state: Arc<AppState>) {
 #[derive(Deserialize)]
 struct AuthQuery {
     token: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OrchestratorQuery {
+    token: Option<String>,
+    session: Option<String>,
 }
 
 #[derive(Deserialize)]

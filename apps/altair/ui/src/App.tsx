@@ -354,6 +354,18 @@ export function App() {
     }
   }
 
+  async function terminateSubagent(taskId: string) {
+    try {
+      await client().terminateSubagent(taskId);
+      setSubagents((current) => ({
+        ...current,
+        [taskId]: { ...current[taskId], task_id: taskId, state: "terminated", detail: "terminated by user" },
+      }));
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
   async function decide(approval: Approval, decision: boolean, mode: "once" | "count" | "session" = "once") {
     try {
       if (decision && mode === "count") {
@@ -779,6 +791,25 @@ export function App() {
           </div>
         </footer>
       </main>
+
+      {Object.values(subagents).length > 0 && (
+        <aside style={{
+          position: "fixed", right: 20, bottom: 20, width: 320, maxHeight: "45vh",
+          overflow: "auto", padding: 14, borderRadius: 12, background: "var(--panel, #1a1a1a)",
+          border: "1px solid rgba(255,255,255,.15)", zIndex: 40, fontSize: 12,
+        }}>
+          <strong>Subagents</strong>
+          {Object.values(subagents).map((task) => (
+            <div key={task.task_id} style={{ marginTop: 8, borderTop: "1px solid rgba(255,255,255,.1)", paddingTop: 8 }}>
+              <div style={{ wordBreak: "break-all" }}>{task.task_id}</div>
+              <div style={{ opacity: .8 }}>{task.state} · {task.detail}</div>
+              {["queued", "running"].includes(task.state) && (
+                <button onClick={() => void terminateSubagent(task.task_id)}>Terminate</button>
+              )}
+            </div>
+          ))}
+        </aside>
+      )}
 
       <ToolPanel
         open={toolsOpen}

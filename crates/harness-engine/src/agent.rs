@@ -1173,7 +1173,13 @@ fn spawn_async_subagent(
         spec["task_id"] = Value::String(task_id.clone());
     }
     let arguments = spec.to_string();
-    let cancel = registry.register(&task_id, &config.model, "pending");
+    let cancel = registry.register(
+        &task_id,
+        parent_id,
+        plan_id.unwrap_or(""),
+        &config.model,
+        "pending",
+    );
     registry.set_running(&task_id, "dispatching");
     let mut child_config = config.clone();
     child_config.cancel = Some(cancel);
