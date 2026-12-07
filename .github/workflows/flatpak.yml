@@ -28,6 +28,15 @@ jobs:
             bundle: deneb-electron-stable.flatpak
             build_ui: true
             native_desktop: true
+          - app: lyra-electron
+            package: altair
+            binary: altair
+            manifest: apps/lyra/flatpak-native/org.siriusos.Lyra.Electron.yml
+            app_id: org.siriusos.Lyra.Electron
+            bundle: lyra-electron-stable.flatpak
+            build_ui: false
+            build_lyra_ui: true
+            build_lyra_desktop: true
           - app: altair-gtk
             package: altair-gtk
             binary: altair-gtk
@@ -52,13 +61,13 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Setup Node
-        if: matrix.build_ui
+        if: matrix.build_ui || matrix.build_lyra_ui
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Setup pnpm
-        if: matrix.build_ui
+        if: matrix.build_ui || matrix.build_lyra_ui
         uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -68,6 +77,12 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter @sirius/altair-ui build
+
+      - name: Build Lyra UI
+        if: matrix.build_lyra_ui
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @sirius/lyra-ui build
 
       - name: Install GTK build dependencies
         if: matrix.app == 'vega-gtk' || matrix.app == 'altair-gtk'
@@ -89,7 +104,7 @@ jobs:
         run: cargo build --release --locked -p ${{ matrix.package }}
 
       - name: Stage Flatpak binary
-        if: matrix.app != 'deneb-electron' && matrix.app != 'vega-gtk' && matrix.app != 'altair-gtk'
+        if: matrix.app != 'deneb-electron' && matrix.app != 'vega-gtk' && matrix.app != 'altair-gtk' && matrix.app != 'lyra-electron'
         run: cp "target/release/${{ matrix.binary }}" "apps/${{ matrix.app }}/flatpak/${{ matrix.binary }}"
 
       - name: Stage GTK binary
@@ -102,6 +117,14 @@ jobs:
         run: |
           cd apps/altair/desktop
           npm ci
+          npm run build
+          npx electron-builder --linux dir
+
+      - name: Build Lyra Electron bundle
+        if: matrix.build_lyra_desktop
+        run: |
+          cd apps/lyra/desktop
+          npm install
           npm run build
           npx electron-builder --linux dir
 
@@ -128,7 +151,7 @@ jobs:
             cd /workspace
             flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
             flatpak install --user -y flathub org.gnome.Sdk//51 org.gnome.Platform//51
-            if [ "$APP" = "deneb-electron" ]; then
+            if [ "$APP" = "deneb-electron" ] || [ "$APP" = "lyra-electron" ]; then
               flatpak install --user -y flathub org.electronjs.Electron2.BaseApp//25.08 org.freedesktop.Sdk//25.08
             fi
             test -s .signing-key
@@ -188,15 +211,26 @@ jobs:
           cp -a artifacts/vega-gtk-flatpak/deploy-repo-vega-gtk public/vega-gtk
           cp -a artifacts/altair-gtk-flatpak/deploy-repo-altair-gtk public/altair-native
           cp -a artifacts/deneb-electron-flatpak/deploy-repo-deneb-electron public/deneb-electron
+          cp -a artifacts/lyra-electron-flatpak/deploy-repo-lyra-electron public/lyra-electron
           cp artifacts/deneb-electron-flatpak/deneb-electron-stable.flatpak public/
           cp artifacts/vega-gtk-flatpak/vega-gtk-stable.flatpak public/
           cp artifacts/altair-gtk-flatpak/altair-native-stable.flatpak public/
+          cp artifacts/lyra-electron-flatpak/lyra-electron-stable.flatpak public/
           KEY=$(base64 -w0 sirius-os-harness.gpg)
 
           cat > public/deneb-electron/deneb-electron.flatpakrepo <<EOF
           [Flatpak Repo]
           Title=Deneb Electron
           Url=https://jonathonp3.github.io/sirius-os-harness/deneb-electron/
+          Homepage=https://github.com/jonathonp3/sirius-os-harness
+          RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+          GPGKey=${KEY}
+          EOF
+
+          cat > public/lyra-electron/lyra-electron.flatpakrepo <<EOF
+          [Flatpak Repo]
+          Title=Lyra Electron
+          Url=https://jonathonp3.github.io/sirius-os-harness/lyra-electron/
           Homepage=https://github.com/jonathonp3/sirius-os-harness
           RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
           GPGKey=${KEY}
@@ -233,7 +267,7 @@ jobs:
             .muted { color: #999; }
           </style>
           <h1>Sirius OS Harness</h1>
-          <p class="muted">Signed Flatpak repositories for Altair, Deneb, Vega, and Sirius OS.</p>
+          <p class="muted">Signed Flatpak repositories for Altair, Deneb, Lyra, Vega, and Sirius OS.</p>
 
           <h2>Altair Native</h2>
           <pre>flatpak remote-add --if-not-exists altair-native \
@@ -244,6 +278,11 @@ jobs:
           <pre>flatpak remote-add --if-not-exists deneb-electron \
             https://jonathonp3.github.io/sirius-os-harness/deneb-electron/deneb-electron.flatpakrepo
           flatpak install deneb-electron org.siriusos.Deneb.Electron</pre>
+
+          <h2>Lyra Electron</h2>
+          <pre>flatpak remote-add --if-not-exists lyra-electron \
+            https://jonathonp3.github.io/sirius-os-harness/lyra-electron/lyra-electron.flatpakrepo
+          flatpak install lyra-electron org.siriusos.Lyra.Electron</pre>
 
           <h2>Vega GTK</h2>
           <pre>flatpak remote-add --if-not-exists vega-gtk \
@@ -270,3 +309,10 @@ jobs:
 
       - name: Deploy to GitHub Pages
         uses: actions/deploy-pages@v4
+
+      - name: Attach Lyra Flatpak to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp artifacts/lyra-electron-flatpak/lyra-electron-stable.flatpak Lyra-0.2.3.flatpak
+          gh release upload latest-lyra-electron Lyra-0.2.3.flatpak --clobber
