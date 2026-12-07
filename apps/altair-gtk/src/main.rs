@@ -871,9 +871,10 @@ fn main() -> anyhow::Result<()> {
         policy_override: match saved.policy.as_deref() {
             Some("write") | Some("full") => Some(ToolPolicy::Full),
             Some("read-only") | Some("read") => Some(ToolPolicy::ReadOnly),
-            _ => saved.policy.as_deref().and_then(ToolPolicy::parse),
+            Some(other) => ToolPolicy::parse(other),
+            None => Some(ToolPolicy::Full),
         },
-        workspace_write: saved.policy.as_deref() == Some("write"),
+        workspace_write: saved.policy.as_deref().map(|value| value == "write").unwrap_or(true),
         work_detail: saved.work_detail.as_deref().and_then(WorkDetail::parse).unwrap_or_default(),
         collapse_work: saved.collapse_work.unwrap_or_else(|| "completion".to_string()),
         theme: parse_theme(saved.theme.as_deref()),
