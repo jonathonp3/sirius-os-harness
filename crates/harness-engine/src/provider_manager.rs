@@ -35,6 +35,23 @@ pub struct ManagedProvider {
     pub models: Vec<ManagedModel>,
 }
 
+fn secret_file_value(path: &Path, name: &str) -> Option<String> {
+    let secrets = path.parent()?.join("secrets.env");
+    let text = std::fs::read_to_string(secrets).ok()?;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') { continue; }
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        if let Some((key, value)) = line.split_once('=') {
+            if key.trim() == name {
+                let value = value.trim().trim_matches('"').trim_matches('\'');
+                if !value.is_empty() { return Some(value.to_string()); }
+            }
+        }
+    }
+    None
+}
+
 fn env_name(provider: &str) -> String {
     let mut out = String::from("CUSTOM_");
     for ch in provider.chars() {
@@ -221,7 +238,12 @@ pub fn list(path: &Path) -> Result<Vec<ManagedProvider>> {
                     base_url: profile.get("endpoint").and_then(Value::as_str).unwrap_or("").to_string(),
                     api: profile.get("api").and_then(Value::as_str).unwrap_or("openai-completions").to_string(),
                     api_key_env: profile.get("api_key_env").and_then(Value::as_str).unwrap_or("").to_string(),
-                    key_present: keychain_get(id).is_some(),
+                    key_present: {
+                        let declared = profile.get("api_key_env").and_then(Value::as_str).filter(|value| !value.is_empty()).map(str::to_string).unwrap_or_else(|| env_name(id));
+                        keychain_get(id).is_some()
+                            || std::env::var(&declared).ok().filter(|value| !value.trim().is_empty()).is_some()
+                            || secret_file_value(path, &declared).is_some()
+                    },
                     models: Vec::new(),
                 });
                 providers.len() - 1
