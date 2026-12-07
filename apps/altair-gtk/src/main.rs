@@ -760,7 +760,8 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         let policy = adw::ActionRow::new(); policy.set_title("Default session permission");
         let combo = gtk::ComboBoxText::new();
         for (id, label) in [("read-only", "Read Only"), ("write", "Workspace write (default)"), ("full", "Full Access")] { combo.append(Some(id), label); }
-        let current = if st.workspace_write { "write" } else { st.policy_override.map(|value| value.label()).unwrap_or_else(|| st.profiles[st.current].profile.tool_policy.as_deref().unwrap_or("read-only")) };
+        let full_active = st.policy_override == Some(ToolPolicy::Full) && !st.workspace_write;
+        let current = if st.workspace_write || full_active { "write" } else { st.policy_override.map(|value| value.label()).unwrap_or_else(|| st.profiles[st.current].profile.tool_policy.as_deref().unwrap_or("read-only")) };
         combo.set_active_id(Some(current)); combo.set_valign(gtk::Align::Center);
         let state_policy = state.clone();
         let previous = current.to_string();
@@ -802,6 +803,12 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
             save_settings(&state_policy);
         });
         policy.add_suffix(&combo); behavior.add(&policy);
+        if full_active {
+            let note = adw::ActionRow::new();
+            note.set_title("Full Access is active for this session");
+            note.set_subtitle("It is not saved as the default. Choose Full Access again to re-enable it.");
+            behavior.add(&note);
+        }
 
         let work_row = adw::ActionRow::new(); work_row.set_title("Work details");
         let work_combo = gtk::ComboBoxText::new();
