@@ -1224,6 +1224,7 @@ fn main() -> anyhow::Result<()> {
         header.pack_start(&new_chat);
         let mcp_button = gtk::Button::with_label("MCP");
         let tools_button = gtk::Button::with_label("Tools");
+        let providers_button = gtk::Button::with_label("Providers");
         let provider_button = gtk::Button::with_label("Provider");
         header.pack_end(&provider_button);
         let export_selected = gtk::Button::with_label("Export");
@@ -1235,9 +1236,12 @@ fn main() -> anyhow::Result<()> {
         header.pack_end(&settings);
         header.pack_end(&tools_button);
         header.pack_end(&mcp_button);
+        header.pack_end(&providers_button);
         header.pack_end(&export_selected);
         let state_settings = state.clone(); let window_settings = window.clone();
         settings.connect_clicked(move |_| show_settings(&window_settings, &state_settings));
+        let state_providers_button = state.clone(); let window_providers_button = window.clone();
+        providers_button.connect_clicked(move |_| show_provider_manager(&window_providers_button, &state_providers_button));
 
         let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
         sidebar.set_width_request(270); sidebar.set_size_request(270, -1);
