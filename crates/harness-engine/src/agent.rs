@@ -587,6 +587,8 @@ pub async fn run_with_images(
                         &session.id,
                         plan_id.as_deref(),
                         ledger.as_ref(),
+                        None,
+                        None,
                         sink,
                         &mut children,
                     )
@@ -800,6 +802,8 @@ async fn handle_subagent(
     parent_id: &str,
     plan_id: Option<&str>,
     ledger: Option<&crate::orchestrator::Ledger>,
+    registry: Option<&crate::orchestrator::AsyncRegistry>,
+    registry_task_id: Option<&str>,
     sink: &mut dyn EventSink,
     children: &mut usize,
 ) -> String {
@@ -866,6 +870,13 @@ async fn handle_subagent(
         .as_ref()
         .map(|worker| worker.model.clone())
         .unwrap_or_else(|| config.model.clone());
+    if let (Some(registry), Some(task_id)) = (registry, registry_task_id) {
+        let machine = remote_worker
+            .as_ref()
+            .map(|worker| worker.id.as_str())
+            .unwrap_or("host");
+        registry.set_target(task_id, &child_model, machine);
+    }
     let task_plan_id = if let Some(id) = plan_id {
         Some(id.to_string())
     } else {
@@ -1030,6 +1041,8 @@ async fn handle_subagents_parallel(
                 &parent_id,
                 plan_id.as_deref(),
                 ledger.as_ref(),
+                None,
+                None,
                 &mut child_sink,
                 &mut local_children,
             )
@@ -1056,6 +1069,8 @@ async fn handle_subagents_parallel(
                 parent_id,
                 plan_id,
                 ledger,
+                None,
+                None,
                 sink,
                 children,
             )
@@ -1230,6 +1245,8 @@ fn spawn_async_subagent(
                 &parent_id,
                 plan_id.as_deref(),
                 ledger.as_ref(),
+                Some(&registry_for_task),
+                Some(&task_id_for_task),
                 &mut child_sink,
                 &mut local_children,
             ),

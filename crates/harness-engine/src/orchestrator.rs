@@ -132,6 +132,14 @@ impl AsyncRegistry {
         self.emit(task_id);
     }
 
+    pub fn set_target(&self, task_id: &str, model: &str, machine: &str) {
+        if let Some(entry) = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(task_id) {
+            entry.model = model.to_string();
+            entry.machine = machine.to_string();
+        }
+        self.emit(task_id);
+    }
+
     pub fn finish(&self, task_id: &str, result: &str) {
         if let Some(entry) = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(task_id) {
             entry.state = if result.starts_with("subagent error:") { "failed" } else { "complete" }.to_string();
