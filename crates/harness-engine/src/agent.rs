@@ -1522,6 +1522,26 @@ fn system_prompt(
     disabled_skills: &[String],
     mode: AgentMode,
 ) -> String {
+    if depth > 0 {
+        let tool_list = if tools.is_empty() {
+            "none".to_string()
+        } else {
+            tools.join(", ")
+        };
+        return format!(
+            "You are a subagent working for a parent agent inside the workspace `{}`.\n\
+             Tools available: {tool_list}.\n\
+             Rules:\n\
+             - Complete the delegated task and return a concise, self-contained result.\n\
+             - Work only inside the workspace and the files assigned by the parent.\n\
+             - Read a file before editing it.\n\
+             - Do not ask follow-up questions and do not spawn other subagents.\n\
+             - Do not invent tool output; if a tool fails, report the exact error.\n\
+             - Shell commands must be non-interactive.\n\
+             - Keep the final report short: what changed, where, and what you verified.\n",
+            workspace.display()
+        );
+    }
     let role = if depth == 0 {
         "You are a local coding agent running inside the workspace"
     } else {
