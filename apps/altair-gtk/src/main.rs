@@ -938,38 +938,56 @@ fn main() -> anyhow::Result<()> {
         chat_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
         chat_title.set_max_width_chars(36);
         header.set_title_widget(Some(&chat_title));
-        let settings = gtk::Button::from_icon_name("emblem-system-symbolic");
-        settings.set_tooltip_text(Some("Altair settings"));
-        header.pack_end(&settings);
-        let state_settings = state.clone(); let window_settings = window.clone();
-        settings.connect_clicked(move |_| show_settings(&window_settings, &state_settings));
-
-        let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        sidebar.set_width_request(260); sidebar.set_size_request(260, -1);
-        sidebar.set_margin_top(8); sidebar.set_margin_bottom(8); sidebar.set_margin_start(8); sidebar.set_margin_end(8);
-        let workspace_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let workspace_label = gtk::Label::new(Some("Workspace"));
+        workspace_label.add_css_class("dim-label");
+        header.pack_start(&workspace_label);
         let workspace_combo = gtk::ComboBoxText::new();
         for item in &state.borrow().workspaces { workspace_combo.append(Some(&item.id), &item.name); }
         workspace_combo.set_active_id(Some(&state.borrow().workspace_id));
+        header.pack_start(&workspace_combo);
         let add_workspace = gtk::Button::from_icon_name("folder-new-symbolic");
         add_workspace.set_tooltip_text(Some("New workspace"));
-        workspace_row.append(&workspace_combo); workspace_row.append(&add_workspace);
-        let new_chat = gtk::Button::with_label("New chat");
+        header.pack_start(&add_workspace);
+        let new_chat = gtk::Button::from_icon_name("list-add-symbolic");
+        new_chat.set_tooltip_text(Some("New chat"));
+        header.pack_start(&new_chat);
+        let mcp_button = gtk::Button::with_label("MCP");
+        let tools_button = gtk::Button::with_label("Tools");
+        let export_selected = gtk::Button::with_label("Export");
         let export_format = gtk::ComboBoxText::new();
         for (id, label) in [("md", "Markdown"), ("json", "JSON"), ("html", "HTML"), ("txt", "Text")] { export_format.append(Some(id), label); }
         export_format.set_active_id(Some("md"));
-        let export_selected = gtk::Button::with_label("Export selected");
-        let export_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        export_row.append(&export_format); export_row.append(&export_selected);
-        let mcp_button = gtk::Button::with_label("MCP");
-        let tools_button = gtk::Button::with_label("Tools");
-        let panel_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        panel_row.append(&mcp_button); panel_row.append(&tools_button);
+        let settings = gtk::Button::from_icon_name("emblem-system-symbolic");
+        settings.set_tooltip_text(Some("Altair settings"));
+        header.pack_end(&settings);
+        header.pack_end(&tools_button);
+        header.pack_end(&mcp_button);
+        header.pack_end(&export_selected);
+        let state_settings = state.clone(); let window_settings = window.clone();
+        settings.connect_clicked(move |_| show_settings(&window_settings, &state_settings));
+
+        let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        sidebar.set_width_request(270); sidebar.set_size_request(270, -1);
+        let heading = gtk::Label::new(Some("Chats"));
+        heading.set_xalign(0.0);
+        heading.set_margin_start(10); heading.set_margin_top(8);
+        sidebar.append(&heading);
         let search = gtk::SearchEntry::new();
         search.set_placeholder_text(Some("Search chats…"));
+        search.set_margin_start(8); search.set_margin_end(8); search.set_margin_bottom(4);
+        sidebar.append(&search);
+        let chat_action_row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        let select_all = gtk::Button::with_label("All");
+        let rename_chat = gtk::Button::with_label("Rename");
+        let pin_chat = gtk::Button::with_label("Pin");
+        let delete_chat = gtk::Button::with_label("Delete");
+        for button in [&select_all, &rename_chat, &pin_chat, &delete_chat] { button.add_css_class("flat"); chat_action_row.append(button); }
+        sidebar.append(&chat_action_row);
         let session_list = gtk::ListBox::new();
+        session_list.add_css_class("navigation-sidebar");
+        session_list.set_selection_mode(gtk::SelectionMode::Multiple);
         let session_scroll = gtk::ScrolledWindow::builder().child(&session_list).vexpand(true).build();
-        sidebar.append(&workspace_row); sidebar.append(&new_chat); sidebar.append(&export_row); sidebar.append(&panel_row); sidebar.append(&search); sidebar.append(&session_scroll);
+        sidebar.append(&session_scroll);
 
         let provider_line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         provider_line.set_margin_top(6); provider_line.set_margin_bottom(6); provider_line.set_margin_start(12); provider_line.set_margin_end(12);
@@ -1006,14 +1024,6 @@ fn main() -> anyhow::Result<()> {
         input.add_controller(key);
         let stop = gtk::Button::with_label("Stop"); stop.set_sensitive(false);
         let status = gtk::Label::new(Some("ready")); status.set_xalign(0.0); status.add_css_class("dim-label");
-
-        let chat_action_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        let rename_chat = gtk::Button::with_label("Rename");
-        let pin_chat = gtk::Button::with_label("Pin / unpin");
-        let delete_chat = gtk::Button::with_label("Delete");
-        for button in [&rename_chat, &pin_chat, &delete_chat] { button.add_css_class("flat"); }
-        chat_action_row.append(&rename_chat); chat_action_row.append(&pin_chat); chat_action_row.append(&delete_chat);
-        sidebar.append(&chat_action_row);
 
         let state_rename_chat = state.clone(); let list_rename_chat = session_list.clone(); let window_rename_chat = window.clone();
         rename_chat.connect_clicked(move |_| {
@@ -1297,6 +1307,17 @@ fn main() -> anyhow::Result<()> {
         profile_combo.connect_changed(move |combo| { if let Some(index) = combo.active() { state_profile.borrow_mut().current = index as usize; refresh_profile(); save_settings(&state_profile); } });
         let state_search = state.clone(); let list_search = session_list.clone();
         search.connect_search_changed(move |entry| { state_search.borrow_mut().search = entry.text().to_string(); refresh_sessions(&state_search, &list_search); });
+        let state_select_all = state.clone(); let list_select_all = session_list.clone();
+        select_all.connect_clicked(move |_| {
+            let all: Vec<String> = state_select_all.borrow().sessions.iter().map(|session| session.id.clone()).collect();
+            let should_select = state_select_all.borrow().selected.len() != all.len();
+            {
+                let mut st = state_select_all.borrow_mut();
+                st.selected.clear();
+                if should_select { st.selected.extend(all); }
+            }
+            refresh_sessions(&state_select_all, &list_select_all);
+        });
 
         let state_ws = state.clone(); let list_ws = session_list.clone();
         workspace_combo.connect_changed(move |combo| {
