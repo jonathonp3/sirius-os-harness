@@ -589,6 +589,53 @@ fn show_file_panel(parent: &impl IsA<gtk::Window>, root: &std::path::Path, title
     let header = adw::HeaderBar::new();
     let list = gtk::ListBox::new();
     let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    let rename_file = gtk::Button::with_label("Rename");
+    let delete_file = gtk::Button::with_label("Delete");
+    rename_file.set_sensitive(false); delete_file.set_sensitive(false);
+    header.pack_end(&delete_file); header.pack_end(&rename_file);
+    let selected_file: Rc<RefCell<Option<(PathBuf, gtk::ListBoxRow)>>> = Rc::new(RefCell::new(None));
+    let rename_state = selected_file.clone(); let delete_state = selected_file.clone();
+    let button_rename = rename_file.clone(); let button_delete = delete_file.clone();
+    list.connect_row_selected(move |_, row| {
+        let current = row.map(|row| (row.widget_name().to_string(), row.clone()));
+        let has = current.is_some();
+        *rename_state.borrow_mut() = current.as_ref().map(|(path, row)| (PathBuf::from(path), row.clone()));
+        *delete_state.borrow_mut() = current.map(|(path, row)| (PathBuf::from(path), row));
+        button_rename.set_sensitive(has); button_delete.set_sensitive(has);
+    });
+    let window_rename = window.clone(); let list_rename = list.clone(); let selected_rename = selected_file.clone();
+    rename_file.connect_clicked(move |_| {
+        let Some((path, row)) = selected_rename.borrow().clone() else { return; };
+        let initial = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+        let list_prompt = list_rename.clone(); let path_prompt = path.clone();
+        prompt_text(&window_rename, "Rename file", &initial, move |name| {
+            let name = name.trim();
+            if name.is_empty() { return; }
+            let Some(parent) = path_prompt.parent() else { return; };
+            let target = parent.join(name);
+            if target.exists() { return; }
+            if std::fs::rename(&path_prompt, &target).is_ok() {
+                if let Some(child) = row.child() {
+                    if let Some(label) = child.downcast_ref::<gtk::Label>() { label.set_text(&target.to_string_lossy()); }
+                }
+                row.set_widget_name(&target.to_string_lossy());
+                list_prompt.select_row(None::<&gtk::ListBoxRow>);
+            }
+        });
+    });
+    let window_delete = window.clone(); let list_delete = list.clone(); let selected_delete = selected_file.clone();
+    delete_file.connect_clicked(move |_| {
+        let Some((path, row)) = selected_delete.borrow().clone() else { return; };
+        let dialog = adw::MessageDialog::new(Some(&window_delete), Some("Delete file?"), Some(&format!("Delete {}?", path.display())));
+        dialog.add_response("cancel", "Cancel"); dialog.add_response("delete", "Delete");
+        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+        let list_after = list_delete.clone();
+        dialog.connect_response(None, move |_, response| {
+            if response != "delete" { return; }
+            if std::fs::remove_file(&path).is_ok() { list_after.remove(&row); }
+        });
+        dialog.present();
+    });
     let mut count = 0;
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
@@ -607,6 +654,7 @@ fn show_file_panel(parent: &impl IsA<gtk::Window>, root: &std::path::Path, title
             let label = gtk::Label::new(Some(&path.strip_prefix(root).unwrap_or(&path).to_string_lossy()));
             label.set_xalign(0.0); label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
             row.set_child(Some(&label));
+            row.set_widget_name(&path.to_string_lossy());
             let path_open = path.clone();
             row.connect_activate(move |_| { let _ = std::process::Command::new("xdg-open").arg(&path_open).spawn(); });
             list.append(&row);
@@ -958,6 +1006,69 @@ fn main() -> anyhow::Result<()> {
         input.add_controller(key);
         let stop = gtk::Button::with_label("Stop"); stop.set_sensitive(false);
         let status = gtk::Label::new(Some("ready")); status.set_xalign(0.0); status.add_css_class("dim-label");
+
+        let chat_action_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let rename_chat = gtk::Button::with_label("Rename");
+        let pin_chat = gtk::Button::with_label("Pin / unpin");
+        let delete_chat = gtk::Button::with_label("Delete");
+        for button in [&rename_chat, &pin_chat, &delete_chat] { button.add_css_class("flat"); }
+        chat_action_row.append(&rename_chat); chat_action_row.append(&pin_chat); chat_action_row.append(&delete_chat);
+        sidebar.append(&chat_action_row);
+
+        let state_rename_chat = state.clone(); let list_rename_chat = session_list.clone(); let window_rename_chat = window.clone();
+        rename_chat.connect_clicked(move |_| {
+            let Some(row) = list_rename_chat.selected_row() else { return; };
+            let id = row.widget_name().to_string();
+            let initial = state_rename_chat.borrow().sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_default();
+            let state_prompt = state_rename_chat.clone(); let list_prompt = list_rename_chat.clone();
+            prompt_text(&window_rename_chat, "Rename chat", &initial, move |name| {
+                let (runtime, data) = { let st = state_prompt.borrow(); (st.runtime.clone(), st.data_dir.clone()) };
+                update_session_meta(&runtime, &data, &id, Some(name.clone()), None);
+                if let Some(item) = state_prompt.borrow_mut().sessions.iter_mut().find(|item| item.id == id) { item.title = name; }
+                refresh_sessions(&state_prompt, &list_prompt);
+            });
+        });
+
+        let state_pin_chat = state.clone(); let list_pin_chat = session_list.clone();
+        pin_chat.connect_clicked(move |_| {
+            let Some(row) = list_pin_chat.selected_row() else { return; };
+            let id = row.widget_name().to_string();
+            let target = state_pin_chat.borrow().sessions.iter().find(|item| item.id == id).map(|item| !item.pinned).unwrap_or(true);
+            let (runtime, data) = { let st = state_pin_chat.borrow(); (st.runtime.clone(), st.data_dir.clone()) };
+            update_session_meta(&runtime, &data, &id, None, Some(target));
+            if let Some(item) = state_pin_chat.borrow_mut().sessions.iter_mut().find(|item| item.id == id) { item.pinned = target; }
+            refresh_sessions(&state_pin_chat, &list_pin_chat);
+        });
+
+        let state_delete_chat = state.clone(); let list_delete_chat = session_list.clone(); let window_delete_chat = window.clone();
+        let chat_delete = chat.clone(); let tools_delete = tools.clone(); let title_delete = chat_title.clone(); let status_delete = status.clone();
+        delete_chat.connect_clicked(move |_| {
+            let Some(row) = list_delete_chat.selected_row() else { return; };
+            let id = row.widget_name().to_string();
+            let dialog = adw::MessageDialog::new(Some(&window_delete_chat), Some("Delete chat?"), Some("This moves the chat to trash."));
+            dialog.add_response("cancel", "Cancel"); dialog.add_response("delete", "Delete");
+            dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+            let state_delete = state_delete_chat.clone(); let list_delete = list_delete_chat.clone();
+            let chat_delete = chat_delete.clone(); let tools_delete = tools_delete.clone(); let title_delete = title_delete.clone(); let status_delete = status_delete.clone();
+            dialog.connect_response(None, move |_, response| {
+                if response != "delete" { return; }
+                let (runtime, data) = { let st = state_delete.borrow(); (st.runtime.clone(), st.data_dir.clone()) };
+                if let Ok(session) = runtime.block_on(Session::open(&data, &id)) { let _ = runtime.block_on(session.trash(&data)); }
+                let is_current = state_delete.borrow().session.as_deref() == Some(id.as_str());
+                let mut st = state_delete.borrow_mut();
+                st.sessions.retain(|item| item.id != id);
+                if is_current { st.session = None; }
+                drop(st);
+                if is_current {
+                    chat_delete.buffer().set_text("");
+                    while let Some(child) = tools_delete.first_child() { tools_delete.remove(&child); }
+                    title_delete.set_text("New chat"); status_delete.set_text("ready");
+                }
+                refresh_sessions(&state_delete, &list_delete);
+            });
+            dialog.present();
+        });
+
         let input_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         input_row.set_margin_top(6); input_row.set_margin_bottom(10); input_row.set_margin_start(12); input_row.set_margin_end(12);
         send.set_valign(gtk::Align::Center); stop.set_valign(gtk::Align::Center);
