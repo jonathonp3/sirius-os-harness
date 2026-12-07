@@ -838,8 +838,12 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
         if let Ok(profiles) = Ok::<_, anyhow::Error>(load_profiles(&state_save.borrow().home)) {
             let mut st = state_save.borrow_mut(); st.profiles = profiles; st.current = 0;
         }
-        window_save.close(); manager_save.close();
-        show_provider_manager(&parent_save, &state_save);
+        window_save.close();
+        let manager_defer = manager_save.clone(); let parent_defer = parent_save.clone(); let state_defer = state_save.clone();
+        gtk::glib::idle_add_local_once(move || {
+            manager_defer.close();
+            show_provider_manager(&parent_defer, &state_defer);
+        });
     });
     let window_cancel = window.clone();
     cancel.connect_clicked(move |_| window_cancel.close());
@@ -854,8 +858,9 @@ fn move_managed_provider(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk:
     providers.swap(position, target as usize);
     let order: Vec<(String, Vec<String>)> = providers.iter().map(|provider| (provider.id.clone(), provider.models.iter().map(|model| model.id.clone()).collect())).collect();
     let _ = provider_manager::set_order(path, &order);
+    let parent_defer = parent.clone(); let state_defer = state.clone();
     manager.close();
-    show_provider_manager(parent, state);
+    gtk::glib::idle_add_local_once(move || show_provider_manager(&parent_defer, &state_defer));
 }
 
 fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
@@ -897,7 +902,9 @@ fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppS
                 if response != "remove" { return; }
                 let _ = provider_manager::remove(&path_after, &id_after);
                 if let Ok(profiles) = Ok::<_, anyhow::Error>(load_profiles(&state_after.borrow().home)) { let mut st = state_after.borrow_mut(); st.profiles = profiles; st.current = 0; }
-                manager_after.close(); show_provider_manager(&parent_after, &state_after);
+                manager_after.close();
+                let parent_defer = parent_after.clone(); let state_defer = state_after.clone();
+                gtk::glib::idle_add_local_once(move || show_provider_manager(&parent_defer, &state_defer));
             });
             dialog.present();
         });
