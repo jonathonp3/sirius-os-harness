@@ -33,6 +33,7 @@ enum UiEvent {
     ToolCall { name: String, arguments: String },
     ToolResult(String),
     Approval { request: ApprovalRequest, responder: oneshot::Sender<bool> },
+    Usage { prompt: u64, completion: u64, cached: u64 },
     Done,
     Error(String),
 }
@@ -44,6 +45,7 @@ impl EventSink for Sink {
     fn reasoning(&mut self, text: &str) { let _ = self.0.send(UiEvent::Reasoning(text.to_string())); }
     fn tool_call(&mut self, name: &str, arguments: &str) { let _ = self.0.send(UiEvent::ToolCall { name: name.to_string(), arguments: arguments.to_string() }); }
     fn tool_result(&mut self, result: &str) { let _ = self.0.send(UiEvent::ToolResult(result.to_string())); }
+    fn usage(&mut self, prompt: u64, completion: u64, cached: u64) { let _ = self.0.send(UiEvent::Usage { prompt, completion, cached }); }
     fn finish(&mut self) { let _ = self.0.send(UiEvent::Done); }
 }
 
@@ -246,6 +248,7 @@ struct AppState {
     skills: Vec<(String, String)>,
     disabled_skills: HashSet<String>,
     disabled_plugins: HashSet<String>,
+    last_usage: Option<(u64, u64, u64)>,
     reasoning_override: Option<String>,
     policy_override: Option<ToolPolicy>,
     workspace_write: bool,
@@ -1279,7 +1282,7 @@ fn main() -> anyhow::Result<()> {
         tx, rx: Some(rx), tool_rows: Vec::new(), tool_names: Vec::new(), reasoning_row: None, response_start: None,
         approval_session: false, attachments: Vec::new(), images: Vec::new(), selected: HashSet::new(),
         mcp_servers: Arc::new(mcp.servers), mcp_failures: mcp.failures,
-        plugins: installed_plugins, skills, disabled_skills: saved.disabled_skills.into_iter().collect(), disabled_plugins: saved.disabled_plugins.into_iter().collect(),
+        plugins: installed_plugins, skills, disabled_skills: saved.disabled_skills.into_iter().collect(), disabled_plugins: saved.disabled_plugins.into_iter().collect(), last_usage: None,
         reasoning_override: saved.reasoning.clone(),
         policy_override: match saved.policy.as_deref() {
             Some("write") | Some("full") => Some(ToolPolicy::Full),
@@ -1916,7 +1919,10 @@ fn main() -> anyhow::Result<()> {
                     }
                 };
                 let mut sink = Sink(tx.clone());
-                if let Err(error) = run_with_images(config, &session, &request, history, images, &mut sink).await { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); }
+                match run_with_images(config, &session, &request, history, images, &mut sink).await {
+                    Ok(_) => { let _ = tx.send(UiEvent::Done); }
+                    Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); }
+                }
             }));
             drop(st);
 
@@ -1949,6 +1955,7 @@ fn main() -> anyhow::Result<()> {
                                 chat_view_poll.set_tool_result(card, &result);
                             }
                         }
+                        UiEvent::Usage { prompt, completion, cached } => { st.last_usage = Some((prompt, completion, cached)); }
                         UiEvent::Approval { request, responder } => {
                             if st.approval_session {
                                 let _ = responder.send(true);
@@ -1983,7 +1990,14 @@ fn main() -> anyhow::Result<()> {
                             if let Some((expander, _)) = st.reasoning_row.take() { expander.set_label(Some("Analysis completed")); expander.set_expanded(false); }
                             if st.collapse_work == "completion" { chat_view_poll.collapse_work(); }
                             let session = st.session.clone();
-                            st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; status_poll.set_text("ready");
+                            let usage = st.last_usage.take();
+                            st.busy = false; st.cancel = None; st.task = None; st.approval_session = false;
+                            let status_text = match usage {
+                                Some((prompt, completion, cached)) if cached > 0 => format!("ready · {prompt} in / {completion} out · {cached} cached"),
+                                Some((prompt, completion, _)) => format!("ready · {prompt} in / {completion} out"),
+                                None => "ready".to_string(),
+                            };
+                            status_poll.set_text(&status_text);
                             stop_poll.set_sensitive(false); send_poll.set_sensitive(true);
                             drop(st);
                             if let (Some(session), Some(content)) = (session, response) {
