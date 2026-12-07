@@ -311,6 +311,10 @@ fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profil
         depth: 0,
         max_depth: profile.max_depth.unwrap_or(0),
         max_children: profile.max_children.unwrap_or(0),
+        mode: std::env::var("HARNESS_MODE")
+            .ok()
+            .and_then(|value| harness_engine::agent::AgentMode::parse(&value))
+            .unwrap_or(harness_engine::agent::AgentMode::Chat),
         web: false,
         allow_downloads: false,
         hide_tool_result_get: true,

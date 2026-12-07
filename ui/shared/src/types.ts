@@ -25,6 +25,7 @@ export type ChatRequest = {
   attachments?: { name: string; data: string }[];
   effort?: "off" | "low" | "high" | "max";
   teamwork?: boolean;
+  mode?: "chat" | "orchestrator";
   disabledSkills?: string[];
   disabled_skills?: string[];
   disabledPlugins?: string[];

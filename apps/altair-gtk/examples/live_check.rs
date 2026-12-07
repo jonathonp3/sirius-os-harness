@@ -71,6 +71,7 @@ async fn main() -> anyhow::Result<()> {
             depth: 0,
             max_depth: 0,
             max_children: 0,
+            mode: harness_engine::agent::AgentMode::Chat,
             web: false,
             allow_downloads: false,
             hide_tool_result_get: true,

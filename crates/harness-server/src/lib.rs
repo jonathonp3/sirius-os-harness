@@ -311,6 +311,7 @@ async fn health() -> Response {
             ],
             "timings": true,
             "sse_keepalive_seconds": 10,
+            "modes": ["chat", "orchestrator"],
             "not_implemented": [
                 "response_format.json_schema",
                 "constrained_decoding"
@@ -1880,6 +1881,23 @@ async fn chat(
             }
             config.max_tokens = limit;
         }
+        let mode = match body.mode.as_deref() {
+            None => config.mode,
+            Some(value) => match harness_engine::agent::AgentMode::parse(value) {
+                Some(mode) => mode,
+                None => {
+                    let _ = tx.send(SseEvent::Error {
+                        message: format!("invalid agent mode `{value}` (use chat or orchestrator)"),
+                    });
+                    return;
+                }
+            },
+        };
+        config.mode = mode;
+        if mode == harness_engine::agent::AgentMode::Orchestrator {
+            config.max_depth = config.max_depth.max(2);
+            config.max_children = config.max_children.max(4);
+        }
         if let Some(path) = workspace_path {
             if !std::path::Path::new(&path).is_dir() {
                 let _ = tx.send(SseEvent::Error { message: format!("workspace is not a directory: {path}") });
@@ -1891,7 +1909,10 @@ async fn chat(
         if let Some(effort) = body.effort.as_deref() {
             config.reasoning_effort = Some(effort.to_string());
         }
-        if let Some(teamwork) = body.teamwork {
+        if config.mode == harness_engine::agent::AgentMode::Orchestrator {
+            config.max_depth = config.max_depth.max(2);
+            config.max_children = config.max_children.max(4);
+        } else if let Some(teamwork) = body.teamwork {
             config.max_depth = if teamwork { 2 } else { 0 };
             config.max_children = if teamwork { 4 } else { 0 };
         }
@@ -2401,6 +2422,8 @@ struct ChatBody {
     max_completion_tokens: Option<u32>,
     #[serde(default)]
     max_output_tokens: Option<u32>,
+    #[serde(default)]
+    mode: Option<String>,
     #[serde(default)]
     teamwork: Option<bool>,
     #[serde(default, alias = "disabledSkills")]

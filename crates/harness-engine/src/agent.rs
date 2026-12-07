@@ -59,10 +59,35 @@ pub struct Config {
     pub depth: usize,
     pub max_depth: usize,
     pub max_children: usize,
+    pub mode: AgentMode,
     pub web: bool,
     pub allow_downloads: bool,
     pub hide_tool_result_get: bool,
     pub automation_mode: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AgentMode {
+    #[default]
+    Chat,
+    Orchestrator,
+}
+
+impl AgentMode {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "" | "chat" | "normal" => Some(Self::Chat),
+            "orchestrator" | "orchestrate" | "orchestration" => Some(Self::Orchestrator),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::Orchestrator => "orchestrator",
+        }
+    }
 }
 
 pub struct Outcome {
@@ -98,14 +123,34 @@ pub async fn run_with_images(
     let mut tools = ToolSet::new(config.workspace.clone(), config.policy, Arc::new(active_plugins), config.mcp.clone(), config.scopes.clone(), config.dry_run, config.web, config.allow_downloads, config.hide_tool_result_get, config.automation_mode);
     tools.set_session_path(session.path().to_path_buf());
     tools.set_history_dir(config.data_dir.join("file-history"));
-    let can_delegate = config.depth < config.max_depth;
+    let orchestrator = config.mode == AgentMode::Orchestrator;
+    let can_delegate = orchestrator || config.depth < config.max_depth;
     let mut definitions = tools.definitions();
     let mut names = tools.names();
     if can_delegate && !config.automation_mode {
         definitions.push(subagent_definition());
         names.push("subagent".to_string());
     }
-    let mut system = system_prompt(&config.workspace, &names, config.depth, config.remote, &config.disabled_skills);
+    if orchestrator {
+        // The orchestrator is a coordinator, not an executor. Remove every
+        // workspace, shell, MCP, plugin, and web tool from its advertised set.
+        definitions.retain(|definition| {
+            definition
+                .get("function")
+                .and_then(|function| function.get("name"))
+                .and_then(serde_json::Value::as_str)
+                == Some("subagent")
+        });
+        names.retain(|name| name == "subagent");
+    }
+    let mut system = system_prompt(
+        &config.workspace,
+        &names,
+        config.depth,
+        config.remote,
+        &config.disabled_skills,
+        config.mode,
+    );
     if config.dry_run {
         system.push_str(
             "\nDry-run mode is active: tool results beginning with `dry-run:` are previews. Nothing was executed; never claim those actions happened.\n",
@@ -358,7 +403,17 @@ pub async fn run_with_images(
                     );
                 }
                 sink.tool_call(&call.function.name, &call.function.arguments);
-                let result = if call.function.name == "subagent" {
+                let result = if orchestrator && call.function.name != "subagent" {
+                    sink.notice(&format!(
+                        "orchestrator blocked tool `{}`; work must be delegated",
+                        call.function.name
+                    ));
+                    format!(
+                        "orchestrator error: `{}` is not available in orchestrator mode. \
+                         Write the plan and use the `subagent` tool to delegate the work.",
+                        call.function.name
+                    )
+                } else if call.function.name == "subagent" {
                     handle_subagent(&config, &call.function.arguments, &session.id, sink, &mut children).await
                 } else if config.dry_run {
                     execute_tool(&tools, &call.function.name, &call.function.arguments).await
@@ -640,6 +695,7 @@ async fn handle_subagent(
         depth: config.depth + 1,
         max_steps: config.max_steps.min(6),
         max_tokens: config.max_tokens.min(1024),
+        mode: AgentMode::Chat,
         ..config.clone()
     };
     if let Some(worker) = remote_worker.as_ref() {
@@ -865,7 +921,14 @@ fn explicit_forced_tool(prompt: &str, tools: &[String], config: &Config) -> Opti
     None
 }
 
-fn system_prompt(workspace: &std::path::Path, tools: &[String], depth: usize, remote: bool, disabled_skills: &[String]) -> String {
+fn system_prompt(
+    workspace: &std::path::Path,
+    tools: &[String],
+    depth: usize,
+    remote: bool,
+    disabled_skills: &[String],
+    mode: AgentMode,
+) -> String {
     let role = if depth == 0 {
         "You are a local coding agent running inside the workspace"
     } else {
@@ -915,7 +978,7 @@ fn system_prompt(workspace: &std::path::Path, tools: &[String], depth: usize, re
         "- Keep answers short and concrete. The user runs a local 9B model at about 10 tokens per second.\n\
          - Prefer the smallest correct answer and avoid unnecessary preamble.\n"
     };
-    format!(
+    let mut prompt = format!(
         "{role} `{}`.\n\
          Tools available: {}.\n\
          Skills: load a procedure with the `skill` tool when its description matches.\n{skill_summary}\n\
@@ -977,7 +1040,27 @@ fn system_prompt(workspace: &std::path::Path, tools: &[String], depth: usize, re
          - Do not repeat tool output verbatim; summarize it.",
         workspace.display(),
         if tools.is_empty() { "none".to_string() } else { tools.join(", ") }
-    )
+    );
+    if mode == AgentMode::Orchestrator {
+        prompt.push_str("\n\n=== ORCHESTRATOR POLICY — MANDATORY ===\n");
+        prompt.push_str(&orchestrator_policy(workspace));
+        prompt.push_str("\n=== END ORCHESTRATOR POLICY ===\n");
+    }
+    prompt
+}
+
+fn orchestrator_policy(workspace: &std::path::Path) -> String {
+    for path in [
+        workspace.join("agent.md"),
+        crate::config_root().join("agent.md"),
+    ] {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            if !text.trim().is_empty() {
+                return text;
+            }
+        }
+    }
+    include_str!("../../../agent.md").to_string()
 }
 
 fn summary(text: &str, limit: usize) -> String {

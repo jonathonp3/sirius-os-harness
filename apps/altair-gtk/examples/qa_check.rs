@@ -82,6 +82,7 @@ impl Check {
             governor: Governor::new(ModelInfo { model: profile.model.clone(), n_ctx: context, slots: 1 }, context, max_tokens),
             cancel: Some(cancel),
             depth: 0, max_depth: 0, max_children: 0,
+            mode: harness_engine::agent::AgentMode::Chat,
             web,
             allow_downloads: false,
             hide_tool_result_get: true,

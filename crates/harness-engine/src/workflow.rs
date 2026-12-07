@@ -8,7 +8,7 @@ use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::agent::{self, Config, EventSink};
+use crate::agent::{self, AgentMode, Config, EventSink};
 use crate::session::Session;
 
 const MAX_STEPS: usize = 8;
@@ -69,6 +69,7 @@ pub async fn run(config: Config, path: &Path, workflow_session: &Session) -> Res
         let child_config = Config {
             depth: config.depth + 1,
             max_steps: config.max_steps.min(4),
+            mode: AgentMode::Chat,
             ..config.clone()
         };
         let mut sink = StepSink;

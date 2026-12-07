@@ -49,6 +49,7 @@ export function App() {
   const [screenSize, setScreenSize] = useState(() => localStorage.getItem("altair-screen-size") ?? "100");
   const [exportFormat, setExportFormat] = useState(() => localStorage.getItem("altair-export-format") ?? "md");
   const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
+  const [orchestrator, setOrchestrator] = useState(() => localStorage.getItem("altair-orchestrator") ?? "off");
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
@@ -124,6 +125,7 @@ export function App() {
   useEffect(() => {
     localStorage.setItem("altair-effort", effort);
     localStorage.setItem("altair-teamwork", teamwork);
+    localStorage.setItem("altair-orchestrator", orchestrator);
     localStorage.setItem("altair-spell", spellEnabled ? "on" : "off");
     localStorage.setItem("altair-screen-size", screenSize);
     localStorage.setItem("altair-export-format", exportFormat);
@@ -133,7 +135,7 @@ export function App() {
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
+  }, [effort, teamwork, orchestrator, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
 
   function startSidebarResize(event: React.PointerEvent) {
     event.preventDefault();
@@ -333,6 +335,7 @@ export function App() {
         attachments: images,
         effort: effort as "off" | "low" | "high" | "max",
         teamwork: teamwork === "on",
+        mode: orchestrator === "on" ? "orchestrator" : "chat",
         disabledSkills,
         disabledPlugins,
       }, (event) => handleEvent(assistant.id, event), controller.signal);
@@ -966,7 +969,14 @@ export function App() {
                   <option value="on">Enabled</option>
                 </select>
               </label>
-              <div className="setting-note">Effort is sent as reasoning_effort. Teamwork enables the subagent tool.</div>
+              <label className="setting-field">
+                <span>Orchestrator</span>
+                <select className="profile-select" value={orchestrator} onChange={(event) => setOrchestrator(event.target.value)}>
+                  <option value="off">Off</option>
+                  <option value="on">On</option>
+                </select>
+              </label>
+              <div className="setting-note">Effort is sent as reasoning_effort. Orchestrator exposes only the subagent tool; it plans and delegates instead of editing files.</div>
             </section>
             <section>
               <h3>Runtime</h3>

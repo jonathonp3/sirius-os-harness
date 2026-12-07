@@ -1251,6 +1251,10 @@ fn main() -> anyhow::Result<()> {
                     disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
                     governor: Governor::new(ModelInfo { model, n_ctx: 16_384, slots: 1 }, 16_384, 512),
                     cancel: Some(cancel), depth: 0, max_depth: 0, max_children: 0, web: false, allow_downloads: false,
+                    mode: std::env::var("HARNESS_MODE")
+                        .ok()
+                        .and_then(|value| harness_engine::agent::AgentMode::parse(&value))
+                        .unwrap_or(harness_engine::agent::AgentMode::Chat),
                     hide_tool_result_get: true, automation_mode: false,
                 };
                 let mut sink = Sink(tx.clone());

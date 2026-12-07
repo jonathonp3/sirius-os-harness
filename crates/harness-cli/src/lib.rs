@@ -67,6 +67,9 @@ struct Cli {
     /// Comma-separated tool denylist; `prefix*` wildcards are supported.
     #[arg(long, global = true, env = "HARNESS_DENY_TOOLS")]
     deny_tools: Option<String>,
+    /// Agent mode: `chat` or `orchestrator`.
+    #[arg(long, global = true, default_value = "chat", value_parser = ["chat", "orchestrator"])]
+    mode: String,
     #[command(subcommand)]
     command: Command,
 }
@@ -317,6 +320,8 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             .and_then(tools::ToolPolicy::parse)
             .unwrap_or(tools::ToolPolicy::ReadOnly),
     };
+    let mode = agent::AgentMode::parse(&cli.mode)
+        .ok_or_else(|| anyhow::anyhow!("invalid agent mode `{}`", cli.mode))?;
     plugins::bootstrap_bundled()?;
     let plugins_path = cli
         .plugins
@@ -423,6 +428,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 depth: 0,
                 max_depth,
                 max_children,
+                mode,
                 web: cli.allow_web,
                 allow_downloads: remote || cli.allow_downloads,
                 hide_tool_result_get: false,
@@ -475,6 +481,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 depth: 0,
                 max_depth,
                 max_children,
+                mode,
                 web: cli.allow_web,
                 allow_downloads: remote || cli.allow_downloads,
                 hide_tool_result_get: false,
@@ -521,6 +528,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 depth: 0,
                 max_depth,
                 max_children: 4,
+                mode: agent::AgentMode::Chat,
                 web: cli.allow_web,
                 allow_downloads: remote || cli.allow_downloads,
                 hide_tool_result_get: false,
