@@ -992,6 +992,20 @@ async fn handle_subagent(
         child_config.governor.model_ctx = remote_ctx;
         child_config.governor.context_limit = remote_ctx;
     }
+    child_config.mcp = Arc::new(Vec::new());
+    child_config.plugins = Arc::new(Vec::new());
+    child_config.scopes = ToolScopes {
+        allow: vec![
+            "read_file".into(),
+            "write_file".into(),
+            "append_file".into(),
+            "bash".into(),
+            "list_files".into(),
+            "file_info".into(),
+            "search_files".into(),
+        ],
+        deny: Vec::new(),
+    };
     child_config.governor.max_tokens = child_config.max_tokens as usize;
     let mut child_sink = NullSink;
     let result = match Box::pin(run(
