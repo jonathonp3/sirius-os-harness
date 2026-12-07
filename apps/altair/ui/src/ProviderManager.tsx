@@ -55,6 +55,7 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
   const [draggedModel, setDraggedModel] = useState<number | null>(null);
   const [discovered, setDiscovered] = useState<DiscoveredModel[]>([]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [modelQuery, setModelQuery] = useState("");
 
   async function load() {
     try {
@@ -106,6 +107,7 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
     });
     setDiscovered([]);
     setPicked(new Set());
+    setModelQuery("");
     setError("");
   }
 
@@ -264,8 +266,19 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
           </div>
           {discovered.length > 0 && (
             <div className="discovered-models">
-              <div className="setting-note">Select models to add or update.</div>
-              {discovered.map((model) => (
+              <div className="setting-note">Select models to add or update · {discovered.length} found · {picked.size} selected</div>
+              <input
+                className="discovered-search"
+                placeholder="Search discovered models…"
+                value={modelQuery}
+                onChange={(event) => setModelQuery(event.target.value)}
+              />
+              {discovered
+                .filter((model) => {
+                  const query = modelQuery.trim().toLowerCase();
+                  return !query || model.id.toLowerCase().includes(query) || model.name.toLowerCase().includes(query);
+                })
+                .map((model) => (
                 <label className="discovered-row" key={model.id}>
                   <input
                     type="checkbox"
@@ -280,6 +293,15 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
                   <span className="muted">{model.name}</span>
                 </label>
               ))}
+              <div className="action-row">
+                <button onClick={() => setPicked(new Set(discovered
+                  .filter((model) => {
+                    const query = modelQuery.trim().toLowerCase();
+                    return !query || model.id.toLowerCase().includes(query) || model.name.toLowerCase().includes(query);
+                  })
+                  .map((model) => model.id)))}>Select visible</button>
+                <button onClick={() => setPicked(new Set())}>Clear selection</button>
+              </div>
               <div className="action-row">
                 <button onClick={() => { setDiscovered([]); setPicked(new Set()); }}>Cancel</button>
                 <button className="primary" onClick={applyDiscovered}>Apply selected</button>

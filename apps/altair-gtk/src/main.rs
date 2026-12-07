@@ -746,6 +746,19 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
     let fetch = gtk::Button::with_label("Fetch available models");
     body.append(&fetch);
     let discovered_list = gtk::ListBox::new();
+    let discovered_search = gtk::SearchEntry::new();
+    discovered_search.set_placeholder_text(Some("Search discovered models…"));
+    let list_filter = discovered_list.clone();
+    discovered_search.connect_search_changed(move |entry| {
+        let query = entry.text().to_lowercase();
+        let mut child = list_filter.first_child();
+        while let Some(widget) = child {
+            if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
+                row.set_visible(query.is_empty() || row.widget_name().to_lowercase().contains(&query));
+            }
+            child = widget.next_sibling();
+        }
+    });
     let discovered_scroll = gtk::ScrolledWindow::builder().child(&discovered_list).min_content_height(100).max_content_height(180).build();
     let apply_discovered = gtk::Button::with_label("Apply selected models");
     apply_discovered.set_sensitive(false);
@@ -769,7 +782,7 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
                     row.append(&check);
                     let id = gtk::Label::new(Some(&model.id)); id.set_xalign(0.0); id.set_hexpand(true);
                     row.append(&id);
-                    let item = gtk::ListBoxRow::new(); item.set_child(Some(&row));
+                    let item = gtk::ListBoxRow::new(); item.set_widget_name(&model.id); item.set_child(Some(&row));
                     list_fetch.append(&item);
                     checks.push((ManagedModel { id: model.id, name: model.name, context_window: model.context_window, max_tokens: model.max_tokens }, check));
                 }
@@ -788,7 +801,7 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
         models_apply.buffer().set_text(&text);
     });
     let discovered_label = gtk::Label::new(Some("Discovered models")); discovered_label.set_xalign(0.0); discovered_label.add_css_class("dim-label");
-    body.append(&discovered_label); body.append(&discovered_scroll); body.append(&apply_discovered);
+    body.append(&discovered_label); body.append(&discovered_search); body.append(&discovered_scroll); body.append(&apply_discovered);
     let models_up = models.clone();
     move_up.connect_clicked(move |_| {
         let buffer = models_up.buffer();
