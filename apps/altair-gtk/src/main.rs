@@ -765,6 +765,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         reasoning.add_suffix(&combo); behavior.add(&reasoning);
 
         let policy = adw::ActionRow::new(); policy.set_title("Default session permission");
+        policy.set_subtitle("Read Only inspects; Workspace write edits here; Full Access uses host tools after confirmation.");
         let combo = gtk::ComboBoxText::new();
         for (id, label) in [("read-only", "Read Only"), ("write", "Workspace write (default)"), ("full", "Full Access")] { combo.append(Some(id), label); }
         let full_active = st.policy_override == Some(ToolPolicy::Full) && !st.workspace_write;
@@ -818,6 +819,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         }
 
         let work_row = adw::ActionRow::new(); work_row.set_title("Work details");
+        work_row.set_subtitle("Compact hides work; Standard collapses it; Detailed shows steps; Verbose shows full tool I/O.");
         let work_combo = gtk::ComboBoxText::new();
         for (id, label) in [("compact", "Compact"), ("standard", "Standard"), ("detailed", "Detailed (default)"), ("verbose", "Verbose")] { work_combo.append(Some(id), label); }
         work_combo.set_active_id(Some(match st.work_detail { WorkDetail::Compact => "compact", WorkDetail::Standard => "standard", WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose" }));
@@ -830,6 +832,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         work_row.add_suffix(&work_combo); behavior.add(&work_row);
 
         let collapse_row = adw::ActionRow::new(); collapse_row.set_title("Collapse work details");
+        collapse_row.set_subtitle("On completion closes work when the answer finishes; On next message keeps it open until you send again.");
         let collapse_combo = gtk::ComboBoxText::new();
         for (id, label) in [("completion", "On completion"), ("next", "On next message")] { collapse_combo.append(Some(id), label); }
         collapse_combo.set_active_id(Some(&st.collapse_work)); collapse_combo.set_valign(gtk::Align::Center); block_combo_scroll(&collapse_combo);
@@ -839,6 +842,26 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
             save_settings(&state_collapse);
         });
         collapse_row.add_suffix(&collapse_combo); behavior.add(&collapse_row);
+
+        let help = adw::ExpanderRow::new();
+        help.set_title("What these mean");
+        for (title, text) in [
+            ("Read Only", "Inspect files and answer questions. Cannot edit files or run commands."),
+            ("Workspace write", "Edit files and run commands inside the selected workspace. Host bash, MCP, and plugin tools stay disabled."),
+            ("Full Access", "Host commands, MCP/plugin tools, and files outside the workspace. Session-only and requires confirmation. Does not change the model, provider, context, or API credentials."),
+            ("Compact", "Show only the final answer; hide reasoning and tool steps."),
+            ("Standard", "Show a collapsed work summary that you can expand."),
+            ("Detailed", "Show reasoning and tool steps while the answer is produced."),
+            ("Verbose", "Show full tool inputs and outputs."),
+            ("On completion", "Close work details when the response finishes."),
+            ("On next message", "Keep work details open until you send the next message."),
+        ] {
+            let row = adw::ActionRow::new();
+            row.set_title(title);
+            row.set_subtitle(text);
+            help.add_row(&row);
+        }
+        behavior.add(&help);
     }
 
     let skills = adw::PreferencesGroup::new(); skills.set_title("Skills");

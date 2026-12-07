@@ -1090,6 +1090,20 @@ export function App() {
                 </select>
               </label>
               <div className="setting-note">Permission applies to the next request and is not persisted as Full Access. Workspace write stays inside the selected workspace. Effort is sent as reasoning_effort.</div>
+              <details className="settings-help">
+                <summary>What these mean</summary>
+                <dl>
+                  <dt>Read Only</dt><dd>Inspect files and answer questions. Cannot edit files or run commands.</dd>
+                  <dt>Workspace write</dt><dd>Edit files and run commands inside the selected workspace. Host bash, MCP, and plugin tools stay disabled.</dd>
+                  <dt>Full Access</dt><dd>Host commands, MCP/plugin tools, and files outside the workspace. Session-only and requires confirmation. It does not change the model, provider, context, or API credentials.</dd>
+                  <dt>Compact</dt><dd>Show only the final answer; hide reasoning and tool steps.</dd>
+                  <dt>Standard</dt><dd>Show a collapsed work summary that you can expand.</dd>
+                  <dt>Detailed</dt><dd>Show reasoning and tool steps while the answer is produced.</dd>
+                  <dt>Verbose</dt><dd>Show full tool inputs and outputs.</dd>
+                  <dt>On completion</dt><dd>Close work details when the response finishes.</dd>
+                  <dt>On next message</dt><dd>Keep work details open until you send the next message.</dd>
+                </dl>
+              </details>
             </section>
             {Object.values(subagents).length > 0 && (
               <section>
