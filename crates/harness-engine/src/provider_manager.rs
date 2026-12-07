@@ -63,6 +63,17 @@ fn secret_tool(args: &[&str], input: Option<&str>) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+fn normalize_secret(value: &str) -> String {
+    let mut value = value.trim().trim_matches('"').trim_matches('\'').trim();
+    if let Some(rest) = value.strip_prefix("export ") { value = rest.trim(); }
+    if let Some((name, secret)) = value.split_once('=') {
+        if name.to_ascii_uppercase().contains("API_KEY") || name.to_ascii_uppercase().contains("TOKEN") {
+            value = secret.trim().trim_matches('"').trim_matches('\'');
+        }
+    }
+    value.to_string()
+}
+
 fn slug(value: &str) -> String {
     let mut out = String::new();
     for ch in value.chars() {
@@ -73,12 +84,17 @@ fn slug(value: &str) -> String {
 }
 
 pub fn keychain_get(provider: &str) -> Option<String> {
-    secret_tool(&["lookup", "service", KEYCHAIN_SERVICE, "provider", provider], None).ok().filter(|v| !v.is_empty())
+    secret_tool(&["lookup", "service", KEYCHAIN_SERVICE, "provider", provider], None)
+        .ok()
+        .map(|value| normalize_secret(&value))
+        .filter(|value| !value.is_empty())
 }
 
 pub fn keychain_set(provider: &str, secret: &str) -> Result<()> {
+    let secret = normalize_secret(secret);
+    if secret.is_empty() { bail!("API key is empty"); }
     let label = format!("Sirius Harness provider: {provider}");
-    secret_tool(&["store", "--label", &label, "service", KEYCHAIN_SERVICE, "provider", provider], Some(secret)).map(|_| ())
+    secret_tool(&["store", "--label", &label, "service", KEYCHAIN_SERVICE, "provider", provider], Some(&secret)).map(|_| ())
 }
 
 pub fn keychain_clear(provider: &str) {
@@ -237,9 +253,10 @@ pub fn save(path: &Path, provider: &ManagedProvider, key: Option<&str>) -> Resul
     if provider.base_url.trim().is_empty() { bail!("base URL is required"); }
     if provider.models.is_empty() { bail!("at least one model is required"); }
     if provider.models.iter().any(|m| m.id.trim().is_empty()) { bail!("model id is required"); }
-    if let Some(key) = key.filter(|v| !v.trim().is_empty()) { keychain_set(&provider.id, key)?; }
+    let key = key.map(normalize_secret).filter(|value| !value.is_empty());
+    if let Some(key) = key.as_deref() { keychain_set(&provider.id, key)?; }
     let env = if provider.api_key_env.is_empty() { env_name(&provider.id) } else { provider.api_key_env.clone() };
-    if let Some(key) = key.filter(|v| !v.trim().is_empty()) { std::env::set_var(&env, key); }
+    if let Some(key) = key.as_deref() { std::env::set_var(&env, key); }
     let mut root: Value = if path.exists() {
         serde_json::from_str(&std::fs::read_to_string(path)?)?
     } else {
