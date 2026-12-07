@@ -22,9 +22,9 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
-    <release version="1.1.6" date="2026-12-07">
+    <release version="1.1.7" date="2026-12-07">
       <description>
-        <p>Fixes subagent budgets, scoped task polling, and forced final reporting.</p>
+        <p>Hard-enforces orchestrator delegation and rejects self-authored implementation.</p>
       </description>
     </release>
     <release version="1.0.1" date="2026-12-04">
