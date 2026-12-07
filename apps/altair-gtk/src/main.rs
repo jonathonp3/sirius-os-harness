@@ -868,9 +868,9 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
             let dialog = adw::MessageDialog::new(Some(&window_save), Some("Could not save provider"), Some(&format!("{error:#}")));
             dialog.add_response("close", "Close"); dialog.present(); return;
         }
-        if let Ok(profiles) = Ok::<_, anyhow::Error>(load_profiles(&state_save.borrow().home)) {
-            let mut st = state_save.borrow_mut(); st.profiles = profiles; st.current = 0;
-        }
+        let home_save = state_save.borrow().home.clone();
+        let profiles_save = load_profiles(&home_save);
+        let mut st = state_save.borrow_mut(); st.profiles = profiles_save; st.current = 0;
         window_save.close();
         let manager_defer = manager_save.clone(); let parent_defer = parent_save.clone(); let state_defer = state_save.clone();
         gtk::glib::idle_add_local_once(move || {
@@ -934,7 +934,9 @@ fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppS
             dialog.connect_response(None, move |_, response| {
                 if response != "remove" { return; }
                 let _ = provider_manager::remove(&path_after, &id_after);
-                if let Ok(profiles) = Ok::<_, anyhow::Error>(load_profiles(&state_after.borrow().home)) { let mut st = state_after.borrow_mut(); st.profiles = profiles; st.current = 0; }
+                let home_after = state_after.borrow().home.clone();
+                let profiles_after = load_profiles(&home_after);
+                let mut st = state_after.borrow_mut(); st.profiles = profiles_after; st.current = 0;
                 manager_after.close();
                 let parent_defer = parent_after.clone(); let state_defer = state_after.clone();
                 gtk::glib::idle_add_local_once(move || show_provider_manager(&parent_defer, &state_defer));
