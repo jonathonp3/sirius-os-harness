@@ -11,12 +11,6 @@ const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))]
   .map((value) => value.toString(16).padStart(2, "0"))
   .join("");
 app.disableHardwareAcceleration();
-// Electron's Wayland path can open a black window on some AMD/Mesa systems.
-// Use XWayland/X11 where available; the app still runs fine on GNOME.
-app.commandLine.appendSwitch("ozone-platform", "x11");
-app.commandLine.appendSwitch("disable-gpu");
-app.commandLine.appendSwitch("disable-gpu-compositing");
-app.commandLine.appendSwitch("in-process-gpu");
 
 const HOME = homedir();
 const LEGACY_CONFIG = join(HOME, ".config", "altair");
