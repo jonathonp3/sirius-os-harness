@@ -451,6 +451,27 @@ pub async fn run_with_images(
                     }
                 }
                 let content = if log_degraded { degraded_wording(&turn.content) } else { turn.content };
+                if orchestrator {
+                    let completed = async_registry
+                        .as_ref()
+                        .map(|registry| {
+                            scoped_tasks(registry, &session.id, plan_id.as_deref())
+                                .iter()
+                                .any(|task| task.state == "complete")
+                        })
+                        .unwrap_or(false);
+                    let lower = content.to_ascii_lowercase();
+                    let looks_like_implementation = content.contains("```")
+                        && ["def ", "function ", "<!doctype", "class ", "import ", "const ", "#!/"]
+                            .iter()
+                            .any(|needle| lower.contains(needle));
+                    if !completed && looks_like_implementation {
+                        bail!(
+                            "orchestrator policy violation: implementation code was produced \
+                             without a completed child task; delegate the work and report the result"
+                        );
+                    }
+                }
                 return Ok(Outcome { content, usage: final_usage });
             }
 
@@ -565,15 +586,11 @@ pub async fn run_with_images(
                         None => "[]".to_string(),
                     }
                 } else if orchestrator && call.function.name != "subagent" {
-                    sink.notice(&format!(
-                        "orchestrator blocked tool `{}`; work must be delegated",
+                    bail!(
+                        "orchestrator policy violation: `{}` is forbidden in orchestrator mode; \
+                         delegate through `subagent` or report the plan blocked",
                         call.function.name
-                    ));
-                    format!(
-                        "orchestrator error: `{}` is not available in orchestrator mode. \
-                         Write the plan and use the `subagent` tool to delegate the work.",
-                        call.function.name
-                    )
+                    );
                 } else if orchestrator && call.function.name == "subagent" {
                     if let Some(registry) = async_registry.as_ref() {
                         spawn_async_subagent(
