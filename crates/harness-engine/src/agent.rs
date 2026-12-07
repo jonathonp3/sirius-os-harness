@@ -146,7 +146,7 @@ pub async fn run_with_images(
     images: Vec<String>,
     sink: &mut dyn EventSink,
 ) -> Result<Outcome> {
-    apply_orchestrator_routing(&mut config);
+    apply_orchestrator_routing(&mut config, prompt);
     let client = Client::new(&config.endpoint, &config.model, config.api_key.as_deref(), config.remote)?;
     let active_plugins: Vec<Plugin> = config
         .plugins
@@ -418,7 +418,7 @@ pub async fn run_with_images(
                 let auto_wait = std::env::var("HARNESS_AUTO_WAIT_SECONDS")
                     .ok()
                     .and_then(|value| value.parse::<u64>().ok())
-                    .unwrap_or(0)
+                    .unwrap_or(120)
                     .min(900);
                 if auto_wait > 0 {
                     if let Some(registry) = async_registry.as_ref() {
@@ -1379,11 +1379,17 @@ fn explicit_forced_tool(prompt: &str, tools: &[String], config: &Config) -> Opti
     None
 }
 
-fn apply_orchestrator_routing(config: &mut Config) {
+fn apply_orchestrator_routing(config: &mut Config, prompt: &str) {
     if config.mode != AgentMode::Orchestrator {
         return;
     }
-    if std::env::var("HARNESS_ORCHESTRATOR_CLOUD").as_deref() == Ok("1") {
+    let cloud_mode = std::env::var("HARNESS_ORCHESTRATOR_CLOUD").unwrap_or_default();
+    let lower = prompt.to_ascii_lowercase();
+    let complex = prompt.chars().count() > 4_000
+        || ["architecture", "distributed", "security", "migration", "concurrency", "design", "proof"]
+            .iter()
+            .any(|needle| lower.contains(needle));
+    if cloud_mode == "1" || (cloud_mode == "auto" && complex) {
         if let Ok(endpoint) = std::env::var("HARNESS_CLOUD_ENDPOINT") {
             config.endpoint = endpoint;
             config.remote = true;
