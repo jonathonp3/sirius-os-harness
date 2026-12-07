@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { client } from "@sirius/harness-ui";
-import type { ManagedModel, ManagedProvider } from "@sirius/harness-ui";
+import type { DiscoveredModel, ManagedModel, ManagedProvider } from "@sirius/harness-ui";
 
 type Draft = {
   id: string;
@@ -11,6 +11,8 @@ type Draft = {
   models: string;
 };
 
+type ModelLine = ManagedModel;
+
 const emptyDraft = (): Draft => ({
   id: "",
   display_name: "",
@@ -20,7 +22,7 @@ const emptyDraft = (): Draft => ({
   models: "",
 });
 
-function parseModels(value: string): ManagedModel[] {
+function parseModels(value: string): ModelLine[] {
   return value
     .split("\n")
     .map((line) => line.trim())
@@ -37,12 +39,22 @@ function parseModels(value: string): ManagedModel[] {
     .filter((model) => model.id);
 }
 
+function modelLines(models: ModelLine[]): string {
+  return models
+    .map((model) => [model.id, model.name, model.context_window ?? "", model.max_tokens ?? ""].join(" | "))
+    .join("\n");
+}
+
 export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
   const [providers, setProviders] = useState<ManagedProvider[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [discovering, setDiscovering] = useState(false);
+  const [draggedProvider, setDraggedProvider] = useState<number | null>(null);
+  const [draggedModel, setDraggedModel] = useState<number | null>(null);
+  const [discovered, setDiscovered] = useState<DiscoveredModel[]>([]);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
 
   async function load() {
     try {
@@ -55,6 +67,34 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
 
   useEffect(() => { void load(); }, []);
 
+  async function persistOrder(next: ManagedProvider[]) {
+    setProviders(next);
+    try {
+      await client().saveManagedOrder(next.map((provider) => ({
+        id: provider.id,
+        models: provider.models.map((model) => model.id),
+      })));
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  function moveProvider(from: number, to: number) {
+    if (from === to) return;
+    const next = [...providers];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    void persistOrder(next);
+  }
+
+  function moveModel(from: number, to: number) {
+    if (!draft || from === to) return;
+    const items = parseModels(draft.models);
+    const [item] = items.splice(from, 1);
+    items.splice(to, 0, item);
+    setDraft({ ...draft, models: modelLines(items) });
+  }
+
   function edit(provider: ManagedProvider) {
     setDraft({
       id: provider.id,
@@ -62,10 +102,10 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
       base_url: provider.base_url,
       api: provider.api,
       key: "",
-      models: provider.models
-        .map((model) => [model.id, model.name, model.context_window ?? "", model.max_tokens ?? ""].join(" | "))
-        .join("\n"),
+      models: modelLines(provider.models),
     });
+    setDiscovered([]);
+    setPicked(new Set());
     setError("");
   }
 
@@ -88,6 +128,7 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
       });
       setProviders(next);
       setDraft(null);
+      setDiscovered([]);
       setError("");
       onChanged?.();
     } catch (err) {
@@ -101,26 +142,36 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
     if (!draft) return;
     setDiscovering(true);
     try {
-      const found = await client().discoverManagedModels(draft.base_url, draft.key.trim() || undefined, draft.id.trim() || undefined);
-      const current = new Map(parseModels(draft.models).map((model) => [model.id, model]));
-      for (const model of found) current.set(model.id, {
-        id: model.id,
-        name: model.name || model.id,
-        context_window: model.context_window,
-        max_tokens: model.max_tokens,
-      });
-      setDraft({
-        ...draft,
-        models: [...current.values()]
-          .map((model) => [model.id, model.name, model.context_window ?? "", model.max_tokens ?? ""].join(" | "))
-          .join("\n"),
-      });
+      const found = await client().discoverManagedModels(
+        draft.base_url,
+        draft.key.trim() || undefined,
+        draft.id.trim() || undefined,
+      );
+      setDiscovered(found);
+      setPicked(new Set(found.map((model) => model.id)));
       setError("");
     } catch (err) {
       setError(String(err));
     } finally {
       setDiscovering(false);
     }
+  }
+
+  function applyDiscovered() {
+    if (!draft) return;
+    const current = new Map(parseModels(draft.models).map((model) => [model.id, model]));
+    for (const model of discovered) {
+      if (!picked.has(model.id)) continue;
+      current.set(model.id, {
+        id: model.id,
+        name: model.name || model.id,
+        context_window: model.context_window,
+        max_tokens: model.max_tokens,
+      });
+    }
+    setDraft({ ...draft, models: modelLines([...current.values()]) });
+    setDiscovered([]);
+    setPicked(new Set());
   }
 
   async function remove(id: string) {
@@ -138,11 +189,23 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
     <section>
       <h3>Model providers</h3>
       <div className="setting-note">
-        Add any OpenAI-compatible endpoint. API keys are stored in the desktop keychain, not in models.json.
+        Drag providers and models to order them. Keys are stored in the desktop keychain, not in models.json.
       </div>
-      {providers.map((provider) => (
-        <div className="setting-row provider-row" key={provider.id}>
+      {providers.map((provider, index) => (
+        <div
+          className={`setting-row provider-row ${draggedProvider === index ? "dragging" : ""}`}
+          key={provider.id}
+          draggable
+          onDragStart={() => setDraggedProvider(index)}
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={() => {
+            if (draggedProvider !== null) moveProvider(draggedProvider, index);
+            setDraggedProvider(null);
+          }}
+          onDragEnd={() => setDraggedProvider(null)}
+        >
           <span>
+            <span className="drag-handle">⋮⋮</span>
             {provider.display_name}
             <small className="muted"> · {provider.id} · {provider.models.length} model(s) · key {provider.key_present ? "saved" : "missing"}</small>
           </span>
@@ -172,12 +235,59 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
           <label className="setting-field"><span>Base URL</span><input value={draft.base_url} onChange={(event) => setDraft({ ...draft, base_url: event.target.value })} /></label>
           <label className="setting-field"><span>API protocol</span><input value="OpenAI Chat Completions" readOnly /></label>
           <label className="setting-field"><span>API key</span><input type="password" value={draft.key} placeholder="leave blank to keep saved key" onChange={(event) => setDraft({ ...draft, key: event.target.value })} /></label>
-          <label className="setting-field provider-models"><span>Models · one per line: id | name | context | max output</span><textarea rows={5} value={draft.models} placeholder="nvidia/nemotron-3.5-lightning-30b-a3b | Nemotron 3.5 Lightning | 262144 | 32768" onChange={(event) => setDraft({ ...draft, models: event.target.value })} /></label>
+          <div className="setting-field">
+            <span>Models · drag to order</span>
+            <div className="model-order">
+              {parseModels(draft.models).map((model, index) => (
+                <div
+                  key={`${model.id}-${index}`}
+                  className="model-order-row"
+                  draggable
+                  onDragStart={() => setDraggedModel(index)}
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={() => {
+                    if (draggedModel !== null) moveModel(draggedModel, index);
+                    setDraggedModel(null);
+                  }}
+                  onDragEnd={() => setDraggedModel(null)}
+                >
+                  <span className="drag-handle">⋮⋮</span>
+                  <code>{model.id}</code>
+                  <span className="muted">{model.name}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <label className="setting-field provider-models"><span>Models · one per line: id | name | context | max output</span><textarea rows={4} value={draft.models} placeholder="nvidia/nemotron-3.5-lightning-30b-a3b | Nemotron 3.5 Lightning | 262144 | 32768" onChange={(event) => setDraft({ ...draft, models: event.target.value })} /></label>
           <div className="action-row">
             <button onClick={() => void discover()} disabled={discovering}>{discovering ? "Fetching…" : "Fetch available models"}</button>
           </div>
+          {discovered.length > 0 && (
+            <div className="discovered-models">
+              <div className="setting-note">Select models to add or update.</div>
+              {discovered.map((model) => (
+                <label className="discovered-row" key={model.id}>
+                  <input
+                    type="checkbox"
+                    checked={picked.has(model.id)}
+                    onChange={(event) => {
+                      const next = new Set(picked);
+                      if (event.target.checked) next.add(model.id); else next.delete(model.id);
+                      setPicked(next);
+                    }}
+                  />
+                  <code>{model.id}</code>
+                  <span className="muted">{model.name}</span>
+                </label>
+              ))}
+              <div className="action-row">
+                <button onClick={() => { setDiscovered([]); setPicked(new Set()); }}>Cancel</button>
+                <button className="primary" onClick={applyDiscovered}>Apply selected</button>
+              </div>
+            </div>
+          )}
           <div className="action-row">
-            <button onClick={() => { setDraft(null); setError(""); }}>Cancel</button>
+            <button onClick={() => { setDraft(null); setDiscovered([]); setError(""); }}>Cancel</button>
             <button className="primary" onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save provider"}</button>
           </div>
         </div>

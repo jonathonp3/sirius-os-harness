@@ -164,6 +164,20 @@ pub async fn discover(base_url: &str, key: Option<&str>) -> Result<Vec<Discovere
     Ok(models)
 }
 
+pub fn set_order(path: &Path, providers: &[(String, Vec<String>)]) -> Result<()> {
+    let mut order = load_order(path);
+    let mut ordered = Vec::new();
+    for (id, models) in providers {
+        ordered.push(ProviderOrderEntry { id: id.clone(), models: models.clone() });
+    }
+    for entry in order.providers.drain(..) {
+        if !ordered.iter().any(|item| item.id == entry.id) { ordered.push(entry); }
+    }
+    order.providers = ordered;
+    save_order(path, &order);
+    Ok(())
+}
+
 pub fn order_rank(path: &Path, provider: &str, model: &str) -> (usize, usize) {
     let order = load_order(path);
     let provider_rank = order.providers.iter().position(|entry| entry.id == provider).unwrap_or(usize::MAX);

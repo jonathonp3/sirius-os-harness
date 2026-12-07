@@ -735,13 +735,23 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
     models.buffer().set_text(&existing.as_ref().map(|p| p.models.iter().map(|m| format!("{} | {} | {} | {}", m.id, m.name, m.context_window.unwrap_or(131072), m.max_tokens.unwrap_or(8192))).collect::<Vec<_>>().join("
 ")).unwrap_or_default());
     let scroller = gtk::ScrolledWindow::builder().child(&models).min_content_height(120).build();
+    let model_order_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let move_up = gtk::Button::with_label("Move model up");
+    let move_down = gtk::Button::with_label("Move model down");
+    model_order_row.append(&move_up); model_order_row.append(&move_down);
     for (label, widget) in [("Provider ID", id.clone().upcast::<gtk::Widget>()), ("Display name", display.clone().upcast()), ("Base URL", base.clone().upcast()), ("API protocol", gtk::Label::new(Some("OpenAI Chat Completions")).upcast()), ("API key", key.clone().upcast()), ("Models · id | name | context | max output", scroller.clone().upcast())] {
         let label = gtk::Label::new(Some(label)); label.set_xalign(0.0); label.add_css_class("dim-label");
         body.append(&label); body.append(&widget);
     }
     let fetch = gtk::Button::with_label("Fetch available models");
     body.append(&fetch);
-    let state_fetch = state.clone(); let base_fetch = base.clone(); let key_fetch = key.clone(); let models_fetch = models.clone(); let window_fetch = window.clone(); let existing_id = existing.as_ref().map(|provider| provider.id.clone());
+    let discovered_list = gtk::ListBox::new();
+    let discovered_scroll = gtk::ScrolledWindow::builder().child(&discovered_list).min_content_height(100).max_content_height(180).build();
+    let apply_discovered = gtk::Button::with_label("Apply selected models");
+    apply_discovered.set_sensitive(false);
+    let discovered_checks: Rc<RefCell<Vec<(ManagedModel, gtk::CheckButton)>>> = Rc::new(RefCell::new(Vec::new()));
+    let state_fetch = state.clone(); let base_fetch = base.clone(); let key_fetch = key.clone(); let window_fetch = window.clone(); let existing_id = existing.as_ref().map(|provider| provider.id.clone());
+    let list_fetch = discovered_list.clone(); let checks_fetch = discovered_checks.clone(); let apply_fetch = apply_discovered.clone();
     fetch.connect_clicked(move |_| {
         let runtime = state_fetch.borrow().runtime.clone();
         let base_url = base_fetch.text().to_string();
@@ -749,8 +759,21 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
         let key_value = if key_value.trim().is_empty() { existing_id.as_deref().and_then(provider_manager::keychain_get).unwrap_or_default() } else { key_value };
         match runtime.block_on(provider_manager::discover(&base_url, Some(key_value.as_str()).filter(|value| !value.trim().is_empty()))) {
             Ok(found) => {
-                let text = found.iter().map(|model| format!("{} | {} | {} | {}", model.id, model.name, model.context_window.unwrap_or(131072), model.max_tokens.unwrap_or(8192))).collect::<Vec<_>>().join("\n");
-                models_fetch.buffer().set_text(&text);
+                while let Some(child) = list_fetch.first_child() { list_fetch.remove(&child); }
+                let mut checks = checks_fetch.borrow_mut(); checks.clear();
+                for model in found {
+                    let check = gtk::CheckButton::new();
+                    check.set_active(true);
+                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    row.set_margin_top(4); row.set_margin_bottom(4);
+                    row.append(&check);
+                    let id = gtk::Label::new(Some(&model.id)); id.set_xalign(0.0); id.set_hexpand(true);
+                    row.append(&id);
+                    let item = gtk::ListBoxRow::new(); item.set_child(Some(&row));
+                    list_fetch.append(&item);
+                    checks.push((ManagedModel { id: model.id, name: model.name, context_window: model.context_window, max_tokens: model.max_tokens }, check));
+                }
+                apply_fetch.set_sensitive(true);
             }
             Err(error) => {
                 let dialog = adw::MessageDialog::new(Some(&window_fetch), Some("Model discovery failed"), Some(&format!("{error:#}")));
@@ -758,6 +781,41 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
             }
         }
     });
+    let checks_apply = discovered_checks.clone(); let models_apply = models.clone();
+    apply_discovered.connect_clicked(move |_| {
+        let selected: Vec<ManagedModel> = checks_apply.borrow().iter().filter(|(_, check)| check.is_active()).map(|(model, _)| model.clone()).collect();
+        let text = selected.iter().map(|model| format!("{} | {} | {} | {}", model.id, model.name, model.context_window.unwrap_or(131072), model.max_tokens.unwrap_or(8192))).collect::<Vec<_>>().join("\n");
+        models_apply.buffer().set_text(&text);
+    });
+    let discovered_label = gtk::Label::new(Some("Discovered models")); discovered_label.set_xalign(0.0); discovered_label.add_css_class("dim-label");
+    body.append(&discovered_label); body.append(&discovered_scroll); body.append(&apply_discovered);
+    let models_up = models.clone();
+    move_up.connect_clicked(move |_| {
+        let buffer = models_up.buffer();
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let iter = buffer.iter_at_mark(&buffer.get_insert());
+        let line = iter.line() as usize;
+        if line > 0 && line < lines.len() {
+            lines.swap(line, line - 1);
+            buffer.set_text(&lines.join("\n"));
+            if let Some(next) = buffer.iter_at_line((line - 1) as i32) { buffer.place_cursor(&next); }
+        }
+    });
+    let models_down = models.clone();
+    move_down.connect_clicked(move |_| {
+        let buffer = models_down.buffer();
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let iter = buffer.iter_at_mark(&buffer.get_insert());
+        let line = iter.line() as usize;
+        if line + 1 < lines.len() {
+            lines.swap(line, line + 1);
+            buffer.set_text(&lines.join("\n"));
+            if let Some(next) = buffer.iter_at_line((line + 1) as i32) { buffer.place_cursor(&next); }
+        }
+    });
+    body.append(&model_order_row);
     let content = adw::ToolbarView::new(); content.add_top_bar(&header); content.set_content(Some(&body));
     window.set_content(Some(&content));
     let state_save = state.clone(); let path_save = path.to_path_buf(); let parent_save = parent.clone(); let manager_save = manager.clone(); let window_save = window.clone();
@@ -788,6 +846,18 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
     window.present();
 }
 
+fn move_managed_provider(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>, path: &std::path::Path, id: &str, delta: i32) {
+    let mut providers = provider_manager::list(path).unwrap_or_default();
+    let Some(position) = providers.iter().position(|provider| provider.id == id) else { return; };
+    let target = position as i32 + delta;
+    if target < 0 || target as usize >= providers.len() { return; }
+    providers.swap(position, target as usize);
+    let order: Vec<(String, Vec<String>)> = providers.iter().map(|provider| (provider.id.clone(), provider.models.iter().map(|model| model.id.clone()).collect())).collect();
+    let _ = provider_manager::set_order(path, &order);
+    manager.close();
+    show_provider_manager(parent, state);
+}
+
 fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
     let window = adw::Window::builder().title("Model providers").transient_for(parent).modal(true).default_width(620).default_height(520).build();
     let header = adw::HeaderBar::new();
@@ -805,12 +875,18 @@ fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppS
         content.set_margin_top(6); content.set_margin_bottom(6); content.set_margin_start(8); content.set_margin_end(8);
         let label = gtk::Label::new(Some(&format!("{} · {} · {} model(s) · key {}", provider.display_name, provider.id, provider.models.len(), if provider.key_present { "saved" } else { "missing" })));
         label.set_xalign(0.0); label.set_hexpand(true);
+        let up = gtk::Button::with_label("↑");
+        let down = gtk::Button::with_label("↓");
         let edit = gtk::Button::with_label("Edit");
         let remove = gtk::Button::with_label("Remove");
-        content.append(&label); content.append(&edit); content.append(&remove);
+        content.append(&label); content.append(&up); content.append(&down); content.append(&edit); content.append(&remove);
         row.set_child(Some(&content)); list.append(&row);
         let parent_edit = parent.clone(); let state_edit = state.clone(); let path_edit = path.clone(); let manager_edit = window.clone(); let provider_edit = provider.clone();
         edit.connect_clicked(move |_| open_provider_form(&parent_edit, &manager_edit, &state_edit, &path_edit, Some(provider_edit.clone())));
+        for (button, delta) in [(&up, -1), (&down, 1)] {
+            let parent_move = parent.clone(); let state_move = state.clone(); let path_move = path.clone(); let manager_move = window.clone(); let id_move = provider.id.clone();
+            button.connect_clicked(move |_| move_managed_provider(&parent_move, &manager_move, &state_move, &path_move, &id_move, delta));
+        }
         let state_remove = state.clone(); let parent_remove = parent.clone(); let manager_remove = window.clone(); let path_remove = path.clone(); let id_remove = provider.id.clone();
         remove.connect_clicked(move |_| {
             let dialog = adw::MessageDialog::new(Some(&manager_remove), Some("Remove provider?"), Some(&format!("Remove {} and its models?", id_remove)));

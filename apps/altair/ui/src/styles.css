@@ -787,3 +787,12 @@ html body .composer-actions .spell-toggle.active {
 .provider-form .setting-field { display: block; margin-bottom: .6rem; }
 .provider-form input, .provider-form textarea { width: 100%; margin-top: .25rem; }
 .provider-models textarea { font-family: ui-monospace, monospace; font-size: .8rem; }
+
+.drag-handle { color: #6f7a8a; cursor: grab; margin-right: .4rem; }
+.provider-row.dragging { opacity: .55; }
+.model-order { display: flex; flex-direction: column; gap: .3rem; margin-top: .35rem; }
+.model-order-row { display: flex; align-items: center; gap: .5rem; padding: .35rem .45rem; border: 1px solid #27303d; border-radius: 6px; background: #10141a; cursor: grab; }
+.model-order-row code { flex: 0 0 auto; }
+.discovered-models { border: 1px solid #27303d; border-radius: 8px; padding: .6rem; margin: .5rem 0; max-height: 16rem; overflow: auto; }
+.discovered-row { display: flex; align-items: center; gap: .5rem; padding: .25rem 0; }
+.discovered-row code { flex: 0 0 auto; }

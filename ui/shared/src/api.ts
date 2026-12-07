@@ -330,6 +330,15 @@ export class HarnessClient {
     return data.providers ?? [];
   }
 
+  async saveManagedOrder(providers: { id: string; models: string[] }[]): Promise<void> {
+    const response = await fetch(this.url("/api/provider-manager/order"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ providers }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
   async discoverManagedModels(base_url: string, key?: string, provider?: string): Promise<DiscoveredModel[]> {
     const response = await fetch(this.url("/api/provider-manager/discover"), {
       method: "POST",

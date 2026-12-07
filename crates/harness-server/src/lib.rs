@@ -137,6 +137,7 @@ pub async fn run(
         .route("/api/profiles", get(profiles_status).post(select_profile))
         .route("/api/provider-manager", get(list_managed_providers).post(save_managed_provider))
         .route("/api/provider-manager/{id}", delete(delete_managed_provider))
+        .route("/api/provider-manager/order", post(reorder_managed_providers))
         .route("/api/provider-manager/discover", post(discover_managed_models))
         .route("/api/providers/select", post(select_provider))
         .route("/api/providers/restart", post(restart_provider))
@@ -531,6 +532,36 @@ struct DiscoverBody {
     provider: Option<String>,
     #[serde(default)]
     key: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OrderProviderBody {
+    id: String,
+    #[serde(default)]
+    models: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct OrderBody {
+    providers: Vec<OrderProviderBody>,
+}
+
+async fn reorder_managed_providers(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<OrderBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) { return unauthorized(); }
+    let path = match profile_registry_path() {
+        Ok(path) => path,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let providers: Vec<(String, Vec<String>)> = body.providers.into_iter().map(|item| (item.id, item.models)).collect();
+    match harness_engine::provider_manager::set_order(&path, &providers) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
 }
 
 async fn discover_managed_models(
