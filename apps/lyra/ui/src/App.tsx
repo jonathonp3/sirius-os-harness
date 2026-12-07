@@ -993,6 +993,7 @@ export function App() {
                   <div className="setting-row" key={task.task_id}>
                     <span>{task.task_id}</span>
                     <code>{task.state} · {task.detail}</code>
+                    <button onClick={() => void client().terminateSubagent(task.task_id)}>Terminate</button>
                   </div>
                 ))}
               </section>

@@ -126,7 +126,8 @@ pub async fn run_with_images(
     tools.set_history_dir(config.data_dir.join("file-history"));
     let orchestrator = config.mode == AgentMode::Orchestrator;
     let ledger = orchestrator.then(crate::orchestrator::Ledger::new);
-    let async_registry = orchestrator.then(crate::orchestrator::AsyncRegistry::new);
+    let async_registry = orchestrator
+        .then(|| crate::orchestrator::AsyncRegistry::global().clone());
     let mut plan_id: Option<String> = ledger.as_ref().and_then(|ledger| {
         let objective = if prompt.trim().is_empty() {
             "orchestrator run"
@@ -1148,19 +1149,31 @@ fn spawn_async_subagent(
     let registry_for_task = registry.clone();
     let task_id_for_task = task_id.clone();
     let parent_id = parent_id.to_string();
+    let deadline = spec
+        .get("deadline_seconds")
+        .and_then(Value::as_u64)
+        .unwrap_or(900)
+        .clamp(15, 7200);
     let handle = tokio::spawn(async move {
         let mut child_sink = NullSink;
         let mut local_children = 0usize;
-        let result = handle_subagent(
-            &child_config,
-            &arguments,
-            &parent_id,
-            plan_id.as_deref(),
-            ledger.as_ref(),
-            &mut child_sink,
-            &mut local_children,
+        let result = match tokio::time::timeout(
+            std::time::Duration::from_secs(deadline),
+            handle_subagent(
+                &child_config,
+                &arguments,
+                &parent_id,
+                plan_id.as_deref(),
+                ledger.as_ref(),
+                &mut child_sink,
+                &mut local_children,
+            ),
         )
-        .await;
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => "subagent error: deadline exceeded".to_string(),
+        };
         registry_for_task.finish(&task_id_for_task, &result);
     });
     registry.attach(&task_id, handle);

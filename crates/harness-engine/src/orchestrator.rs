@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
+use tokio::sync::broadcast;
 
 static TASK_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -71,14 +72,24 @@ struct AsyncEntry {
     handle: Option<JoinHandle<()>>,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct AsyncRegistry {
     entries: Arc<Mutex<std::collections::HashMap<String, AsyncEntry>>>,
+    events: broadcast::Sender<AsyncTaskSnapshot>,
 }
 
 impl AsyncRegistry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<AsyncTaskSnapshot> {
+        self.events.subscribe()
+    }
+
+    pub fn global() -> &'static AsyncRegistry {
+        static GLOBAL: std::sync::OnceLock<AsyncRegistry> = std::sync::OnceLock::new();
+        GLOBAL.get_or_init(AsyncRegistry::default)
     }
 
     pub fn register(&self, task_id: &str, model: &str, machine: &str) -> Arc<AtomicBool> {
@@ -96,6 +107,8 @@ impl AsyncRegistry {
                 handle: None,
             },
         );
+        drop(entries);
+        self.emit(task_id);
         cancel
     }
 
@@ -110,6 +123,7 @@ impl AsyncRegistry {
             entry.state = "running".to_string();
             entry.detail = detail.to_string();
         }
+        self.emit(task_id);
     }
 
     pub fn finish(&self, task_id: &str, result: &str) {
@@ -118,6 +132,7 @@ impl AsyncRegistry {
             entry.detail = summary(result, 240);
             entry.result = Some(result.to_string());
         }
+        self.emit(task_id);
     }
 
     pub fn terminate(&self, task_id: &str) -> bool {
@@ -129,6 +144,8 @@ impl AsyncRegistry {
         }
         entry.state = "terminated".to_string();
         entry.detail = "terminated by orchestrator".to_string();
+        drop(entries);
+        self.emit(task_id);
         true
     }
 
@@ -167,6 +184,33 @@ impl AsyncRegistry {
                 return false;
             }
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+    }
+
+    fn emit(&self, task_id: &str) {
+        let snapshot = {
+            let entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            entries.get(task_id).map(|entry| AsyncTaskSnapshot {
+                task_id: task_id.to_string(),
+                state: entry.state.clone(),
+                model: entry.model.clone(),
+                machine: entry.machine.clone(),
+                detail: entry.detail.clone(),
+                result: entry.result.clone(),
+            })
+        };
+        if let Some(snapshot) = snapshot {
+            let _ = self.events.send(snapshot);
+        }
+    }
+}
+
+impl Default for AsyncRegistry {
+    fn default() -> Self {
+        let (events, _) = broadcast::channel(256);
+        Self {
+            entries: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            events,
         }
     }
 }
@@ -402,6 +446,20 @@ impl Ledger {
             let Ok(plan) = serde_json::from_str::<Plan>(&text) else { continue };
             if plan.status != "complete" {
                 result.push(plan.plan_id);
+            }
+        }
+        result.sort();
+        Ok(result)
+    }
+
+    pub fn all_plan_ids(&self) -> Result<Vec<String>> {
+        let mut result = Vec::new();
+        let Ok(entries) = fs::read_dir(&self.root) else { return Ok(result) };
+        for entry in entries.flatten() {
+            if entry.path().join("plan.json").is_file() {
+                if let Some(name) = entry.file_name().to_str() {
+                    result.push(name.to_string());
+                }
             }
         }
         result.sort();

@@ -169,6 +169,9 @@ pub async fn run(
             get(get_session).patch(patch_session).delete(delete_session),
         )
         .route("/api/chat", post(chat).layer(DefaultBodyLimit::max(40 * 1024 * 1024)))
+        .route("/api/orchestrator/plans", get(orchestrator_plans))
+        .route("/api/orchestrator/tasks", get(orchestrator_tasks))
+        .route("/api/orchestrator/tasks/{id}/terminate", post(orchestrator_terminate))
         .route("/api/approval", post(approval))
         .with_state(state);
 
@@ -1937,7 +1940,20 @@ async fn chat(
             .take(4)
             .map(|attachment| attachment.data.clone())
             .collect();
-        match agent::run_with_images(config, &session, body.prompt.as_str(), history, images, &mut sink).await {
+        let mut subagent_events = harness_engine::orchestrator::AsyncRegistry::global().subscribe();
+        let subagent_tx = tx.clone();
+        let subagent_forward = tokio::spawn(async move {
+            while let Ok(task) = subagent_events.recv().await {
+                let _ = subagent_tx.send(SseEvent::Subagent {
+                    task_id: task.task_id,
+                    state: task.state,
+                    detail: task.detail,
+                });
+            }
+        });
+        let outcome = agent::run_with_images(config, &session, body.prompt.as_str(), history, images, &mut sink).await;
+        subagent_forward.abort();
+        match outcome {
             Ok(outcome) => {
                 let usage = outcome.usage;
                 let cached_tokens = usage
@@ -1983,6 +1999,54 @@ async fn chat(
     );
     response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     response
+}
+
+async fn orchestrator_tasks(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    Json(json!({
+        "tasks": harness_engine::orchestrator::AsyncRegistry::global().snapshot()
+    }))
+    .into_response()
+}
+
+async fn orchestrator_plans(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let ledger = harness_engine::orchestrator::Ledger::new();
+    let mut plans = Vec::new();
+    for plan_id in ledger.all_plan_ids().unwrap_or_default() {
+        if let Ok(plan) = ledger.load_plan(&plan_id) {
+            plans.push(plan);
+        }
+    }
+    Json(json!({ "plans": plans })).into_response()
+}
+
+async fn orchestrator_terminate(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    if harness_engine::orchestrator::AsyncRegistry::global().terminate(&id) {
+        Json(json!({ "ok": true, "task_id": id })).into_response()
+    } else {
+        (StatusCode::NOT_FOUND, "unknown task").into_response()
+    }
 }
 
 async fn approval(

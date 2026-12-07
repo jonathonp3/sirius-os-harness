@@ -321,6 +321,14 @@ export class HarnessClient {
     });
     if (!response.ok) throw new Error(await response.text());
   }
+
+  async terminateSubagent(taskId: string): Promise<void> {
+    const response = await fetch(this.url(`/api/orchestrator/tasks/${encodeURIComponent(taskId)}/terminate`), {
+      method: "POST",
+      headers: this.headers(),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
 }
 
 export function client(): HarnessClient {
