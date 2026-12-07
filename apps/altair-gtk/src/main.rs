@@ -1770,7 +1770,7 @@ fn main() -> anyhow::Result<()> {
         });
 
         let state_open = state.clone(); let chat_open = chat.clone(); let tools_open = tools.clone(); let title_open = chat_title.clone(); let list_open = session_list.clone();
-        let window_open = window.clone(); let status_open = status.clone(); let chat_view_open = chat_view.clone();
+        let window_open = window.clone(); let status_open = status.clone(); let chat_view_open = chat_view.clone(); let chat_scroll_open = chat_scroll.clone();
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
             let (runtime, data, title) = { let st = state_open.borrow(); (st.runtime.clone(), st.data_dir.clone(), st.sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_else(|| "Chat".into())) };
@@ -1812,6 +1812,11 @@ fn main() -> anyhow::Result<()> {
                 state_open.borrow_mut().session = Some(id);
             }
             list_open.unselect_all();
+            let chat_scroll_deferred = chat_scroll_open.clone();
+            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
+                let adjustment = chat_scroll_deferred.vadjustment();
+                adjustment.set_value(adjustment.upper());
+            });
         });
 
         let state_send = state.clone(); let chat_send = chat.clone(); let input_send = input.clone(); let status_send = status.clone();
