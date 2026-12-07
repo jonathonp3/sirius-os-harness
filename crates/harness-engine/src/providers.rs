@@ -110,6 +110,10 @@ pub fn selection_path() -> Result<PathBuf> {
 }
 
 pub fn secrets_paths() -> Result<Vec<PathBuf>> {
+    if let Some(path) = std::env::var_os("HARNESS_SECRETS") {
+        let path = PathBuf::from(path);
+        if path.exists() { return Ok(vec![path]); }
+    }
     let primary = config_dir()?.join("secrets.env");
     let host = crate::config_root().join("secrets.env");
     if primary == host {
