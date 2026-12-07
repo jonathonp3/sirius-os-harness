@@ -762,6 +762,7 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
         let label = gtk::Label::new(Some(label)); label.set_xalign(0.0); label.add_css_class("dim-label");
         body.append(&label); body.append(&widget);
     }
+    let body_scroll = gtk::ScrolledWindow::builder().child(&body).vexpand(true).build();
     let fetch = gtk::Button::with_label("Fetch available models");
     body.append(&fetch);
     let discovered_list = gtk::ListBox::new();
@@ -785,7 +786,7 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
     apply_discovered.set_sensitive(false);
     let discovered_checks: Rc<RefCell<Vec<(ManagedModel, gtk::CheckButton)>>> = Rc::new(RefCell::new(Vec::new()));
     let state_fetch = state.clone(); let base_fetch = base.clone(); let key_fetch = key.clone(); let models_fetch = models.clone(); let window_fetch = window.clone(); let existing_id = existing.as_ref().map(|provider| provider.id.clone());
-    let list_fetch = discovered_list.clone(); let checks_fetch = discovered_checks.clone(); let apply_fetch = apply_discovered.clone();
+    let list_fetch = discovered_list.clone(); let checks_fetch = discovered_checks.clone(); let apply_fetch = apply_discovered.clone(); let scroll_fetch = body_scroll.clone();
     fetch.connect_clicked(move |_| {
         let runtime = state_fetch.borrow().runtime.clone();
         let base_url = base_fetch.text().to_string();
@@ -810,6 +811,8 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
                     checks.push((ManagedModel { id: model.id, name: model.name, context_window: model.context_window, max_tokens: model.max_tokens }, check));
                 }
                 apply_fetch.set_sensitive(true);
+                let adjustment = scroll_fetch.vadjustment();
+                adjustment.set_value(adjustment.upper());
             }
             Err(error) => {
                 let dialog = adw::MessageDialog::new(Some(&window_fetch), Some("Model discovery failed"), Some(&format!("{error:#}")));
@@ -868,7 +871,6 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
         }
     });
     body.append(&model_order_row);
-    let body_scroll = gtk::ScrolledWindow::builder().child(&body).vexpand(true).build();
     let content = adw::ToolbarView::new(); content.add_top_bar(&header); content.set_content(Some(&body_scroll));
     window.set_content(Some(&content));
     window.set_resizable(true);
