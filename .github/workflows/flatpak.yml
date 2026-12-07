@@ -314,5 +314,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp artifacts/lyra-electron-flatpak/lyra-electron-stable.flatpak Lyra-0.2.3.flatpak
-          gh release upload latest-lyra-electron Lyra-0.2.3.flatpak --clobber
+          VERSION=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' apps/lyra/desktop/package.json | head -1)
+          cp artifacts/lyra-electron-flatpak/lyra-electron-stable.flatpak "Lyra-${VERSION}.flatpak"
+          gh release upload latest-lyra-electron "Lyra-${VERSION}.flatpak" --clobber
