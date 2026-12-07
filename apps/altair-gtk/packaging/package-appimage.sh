@@ -30,9 +30,16 @@ cp "$APPDIR/usr/share/icons/hicolor/512x512/apps/org.siriusos.Altair.Native.png"
 ln -sf org.siriusos.Altair.Native.png "$APPDIR/.DirIcon"
 cp "$APPDIR/usr/share/metainfo/org.siriusos.Altair.Native.metainfo.xml" "$APPDIR/org.siriusos.Altair.Native.appdata.xml"
 
+mkdir -p "$APPDIR/usr/lib"
+for name in libspelling-1.so libicuuc.so libicui18n.so libicudata.so; do
+  lib=$(ldconfig -p 2>/dev/null | awk -v n="$name" '$1 ~ ("^" n "[.0-9]*$") {print $NF; exit}')
+  [ -n "$lib" ] && [ -f "$lib" ] && install -Dm755 "$lib" "$APPDIR/usr/lib/$(basename "$lib")"
+done
+
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
 export GSK_RENDERER="${GSK_RENDERER:-cairo}"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$APPDIR/usr/bin/altair-gtk" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
