@@ -270,7 +270,14 @@ pub fn save(path: &Path, provider: &ManagedProvider, key: Option<&str>) -> Resul
     if provider.base_url.trim().is_empty() { bail!("base URL is required"); }
     if provider.models.is_empty() { bail!("at least one model is required"); }
     if provider.models.iter().any(|m| m.id.trim().is_empty()) { bail!("model id is required"); }
-    let key = key.map(normalize_secret).filter(|value| !value.is_empty());
+    let mut key = key.map(normalize_secret).filter(|value| !value.is_empty());
+    if key.is_none() {
+        key = list(path).ok().and_then(|providers| {
+            providers.into_iter()
+                .find(|existing| existing.id != provider.id && existing.key_present && existing.base_url.trim_end_matches('/') == provider.base_url.trim_end_matches('/'))
+                .and_then(|existing| keychain_get(&existing.id))
+        });
+    }
     if let Some(key) = key.as_deref() { keychain_set(&provider.id, key)?; }
     let env = if provider.api_key_env.is_empty() { env_name(&provider.id) } else { provider.api_key_env.clone() };
     if let Some(key) = key.as_deref() { std::env::set_var(&env, key); }
