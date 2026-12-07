@@ -13,6 +13,9 @@ pub fn legacy_config_root() -> PathBuf {
 }
 
 pub fn data_root() -> PathBuf {
+    if let Some(namespace) = std::env::var_os("HARNESS_DATA_NAMESPACE") {
+        return data_home().join(namespace);
+    }
     data_home().join(CONFIG_NAMESPACE)
 }
 
