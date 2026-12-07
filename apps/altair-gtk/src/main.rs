@@ -219,6 +219,8 @@ struct AppState {
     data_dir: PathBuf,
     profiles: Vec<ProfileEntry>,
     current: usize,
+    profile_combo: Option<gtk::ComboBoxText>,
+    profile_refreshing: bool,
     workspaces: Vec<Workspace>,
     workspace_id: String,
     workspace: PathBuf,
@@ -700,6 +702,20 @@ fn block_combo_scroll(combo: &gtk::ComboBoxText) {
     combo.add_controller(scroll);
 }
 
+fn refresh_profile_picker(state: &Rc<RefCell<AppState>>) {
+    let (combo, names, current) = {
+        let st = state.borrow();
+        (st.profile_combo.clone(), st.profiles.iter().map(|entry| entry.name.clone()).collect::<Vec<_>>(), st.current)
+    };
+    if let Some(combo) = combo {
+        state.borrow_mut().profile_refreshing = true;
+        combo.remove_all();
+        for name in names { combo.append_text(&name); }
+        combo.set_active(Some(current as u32));
+        state.borrow_mut().profile_refreshing = false;
+    }
+}
+
 fn parse_provider_models(text: &str) -> Vec<ManagedModel> {
     text.lines()
         .map(str::trim)
@@ -875,7 +891,8 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
         }
         let home_save = state_save.borrow().home.clone();
         let profiles_save = load_profiles(&home_save);
-        let mut st = state_save.borrow_mut(); st.profiles = profiles_save; st.current = 0;
+        { let mut st = state_save.borrow_mut(); st.profiles = profiles_save; st.current = 0; }
+        refresh_profile_picker(&state_save);
         window_save.close();
         let manager_defer = manager_save.clone(); let parent_defer = parent_save.clone(); let state_defer = state_save.clone();
         gtk::glib::idle_add_local_once(move || {
@@ -897,7 +914,8 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
                 let _ = provider_manager::remove(&path_after, &provider_id);
                 let home = state_after.borrow().home.clone();
                 let profiles = load_profiles(&home);
-                let mut st = state_after.borrow_mut(); st.profiles = profiles; st.current = 0;
+                { let mut st = state_after.borrow_mut(); st.profiles = profiles; st.current = 0; }
+                refresh_profile_picker(&state_after);
                 window_after.close();
                 manager_after.close();
                 let parent_defer = parent_after.clone(); let state_defer = state_after.clone();
@@ -962,7 +980,8 @@ fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppS
                 let _ = provider_manager::remove(&path_after, &id_after);
                 let home_after = state_after.borrow().home.clone();
                 let profiles_after = load_profiles(&home_after);
-                let mut st = state_after.borrow_mut(); st.profiles = profiles_after; st.current = 0;
+                { let mut st = state_after.borrow_mut(); st.profiles = profiles_after; st.current = 0; }
+                refresh_profile_picker(&state_after);
                 manager_after.close();
                 let parent_defer = parent_after.clone(); let state_defer = state_after.clone();
                 gtk::glib::idle_add_local_once(move || show_provider_manager(&parent_defer, &state_defer));
@@ -1243,7 +1262,7 @@ fn main() -> anyhow::Result<()> {
     let (tx, rx) = unbounded_channel();
     let state = Rc::new(RefCell::new(AppState {
         runtime: runtime.clone(), home: home.clone(), base: base.clone(), data_dir,
-        profiles, current, workspaces, workspace_id: workspace.id.clone(), workspace: PathBuf::from(&workspace.path),
+        profiles, current, profile_combo: None, profile_refreshing: false, workspaces, workspace_id: workspace.id.clone(), workspace: PathBuf::from(&workspace.path),
         sessions, session: None, search: String::new(), busy: false, cancel: None, task: None,
         tx, rx: Some(rx), tool_rows: Vec::new(), tool_names: Vec::new(), reasoning_row: None, response_start: None,
         approval_session: false, attachments: Vec::new(), images: Vec::new(), selected: HashSet::new(),
@@ -1339,6 +1358,7 @@ fn main() -> anyhow::Result<()> {
         let profile_combo = gtk::ComboBoxText::new();
         for entry in &state.borrow().profiles { profile_combo.append_text(&entry.name); }
         profile_combo.set_active(Some(state.borrow().current as u32));
+        state.borrow_mut().profile_combo = Some(profile_combo.clone());
         let provider_label = gtk::Label::new(None); provider_label.add_css_class("dim-label");
         let key_label = gtk::Label::new(None); key_label.add_css_class("dim-label");
         provider_line.append(&gtk::Label::new(Some("Profile"))); provider_line.append(&profile_combo); provider_line.append(&provider_label); provider_line.append(&key_label);
@@ -1654,7 +1674,10 @@ fn main() -> anyhow::Result<()> {
         session_list.add_controller(session_context);
 
         let state_profile = state.clone(); let refresh_profile = refresh_labels.clone();
-        profile_combo.connect_changed(move |combo| { if let Some(index) = combo.active() { state_profile.borrow_mut().current = index as usize; refresh_profile(); save_settings(&state_profile); } });
+        profile_combo.connect_changed(move |combo| {
+            if state_profile.borrow().profile_refreshing { return; }
+            if let Some(index) = combo.active() { state_profile.borrow_mut().current = index as usize; refresh_profile(); save_settings(&state_profile); }
+        });
         let state_provider = state.clone(); let combo_provider = profile_combo.clone();
         provider_button.connect_clicked(move |button| {
             let popover = gtk::Popover::new();
