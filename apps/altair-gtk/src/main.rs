@@ -799,6 +799,19 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
     let fetch_base = fetch.clone(); let fetch_key = fetch.clone();
     base.connect_activate(move |_| fetch_base.emit_clicked());
     key.connect_activate(move |_| fetch_key.emit_clicked());
+    let fetch_controller = fetch.clone(); let base_controller = base.clone(); let key_controller = key.clone();
+    let key_events = gtk::EventControllerKey::new();
+    key_events.set_propagation_phase(gtk::PropagationPhase::Capture);
+    key_events.connect_key_pressed(move |_, key, _, _| {
+        if (key == gtk::gdk::Key::Return || key == gtk::gdk::Key::KP_Enter)
+            && (base_controller.has_focus() || key_controller.has_focus())
+        {
+            fetch_controller.emit_clicked();
+            return gtk::glib::Propagation::Stop;
+        }
+        gtk::glib::Propagation::Proceed
+    });
+    window.add_controller(key_events);
     let checks_apply = discovered_checks.clone(); let models_apply = models.clone();
     apply_discovered.connect_clicked(move |_| {
         let selected: Vec<ManagedModel> = checks_apply.borrow().iter().filter(|(_, check)| check.is_active()).map(|(model, _)| model.clone()).collect();
@@ -834,8 +847,10 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
         }
     });
     body.append(&model_order_row);
-    let content = adw::ToolbarView::new(); content.add_top_bar(&header); content.set_content(Some(&body));
+    let body_scroll = gtk::ScrolledWindow::builder().child(&body).vexpand(true).build();
+    let content = adw::ToolbarView::new(); content.add_top_bar(&header); content.set_content(Some(&body_scroll));
     window.set_content(Some(&content));
+    window.set_resizable(true);
     let state_save = state.clone(); let path_save = path.to_path_buf(); let parent_save = parent.clone(); let manager_save = manager.clone(); let window_save = window.clone();
     save.connect_clicked(move |_| {
         let id_value = id.text().to_string();
@@ -882,7 +897,7 @@ fn move_managed_provider(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk:
 }
 
 fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
-    let window = adw::Window::builder().title("Model providers").transient_for(parent).modal(true).default_width(620).default_height(520).build();
+    let window = adw::Window::builder().title("Model providers").transient_for(parent).modal(true).default_width(620).default_height(560).resizable(true).build();
     let header = adw::HeaderBar::new();
     let add = gtk::Button::with_label("Add provider");
     let gateway = gtk::Button::with_label("Add OpenRouter");
