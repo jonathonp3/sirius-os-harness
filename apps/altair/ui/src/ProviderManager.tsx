@@ -39,6 +39,13 @@ function parseModels(value: string): ModelLine[] {
     .filter((model) => model.id);
 }
 
+function matchesQuery(model: DiscoveredModel, query: string): boolean {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const haystack = `${model.id} ${model.name}`.toLowerCase();
+  return terms.every((term) => haystack.includes(term));
+}
+
 function modelLines(models: ModelLine[]): string {
   return models
     .map((model) => [model.id, model.name, model.context_window ?? "", model.max_tokens ?? ""].join(" | "))
@@ -234,9 +241,9 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
         <div className="provider-form">
           <label className="setting-field"><span>Provider ID</span><input value={draft.id} placeholder="nvidia" onChange={(event) => setDraft({ ...draft, id: event.target.value })} /></label>
           <label className="setting-field"><span>Display name</span><input value={draft.display_name} placeholder="NVIDIA NIM" onChange={(event) => setDraft({ ...draft, display_name: event.target.value })} /></label>
-          <label className="setting-field"><span>Base URL</span><input value={draft.base_url} onChange={(event) => setDraft({ ...draft, base_url: event.target.value })} /></label>
+          <label className="setting-field"><span>Base URL</span><input value={draft.base_url} onChange={(event) => setDraft({ ...draft, base_url: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void discover(); } }} /></label>
           <label className="setting-field"><span>API protocol</span><input value="OpenAI Chat Completions" readOnly /></label>
-          <label className="setting-field"><span>API key</span><input type="password" value={draft.key} placeholder="leave blank to keep saved key" onChange={(event) => setDraft({ ...draft, key: event.target.value })} /></label>
+          <label className="setting-field"><span>API key</span><input type="password" value={draft.key} placeholder="leave blank to keep saved key" onChange={(event) => setDraft({ ...draft, key: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void discover(); } }} /></label>
           <div className="setting-field">
             <span>Models · drag to order</span>
             <div className="model-order">
@@ -269,15 +276,12 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
               <div className="setting-note">Select models to add or update · {discovered.length} found · {picked.size} selected</div>
               <input
                 className="discovered-search"
-                placeholder="Search discovered models…"
+                placeholder="Search discovered models, e.g. nemo free"
                 value={modelQuery}
                 onChange={(event) => setModelQuery(event.target.value)}
               />
               {discovered
-                .filter((model) => {
-                  const query = modelQuery.trim().toLowerCase();
-                  return !query || model.id.toLowerCase().includes(query) || model.name.toLowerCase().includes(query);
-                })
+                .filter((model) => matchesQuery(model, modelQuery))
                 .map((model) => (
                 <label className="discovered-row" key={model.id}>
                   <input
@@ -295,10 +299,7 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
               ))}
               <div className="action-row">
                 <button onClick={() => setPicked(new Set(discovered
-                  .filter((model) => {
-                    const query = modelQuery.trim().toLowerCase();
-                    return !query || model.id.toLowerCase().includes(query) || model.name.toLowerCase().includes(query);
-                  })
+                  .filter((model) => matchesQuery(model, modelQuery))
                   .map((model) => model.id)))}>Select visible</button>
                 <button onClick={() => setPicked(new Set())}>Clear selection</button>
               </div>

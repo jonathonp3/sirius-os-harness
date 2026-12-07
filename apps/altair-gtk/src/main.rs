@@ -747,14 +747,16 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
     body.append(&fetch);
     let discovered_list = gtk::ListBox::new();
     let discovered_search = gtk::SearchEntry::new();
-    discovered_search.set_placeholder_text(Some("Search discovered models…"));
+    discovered_search.set_placeholder_text(Some("Search discovered models, e.g. nemo free"));
     let list_filter = discovered_list.clone();
     discovered_search.connect_search_changed(move |entry| {
         let query = entry.text().to_lowercase();
+        let terms: Vec<String> = query.split_whitespace().map(str::to_string).collect();
         let mut child = list_filter.first_child();
         while let Some(widget) = child {
             if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
-                row.set_visible(query.is_empty() || row.widget_name().to_lowercase().contains(&query));
+                let haystack = row.widget_name().to_lowercase();
+                row.set_visible(terms.iter().all(|term| haystack.contains(term)));
             }
             child = widget.next_sibling();
         }
@@ -794,6 +796,9 @@ fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Wi
             }
         }
     });
+    let fetch_base = fetch.clone(); let fetch_key = fetch.clone();
+    base.connect_activate(move |_| fetch_base.emit_clicked());
+    key.connect_activate(move |_| fetch_key.emit_clicked());
     let checks_apply = discovered_checks.clone(); let models_apply = models.clone();
     apply_discovered.connect_clicked(move |_| {
         let selected: Vec<ManagedModel> = checks_apply.borrow().iter().filter(|(_, check)| check.is_active()).map(|(model, _)| model.clone()).collect();
