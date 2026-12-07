@@ -1,6 +1,6 @@
 //! Reusable GTK chat renderer shared by the native harness apps.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
@@ -43,12 +43,35 @@ pub struct MessageActions {
     pub branch: Option<Rc<dyn Fn()>>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WorkDetail {
+    Compact,
+    Standard,
+    #[default]
+    Detailed,
+    Verbose,
+}
+
+impl WorkDetail {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "compact" => Some(Self::Compact),
+            "standard" => Some(Self::Standard),
+            "detailed" => Some(Self::Detailed),
+            "verbose" => Some(Self::Verbose),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ChatView {
     pub text: gtk::TextView,
     pub tools: gtk::Box,
     palette: ChatPalette,
     tool_entries: Rc<RefCell<VecDeque<InlineEntry>>>,
+    work_detail: Rc<Cell<WorkDetail>>,
+    work_expanders: Rc<RefCell<Vec<gtk::Expander>>>,
 }
 
 pub struct ToolCard {
@@ -77,7 +100,14 @@ impl ChatView {
         text.set_cursor_visible(false);
         text.set_wrap_mode(gtk::WrapMode::WordChar);
         let tools = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        let view = Self { text, tools, palette, tool_entries: Rc::new(RefCell::new(VecDeque::new())) };
+        let view = Self {
+            text,
+            tools,
+            palette,
+            tool_entries: Rc::new(RefCell::new(VecDeque::new())),
+            work_detail: Rc::new(Cell::new(WorkDetail::Detailed)),
+            work_expanders: Rc::new(RefCell::new(Vec::new())),
+        };
         view.ensure_tags();
         view
     }
@@ -295,10 +325,25 @@ impl ChatView {
         self.track_tool(anchor, expander.upcast());
     }
 
+    pub fn set_work_detail(&self, detail: WorkDetail) {
+        self.work_detail.set(detail);
+    }
+
+    pub fn collapse_work(&self) {
+        for expander in self.work_expanders.borrow().iter() {
+            expander.set_expanded(false);
+        }
+    }
+
     pub fn add_reasoning(&self, text: &str) -> (gtk::Expander, gtk::Label) {
         let label = gtk::Label::new(Some(text));
         label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
-        let expander = gtk::Expander::new(Some("Thinking…")); expander.set_expanded(true); expander.set_child(Some(&label));
+        let detail = self.work_detail.get();
+        let expander = gtk::Expander::new(Some("Thinking…"));
+        expander.set_visible(detail != WorkDetail::Compact);
+        expander.set_expanded(matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
+        expander.set_child(Some(&label));
+        self.work_expanders.borrow_mut().push(expander.clone());
         self.insert_inline(&expander);
         (expander, label)
     }
@@ -341,8 +386,12 @@ impl ChatView {
             }
         }
         let content = gtk::Box::new(gtk::Orientation::Vertical, 4); content.append(&args); content.append(&result);
+        let detail = self.work_detail.get();
         let expander = gtk::Expander::new(Some(&format!("Tool: {name}"))); expander.set_child(Some(&content));
+        expander.set_visible(detail != WorkDetail::Compact);
+        expander.set_expanded(matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
         expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
+        self.work_expanders.borrow_mut().push(expander.clone());
         let anchor = self.insert_inline(&expander);
         self.track_tool(anchor, expander.upcast());
         ToolCard { args, result, file: None }

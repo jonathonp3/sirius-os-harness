@@ -23,6 +23,7 @@ use tokio::sync::{Mutex, Semaphore, mpsc, oneshot};
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use harness_engine::agent::{self, EventSink};
+use harness_engine::tools::ToolPolicy;
 use harness_protocol::SseEvent;
 use harness_engine::approval::{self, ApprovalRequest, Approver};
 use harness_engine::bundles::{self, Bundle};
@@ -1898,6 +1899,29 @@ async fn chat(
             },
         };
         config.mode = mode;
+        if let Some(permission) = body.permission.as_deref() {
+            match permission {
+                "read-only" => config.policy = ToolPolicy::ReadOnly,
+                "workspace-write" => {
+                    config.policy = ToolPolicy::Full;
+                    for pattern in ["host_bash", "mcp__*", "plugin__*"] {
+                        if !config.scopes.deny.iter().any(|item| item == pattern) {
+                            config.scopes.deny.push(pattern.to_string());
+                        }
+                    }
+                }
+                "full-access" => {
+                    config.policy = ToolPolicy::Full;
+                    config.scopes.deny.retain(|item| item != "host_bash");
+                }
+                other => {
+                    let _ = tx.send(SseEvent::Error {
+                        message: format!("invalid permission `{other}` (use read-only, workspace-write, or full-access)"),
+                    });
+                    return;
+                }
+            }
+        }
         if mode == harness_engine::agent::AgentMode::Orchestrator {
             config.max_depth = config.max_depth.max(2);
             config.max_children = config.max_children.max(4);
@@ -2519,6 +2543,8 @@ struct ChatBody {
     mode: Option<String>,
     #[serde(default)]
     teamwork: Option<bool>,
+    #[serde(default)]
+    permission: Option<String>,
     #[serde(default, alias = "disabledSkills")]
     disabled_skills: Vec<String>,
     #[serde(default, alias = "disabledPlugins")]

@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -19,7 +19,7 @@ use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::session::{self, Session, SessionIndex, SessionMeta, SessionSummary};
 use harness_engine::tools::{ToolPolicy, ToolScopes};
 use harness_engine::workspaces::{self, Workspace};
-use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, ToolCard};
+use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, ToolCard, WorkDetail};
 use libadwaita as adw;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -176,6 +176,10 @@ struct GtkSettings {
     reasoning: Option<String>,
     policy: Option<String>,
     #[serde(default)]
+    work_detail: Option<String>,
+    #[serde(default)]
+    collapse_work: Option<String>,
+    #[serde(default)]
     disabled_skills: Vec<String>,
     #[serde(default)]
     disabled_plugins: Vec<String>,
@@ -195,7 +199,9 @@ fn save_settings(state: &Rc<RefCell<AppState>>) {
             profile: st.profiles.get(st.current).map(|entry| entry.name.clone()),
             workspace: Some(st.workspace_id.clone()),
             reasoning: st.reasoning_override.clone(),
-            policy: st.policy_override.map(|policy| policy.label().to_string()),
+            policy: if st.workspace_write || st.policy_override == Some(ToolPolicy::Full) { Some("write".to_string()) } else { st.policy_override.map(|policy| policy.label().to_string()) },
+            work_detail: Some(match st.work_detail { WorkDetail::Compact => "compact", WorkDetail::Standard => "standard", WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose" }.to_string()),
+            collapse_work: Some(st.collapse_work.clone()),
             disabled_skills: st.disabled_skills.iter().cloned().collect(),
             disabled_plugins: st.disabled_plugins.iter().cloned().collect(),
         }
@@ -239,6 +245,9 @@ struct AppState {
     disabled_plugins: HashSet<String>,
     reasoning_override: Option<String>,
     policy_override: Option<ToolPolicy>,
+    workspace_write: bool,
+    work_detail: WorkDetail,
+    collapse_work: String,
     theme: Theme,
 }
 
@@ -275,7 +284,7 @@ fn profile_key(home: &Path, profile: &Profile) -> Option<String> {
     })
 }
 
-fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Arc<AtomicBool>, approver: Arc<dyn Approver>, mcp: Arc<Vec<Arc<harness_engine::mcp::McpServer>>>, plugins: Arc<Vec<Plugin>>, disabled_skills: &[String], disabled_plugins: &[String], policy_override: Option<ToolPolicy>, reasoning_override: Option<&str>) -> anyhow::Result<Config> {
+fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Arc<AtomicBool>, approver: Arc<dyn Approver>, mcp: Arc<Vec<Arc<harness_engine::mcp::McpServer>>>, plugins: Arc<Vec<Plugin>>, disabled_skills: &[String], disabled_plugins: &[String], policy_override: Option<ToolPolicy>, workspace_write: bool, reasoning_override: Option<&str>) -> anyhow::Result<Config> {
     let spec = profile_provider(profile);
     let endpoint = profile.endpoint.clone().unwrap_or_else(|| spec.endpoint.to_string());
     if endpoint.is_empty() { anyhow::bail!("profile has no endpoint"); }
@@ -299,7 +308,14 @@ fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profil
         policy,
         plugins,
         mcp,
-        scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
+        scopes: ToolScopes {
+            allow: Vec::new(),
+            deny: if workspace_write {
+                vec!["host_bash".into(), "mcp__*".into(), "plugin__*".into()]
+            } else {
+                Vec::new()
+            },
+        },
         approver,
         dry_run: false,
         think: profile.think.unwrap_or(false),
@@ -693,17 +709,74 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         });
         reasoning.add_suffix(&combo); behavior.add(&reasoning);
 
-        let policy = adw::ActionRow::new(); policy.set_title("Tool policy");
+        let policy = adw::ActionRow::new(); policy.set_title("Default session permission");
         let combo = gtk::ComboBoxText::new();
-        for (id, label) in [("read-only", "Read only"), ("write", "Write"), ("full", "Full")] { combo.append(Some(id), label); }
-        let current = st.policy_override.map(|value| value.label()).unwrap_or_else(|| st.profiles[st.current].profile.tool_policy.as_deref().unwrap_or("read-only"));
+        for (id, label) in [("read-only", "Read Only"), ("write", "Workspace write (default)"), ("full", "Full Access")] { combo.append(Some(id), label); }
+        let current = if st.workspace_write { "write" } else { st.policy_override.map(|value| value.label()).unwrap_or_else(|| st.profiles[st.current].profile.tool_policy.as_deref().unwrap_or("read-only")) };
         combo.set_active_id(Some(current)); combo.set_valign(gtk::Align::Center);
         let state_policy = state.clone();
+        let previous = current.to_string();
+        let dialog_window = window.clone();
+        let guard = Rc::new(Cell::new(false));
         combo.connect_changed(move |combo| {
-            state_policy.borrow_mut().policy_override = combo.active_id().as_deref().and_then(ToolPolicy::parse);
+            if guard.get() { return; }
+            let id = combo.active_id().unwrap_or_else(|| "read-only".into());
+            if id == "full" {
+                guard.set(true);
+                combo.set_active_id(Some(&previous));
+                guard.set(false);
+                let dialog = adw::MessageDialog::new(Some(&dialog_window), Some("Enable Full Access?"), Some("Full Access allows host-level tools and tools outside the selected workspace. Only enable it for a session you trust."));
+                dialog.add_response("cancel", "Cancel");
+                dialog.add_response("enable", "Accept risk");
+                dialog.set_response_appearance("enable", adw::ResponseAppearance::Destructive);
+                let state_permission = state_policy.clone();
+                let dialog_combo = combo.clone();
+                let dialog_guard = guard.clone();
+                dialog.connect_response(None, move |_, response| {
+                    if response == "enable" {
+                        dialog_guard.set(true);
+                        dialog_combo.set_active_id(Some("full"));
+                        dialog_guard.set(false);
+                        let mut st = state_permission.borrow_mut();
+                        st.policy_override = Some(ToolPolicy::Full);
+                        st.workspace_write = false;
+                        drop(st);
+                        save_settings(&state_permission);
+                    }
+                });
+                dialog.present();
+                return;
+            }
+            let mut st = state_policy.borrow_mut();
+            st.workspace_write = id == "write";
+            st.policy_override = Some(if id == "write" || id == "full" { ToolPolicy::Full } else { ToolPolicy::ReadOnly });
+            drop(st);
             save_settings(&state_policy);
         });
         policy.add_suffix(&combo); behavior.add(&policy);
+
+        let work_row = adw::ActionRow::new(); work_row.set_title("Work details");
+        let work_combo = gtk::ComboBoxText::new();
+        for (id, label) in [("compact", "Compact"), ("standard", "Standard"), ("detailed", "Detailed (default)"), ("verbose", "Verbose")] { work_combo.append(Some(id), label); }
+        work_combo.set_active_id(Some(match st.work_detail { WorkDetail::Compact => "compact", WorkDetail::Standard => "standard", WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose" }));
+        work_combo.set_valign(gtk::Align::Center);
+        let state_work = state.clone();
+        work_combo.connect_changed(move |combo| {
+            state_work.borrow_mut().work_detail = combo.active_id().as_deref().and_then(WorkDetail::parse).unwrap_or_default();
+            save_settings(&state_work);
+        });
+        work_row.add_suffix(&work_combo); behavior.add(&work_row);
+
+        let collapse_row = adw::ActionRow::new(); collapse_row.set_title("Collapse work details");
+        let collapse_combo = gtk::ComboBoxText::new();
+        for (id, label) in [("completion", "On completion"), ("next", "On next message")] { collapse_combo.append(Some(id), label); }
+        collapse_combo.set_active_id(Some(&st.collapse_work)); collapse_combo.set_valign(gtk::Align::Center);
+        let state_collapse = state.clone();
+        collapse_combo.connect_changed(move |combo| {
+            state_collapse.borrow_mut().collapse_work = combo.active_id().unwrap_or_else(|| "completion".into()).to_string();
+            save_settings(&state_collapse);
+        });
+        collapse_row.add_suffix(&collapse_combo); behavior.add(&collapse_row);
     }
 
     let skills = adw::PreferencesGroup::new(); skills.set_title("Skills");
@@ -794,7 +867,15 @@ fn main() -> anyhow::Result<()> {
         approval_session: false, attachments: Vec::new(), images: Vec::new(), selected: HashSet::new(),
         mcp_servers: Arc::new(mcp.servers), mcp_failures: mcp.failures,
         plugins: installed_plugins, skills, disabled_skills: saved.disabled_skills.into_iter().collect(), disabled_plugins: saved.disabled_plugins.into_iter().collect(),
-        reasoning_override: saved.reasoning.clone(), policy_override: saved.policy.as_deref().and_then(ToolPolicy::parse),
+        reasoning_override: saved.reasoning.clone(),
+        policy_override: match saved.policy.as_deref() {
+            Some("write") | Some("full") => Some(ToolPolicy::Full),
+            Some("read-only") | Some("read") => Some(ToolPolicy::ReadOnly),
+            _ => saved.policy.as_deref().and_then(ToolPolicy::parse),
+        },
+        workspace_write: saved.policy.as_deref() == Some("write"),
+        work_detail: saved.work_detail.as_deref().and_then(WorkDetail::parse).unwrap_or_default(),
+        collapse_work: saved.collapse_work.unwrap_or_else(|| "completion".to_string()),
         theme: parse_theme(saved.theme.as_deref()),
     }));
 
@@ -1193,6 +1274,7 @@ fn main() -> anyhow::Result<()> {
             if prompt.trim().is_empty() { return; }
             let mut st = state_send.borrow_mut();
             if st.busy { return; }
+            if st.collapse_work == "next" { chat_view_send.collapse_work(); }
             let entry = &st.profiles[st.current.min(st.profiles.len() - 1)];
             let cancel = Arc::new(AtomicBool::new(false));
             let (tx, rx) = unbounded_channel();
@@ -1201,7 +1283,7 @@ fn main() -> anyhow::Result<()> {
             let disabled_plugins: Vec<String> = st.disabled_plugins.iter().cloned().collect();
             let policy_override = st.policy_override;
             let reasoning_override = st.reasoning_override.clone();
-            let config = match build_config(&st.home, &st.workspace, &st.data_dir, &entry.profile, cancel.clone(), approver, st.mcp_servers.clone(), st.plugins.clone(), &disabled_skills, &disabled_plugins, policy_override, reasoning_override.as_deref()) {
+            let config = match build_config(&st.home, &st.workspace, &st.data_dir, &entry.profile, cancel.clone(), approver, st.mcp_servers.clone(), st.plugins.clone(), &disabled_skills, &disabled_plugins, policy_override, st.workspace_write, reasoning_override.as_deref()) {
                 Ok(config) => config, Err(error) => { status_send.set_text(&format!("{error}")); return; }
             };
             let mut request = prompt.clone();
@@ -1250,6 +1332,7 @@ fn main() -> anyhow::Result<()> {
                 let mut events = Vec::new();
                 if let Some(rx) = &mut st.rx { while let Ok(event) = rx.try_recv() { events.push(event); } }
                 for event in events {
+                    chat_view_poll.set_work_detail(st.work_detail);
                     match event {
                         UiEvent::Session(id) => st.session = Some(id),
                         UiEvent::Token(text) => chat_view_poll.append_text(&text),
@@ -1302,6 +1385,7 @@ fn main() -> anyhow::Result<()> {
                                 Some(content)
                             } else { None };
                             if let Some((expander, _)) = st.reasoning_row.take() { expander.set_label(Some("Analysis completed")); expander.set_expanded(false); }
+                            if st.collapse_work == "completion" { chat_view_poll.collapse_work(); }
                             let session = st.session.clone();
                             st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; status_poll.set_text("ready");
                             stop_poll.set_sensitive(false); send_poll.set_sensitive(true);
@@ -1394,7 +1478,7 @@ mod tests {
         let result = build_config(
             &home, &home, &home.join("data"), &profile("deepseek", "deepseek-chat", "DEEPSEEK_API_KEY"),
             Arc::new(AtomicBool::new(false)), harness_engine::approval::deny(), Arc::new(Vec::new()), Arc::new(Vec::new()),
-            &[], &[], None, None,
+            &[], &[], None, false, None,
         );
         let error = match result { Ok(_) => panic!("missing key unexpectedly built a config"), Err(error) => error };
         assert!(error.to_string().contains("missing DEEPSEEK_API_KEY"), "{error}");

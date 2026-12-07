@@ -26,6 +26,7 @@ export type ChatRequest = {
   effort?: "off" | "low" | "high" | "max";
   teamwork?: boolean;
   mode?: "chat" | "orchestrator";
+  permission?: "read-only" | "workspace-write" | "full-access";
   disabledSkills?: string[];
   disabled_skills?: string[];
   disabledPlugins?: string[];

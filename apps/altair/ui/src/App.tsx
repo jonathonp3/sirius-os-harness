@@ -50,6 +50,17 @@ export function App() {
   const [exportFormat, setExportFormat] = useState(() => localStorage.getItem("altair-export-format") ?? "md");
   const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
   const [orchestrator, setOrchestrator] = useState(() => localStorage.getItem("altair-orchestrator") ?? "off");
+  const [permission, setPermission] = useState(() => {
+    const saved = localStorage.getItem("altair-permission");
+    return saved === "read-only" ? saved : "workspace-write";
+  });
+  const [workDetail, setWorkDetail] = useState(() => {
+    const saved = localStorage.getItem("altair-work-detail");
+    return saved === "compact" || saved === "standard" || saved === "verbose" ? saved : "detailed";
+  });
+  const [collapseWork, setCollapseWork] = useState(() => localStorage.getItem("altair-collapse-work") === "next" ? "next" : "completion");
+  const [fullAccessOpen, setFullAccessOpen] = useState(false);
+  const [collapsedWork, setCollapsedWork] = useState<Set<string>>(() => new Set());
   const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -127,6 +138,9 @@ export function App() {
     localStorage.setItem("altair-effort", effort);
     localStorage.setItem("altair-teamwork", teamwork);
     localStorage.setItem("altair-orchestrator", orchestrator);
+    localStorage.setItem("altair-permission", permission === "full-access" ? "workspace-write" : permission);
+    localStorage.setItem("altair-work-detail", workDetail);
+    localStorage.setItem("altair-collapse-work", collapseWork);
     localStorage.setItem("altair-spell", spellEnabled ? "on" : "off");
     localStorage.setItem("altair-screen-size", screenSize);
     localStorage.setItem("altair-export-format", exportFormat);
@@ -136,7 +150,7 @@ export function App() {
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, orchestrator, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
+  }, [effort, teamwork, orchestrator, permission, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
 
   function startSidebarResize(event: React.PointerEvent) {
     event.preventDefault();
@@ -313,6 +327,9 @@ export function App() {
       approvalRemaining.current = 0;
       session.current = event.session;
       setActiveSession(event.session);
+      if (collapseWork === "completion") {
+        setCollapsedWork((current) => new Set(current).add(id));
+      }
       update(id, (item) => ({ ...item, reasoning: undefined }));
       void refresh();
     }
@@ -328,6 +345,13 @@ export function App() {
     setAttachments([]);
     setImages([]);
     setError("");
+    if (collapseWork === "next") {
+      setCollapsedWork((current) => {
+        const next = new Set(current);
+        items.filter((item) => item.role === "assistant").forEach((item) => next.add(item.id));
+        return next;
+      });
+    }
     setBusy(true);
     const user: Item = { id: makeId(), role: "user", text };
     const assistant: Item = { id: makeId(), role: "assistant", text: "" };
@@ -343,6 +367,7 @@ export function App() {
         effort: effort as "off" | "low" | "high" | "max",
         teamwork: teamwork === "on",
         mode: orchestrator === "on" ? "orchestrator" : "chat",
+        permission: permission as "read-only" | "workspace-write" | "full-access",
         disabledSkills,
         disabledPlugins,
       }, (event) => handleEvent(assistant.id, event), controller.signal);
@@ -693,14 +718,30 @@ export function App() {
           {items.map((item) => (
             <article key={item.id} className={`message ${item.role}`}>
               <div className="role">{item.role === "assistant" ? "Deneb" : item.role}</div>
-              {item.reasoning && <pre className="thinking-terminal">{item.reasoning}</pre>}
-              {item.tools?.map((tool, index) => (
-                <details className="tool" key={`${tool.name}-${index}`}>
-                  <summary>{tool.name}</summary>
-                  <pre>{tool.arguments}</pre>
-                  {tool.preview && <pre className="preview">{tool.preview}</pre>}
+              {workDetail === "compact" && (item.reasoning || (item.tools?.length ?? 0) > 0) && (
+                <div className="work-hidden">Work hidden · {item.tools?.length ?? 0} tool step(s)</div>
+              )}
+              {workDetail !== "compact" && (item.reasoning || (item.tools?.length ?? 0) > 0) && (
+                <details
+                  className="work-block"
+                  open={workDetail === "detailed" || workDetail === "verbose" ? !collapsedWork.has(item.id) : undefined}
+                >
+                  <summary>
+                    Work{item.tools?.length ? ` · ${item.tools.length} tool step(s)` : ""}
+                    {workDetail === "standard" ? " · summary" : ""}
+                  </summary>
+                  {workDetail !== "standard" && item.reasoning && (
+                    <pre className="thinking-terminal">{item.reasoning}</pre>
+                  )}
+                  {item.tools?.map((tool, index) => (
+                    <details className="tool" key={`${tool.name}-${index}`}>
+                      <summary>{tool.name}</summary>
+                      <pre>{tool.arguments}</pre>
+                      {tool.preview && <pre className="preview">{tool.preview}</pre>}
+                    </details>
+                  ))}
                 </details>
-              ))}
+              )}
               {item.role === "assistant" ? (
                 <Markdown text={item.text || (item.approval ? "Approval required." : "…")} />
               ) : (
@@ -1013,7 +1054,42 @@ export function App() {
                   <option value="on">On</option>
                 </select>
               </label>
-              <div className="setting-note">Effort is sent as reasoning_effort. Orchestrator exposes only the subagent tool; it plans and delegates instead of editing files.</div>
+              <label className="setting-field">
+                <span>Default session permission</span>
+                <select
+                  className="profile-select"
+                  value={permission}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    if (next === "full-access") {
+                      setFullAccessOpen(true);
+                      return;
+                    }
+                    setPermission(next as "read-only" | "workspace-write" | "full-access");
+                  }}
+                >
+                  <option value="read-only">Read Only</option>
+                  <option value="workspace-write">Workspace write (default)</option>
+                  <option value="full-access">Full Access</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Work details</span>
+                <select className="profile-select" value={workDetail} onChange={(event) => setWorkDetail(event.target.value as "compact" | "standard" | "detailed" | "verbose")}>
+                  <option value="compact">Compact</option>
+                  <option value="standard">Standard</option>
+                  <option value="detailed">Detailed (default)</option>
+                  <option value="verbose">Verbose</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Collapse work details</span>
+                <select className="profile-select" value={collapseWork} onChange={(event) => setCollapseWork(event.target.value as "completion" | "next")}>
+                  <option value="completion">On completion</option>
+                  <option value="next">On next message</option>
+                </select>
+              </label>
+              <div className="setting-note">Permission applies to the next request and is not persisted as Full Access. Workspace write stays inside the selected workspace. Effort is sent as reasoning_effort.</div>
             </section>
             {Object.values(subagents).length > 0 && (
               <section>
@@ -1115,6 +1191,26 @@ export function App() {
                 <button onClick={() => void restart()}>Restart Deneb</button>
               </div>
               {updateStatus && <div className="setting-note">{updateStatus}</div>}
+            </section>
+          </aside>
+        </div>
+      )}
+      {fullAccessOpen && (
+        <div className="settings-scrim" onClick={() => setFullAccessOpen(false)}>
+          <aside className="settings-panel permission-dialog" onClick={(event) => event.stopPropagation()}>
+            <header>
+              <strong>Enable Full Access?</strong>
+              <button className="ghost" onClick={() => setFullAccessOpen(false)}>Cancel</button>
+            </header>
+            <section>
+              <p>Full Access lets the agent use host-level tools, including tools outside the selected workspace and approval-free host commands.</p>
+              <p className="setting-note">Only enable this for a session you trust. It applies to the next request and is not saved as your default.</p>
+              <div className="action-row">
+                <button onClick={() => setFullAccessOpen(false)}>Cancel</button>
+                <button className="primary" onClick={() => { setPermission("full-access"); setFullAccessOpen(false); }}>
+                  Accept risk
+                </button>
+              </div>
             </section>
           </aside>
         </div>
