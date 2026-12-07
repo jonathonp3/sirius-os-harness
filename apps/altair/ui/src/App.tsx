@@ -7,6 +7,7 @@ import { ImagePanel } from "./ImagePanel";
 import { McpPanel } from "./McpPanel";
 import { TasksPanel } from "./TasksPanel";
 import { ToolPanel } from "./ToolPanel";
+import { ProviderManager } from "./ProviderManager";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/deneb-icon-512.png";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
@@ -1105,6 +1106,7 @@ export function App() {
                 </dl>
               </details>
             </section>
+            <ProviderManager onChanged={() => void refresh()} />
             {Object.values(subagents).length > 0 && (
               <section>
                 <h3>Subagents</h3>

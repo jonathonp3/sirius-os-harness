@@ -135,6 +135,8 @@ pub async fn run(
         .route("/api/models", get(models))
         .route("/api/providers", get(providers_status))
         .route("/api/profiles", get(profiles_status).post(select_profile))
+        .route("/api/provider-manager", get(list_managed_providers).post(save_managed_provider))
+        .route("/api/provider-manager/{id}", delete(delete_managed_provider))
         .route("/api/providers/select", post(select_provider))
         .route("/api/providers/restart", post(restart_provider))
         .route("/api/local-models", get(local_models))
@@ -475,6 +477,101 @@ fn current_profile_name(default: Option<&String>) -> String {
         }
     }
     default.cloned().unwrap_or_else(|| "local".to_string())
+}
+
+#[derive(Deserialize)]
+struct ManagedModelBody {
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    context_window: Option<usize>,
+    #[serde(default)]
+    max_tokens: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct ManagedProviderBody {
+    id: String,
+    #[serde(default)]
+    display_name: String,
+    #[serde(default)]
+    base_url: String,
+    #[serde(default = "default_managed_api")]
+    api: String,
+    #[serde(default)]
+    key: Option<String>,
+    #[serde(default)]
+    models: Vec<ManagedModelBody>,
+}
+
+fn default_managed_api() -> String { "openai-completions".to_string() }
+
+async fn list_managed_providers(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) { return unauthorized(); }
+    let path = match profile_registry_path() {
+        Ok(path) => path,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    match harness_engine::provider_manager::list(&path) {
+        Ok(providers) => Json(json!({ "providers": providers })).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+async fn save_managed_provider(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<ManagedProviderBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) { return unauthorized(); }
+    let path = match profile_registry_path() {
+        Ok(path) => path,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let provider = harness_engine::provider_manager::ManagedProvider {
+        id: body.id.clone(),
+        display_name: if body.display_name.trim().is_empty() { body.id.clone() } else { body.display_name },
+        base_url: body.base_url,
+        api: body.api,
+        api_key_env: String::new(),
+        key_present: false,
+        models: body.models.into_iter().map(|model| harness_engine::provider_manager::ManagedModel {
+            id: model.id,
+            name: model.name,
+            context_window: model.context_window,
+            max_tokens: model.max_tokens,
+        }).collect(),
+    };
+    if let Err(error) = harness_engine::provider_manager::save(&path, &provider, body.key.as_deref()) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response();
+    }
+    match harness_engine::provider_manager::list(&path) {
+        Ok(providers) => Json(json!({ "providers": providers })).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+async fn delete_managed_provider(
+    State(state): State<Arc<AppState>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) { return unauthorized(); }
+    let path = match profile_registry_path() {
+        Ok(path) => path,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    if let Err(error) = harness_engine::provider_manager::remove(&path, &id) {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response();
+    }
+    Json(json!({ "ok": true })).into_response()
 }
 
 async fn profiles_status(

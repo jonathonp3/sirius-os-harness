@@ -111,6 +111,9 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
+    if let Some(path) = std::env::var_os("HARNESS_REGISTRY") {
+        harness_engine::provider_manager::preload_keychain(std::path::Path::new(&path));
+    }
     let needs_ui = std::env::args().any(|arg| arg == "serve");
     let ui = if needs_ui {
         let installed = PathBuf::from("/usr/share/altair");

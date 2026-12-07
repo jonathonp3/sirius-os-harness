@@ -117,3 +117,20 @@ export type WorkspaceFile = {
   path: string;
   content: string;
 };
+
+export type ManagedModel = {
+  id: string;
+  name: string;
+  context_window?: number | null;
+  max_tokens?: number | null;
+};
+
+export type ManagedProvider = {
+  id: string;
+  display_name: string;
+  base_url: string;
+  api: string;
+  api_key_env: string;
+  key_present: boolean;
+  models: ManagedModel[];
+};

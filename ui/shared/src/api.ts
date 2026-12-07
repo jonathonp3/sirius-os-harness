@@ -1,6 +1,6 @@
 import { readSse } from "./sse";
 import type { SkillInfo, PluginInfo, McpStatus, AutomationTask } from "./types";
-import type { ChatRequest, HarnessEvent, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
+import type { ChatRequest, HarnessEvent, ManagedModel, ManagedProvider, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 export class HarnessClient {
   constructor(
@@ -303,6 +303,39 @@ export class HarnessClient {
     });
     if (!response.ok) throw new Error(await response.text());
     await readSse(response, onEvent);
+  }
+
+  async managedProviders(): Promise<ManagedProvider[]> {
+    const response = await fetch(this.url("/api/provider-manager"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    const data = await response.json();
+    return data.providers ?? [];
+  }
+
+  async saveManagedProvider(provider: {
+    id: string;
+    display_name: string;
+    base_url: string;
+    api: string;
+    key?: string;
+    models: ManagedModel[];
+  }): Promise<ManagedProvider[]> {
+    const response = await fetch(this.url("/api/provider-manager"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify(provider),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    const data = await response.json();
+    return data.providers ?? [];
+  }
+
+  async deleteManagedProvider(id: string): Promise<void> {
+    const response = await fetch(this.url(`/api/provider-manager/${encodeURIComponent(id)}`), {
+      method: "DELETE",
+      headers: this.headers(),
+    });
+    if (!response.ok) throw new Error(await response.text());
   }
 
   async restart(): Promise<void> {

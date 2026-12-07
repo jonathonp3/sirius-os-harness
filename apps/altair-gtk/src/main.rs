@@ -18,6 +18,7 @@ use harness_engine::registry::{self, Profile};
 use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::session::{self, Session, SessionIndex, SessionMeta, SessionSummary};
 use harness_engine::tools::{ToolPolicy, ToolScopes};
+use harness_engine::provider_manager::{self, ManagedModel, ManagedProvider};
 use harness_engine::workspaces::{self, Workspace};
 use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, ToolCard, WorkDetail};
 use libadwaita as adw;
@@ -276,12 +277,14 @@ fn profile_provider(profile: &Profile) -> providers::Spec {
 fn profile_key(home: &Path, profile: &Profile) -> Option<String> {
     let spec = profile_provider(profile);
     let name = profile.api_key_env.as_deref().or(spec.key_env)?;
-    read_secret(home, name).or_else(|| match spec.id {
-        "openai" => read_secret(home, "CHATGPT_KEY"),
-        "gemini" => read_secret(home, "GOOGLE_API_KEY"),
-        "grok" => read_secret(home, "GROK_API_KEY"),
-        _ => None,
-    })
+    read_secret(home, name)
+        .or_else(|| profile.provider.as_deref().and_then(harness_engine::provider_manager::keychain_get))
+        .or_else(|| match spec.id {
+            "openai" => read_secret(home, "CHATGPT_KEY"),
+            "gemini" => read_secret(home, "GOOGLE_API_KEY"),
+            "grok" => read_secret(home, "GROK_API_KEY"),
+            _ => None,
+        })
 }
 
 fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Arc<AtomicBool>, approver: Arc<dyn Approver>, mcp: Arc<Vec<Arc<harness_engine::mcp::McpServer>>>, plugins: Arc<Vec<Plugin>>, disabled_skills: &[String], disabled_plugins: &[String], policy_override: Option<ToolPolicy>, workspace_write: bool, reasoning_override: Option<&str>) -> anyhow::Result<Config> {
@@ -696,6 +699,118 @@ fn block_combo_scroll(combo: &gtk::ComboBoxText) {
     combo.add_controller(scroll);
 }
 
+fn parse_provider_models(text: &str) -> Vec<ManagedModel> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .filter_map(|line| {
+            let mut parts = line.split('|').map(str::trim);
+            let id = parts.next()?.to_string();
+            if id.is_empty() { return None; }
+            let name = parts.next().unwrap_or("").to_string();
+            let context = parts.next().and_then(|value| value.parse::<usize>().ok());
+            let max = parts.next().and_then(|value| value.parse::<u32>().ok());
+            Some(ManagedModel { id, name, context_window: context, max_tokens: max })
+        })
+        .collect()
+}
+
+fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>, path: &std::path::Path, existing: Option<ManagedProvider>) {
+    let window = adw::Window::builder().title("Model provider").transient_for(manager).modal(true).default_width(560).default_height(500).build();
+    let header = adw::HeaderBar::new();
+    let cancel = gtk::Button::with_label("Cancel");
+    let save = gtk::Button::with_label("Save");
+    save.add_css_class("suggested-action");
+    header.pack_start(&cancel); header.pack_end(&save);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    body.set_margin_top(12); body.set_margin_bottom(12); body.set_margin_start(12); body.set_margin_end(12);
+    let id = gtk::Entry::new(); id.set_text(existing.as_ref().map(|p| p.id.as_str()).unwrap_or(""));
+    id.set_editable(existing.is_none());
+    let display = gtk::Entry::new(); display.set_text(existing.as_ref().map(|p| p.display_name.as_str()).unwrap_or(""));
+    let base = gtk::Entry::new(); base.set_text(existing.as_ref().map(|p| p.base_url.as_str()).unwrap_or("https://"));
+    let key = gtk::Entry::new(); key.set_visibility(false); key.set_placeholder_text(Some("leave blank to keep saved key"));
+    let models = gtk::TextView::new();
+    models.set_wrap_mode(gtk::WrapMode::WordChar);
+    models.buffer().set_text(&existing.as_ref().map(|p| p.models.iter().map(|m| format!("{} | {} | {} | {}", m.id, m.name, m.context_window.unwrap_or(131072), m.max_tokens.unwrap_or(8192))).collect::<Vec<_>>().join("
+")).unwrap_or_default());
+    let scroller = gtk::ScrolledWindow::builder().child(&models).min_content_height(120).build();
+    for (label, widget) in [("Provider ID", id.clone().upcast::<gtk::Widget>()), ("Display name", display.clone().upcast()), ("Base URL", base.clone().upcast()), ("API key", key.clone().upcast()), ("Models · id | name | context | max output", scroller.clone().upcast())] {
+        let label = gtk::Label::new(Some(label)); label.set_xalign(0.0); label.add_css_class("dim-label");
+        body.append(&label); body.append(&widget);
+    }
+    let content = adw::ToolbarView::new(); content.add_top_bar(&header); content.set_content(Some(&body));
+    window.set_content(Some(&content));
+    let state_save = state.clone(); let path_save = path.to_path_buf(); let parent_save = parent.clone(); let manager_save = manager.clone(); let window_save = window.clone();
+    save.connect_clicked(move |_| {
+        let id_value = id.text().to_string();
+        let models_value = parse_provider_models(&models.buffer().text(&models.buffer().start_iter(), &models.buffer().end_iter(), true).to_string());
+        let provider = ManagedProvider {
+            id: id_value.trim().to_string(),
+            display_name: if display.text().trim().is_empty() { id_value.trim().to_string() } else { display.text().to_string() },
+            base_url: base.text().to_string(),
+            api: "openai-completions".to_string(),
+            api_key_env: String::new(),
+            key_present: false,
+            models: models_value,
+        };
+        if let Err(error) = provider_manager::save(&path_save, &provider, Some(key.text().as_str()).filter(|value| !value.trim().is_empty())) {
+            let dialog = adw::MessageDialog::new(Some(&window_save), Some("Could not save provider"), Some(&format!("{error:#}")));
+            dialog.add_response("close", "Close"); dialog.present(); return;
+        }
+        if let Ok(profiles) = Ok::<_, anyhow::Error>(load_profiles(&state_save.borrow().home)) {
+            let mut st = state_save.borrow_mut(); st.profiles = profiles; st.current = 0;
+        }
+        window_save.close(); manager_save.close();
+        show_provider_manager(&parent_save, &state_save);
+    });
+    let window_cancel = window.clone();
+    cancel.connect_clicked(move |_| window_cancel.close());
+    window.present();
+}
+
+fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
+    let window = adw::Window::builder().title("Model providers").transient_for(parent).modal(true).default_width(620).default_height(520).build();
+    let header = adw::HeaderBar::new();
+    let add = gtk::Button::with_label("Add provider");
+    header.pack_end(&add);
+    let list = gtk::ListBox::new();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    let path = state.borrow().home.join(".config/altair/models.json");
+    let providers = provider_manager::list(&path).unwrap_or_default();
+    if providers.is_empty() { let row = gtk::ListBoxRow::new(); row.set_child(Some(&gtk::Label::new(Some("No custom providers yet")))); list.append(&row); }
+    for provider in providers {
+        let row = gtk::ListBoxRow::new();
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        content.set_margin_top(6); content.set_margin_bottom(6); content.set_margin_start(8); content.set_margin_end(8);
+        let label = gtk::Label::new(Some(&format!("{} · {} · {} model(s) · key {}", provider.display_name, provider.id, provider.models.len(), if provider.key_present { "saved" } else { "missing" })));
+        label.set_xalign(0.0); label.set_hexpand(true);
+        let edit = gtk::Button::with_label("Edit");
+        let remove = gtk::Button::with_label("Remove");
+        content.append(&label); content.append(&edit); content.append(&remove);
+        row.set_child(Some(&content)); list.append(&row);
+        let parent_edit = parent.clone(); let state_edit = state.clone(); let path_edit = path.clone(); let manager_edit = window.clone(); let provider_edit = provider.clone();
+        edit.connect_clicked(move |_| open_provider_form(&parent_edit, &manager_edit, &state_edit, &path_edit, Some(provider_edit.clone())));
+        let state_remove = state.clone(); let parent_remove = parent.clone(); let manager_remove = window.clone(); let path_remove = path.clone(); let id_remove = provider.id.clone();
+        remove.connect_clicked(move |_| {
+            let dialog = adw::MessageDialog::new(Some(&manager_remove), Some("Remove provider?"), Some(&format!("Remove {} and its models?", id_remove)));
+            dialog.add_response("cancel", "Cancel"); dialog.add_response("remove", "Remove");
+            dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+            let state_after = state_remove.clone(); let parent_after = parent_remove.clone(); let path_after = path_remove.clone(); let manager_after = manager_remove.clone(); let id_after = id_remove.clone();
+            dialog.connect_response(None, move |_, response| {
+                if response != "remove" { return; }
+                let _ = provider_manager::remove(&path_after, &id_after);
+                if let Ok(profiles) = Ok::<_, anyhow::Error>(load_profiles(&state_after.borrow().home)) { let mut st = state_after.borrow_mut(); st.profiles = profiles; st.current = 0; }
+                manager_after.close(); show_provider_manager(&parent_after, &state_after);
+            });
+            dialog.present();
+        });
+    }
+    let state_add = state.clone(); let path_add = path.clone(); let parent_add = parent.clone(); let manager_add = window.clone();
+    add.connect_clicked(move |_| open_provider_form(&parent_add, &manager_add, &state_add, &path_add, None));
+    let content = adw::ToolbarView::new(); content.add_top_bar(&header); content.set_content(Some(&scroll));
+    window.set_content(Some(&content)); window.present();
+}
+
 fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
     let window = gtk::Window::builder().title("Altair Native settings").transient_for(parent).modal(true).default_width(680).default_height(680).build();
     let header = adw::HeaderBar::new();
@@ -913,6 +1028,13 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         }
     }
 
+    let providers_group = adw::PreferencesGroup::new(); providers_group.set_title("Model providers");
+    let provider_row = adw::ActionRow::new(); provider_row.set_title("Custom providers"); provider_row.set_subtitle("Add OpenAI-compatible endpoints, models, and API keys. Keys are stored in the desktop keychain.");
+    let manage_providers = gtk::Button::with_label("Manage");
+    provider_row.add_suffix(&manage_providers); providers_group.add(&provider_row);
+    let window_providers = window.clone(); let state_providers = state.clone();
+    manage_providers.connect_clicked(move |_| show_provider_manager(&window_providers, &state_providers));
+    page.add(&providers_group);
     page.add(&account); page.add(&appearance); page.add(&behavior); page.add(&skills); page.add(&plugins_group); page.add(&mcp);
     let scroll = gtk::ScrolledWindow::builder().child(&page).vexpand(true).build();
     let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
