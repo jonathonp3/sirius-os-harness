@@ -1006,7 +1006,11 @@ fn main() -> anyhow::Result<()> {
         split.set_resize_start_child(true);
         split.set_shrink_start_child(false);
         let sidebar_toggle_pane = sidebar.clone();
-        sidebar_toggle.connect_toggled(move |button| sidebar_toggle_pane.set_visible(button.is_active()));
+        let sidebar_toggle_split = split.clone();
+        sidebar_toggle.connect_toggled(move |button| {
+            sidebar_toggle_pane.set_visible(button.is_active());
+            sidebar_toggle_split.set_position(if button.is_active() { 270 } else { 0 });
+        });
         let key = gtk::EventControllerKey::new();
         let toggle_key = sidebar_toggle.clone();
         key.connect_key_pressed(move |_, keyval, _, _| {

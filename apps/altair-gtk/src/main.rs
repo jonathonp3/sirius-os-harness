@@ -1553,7 +1553,7 @@ fn main() -> anyhow::Result<()> {
         let sidebar_pane = sidebar.clone(); let split_pane = split.clone();
         sidebar_toggle.connect_toggled(move |toggle| {
             sidebar_pane.set_visible(toggle.is_active());
-            if toggle.is_active() { split_pane.set_position(270); }
+            split_pane.set_position(if toggle.is_active() { 270 } else { 0 });
         });
         let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&split));
         window.set_content(Some(&toolbar));
