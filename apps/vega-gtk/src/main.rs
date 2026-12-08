@@ -734,6 +734,8 @@ fn show_hf_search(parent: &impl IsA<gtk::Window>, data: &serde_json::Value) {
 }
 
 fn main() -> anyhow::Result<()> {
+    // Keep Vega's sessions and workspaces out of Altair's shared data tree.
+    std::env::set_var("HARNESS_DATA_NAMESPACE", "sirius-harness/vega");
     if let Err(error) = harness_engine::migrate_legacy_state() {
         eprintln!("state migration failed: {error:#}");
     }
