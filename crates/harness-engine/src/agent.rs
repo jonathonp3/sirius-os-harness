@@ -293,6 +293,8 @@ pub async fn run_with_images(
     let mut last_tool_key: Option<String> = None;
     let mut repeat_count = 0usize;
     let mut loop_guarded = false;
+    let mut last_compaction_step: Option<usize> = None;
+    let mut subagent_wait_timeouts = 0usize;
 
     for step in 1..=config.max_steps {
         if config
@@ -310,8 +312,14 @@ pub async fn run_with_images(
         }
 
         let compact_budget = config.governor.prompt_budget();
-        if config.governor.estimate(&messages, &definitions) >= compact_budget * 3 / 4 {
+        let compaction_due = last_compaction_step
+            .map(|last| step.saturating_sub(last) >= 6)
+            .unwrap_or(true);
+        if compaction_due
+            && config.governor.estimate(&messages, &definitions) >= compact_budget * 3 / 4
+        {
             if let Some(summary) = compact(&config, &client, &mut messages, session).await? {
+                last_compaction_step = Some(step);
                 sink.notice(&format!(
                     "compacted earlier history into a {} char summary",
                     summary.chars().count()
@@ -382,6 +390,7 @@ pub async fn run_with_images(
                     {
                         context_retry = true;
                         if let Some(summary) = compact(&config, &client, &mut messages, session).await? {
+                            last_compaction_step = Some(step);
                             sink.notice(&format!(
                                 "context overflow; compacted earlier history into a {} char summary",
                                 summary.chars().count()
@@ -590,16 +599,24 @@ pub async fn run_with_images(
                                 std::time::Duration::from_secs(timeout),
                             )
                             .await;
+                            if !complete {
+                                subagent_wait_timeouts += 1;
+                            }
                             let snapshot = scoped_tasks(registry, &session.id, plan_id.as_deref());
                             emit_subagents(sink, &snapshot);
                             serde_json::to_string_pretty(&snapshot)
                                 .map(|snapshot| {
                                     format!(
-                                        "all subagents complete={complete}\n{snapshot}{}",
+                                        "all subagents complete={complete}\n{snapshot}{}{}",
                                         if complete {
                                             "\nAll tasks are terminal. Do not call wait_subagents again. Write the final report now."
                                         } else {
                                             ""
+                                        },
+                                        if !complete && subagent_wait_timeouts >= 2 {
+                                            "\nWait has timed out again. Do not call wait_subagents again. Inspect the task details and artifacts; terminate a failed or stuck task, or report the blocker with its error."
+                                        } else {
+                                            "\nWait timed out. Inspect the task details and any artifact before waiting again."
                                         }
                                     )
                                 })
@@ -1237,7 +1254,7 @@ fn async_tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "wait_subagents",
-                "description": "Wait up to timeout_seconds for all live subagents to finish, then return their states.",
+                "description": "Wait up to timeout_seconds for all live subagents to finish, then return their states. Do not call this repeatedly: after a timeout, inspect task details/artifacts and either terminate a failed task or report the blocker.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -1290,6 +1307,15 @@ fn spawn_async_subagent(
     if spec.get("task_id").is_none() {
         spec["task_id"] = Value::String(task_id.clone());
     }
+    // A parent often requests 8 turns for implementation. That leaves no room
+    // to recover from a single malformed tool call, so enforce a usable floor
+    // while keeping the caller's larger budget when provided.
+    let requested_turns = spec
+        .get("max_turns")
+        .and_then(Value::as_u64)
+        .unwrap_or(24)
+        .clamp(1, 64) as usize;
+    spec["max_turns"] = Value::from(requested_turns.max(16));
     let arguments = spec.to_string();
     let cancel = registry.register(
         &task_id,
@@ -1355,13 +1381,12 @@ fn emit_subagents(
 fn scoped_tasks(
     registry: &crate::orchestrator::AsyncRegistry,
     session: &str,
-    plan: Option<&str>,
+    _plan: Option<&str>,
 ) -> Vec<crate::orchestrator::AsyncTaskSnapshot> {
-    registry
-        .snapshot_for_session(session)
-        .into_iter()
-        .filter(|task| plan.map(|plan| task.plan_id == plan).unwrap_or(true))
-        .collect()
+    // Show every task owned by this parent session. Filtering by plan here
+    // previously hid a freshly spawned task when plan state was stale or empty,
+    // leaving the orchestrator waiting on an old discovery task.
+    registry.snapshot_for_session(session)
 }
 
 async fn wait_scoped(

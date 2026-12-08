@@ -162,6 +162,26 @@ HARNESS_SUBAGENT_MAX_STEPS=32 ~/Downloads/VegaGtk-*.AppImage
 An explicit `max_turns` on a delegated task overrides the environment value.
 If a subagent hits its limit during discovery, the parent should take over and
 reuse any `discovery.md` or evidence artifact rather than repeating the work.
+Async orchestrator subagents now have a floor of 16 turns, so a requested
+`max_turns: 8` cannot leave a child unable to recover from one malformed tool
+call.
+
+### Waiting and compaction loops
+
+Do not poll a subagent repeatedly. `wait_subagents` waits once for the requested
+timeout, then returns the task states and a warning. After a timeout:
+
+1. inspect the task detail and its expected artifact;
+2. if the task failed or is stuck, terminate it;
+3. reassign a narrower task or report the blocker.
+
+The agent now applies a six-step cooldown between compactions. Previously a
+context that was already above the compaction threshold could compact on every
+step, repeatedly replacing recent evidence with the same stale summary.
+
+Subagent status also shows every task owned by the parent session, not only
+tasks matching the current plan id. A freshly spawned implementation task can
+therefore no longer disappear behind an older discovery task.
 
 Workflow steps have a separate budget, default **16 steps** and range 4–48:
 
