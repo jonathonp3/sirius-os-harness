@@ -134,6 +134,16 @@ fn collect_models(dir: &Path, models: &mut Vec<PathBuf>, vocab: &mut Vec<PathBuf
     }
 }
 
+fn is_active_model(current: &str, path: &Path) -> bool {
+    let current = current.trim();
+    if current.is_empty() {
+        return false;
+    }
+    path.to_string_lossy() == current
+        || path.file_name().map(|value| value.to_string_lossy().to_string()).as_deref() == Some(current)
+        || path.file_stem().map(|value| value.to_string_lossy().to_string()).as_deref() == Some(current)
+}
+
 fn switch_model(
     panel: &adw::Window,
     status: &gtk::Label,
@@ -1879,10 +1889,8 @@ fn main() -> anyhow::Result<()> {
             let mut vocab = Vec::new();
             collect_models(&models_dir, &mut models, &mut vocab, 0);
             models.sort(); vocab.sort();
-            let active_path = selected_path.as_ref().map(PathBuf::from).or_else(|| {
-                models.iter().find(|path| {
-                    path.file_stem().map(|value| value.to_string_lossy().to_string()) == Some(current_model.clone())
-                }).cloned()
+            let active_path = selected_path.as_ref().map(PathBuf::from).filter(|path| path.exists()).or_else(|| {
+                models.iter().find(|path| is_active_model(&current_model, path)).cloned()
             });
             let mut total_bytes: u64 = models.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|meta| meta.len()).sum();
             let mut total_models = models.len();
@@ -1936,7 +1944,7 @@ fn main() -> anyhow::Result<()> {
                     let path_string = path.to_string_lossy().to_string();
                     let active = match selected_path.as_deref() {
                         Some(selected) => selected == path_string.as_str(),
-                        None => stem == current_model,
+                        None => is_active_model(&current_model, &path),
                     };
                     let frame = gtk::Frame::new(None); frame.add_css_class("card");
                     if active { frame.add_css_class("model-active"); } frame.set_margin_start(8); frame.set_margin_end(8); frame.set_margin_top(4); frame.set_margin_bottom(4);
