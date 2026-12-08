@@ -1734,7 +1734,8 @@ fn main() -> anyhow::Result<()> {
             view.set_left_margin(16); view.set_right_margin(16); view.set_top_margin(12);
             let failures = st.mcp_failures.iter().map(|failure| format!("{}: {}", failure.name, failure.error)).collect::<Vec<_>>().join("\n");
             let text = format!(
-                "Vega GTK\n\nVersion 0.3.0\nData: {}\nWorkspace: {}\nModel: {}\nEndpoint: {}\nMCP servers: {}\nTasks: {}\n\nTroubleshooting\n\n• Local model not responding: check that the llama.cpp server is running at the endpoint above.\n• MCP tool errors: open MCP and use Reload; verify host binaries exist.\n• Flatpak file access: the app needs home filesystem access.\n• Theme looks wrong: switch Theme → System, then choose a theme.\n\nMCP failures:\n{}\n",
+                "Vega GTK\n\nVersion {}\nData: {}\nWorkspace: {}\nModel: {}\nEndpoint: {}\nMCP servers: {}\nTasks: {}\n\nTroubleshooting\n\n• Local model not responding: check that the llama.cpp server is running at the endpoint above.\n• MCP tool errors: open MCP and use Reload; verify host binaries exist.\n• Flatpak file access: the app needs home filesystem access.\n• Theme looks wrong: switch Theme → System, then choose a theme.\n\nMCP failures:\n{}\n",
+                env!("CARGO_PKG_VERSION"),
                 st.data.display(), st.workspace.display(), st.model, st.endpoint, st.mcp_servers.len(), st.tasks.len(), if failures.is_empty() { "none".to_string() } else { failures }
             );
             view.buffer().set_text(&text);

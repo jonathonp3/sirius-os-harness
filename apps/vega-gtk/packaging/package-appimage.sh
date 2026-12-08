@@ -22,6 +22,7 @@ mkdir -p "$APPDIR/usr/bin" \
 
 install -Dm755 "$BIN" "$APPDIR/usr/bin/vega-gtk"
 install -Dm644 "$PACKAGING/org.jonathonp3.Vega.Gtk.desktop" "$APPDIR/usr/share/applications/org.jonathonp3.Vega.Gtk.desktop"
+printf '\nX-AppImage-Version=%s\n' "$VERSION" >> "$APPDIR/usr/share/applications/org.jonathonp3.Vega.Gtk.desktop"
 install -Dm644 "$PACKAGING/org.jonathonp3.Vega.Gtk.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/org.jonathonp3.Vega.Gtk.png"
 install -Dm644 "$PACKAGING/org.jonathonp3.Vega.Gtk.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/vega-gtk.png"
 install -Dm644 "$PACKAGING/org.jonathonp3.Vega.Gtk.metainfo.xml" "$APPDIR/usr/share/metainfo/org.jonathonp3.Vega.Gtk.metainfo.xml"
@@ -57,7 +58,7 @@ if [ -z "$TOOL" ] || [ ! -x "$TOOL" ]; then
   chmod +x "$TOOL"
 fi
 
-UPDATE_INFO="gh-releases-zsync|jonathonp3|sirius-os-harness|latest-vega-gtk|VegaGtk-*.AppImage.zsync"
+UPDATE_INFO="gh-releases-zsync|jonathonp3|sirius-os-harness|latest|VegaGtk-*.AppImage.zsync"
 cd "$WORK"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" -n -u "$UPDATE_INFO" "$APPDIR" "$OUT"
 ZSYNC="$WORK/$(basename "$OUT").zsync"
