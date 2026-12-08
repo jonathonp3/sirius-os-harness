@@ -144,7 +144,7 @@ fn switch_model(
     let wait_dialog = adw::MessageDialog::new(
         Some(panel),
         Some("Switching model"),
-        Some("llama-server is restarting. This can take up to two minutes while the new model loads."),
+        Some("llama-server is restarting. This dialog closes in 8 seconds; the model may take longer to load."),
     );
     wait_dialog.add_response("close", "Close");
     wait_dialog.present();
@@ -1949,7 +1949,7 @@ fn main() -> anyhow::Result<()> {
                             let wait_dialog = adw::MessageDialog::new(
                                 Some(&panel_use),
                                 Some("Switching model"),
-                                Some("llama-server is restarting. This can take up to two minutes while the new model loads."),
+                                Some("llama-server is restarting. This dialog closes in 8 seconds; the model may take longer to load."),
                             );
                             wait_dialog.add_response("close", "Close");
                             wait_dialog.present();
