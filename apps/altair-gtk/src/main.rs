@@ -1474,6 +1474,24 @@ fn main() -> anyhow::Result<()> {
             spell_toggle_adapter.set_enabled(button.is_active());
             if button.is_active() { spell_toggle_button.add_css_class("suggested-action"); } else { spell_toggle_button.remove_css_class("suggested-action"); }
         });
+        let context = gtk::GestureClick::new();
+        context.set_button(3);
+        context.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let context_input = input.clone();
+        let context_buffer = source_buffer.clone();
+        let context_adapter = spell_adapter.clone();
+        context.connect_pressed(move |_, _, x, y| {
+            if let Some(iter) = context_input.iter_at_location(x as i32, y as i32) {
+                let inside_selection = context_buffer.selection_bounds()
+                    .map(|(start, end)| iter.offset() >= start.offset() && iter.offset() <= end.offset())
+                    .unwrap_or(false);
+                if !inside_selection {
+                    context_buffer.place_cursor(&iter);
+                }
+                let _ = &context_adapter;
+            }
+        });
+        input.add_controller(context);
         let status = gtk::Label::new(Some("ready")); status.set_xalign(0.0); status.add_css_class("dim-label");
         status.set_margin_start(12);
 
