@@ -74,6 +74,24 @@ export function App() {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const [items, setItems] = useState<Item[]>([]);
+  const conversationRef = useRef<HTMLElement | null>(null);
+  const followingRef = useRef(true);
+
+  const handleConversationScroll = () => {
+    const element = conversationRef.current;
+    if (!element) return;
+    const distanceFromBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
+    followingRef.current = distanceFromBottom <= 48;
+  };
+
+  useEffect(() => {
+    const element = conversationRef.current;
+    if (!element || !followingRef.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (followingRef.current) element.scrollTop = element.scrollHeight;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [items]);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("");
@@ -684,7 +702,7 @@ export function App() {
           <button className="workspace-add" onClick={() => void addWorkspace()}>+ workspace</button>
         </div>
 
-        <section className="conversation">
+        <section className="conversation" ref={conversationRef} onScroll={handleConversationScroll}>
           {!items.length && (
             <div className="empty">
               <h1>Lyra</h1>
