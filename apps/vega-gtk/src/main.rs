@@ -963,6 +963,15 @@ fn main() -> anyhow::Result<()> {
         entry.set_size_request(-1, 52);
         entry.set_valign(gtk::Align::Start);
         entry.set_tooltip_text(Some("Ask the local model…"));
+        let entry_scroll = gtk::ScrolledWindow::builder()
+            .child(&entry)
+            .min_content_height(52)
+            .max_content_height(150)
+            .hexpand(true)
+            .build();
+        entry_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        entry_scroll.set_valign(gtk::Align::Start);
+        entry_scroll.set_propagate_natural_height(false);
         let send = gtk::Button::with_label("Send");
         send.add_css_class("action-blue");
         let stop = gtk::Button::with_label("Stop");
@@ -1013,7 +1022,7 @@ fn main() -> anyhow::Result<()> {
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         actions.set_valign(gtk::Align::Center);
         actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat);
-        row.append(&entry); row.append(&actions);
+        row.append(&entry_scroll); row.append(&actions);
         main.append(&text_scroll); main.append(&status); main.append(&row);
 
         let split = gtk::Paned::new(gtk::Orientation::Horizontal);

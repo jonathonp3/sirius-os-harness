@@ -1424,6 +1424,8 @@ fn main() -> anyhow::Result<()> {
         let input_scroll = gtk::ScrolledWindow::builder().child(&input).min_content_height(72).max_content_height(160).build();
         input_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         input_scroll.set_hexpand(true);
+        input_scroll.set_valign(gtk::Align::Start);
+        input_scroll.set_propagate_natural_height(false);
         let send = gtk::Button::with_label("Send"); send.add_css_class("suggested-action");
         let send_key = send.clone();
         let key = gtk::EventControllerKey::new();
