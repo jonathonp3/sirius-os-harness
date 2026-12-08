@@ -1884,6 +1884,24 @@ fn main() -> anyhow::Result<()> {
                     path.file_stem().map(|value| value.to_string_lossy().to_string()) == Some(current_model.clone())
                 }).cloned()
             });
+            let mut total_bytes: u64 = models.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|meta| meta.len()).sum();
+            let mut total_models = models.len();
+            if let Some(active) = active_path.as_ref() {
+                if !models.contains(active) {
+                    total_models += 1;
+                    total_bytes += std::fs::metadata(active).map(|meta| meta.len()).unwrap_or(0);
+                }
+            }
+            let summary = gtk::Label::new(Some(&format!(
+                "{total_models} model(s) · {:.1} GB total",
+                total_bytes as f64 / 1_073_741_824.0
+            )));
+            summary.set_xalign(0.0);
+            summary.add_css_class("dim-label");
+            summary.set_margin_start(8);
+            summary.set_margin_top(6);
+            summary.set_margin_bottom(2);
+            list.append(&summary);
             if let Some(active) = active_path.as_ref() {
                 let name = active.file_name().unwrap_or_default().to_string_lossy().to_string();
                 let size = std::fs::metadata(active).map(|meta| format!("{:.1} GB", meta.len() as f64 / 1_073_741_824.0)).unwrap_or_else(|_| "unknown size".into());
