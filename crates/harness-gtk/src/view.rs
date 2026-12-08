@@ -76,6 +76,7 @@ pub struct ChatView {
     follow_output: Rc<Cell<bool>>,
     auto_scrolling: Rc<Cell<bool>>,
     scroll_pending: Rc<Cell<bool>>,
+    tools_in_response: Rc<Cell<bool>>,
 }
 
 pub struct ToolCard {
@@ -115,6 +116,7 @@ impl ChatView {
             follow_output: Rc::new(Cell::new(true)),
             auto_scrolling: Rc::new(Cell::new(false)),
             scroll_pending: Rc::new(Cell::new(false)),
+            tools_in_response: Rc::new(Cell::new(false)),
         };
         view.ensure_tags();
         view
@@ -212,6 +214,7 @@ impl ChatView {
         self.text.buffer().set_text("");
         while let Some(child) = self.tools.first_child() { self.tools.remove(&child); }
         self.tool_entries.borrow_mut().clear();
+        self.tools_in_response.set(false);
         self.follow_output.set(true);
     }
 
@@ -239,6 +242,7 @@ impl ChatView {
     }
 
     pub fn begin_assistant(&self) -> gtk::TextMark {
+        self.tools_in_response.set(false);
         self.text.buffer().create_mark(None, &self.text.buffer().end_iter(), true)
     }
 
@@ -309,6 +313,12 @@ impl ChatView {
         self.ensure_tags();
         let mut start = buffer.iter_at_mark(mark);
         let mut end = buffer.end_iter();
+        if self.tools_in_response.get() {
+            buffer.apply_tag_by_name("assistant-body", &start, &end);
+            buffer.delete_mark(mark);
+            self.scroll_to_bottom();
+            return;
+        }
         if start < end {
             let text = buffer.text(&start, &end, false).to_string();
             buffer.delete(&mut start, &mut end);
@@ -332,6 +342,18 @@ impl ChatView {
         self.ensure_tags();
         let mut start = buffer.iter_at_mark(mark);
         let mut end = buffer.end_iter();
+        if self.tools_in_response.get() {
+            let body = buffer.text(&start, &end, false);
+            if body.trim().is_empty() {
+                self.append_markdown(text);
+            }
+            let body_start = buffer.iter_at_mark(mark);
+            let body_end = buffer.end_iter();
+            buffer.apply_tag_by_name("assistant-body", &body_start, &body_end);
+            buffer.delete_mark(mark);
+            self.scroll_to_bottom();
+            return;
+        }
         if start < end {
             buffer.delete(&mut start, &mut end);
             self.append_markdown(text);
@@ -372,6 +394,7 @@ impl ChatView {
     }
 
     fn track_tool(&self, anchor: gtk::TextChildAnchor, widget: gtk::Widget) {
+        self.tools_in_response.set(true);
         self.tool_entries.borrow_mut().push_back(InlineEntry { anchor, widget });
         self.trim_tools();
     }
