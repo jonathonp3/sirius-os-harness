@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use anyhow::{bail, Result};
 use serde_json::{Value, json};
@@ -64,6 +65,18 @@ pub trait EventSink: Send {
     fn subagent(&mut self, _task_id: &str, _state: &str, _detail: &str) {}
     fn usage(&mut self, _prompt: u64, _completion: u64, _cached: u64) {}
     fn finish(&mut self) {}
+}
+
+fn turn_kind(calls: &[ToolCall]) -> &'static str {
+    if calls.is_empty() {
+        "final"
+    } else if calls.iter().any(|call| call.function.name == "create_plan") {
+        "plan"
+    } else if calls.iter().any(|call| call.function.name == "subagent") {
+        "dispatch"
+    } else {
+        "tool"
+    }
 }
 
 #[derive(Clone)]
@@ -183,14 +196,6 @@ pub async fn run_with_images(
     if orchestrator {
         definitions.push(plan_definition());
         names.push("create_plan".to_string());
-        for definition in async_tool_definitions() {
-            definitions.push(definition);
-        }
-        names.extend(
-            ["subagent_status", "terminate_subagent", "wait_subagents"]
-                .into_iter()
-                .map(ToString::to_string),
-        );
         // The orchestrator is a coordinator, not an executor. Remove every
         // workspace, shell, MCP, plugin, and web tool from its advertised set.
         definitions.retain(|definition| {
@@ -200,13 +205,13 @@ pub async fn run_with_images(
                 .and_then(serde_json::Value::as_str);
             matches!(
                 name,
-                Some("subagent" | "create_plan" | "subagent_status" | "terminate_subagent" | "wait_subagents")
+                Some("subagent" | "create_plan")
             )
         });
         names.retain(|name| {
             matches!(
                 name.as_str(),
-                "subagent" | "create_plan" | "subagent_status" | "terminate_subagent" | "wait_subagents"
+                "subagent" | "create_plan"
             )
         });
     }
@@ -294,8 +299,6 @@ pub async fn run_with_images(
     let mut repeat_count = 0usize;
     let mut loop_guarded = false;
     let mut last_compaction_step: Option<usize> = None;
-    let mut subagent_wait_timeouts = 0usize;
-
     for step in 1..=config.max_steps {
         if config
             .cancel
@@ -353,10 +356,12 @@ pub async fn run_with_images(
 
         {
             let mut context_retry = false;
+            let mut model_ms = 0u64;
             let turn = loop {
                 let suppress_pre_tool = forced_tool.is_some();
                 let mut deferred = String::new();
                 let result = {
+                    let model_started = Instant::now();
                     let mut on_delta = |reasoning: bool, text: &str| {
                         if reasoning {
                             sink.reasoning(text);
@@ -370,6 +375,7 @@ pub async fn run_with_images(
                         .complete(&messages, &definitions, config.max_tokens, config.temperature, config.think, config.reasoning_effort.as_deref(), config.cancel.as_ref(), forced_tool, &mut on_delta)
                         .await;
                     drop(on_delta);
+                    model_ms = model_started.elapsed().as_millis() as u64;
                     result
                 };
                 match result {
@@ -418,6 +424,45 @@ pub async fn run_with_images(
                 sink.usage(usage.prompt_tokens, usage.completion_tokens, cached);
                 final_usage = Some(usage.clone());
             }
+            let prompt_tokens = turn
+                .usage
+                .as_ref()
+                .map(|usage| usage.prompt_tokens)
+                .unwrap_or(report.estimate as u64);
+            let completion_tokens = turn
+                .usage
+                .as_ref()
+                .map(|usage| usage.completion_tokens)
+                .unwrap_or(0);
+            let cached_tokens = turn
+                .usage
+                .as_ref()
+                .and_then(|usage| usage.prompt_tokens_details.as_ref())
+                .map(|details| details.cached_tokens)
+                .unwrap_or(0);
+            let tool_names: Vec<&str> = turn
+                .tool_calls
+                .iter()
+                .map(|call| call.function.name.as_str())
+                .collect();
+            let _ = session
+                .append(json!({
+                    "type": "turn_metrics",
+                    "phase": "model",
+                    "step": step,
+                    "turn_type": turn_kind(&turn.tool_calls),
+                    "model_ms": model_ms,
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "cached_tokens": cached_tokens,
+                    "context_estimate": report.estimate,
+                    "prompt_budget": report.budget,
+                    "context_limit": config.governor.context_limit,
+                    "messages": messages.len(),
+                    "finish_reason": turn.finish_reason,
+                    "tools": tool_names,
+                }))
+                .await;
 
             let assistant = Message::assistant(turn.content.clone(), turn.tool_calls.clone());
             messages.push(assistant.clone());
@@ -510,6 +555,7 @@ pub async fn run_with_images(
                 for call in &turn.tool_calls {
                     sink.tool_call(&call.function.name, &call.function.arguments);
                 }
+                let tool_started = Instant::now();
                 let results = handle_subagents_parallel(
                     &config,
                     &turn.tool_calls,
@@ -520,6 +566,22 @@ pub async fn run_with_images(
                     &mut children,
                 )
                 .await;
+                let tool_ms = tool_started.elapsed().as_millis() as u64;
+                let tool_names: Vec<&str> = turn
+                    .tool_calls
+                    .iter()
+                    .map(|call| call.function.name.as_str())
+                    .collect();
+                let _ = session
+                    .append(json!({
+                        "type": "turn_metrics",
+                        "phase": "tools",
+                        "step": step,
+                        "turn_type": "dispatch",
+                        "tool_ms": tool_ms,
+                        "tools": tool_names,
+                    }))
+                    .await;
                 for (call, result) in turn.tool_calls.iter().zip(results) {
                     sink.tool_result(&result);
                     let message = Message::tool(call.id.clone(), result);
@@ -531,6 +593,7 @@ pub async fn run_with_images(
                 continue;
             }
 
+            let tool_started = Instant::now();
             for call in &turn.tool_calls {
                 let tool_key = format!("{}:{}", call.function.name, call.function.arguments);
                 if last_tool_key.as_deref() == Some(tool_key.as_str()) {
@@ -584,46 +647,6 @@ pub async fn run_with_images(
                         (Some(task_id), _) => format!("subagent {task_id} not found"),
                         _ => "terminate_subagent requires `task_id`".to_string(),
                     }
-                } else if orchestrator && call.function.name == "wait_subagents" {
-                    let timeout = serde_json::from_str::<Value>(&call.function.arguments)
-                        .ok()
-                        .and_then(|value| value.get("timeout_seconds").and_then(Value::as_u64))
-                        .unwrap_or(120)
-                        .clamp(1, 900);
-                    match async_registry.as_ref() {
-                        Some(registry) => {
-                            let complete = wait_scoped(
-                                registry,
-                                &session.id,
-                                plan_id.as_deref(),
-                                std::time::Duration::from_secs(timeout),
-                            )
-                            .await;
-                            if !complete {
-                                subagent_wait_timeouts += 1;
-                            }
-                            let snapshot = scoped_tasks(registry, &session.id, plan_id.as_deref());
-                            emit_subagents(sink, &snapshot);
-                            serde_json::to_string_pretty(&snapshot)
-                                .map(|snapshot| {
-                                    format!(
-                                        "all subagents complete={complete}\n{snapshot}{}{}",
-                                        if complete {
-                                            "\nAll tasks are terminal. Do not call wait_subagents again. Write the final report now."
-                                        } else {
-                                            ""
-                                        },
-                                        if !complete && subagent_wait_timeouts >= 2 {
-                                            "\nWait has timed out again. Do not call wait_subagents again. Inspect the task details and artifacts; terminate a failed or stuck task, or report the blocker with its error."
-                                        } else {
-                                            "\nWait timed out. Inspect the task details and any artifact before waiting again."
-                                        }
-                                    )
-                                })
-                                .unwrap_or_else(|_| "[]".to_string())
-                        }
-                        None => "[]".to_string(),
-                    }
                 } else if orchestrator && call.function.name != "subagent" {
                     bail!(
                         "orchestrator policy violation: `{}` is forbidden in orchestrator mode; \
@@ -631,19 +654,18 @@ pub async fn run_with_images(
                         call.function.name
                     );
                 } else if orchestrator && call.function.name == "subagent" {
-                    if let Some(registry) = async_registry.as_ref() {
-                        spawn_async_subagent(
-                            &config,
-                            &call.function.arguments,
-                            &session.id,
-                            plan_id.as_deref(),
-                            ledger.as_ref(),
-                            registry,
-                            sink,
-                        )
-                    } else {
-                        "orchestrator error: async registry unavailable".to_string()
-                    }
+                    handle_subagent(
+                        &config,
+                        &call.function.arguments,
+                        &session.id,
+                        plan_id.as_deref(),
+                        ledger.as_ref(),
+                        None,
+                        None,
+                        sink,
+                        &mut children,
+                    )
+                    .await
                 } else if call.function.name == "subagent" {
                     handle_subagent(
                         &config,
@@ -694,6 +716,22 @@ pub async fn run_with_images(
                     .append(serde_json::json!({ "type": "message", "message": message }))
                     .await?;
             }
+            let tool_ms = tool_started.elapsed().as_millis() as u64;
+            let tool_names: Vec<&str> = turn
+                .tool_calls
+                .iter()
+                .map(|call| call.function.name.as_str())
+                .collect();
+            let _ = session
+                .append(json!({
+                    "type": "turn_metrics",
+                    "phase": "tools",
+                    "step": step,
+                    "turn_type": turn_kind(&turn.tool_calls),
+                    "tool_ms": tool_ms,
+                    "tools": tool_names,
+                }))
+                .await;
 
             if config.dry_run && !dry_run_reminded {
                 messages.push(Message::user(
@@ -1220,52 +1258,6 @@ fn plan_definition() -> Value {
     })
 }
 
-fn async_tool_definitions() -> Vec<Value> {
-    vec![
-        json!({
-            "type": "function",
-            "function": {
-                "name": "subagent_status",
-                "description": "List live subagents and their states. Use this while work is running.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "task_id": { "type": "string" }
-                    }
-                }
-            }
-        }),
-        json!({
-            "type": "function",
-            "function": {
-                "name": "terminate_subagent",
-                "description": "Terminate a subagent that is off-task, looping, or beyond its deadline.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "task_id": { "type": "string" },
-                        "reason": { "type": "string" }
-                    },
-                    "required": ["task_id"]
-                }
-            }
-        }),
-        json!({
-            "type": "function",
-            "function": {
-                "name": "wait_subagents",
-                "description": "Wait up to timeout_seconds for all live subagents to finish, then return their states. Do not call this repeatedly: after a timeout, inspect task details/artifacts and either terminate a failed task or report the blocker.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 900 }
-                    }
-                }
-            }
-        }),
-    ]
-}
-
 fn spawn_async_subagent(
     config: &Config,
     arguments: &str,
@@ -1387,28 +1379,6 @@ fn scoped_tasks(
     // previously hid a freshly spawned task when plan state was stale or empty,
     // leaving the orchestrator waiting on an old discovery task.
     registry.snapshot_for_session(session)
-}
-
-async fn wait_scoped(
-    registry: &crate::orchestrator::AsyncRegistry,
-    session: &str,
-    plan: Option<&str>,
-    timeout: std::time::Duration,
-) -> bool {
-    let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        let active = scoped_tasks(registry, session, plan)
-            .iter()
-            .filter(|task| matches!(task.state.as_str(), "queued" | "running"))
-            .count();
-        if active == 0 {
-            return true;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return false;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    }
 }
 
 fn handle_create_plan(
