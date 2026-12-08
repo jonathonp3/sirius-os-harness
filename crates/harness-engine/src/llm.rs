@@ -1,7 +1,9 @@
 //! Minimal streaming client for llama.cpp's OpenAI-compatible chat endpoint.
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use futures_util::StreamExt;
@@ -138,6 +140,43 @@ pub struct Client {
 }
 
 static SHARED_HTTP: OnceLock<reqwest::Client> = OnceLock::new();
+static RATE_GATES: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+
+async fn wait_for_rate_gate(url: &str) {
+    loop {
+        let wait = {
+            let gates = RATE_GATES.get_or_init(|| Mutex::new(HashMap::new()));
+            let gates = gates.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            gates
+                .get(url)
+                .map(|until| until.saturating_duration_since(Instant::now()))
+                .unwrap_or_default()
+        };
+        if wait.is_zero() {
+            return;
+        }
+        tokio::time::sleep(wait.min(Duration::from_secs(30))).await;
+    }
+}
+
+fn set_rate_gate(url: &str, delay: Duration) {
+    let gates = RATE_GATES.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut gates = gates.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let until = Instant::now() + delay.min(Duration::from_secs(120));
+    let entry = gates.entry(url.to_string()).or_insert(until);
+    if until > *entry {
+        *entry = until;
+    }
+}
+
+fn retry_after(response: &reqwest::Response) -> Option<Duration> {
+    response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+        .map(Duration::from_secs)
+}
 
 fn shared_http() -> Result<reqwest::Client> {
     if let Some(client) = SHARED_HTTP.get() {
@@ -244,16 +283,31 @@ impl Client {
         }
 
         let url = self.chat_url();
-        let mut request = self.http.post(&url).json(&body);
-        if let Some(key) = &self.api_key {
-            if !key.is_empty() {
-                request = request.bearer_auth(key);
+        let mut rate_limit_retries = 0usize;
+        let response = loop {
+            wait_for_rate_gate(&url).await;
+            let mut request = self.http.post(&url).json(&body);
+            if let Some(key) = &self.api_key {
+                if !key.is_empty() {
+                    request = request.bearer_auth(key);
+                }
             }
-        }
-        let response = request
-            .send()
-            .await
-            .with_context(|| format!("POST {url}"))?;
+            let response = request
+                .send()
+                .await
+                .with_context(|| format!("POST {url}"))?;
+            if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                if rate_limit_retries >= 8 {
+                    let text = response.text().await.unwrap_or_default();
+                    bail!("model server returned 429 Too Many Requests: {}", truncate(&text, 2000));
+                }
+                let delay = retry_after(&response).unwrap_or_else(|| Duration::from_secs(20));
+                set_rate_gate(&url, delay);
+                rate_limit_retries += 1;
+                continue;
+            }
+            break response;
+        };
 
         if !response.status().is_success() {
             let status = response.status();
