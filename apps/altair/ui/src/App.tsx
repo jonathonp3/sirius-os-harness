@@ -216,10 +216,10 @@ export function App() {
     restoredSession.current = true;
   }
 
-  function chooseWorkspace(id: string) {
+  function chooseWorkspace(id: string, resetChat = true) {
     setWorkspace(id);
     setOpenWorkspaces((current) => current.includes(id) ? current : [...current, id]);
-    if (activeSession) newChat();
+    if (resetChat && activeSession) newChat();
   }
 
   function closeWorkspaceTab(id: string) {
@@ -486,7 +486,7 @@ export function App() {
       session.current = id;
       setActiveSession(id);
       if (detail.session.workspace) {
-        chooseWorkspace(detail.session.workspace);
+        chooseWorkspace(detail.session.workspace, false);
       }
       setItems(detail.messages.filter((message) => message.role !== "system").map((message) => ({
         id: makeId(),
