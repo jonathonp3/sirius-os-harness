@@ -17,6 +17,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Worker agent](worker-agent.md)
 - [Automatic updates](updates.md)
 - [Gearlever releases and updates](gearlever-releases.md)
+- [Vega task prompt templates](../prompt-templates/README.md)
 - [Troubleshooting](troubleshooting.md)
 
 These docs describe the current apps:
