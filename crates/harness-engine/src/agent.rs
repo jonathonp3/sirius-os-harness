@@ -299,6 +299,7 @@ pub async fn run_with_images(
     let mut repeat_count = 0usize;
     let mut loop_guarded = false;
     let mut last_compaction_step: Option<usize> = None;
+    let mut dispatched: BTreeMap<String, String> = BTreeMap::new();
     for step in 1..=config.max_steps {
         if config
             .cancel
@@ -654,18 +655,27 @@ pub async fn run_with_images(
                         call.function.name
                     );
                 } else if orchestrator && call.function.name == "subagent" {
-                    handle_subagent(
-                        &config,
-                        &call.function.arguments,
-                        &session.id,
-                        plan_id.as_deref(),
-                        ledger.as_ref(),
-                        None,
-                        None,
-                        sink,
-                        &mut children,
-                    )
-                    .await
+                    let key = call.function.arguments.clone();
+                    if let Some(previous) = dispatched.get(&key) {
+                        format!(
+                            "[duplicate subagent suppressed; use this previous result instead of retrying]\n{previous}"
+                        )
+                    } else {
+                        let result = handle_subagent(
+                            &config,
+                            &call.function.arguments,
+                            &session.id,
+                            plan_id.as_deref(),
+                            ledger.as_ref(),
+                            None,
+                            None,
+                            sink,
+                            &mut children,
+                        )
+                        .await;
+                        dispatched.insert(key, result.clone());
+                        result
+                    }
                 } else if call.function.name == "subagent" {
                     handle_subagent(
                         &config,
@@ -1005,6 +1015,7 @@ async fn handle_subagent(
                     if let Some(guard) = lease {
                         guard.release().await;
                     }
+                    *children = children.saturating_sub(1);
                     return format!("subagent error: ledger write failed: {error:#}");
                 }
             }
@@ -1013,7 +1024,10 @@ async fn handle_subagent(
     };
     let child_session = match Session::create(&config.data_dir, &child_model).await {
         Ok(session) => session,
-        Err(error) => return format!("subagent error: {error:#}"),
+        Err(error) => {
+            *children = children.saturating_sub(1);
+            return format!("subagent error: {error:#}");
+        }
     };
     let _ = child_session
         .append(serde_json::json!({
@@ -1120,6 +1134,7 @@ async fn handle_subagent(
     if let Some(guard) = lease {
         guard.release().await;
     }
+    *children = children.saturating_sub(1);
     result
 }
 
@@ -1190,6 +1205,7 @@ async fn handle_subagents_parallel(
         }
         results.push(result);
     }
+    *children = children.saturating_sub(available);
 
     // If a model asks for more children than currently available, run the rest
     // sequentially so capacity can be re-checked between calls.
