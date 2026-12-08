@@ -1393,10 +1393,8 @@ fn main() -> anyhow::Result<()> {
         let chat_view = ChatView::new();
         register_chat_view(&chat_view);
         let chat = chat_view.text.clone();
-        let chat_scroll = gtk::ScrolledWindow::builder().child(&chat).vexpand(false).build();
+        let chat_scroll = gtk::ScrolledWindow::builder().child(&chat).vexpand(true).build();
         chat_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
-        chat_scroll.set_propagate_natural_height(true);
-        chat_scroll.set_max_content_height(600);
         chat_view.attach_scroll(&chat_scroll);
         let tools = chat_view.tools.clone();
         let input = sourceview5::View::new();
