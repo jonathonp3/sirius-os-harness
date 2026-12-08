@@ -37,6 +37,17 @@ Before implementation, write `discovery.md` containing:
 - what is undocumented or uncertain
 - acceptance criteria for the page
 
+## Execution plan
+
+Work in thin slices:
+
+1. One-page static shell with real README-derived copy
+2. Responsive layout and navigation
+3. Accessibility and visual polish
+4. Functional and visual verification
+
+Do not start the next slice until the current one passes its checks.
+
 ## Deliverable
 
 - A static site under `~/my-project/site/`
@@ -61,6 +72,17 @@ Before implementation, write `discovery.md` containing:
 - No external JavaScript, CSS, fonts, or analytics
 - No fake screenshots; use real project assets or a clearly labeled placeholder
 
+## Context and KV-cache budget
+
+- Keep the prompt under 1,200 words.
+- Read only relevant README sections and existing assets.
+- Do not paste the full README into the chat; reference its path.
+- Do not re-read unchanged files between phases.
+- Write findings to `discovery.md` and evidence to `verification.md`.
+- Cap command output; do not dump full build logs.
+- Use one implementation thread; no duplicate subagents or parallel heavy jobs.
+- Start a fresh session for a later phase if the conversation becomes long.
+
 ## Skills to use
 
 - `verified-web-ui` — full discovery, implementation, functional gate, and
@@ -80,6 +102,15 @@ None. This is a static page; do not use worker-pool or remote providers.
 - Do not copy secrets, private URLs, or internal notes into the site.
 - Keep the site self-contained under `~/my-project/site/`.
 - Respect workspace-write and approval boundaries.
+
+## Failure handling
+
+- Build the simplest complete page before adding polish.
+- Check the page and every asset after each slice.
+- Fix the smallest failing change; do not rewrite working sections.
+- Stop and ask if the README is missing or a product claim is undocumented.
+- After two failed attempts, report the blocker and evidence.
+- Keep the site reversible so a failed redesign can be reverted.
 
 ## Acceptance tests
 

@@ -22,6 +22,31 @@ Before implementation, write `discovery.md` with:
 - constraints and unknowns
 - acceptance criteria
 
+## Execution plan
+
+Work in thin vertical slices. For each phase: inspect, change, test, and write a
+short result to disk.
+
+1. `<smallest useful slice>`
+2. `<next slice>`
+3. `<hardening and edge cases>`
+4. `<verification and cleanup>`
+
+Do not start the next phase on an unverified one.
+
+## Context and KV-cache budget
+
+- Target active context at or below 50% of the 32k window (~16k tokens).
+- Keep this prompt under 1,200 words.
+- Read targeted file ranges, not entire directories or logs.
+- Do not re-read unchanged files.
+- Persist decisions and evidence to `discovery.md` / `verification.md`.
+- Cap command output and write large output to files.
+- Keep the instruction prefix stable so prompt caching can be reused.
+- Ask for bounded output and checkpoint before the step limit.
+- Use subagents only for independent work; keep concurrent model jobs minimal.
+- Start a fresh session for a later phase if the history becomes long.
+
 ## Deliverable
 
 - `<artifact to create or change>`
@@ -51,6 +76,15 @@ Before implementation, write `discovery.md` with:
 - Keep changes focused and reviewable.
 - No secrets in source, logs, config, or the final answer.
 - Respect workspace-write and approval boundaries.
+
+## Failure handling
+
+- Start with the smallest end-to-end slice that can be tested.
+- Checkpoint after each phase with `git status` and a focused diff.
+- Fix the smallest failing change; do not rewrite working code.
+- Stop and ask if the source of truth is missing or ambiguous.
+- After two failed attempts, report the blocker and evidence.
+- Keep changes reversible; back up configuration before switching it.
 
 ## Acceptance tests
 

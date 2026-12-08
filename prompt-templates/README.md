@@ -36,3 +36,29 @@ well-formed prompt for Vega / DeepSeek Harness.
 - If the task is code, require tests and a final diff summary.
 - If a worker or PC may be offline, do not make it a hard dependency unless the
   task explicitly needs it.
+
+## Primary objectives
+
+The formatter is designed around two goals:
+
+1. **Do not fail the project**
+   - discover the real environment before coding
+   - start with a thin, testable slice
+   - define acceptance tests and independent verification
+   - stop on ambiguity instead of inventing data
+   - keep changes reversible and report blockers early
+
+2. **Do not waste context or KV cache**
+   - path references instead of file dumps
+   - targeted reads and bounded command output
+   - write evidence to files, not into the chat history
+   - avoid re-reading unchanged files or rerunning successful tests
+   - keep the instruction prefix stable so prompt caching is reused
+   - request bounded output and checkpoint before the step limit
+   - use subagents only for independent work
+   - keep the active context well below the 32k window
+   - start a fresh session between large phases when history grows
+
+The final prompt should be short enough to leave room for discovery, tool output,
+and verification. A smaller context also keeps KV-cache memory and token latency
+under control on the local GPU.
