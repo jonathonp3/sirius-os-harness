@@ -16,6 +16,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Worker pool](worker-pool.md)
 - [Worker agent](worker-agent.md)
 - [Automatic updates](updates.md)
+- [Gearlever releases and updates](gearlever-releases.md)
 - [Troubleshooting](troubleshooting.md)
 
 These docs describe the current apps:

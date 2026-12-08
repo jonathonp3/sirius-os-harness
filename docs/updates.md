@@ -299,6 +299,14 @@ rm ~/.config/sirius-harness/update-state.json
 
 ## App updates
 
+Gearlever is the supported AppImage update path. Every release must be
+published to the consolidated GitHub `latest` release; Gearlever resolves that
+endpoint, not the tag embedded in the AppImage. Do not install a local build by
+copying it over a Gearlever-managed file.
+
+See [Gearlever releases and updates](gearlever-releases.md) for the release
+checklist and troubleshooting.
+
 ### Lyra Electron
 
 Lyra has an in-app **Check for updates** action:

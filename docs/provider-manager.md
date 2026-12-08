@@ -95,6 +95,42 @@ Keys are not written into `models.json`.
   existing provider with that endpoint.
 - Removing a provider clears its keychain entry.
 
+### OpenRouter key names
+
+OpenRouter has two key names, and they are used by different provider rows:
+
+| Path | Key name | Used by |
+| --- | --- | --- |
+| Built-in OpenRouter profiles | `OPENROUTER_API_KEY` | `openrouter-auto`, `openrouter-free`, `openrouter-gpt-4o-mini` |
+| Custom provider `openrouter` | `CUSTOM_OPENROUTER_KEY` | Models added through the provider manager |
+
+The built-in profiles and the custom provider are independent. A built-in
+OpenRouter chat can work while the custom provider still reports **key
+missing**. That means the chat profile found `OPENROUTER_API_KEY`, but the
+custom provider has no keychain entry and no `CUSTOM_OPENROUTER_KEY`.
+
+To make both ready, store both names with the same key in the app's secrets
+file:
+
+```text
+~/.config/altair/secrets.env    # Altair Native
+~/.config/deneb/secrets.env     # Deneb Electron
+```
+
+```bash
+OPENROUTER_API_KEY=sk-or-v1-...
+CUSTOM_OPENROUTER_KEY=sk-or-v1-...
+chmod 600 ~/.config/deneb/secrets.env
+```
+
+Deneb passes its own secrets file explicitly (`HARNESS_SECRETS`), so it does
+not need Altair installed. Never commit keys to the repository or place them in
+`models.json`.
+
+The provider **OpenRouter** status row checks `OPENROUTER_API_KEY`; the custom
+provider manager checks `CUSTOM_OPENROUTER_KEY` or the Secret Service keychain.
+That is why the two status labels can differ.
+
 ## Model discovery
 
 **Fetch available models** calls:
