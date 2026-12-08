@@ -935,6 +935,7 @@ fn main() -> anyhow::Result<()> {
         let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(true).hexpand(true).build();
         text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
         text_scroll.set_overlay_scrolling(false);
+        text_scroll.set_margin_start(12); text_scroll.set_margin_end(12);
         chat_view.attach_scroll(&text_scroll);
         let source_buffer = sourceview5::Buffer::new(None);
         let spell_checker = libspelling::Checker::default();
@@ -997,6 +998,7 @@ fn main() -> anyhow::Result<()> {
         let status = gtk::Label::new(Some("ready"));
         status.set_xalign(0.0);
         status.set_margin_start(12);
+        status.set_margin_end(12);
         status.add_css_class("dim-label");
         let copy_chat = gtk::Button::from_icon_name("edit-copy-symbolic");
         copy_chat.add_css_class("flat");
@@ -1026,6 +1028,7 @@ fn main() -> anyhow::Result<()> {
         let sidebar_toggle_split = split.clone();
         sidebar_toggle.connect_toggled(move |button| {
             sidebar_toggle_pane.set_visible(button.is_active());
+            sidebar_toggle_split.set_wide_handle(button.is_active());
             sidebar_toggle_split.set_position(if button.is_active() { 270 } else { 0 });
         });
         let key = gtk::EventControllerKey::new();
