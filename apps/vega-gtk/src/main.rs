@@ -915,9 +915,11 @@ fn main() -> anyhow::Result<()> {
         text.set_top_margin(10);
         text.set_left_margin(12);
         text.set_right_margin(12);
-        let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(true).hexpand(true).build();
+        let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(false).hexpand(true).build();
         text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
         text_scroll.set_overlay_scrolling(false);
+        text_scroll.set_propagate_natural_height(true);
+        text_scroll.set_max_content_height(600);
         chat_view.attach_scroll(&text_scroll);
         let source_buffer = sourceview5::Buffer::new(None);
         let spell_checker = libspelling::Checker::default();
