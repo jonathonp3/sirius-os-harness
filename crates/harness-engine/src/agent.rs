@@ -108,6 +108,69 @@ fn task_similarity(left: &str, right: &str) -> f64 {
     intersection / union
 }
 
+fn task_paths(task: &str) -> Vec<String> {
+    task.split_whitespace()
+        .map(|token| token.trim_matches(|character: char| {
+            matches!(character, '`' | '"' | '\'' | '(' | ')' | ',' | ';' | ':')
+        }))
+        .filter(|token| token.starts_with("~/") || (token.starts_with('/') && !token.starts_with("//")))
+        .map(str::to_string)
+        .collect()
+}
+
+fn expand_task_path(raw: &str) -> PathBuf {
+    if let Some(rest) = raw.strip_prefix("~/") {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(rest)
+    } else {
+        PathBuf::from(raw)
+    }
+}
+
+fn preflight_task_paths(task: &str) -> Result<Option<String>, String> {
+    let paths = task_paths(task);
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    let lower = task.to_ascii_lowercase();
+    let read_task = ["read", "cat", "head", "tail", "show", "inspect", "open", "view", "wc", "ls", "stat"]
+        .iter()
+        .any(|verb| lower.contains(verb));
+    let mut lines = vec!["Deterministic path preflight:".to_string()];
+    let mut missing = Vec::new();
+    for raw in paths {
+        if raw.contains('*') || raw.contains('?') || raw.contains('[') {
+            lines.push(format!("- {raw}: glob pattern, not statically checked"));
+            continue;
+        }
+        let path = expand_task_path(&raw);
+        match std::fs::metadata(&path) {
+            Ok(metadata) if metadata.is_file() => match std::fs::File::open(&path) {
+                Ok(_) => lines.push(format!("- {raw}: readable file, {} bytes", metadata.len())),
+                Err(error) => {
+                    missing.push(raw.clone());
+                    lines.push(format!("- {raw}: exists but unreadable ({error})"));
+                }
+            },
+            Ok(metadata) if metadata.is_dir() => lines.push(format!("- {raw}: directory")),
+            Ok(_) => lines.push(format!("- {raw}: exists, not a regular file")),
+            Err(error) => {
+                missing.push(raw.clone());
+                lines.push(format!("- {raw}: MISSING ({error})"));
+            }
+        }
+    }
+    if read_task && !missing.is_empty() {
+        return Err(format!(
+            "path preflight failed: {} unavailable. Do not retry this read through another tool; report this exact evidence.",
+            missing.join(", ")
+        ));
+    }
+    Ok(Some(lines.join("\n")))
+}
+
 #[derive(Clone)]
 pub struct Config {
     pub endpoint: String,
@@ -977,6 +1040,11 @@ async fn handle_subagent(
     let task = match spec.get("task").and_then(Value::as_str).map(ToString::to_string) {
         Some(task) if !task.trim().is_empty() => task,
         _ => return "subagent error: missing `task`".to_string(),
+    };
+    let task = match preflight_task_paths(&task) {
+        Ok(Some(preflight)) => format!("{task}\n\n{preflight}"),
+        Ok(None) => task,
+        Err(error) => return format!("subagent error: {error}"),
     };
 
     let role = spec.get("role").and_then(Value::as_str).unwrap_or("reasoning");
