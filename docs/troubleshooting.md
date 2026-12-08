@@ -150,6 +150,28 @@ The default is 32. A higher limit does not guarantee a correct final answer; the
 verification policy in [Verification and routing](verification-routing.md) still
 applies.
 
+### Subagent step limits
+
+Subagents have their own budget. The default is now **24 steps**, with an
+allowed range of 8–64:
+
+```bash
+HARNESS_SUBAGENT_MAX_STEPS=32 ~/Downloads/VegaGtk-*.AppImage
+```
+
+An explicit `max_turns` on a delegated task overrides the environment value.
+If a subagent hits its limit during discovery, the parent should take over and
+reuse any `discovery.md` or evidence artifact rather than repeating the work.
+
+Workflow steps have a separate budget, default **16 steps** and range 4–48:
+
+```bash
+HARNESS_WORKFLOW_MAX_STEPS=32 ...
+```
+
+Prefer a narrower task or a batched discovery command over raising these values
+indefinitely; larger budgets increase model time and KV-cache use.
+
 Vega now detects the same tool call repeated with identical arguments. After
 three repeats it asks the model to stop and answer; after six it aborts with a
 `tool loop detected` error. If this happens on structured PhotoCraft work, switch

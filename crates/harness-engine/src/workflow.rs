@@ -66,9 +66,14 @@ pub async fn run(config: Config, path: &Path, workflow_session: &Session) -> Res
             }))
             .await?;
 
+        let workflow_step_limit = std::env::var("HARNESS_WORKFLOW_MAX_STEPS")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(16)
+            .clamp(4, 48);
         let child_config = Config {
             depth: config.depth + 1,
-            max_steps: config.max_steps.min(4),
+            max_steps: config.max_steps.min(workflow_step_limit),
             mode: AgentMode::Chat,
             ..config.clone()
         };

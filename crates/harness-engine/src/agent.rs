@@ -970,11 +970,19 @@ async fn handle_subagent(
 
     let mut child_config = Config {
         depth: config.depth + 1,
+        // Subagents do focused work, but discovery and implementation rarely fit
+        // in the old 12-step ceiling. Keep a bounded default, allow callers to
+        // raise it, and let an explicit max_turns win.
         max_steps: spawn_record
             .as_ref()
             .map(|record| record.max_turns)
-            .unwrap_or(12)
-            .clamp(8, 12),
+            .unwrap_or_else(|| {
+                std::env::var("HARNESS_SUBAGENT_MAX_STEPS")
+                    .ok()
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .unwrap_or(24)
+            })
+            .clamp(8, 64),
         max_tokens: spawn_record
             .as_ref()
             .map(|record| record.max_tokens)
@@ -1166,7 +1174,7 @@ fn subagent_definition() -> Value {
                     "context_ref": { "type": "string", "description": "Durable reference to the exact task context" },
                     "deliverable": { "type": "string" },
                     "acceptance_criteria": { "type": "array", "items": { "type": "string" } },
-                    "max_turns": { "type": "integer", "minimum": 1, "maximum": 12 },
+                    "max_turns": { "type": "integer", "minimum": 1, "maximum": 64 },
                     "max_tokens": { "type": "integer", "minimum": 1, "maximum": 8192 },
                     "deadline_seconds": { "type": "integer", "minimum": 15, "maximum": 7200 },
                     "keep_context_fixed": { "type": "boolean", "default": true },

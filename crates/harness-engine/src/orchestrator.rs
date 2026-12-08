@@ -318,8 +318,8 @@ impl SpawnSpec {
             max_turns: value
                 .get("max_turns")
                 .and_then(Value::as_u64)
-                .unwrap_or(12)
-                .clamp(1, 12) as usize,
+                .unwrap_or(24)
+                .clamp(1, 64) as usize,
             max_tokens: value
                 .get("max_tokens")
                 .and_then(Value::as_u64)

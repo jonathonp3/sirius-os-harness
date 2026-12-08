@@ -149,7 +149,7 @@ enum Command {
         /// Workflow JSON file.
         file: PathBuf,
         /// Maximum model/tool steps per workflow step.
-        #[arg(long, default_value_t = 4)]
+        #[arg(long, default_value_t = 16)]
         max_steps: usize,
         /// Maximum tokens per workflow step.
         #[arg(long)]
