@@ -108,6 +108,102 @@ struct AppState {
     orchestrator: bool,
 }
 
+fn collect_models(dir: &Path, models: &mut Vec<PathBuf>, vocab: &mut Vec<PathBuf>, depth: usize) {
+    if depth > 3 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_models(&path, models, vocab, depth + 1);
+            continue;
+        }
+        if path.extension().and_then(|value| value.to_str()) != Some("gguf") {
+            continue;
+        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        if name.starts_with("mmproj") {
+            continue;
+        }
+        if name.starts_with("ggml-vocab") || name.contains("vocab") {
+            vocab.push(path);
+        } else {
+            models.push(path);
+        }
+    }
+}
+
+fn switch_model(
+    panel: &adw::Window,
+    status: &gtk::Label,
+    state: &Rc<RefCell<AppState>>,
+    refresh: &gtk::Button,
+    path: PathBuf,
+) {
+    let wait_dialog = adw::MessageDialog::new(
+        Some(panel),
+        Some("Switching model"),
+        Some("llama-server is restarting. This can take up to two minutes while the new model loads."),
+    );
+    wait_dialog.add_response("close", "Close");
+    wait_dialog.present();
+    let wait_auto_close = wait_dialog.clone();
+    gtk::glib::timeout_add_local_once(Duration::from_secs(8), move || wait_auto_close.close());
+
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let alias = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+    status.set_text(&format!("Switching to {alias}… waiting for llama-server"));
+    let modelctl = [home.join(".local/bin/sirius-harness-modelctl"), home.join(".local/bin/local-harness-modelctl")]
+        .into_iter()
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| home.join(".local/bin/sirius-harness-modelctl"));
+    let path_string = path.to_string_lossy().to_string();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let output = if modelctl.is_file() {
+            std::process::Command::new(&modelctl).args(["select", &path_string]).output()
+        } else {
+            std::process::Command::new("systemctl").args(["--user", "restart", "llama-server"]).output()
+        };
+        let result = match output {
+            Ok(result) if result.status.success() => Ok(()),
+            Ok(result) => Err(String::from_utf8_lossy(&result.stderr).trim().to_string()),
+            Err(error) => Err(error.to_string()),
+        };
+        let _ = sender.send(result);
+    });
+
+    let state_poll = state.clone();
+    let status_poll = status.clone();
+    let panel_poll = panel.clone();
+    let wait_poll = wait_dialog.clone();
+    let refresh_poll = refresh.clone();
+    gtk::glib::timeout_add_local(Duration::from_millis(250), move || {
+        match receiver.try_recv() {
+            Ok(Ok(())) => {
+                state_poll.borrow_mut().model = alias.clone();
+                status_poll.set_text(&format!("Switched to {alias}"));
+                wait_poll.close();
+                panel_poll.close();
+                refresh_poll.emit_clicked();
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                let message = if error.is_empty() { "llama-server did not restart".to_string() } else { error };
+                status_poll.set_text(&format!("Switch failed: {message}"));
+                wait_poll.close();
+                let dialog = adw::MessageDialog::new(Some(&panel_poll), Some("Model switch failed"), Some(&message));
+                dialog.add_response("close", "Close");
+                dialog.present();
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => gtk::glib::ControlFlow::Break,
+        }
+    });
+}
+
 fn input_text(view: &sourceview5::View) -> String {
     let buffer = view.buffer();
     buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string()
@@ -1781,16 +1877,39 @@ fn main() -> anyhow::Result<()> {
                 .and_then(|value| value.get("path").and_then(|path| path.as_str()).map(str::to_string));
             let mut models = Vec::new();
             let mut vocab = Vec::new();
-            for entry in std::fs::read_dir(&models_dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|value| value.to_str()) != Some("gguf") { continue; }
-                let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-                if name.starts_with("mmproj") { continue; }
-                if name.starts_with("ggml-vocab") || name.contains("vocab") { vocab.push(path); } else { models.push(path); }
-            }
+            collect_models(&models_dir, &mut models, &mut vocab, 0);
             models.sort(); vocab.sort();
+            let active_path = selected_path.as_ref().map(PathBuf::from).or_else(|| {
+                models.iter().find(|path| {
+                    path.file_stem().map(|value| value.to_string_lossy().to_string()) == Some(current_model.clone())
+                }).cloned()
+            });
+            if let Some(active) = active_path.as_ref() {
+                let name = active.file_name().unwrap_or_default().to_string_lossy().to_string();
+                let size = std::fs::metadata(active).map(|meta| format!("{:.1} GB", meta.len() as f64 / 1_073_741_824.0)).unwrap_or_else(|_| "unknown size".into());
+                model_status.set_text(&format!("Active model: {name}"));
+                let heading = gtk::Label::new(Some("Active model"));
+                heading.set_xalign(0.0); heading.add_css_class("title-3"); heading.set_margin_start(8); heading.set_margin_top(10); heading.set_margin_bottom(4);
+                list.append(&heading);
+                let frame = gtk::Frame::new(None); frame.add_css_class("card"); frame.add_css_class("model-active"); frame.set_margin_start(8); frame.set_margin_end(8); frame.set_margin_top(4); frame.set_margin_bottom(8);
+                let content = gtk::Box::new(gtk::Orientation::Vertical, 4); content.set_margin_top(10); content.set_margin_bottom(10); content.set_margin_start(12); content.set_margin_end(12);
+                let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                let title = gtk::Label::new(Some(&name)); title.set_xalign(0.0); title.set_selectable(true); title.add_css_class("heading"); title_row.append(&title);
+                let badge = gtk::Label::new(Some("ACTIVE")); badge.add_css_class("active-badge"); badge.add_css_class("caption"); title_row.append(&badge);
+                content.append(&title_row);
+                let meta = gtk::Label::new(Some(&format!("{size} · {}", active.display()))); meta.set_xalign(0.0); meta.set_wrap(true); meta.set_selectable(true); meta.add_css_class("dim-label"); content.append(&meta);
+                let restart = gtk::Button::with_label("Restart model"); restart.add_css_class("suggested-action");
+                let panel_restart = panel.clone(); let status_restart = model_status.clone(); let state_restart = state_models.clone(); let refresh_restart = models_refresh.clone(); let path_restart = active.clone();
+                restart.connect_clicked(move |_| switch_model(&panel_restart, &status_restart, &state_restart, &refresh_restart, path_restart.clone()));
+                content.append(&restart);
+                frame.set_child(Some(&content)); list.append(&frame);
+                models.retain(|path| path != active);
+            } else {
+                model_status.set_text("No active model detected; start llama-server and reopen Models.");
+            }
             for (heading, files, selectable) in [("Installed models", models, true), ("Vocabulary files", vocab, false)] {
                 if files.is_empty() { continue; }
+                let heading = if heading == "Installed models" && active_path.is_some() { "Other installed models" } else { heading };
                 let label = gtk::Label::new(Some(heading)); label.set_xalign(0.0); label.add_css_class("title-3"); label.set_margin_start(8); label.set_margin_top(10); label.set_margin_bottom(4); list.append(&label);
                 for path in files {
                     let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
