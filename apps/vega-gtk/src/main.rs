@@ -820,10 +820,16 @@ fn main() -> anyhow::Result<()> {
     let orchestrator_file = config_home.join("sirius-harness/gtk-orchestrator");
     let orchestrator = std::fs::read_to_string(&orchestrator_file).map(|value| value.trim() == "on").unwrap_or(false);
     let (tx, rx) = unbounded_channel();
+    let endpoint = std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into());
+    let configured_model = std::env::var("HARNESS_MODEL").unwrap_or_default();
+    let model = runtime
+        .block_on(harness_engine::governor::probe_model(&endpoint, &configured_model))
+        .map(|info| info.model)
+        .unwrap_or(configured_model);
     let state = Rc::new(RefCell::new(AppState {
         runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, theme: Theme::System,
-        endpoint: std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into()),
-        model: std::env::var("HARNESS_MODEL").unwrap_or_else(|_| "Qwen3.5-9B-Q4_K_M".into()),
+        endpoint,
+        model,
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator,
@@ -1250,6 +1256,10 @@ fn main() -> anyhow::Result<()> {
             if prompt.trim().is_empty() { return; }
             let mut st = state_send.borrow_mut();
             if st.busy { return; }
+            if st.model.trim().is_empty() {
+                status_send.set_text("model not detected; start the local model server");
+                return;
+            }
             input_clear(&entry_send);
             if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(60).collect::<String>()); }
             st.busy = true;
@@ -1736,7 +1746,7 @@ fn main() -> anyhow::Result<()> {
             let text = format!(
                 "Vega GTK\n\nVersion {}\nData: {}\nWorkspace: {}\nModel: {}\nEndpoint: {}\nMCP servers: {}\nTasks: {}\n\nTroubleshooting\n\n• Local model not responding: check that the llama.cpp server is running at the endpoint above.\n• MCP tool errors: open MCP and use Reload; verify host binaries exist.\n• Flatpak file access: the app needs home filesystem access.\n• Theme looks wrong: switch Theme → System, then choose a theme.\n\nMCP failures:\n{}\n",
                 env!("CARGO_PKG_VERSION"),
-                st.data.display(), st.workspace.display(), st.model, st.endpoint, st.mcp_servers.len(), st.tasks.len(), if failures.is_empty() { "none".to_string() } else { failures }
+                st.data.display(), st.workspace.display(), if st.model.trim().is_empty() { "not connected" } else { st.model.as_str() }, st.endpoint, st.mcp_servers.len(), st.tasks.len(), if failures.is_empty() { "none".to_string() } else { failures }
             );
             view.buffer().set_text(&text);
             let scroll = gtk::ScrolledWindow::builder().child(&view).vexpand(true).build();
@@ -2088,7 +2098,7 @@ fn main() -> anyhow::Result<()> {
             diagnostics_group.set_title("Diagnostics");
             for (title, subtitle) in [
                 ("Endpoint", st.endpoint.clone()),
-                ("Model", st.model.clone()),
+                ("Model", if st.model.trim().is_empty() { "not connected".to_string() } else { st.model.clone() }),
                 ("Data directory", st.data.display().to_string()),
                 ("MCP servers", format!("{} connected · {} failed", st.mcp_servers.len(), st.mcp_failures.len())),
             ] {
