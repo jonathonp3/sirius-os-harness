@@ -33,6 +33,7 @@ export function App() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspace, setWorkspace] = useState(() => localStorage.getItem("altair-workspace") ?? "home");
   const [activeSession, setActiveSession] = useState<string | undefined>(undefined);
+  const restoredSession = useRef(false);
   const [sessionQuery, setSessionQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SessionSummary[]>([]);
   const [openWorkspaces, setOpenWorkspaces] = useState<string[]>(() => {
@@ -142,6 +143,23 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (restoredSession.current || !sessions.length) return;
+    restoredSession.current = true;
+    const saved = localStorage.getItem("deneb-last-session");
+    if (!saved) return;
+    if (!sessions.some((item) => item.id === saved)) {
+      localStorage.removeItem("deneb-last-session");
+      return;
+    }
+    void openSession(saved);
+  }, [sessions]);
+
+  useEffect(() => {
+    if (activeSession) localStorage.setItem("deneb-last-session", activeSession);
+    else localStorage.removeItem("deneb-last-session");
+  }, [activeSession]);
+
+  useEffect(() => {
     localStorage.setItem("altair-workspace", workspace);
   }, [workspace]);
 
@@ -195,6 +213,7 @@ export function App() {
     setItems([]);
     session.current = undefined;
     setActiveSession(undefined);
+    restoredSession.current = true;
   }
 
   function chooseWorkspace(id: string) {
