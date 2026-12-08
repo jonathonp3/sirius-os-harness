@@ -243,6 +243,9 @@ impl ChatView {
     }
 
     pub fn append_markdown(&self, text: &str) {
+        // Models frequently begin with several blank lines; rendering them
+        // after the role label creates a large empty gap above the answer.
+        let text = text.trim_start_matches(|character| character == '\n' || character == '\r');
         let buffer = self.text.buffer();
         self.ensure_tags();
         let mut in_code = false;
