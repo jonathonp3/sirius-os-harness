@@ -83,6 +83,21 @@ impl Message {
     }
 }
 
+fn is_empty_assistant(message: &Message) -> bool {
+    message.role == "assistant"
+        && message.content.as_deref().map_or(true, |content| content.trim().is_empty())
+        && message.tool_calls.as_ref().map_or(true, Vec::is_empty)
+        && message.images.as_ref().map_or(true, Vec::is_empty)
+}
+
+fn wire_messages(messages: &[Message]) -> Vec<Value> {
+    messages
+        .iter()
+        .filter(|message| !is_empty_assistant(message))
+        .map(Message::to_wire)
+        .collect()
+}
+
 #[derive(Debug, Default, Clone, Deserialize)]
 pub struct PromptTokensDetails {
     #[serde(default)]
@@ -163,7 +178,7 @@ impl Client {
         }
         let root = self.endpoint.trim_end_matches('/').trim_end_matches("/v1");
         let url = format!("{root}/tokenize");
-        let content = serde_json::to_string(&json!({ "messages": messages.iter().map(Message::to_wire).collect::<Vec<_>>(), "tools": tools }))
+        let content = serde_json::to_string(&json!({ "messages": wire_messages(messages), "tools": tools }))
             .context("serializing prompt for tokenize")?;
         let response = self
             .http
@@ -204,7 +219,7 @@ impl Client {
         }
         let mut body = json!({
             "model": self.model,
-            "messages": messages.iter().map(Message::to_wire).collect::<Vec<_>>(),
+            "messages": wire_messages(messages),
             "max_tokens": max_tokens,
             "temperature": temperature,
             "stream": true,
