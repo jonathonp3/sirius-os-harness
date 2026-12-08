@@ -918,6 +918,7 @@ fn main() -> anyhow::Result<()> {
         let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(true).hexpand(true).build();
         text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
         text_scroll.set_overlay_scrolling(false);
+        chat_view.attach_scroll(&text_scroll);
         let source_buffer = sourceview5::Buffer::new(None);
         let spell_checker = libspelling::Checker::default();
         if spell_checker.language().is_none() {

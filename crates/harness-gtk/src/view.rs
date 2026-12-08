@@ -72,6 +72,10 @@ pub struct ChatView {
     tool_entries: Rc<RefCell<VecDeque<InlineEntry>>>,
     work_detail: Rc<Cell<WorkDetail>>,
     work_expanders: Rc<RefCell<Vec<gtk::Expander>>>,
+    scroll: Rc<RefCell<Option<gtk::ScrolledWindow>>>,
+    follow_output: Rc<Cell<bool>>,
+    auto_scrolling: Rc<Cell<bool>>,
+    scroll_pending: Rc<Cell<bool>>,
 }
 
 pub struct ToolCard {
@@ -107,9 +111,56 @@ impl ChatView {
             tool_entries: Rc::new(RefCell::new(VecDeque::new())),
             work_detail: Rc::new(Cell::new(WorkDetail::Detailed)),
             work_expanders: Rc::new(RefCell::new(Vec::new())),
+            scroll: Rc::new(RefCell::new(None)),
+            follow_output: Rc::new(Cell::new(true)),
+            auto_scrolling: Rc::new(Cell::new(false)),
+            scroll_pending: Rc::new(Cell::new(false)),
         };
         view.ensure_tags();
         view
+    }
+
+    /// Attach the scrolled window that contains this view.
+    ///
+    /// New output follows the bottom while the user is at the bottom. Scrolling
+    /// up pauses following; returning to the bottom resumes it.
+    pub fn attach_scroll(&self, scroll: &gtk::ScrolledWindow) {
+        *self.scroll.borrow_mut() = Some(scroll.clone());
+
+        let follow = self.follow_output.clone();
+        let auto = self.auto_scrolling.clone();
+        scroll.vadjustment().connect_value_changed(move |adjustment| {
+            if auto.get() {
+                return;
+            }
+            let remaining = adjustment.upper() - adjustment.page_size() - adjustment.value();
+            follow.set(remaining <= 32.0);
+        });
+    }
+
+    /// Keep the newest output visible if the user has not scrolled away.
+    pub fn scroll_to_bottom(&self) {
+        if !self.follow_output.get() || self.scroll_pending.replace(true) {
+            return;
+        }
+        let scroll = self.scroll.borrow().clone();
+        let Some(scroll) = scroll else {
+            self.scroll_pending.set(false);
+            return;
+        };
+
+        let follow = self.follow_output.clone();
+        let auto = self.auto_scrolling.clone();
+        let pending = self.scroll_pending.clone();
+        self.auto_scrolling.set(true);
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(16), move || {
+            if follow.get() {
+                let adjustment = scroll.vadjustment();
+                adjustment.set_value((adjustment.upper() - adjustment.page_size()).max(0.0));
+            }
+            auto.set(false);
+            pending.set(false);
+        });
     }
 
     pub fn apply_palette(&self, palette: ChatPalette) {
@@ -161,6 +212,7 @@ impl ChatView {
         self.text.buffer().set_text("");
         while let Some(child) = self.tools.first_child() { self.tools.remove(&child); }
         self.tool_entries.borrow_mut().clear();
+        self.follow_output.set(true);
     }
 
     pub fn append_role(&self, role: &str) {
@@ -168,11 +220,13 @@ impl ChatView {
         self.ensure_tags();
         let mut end = buffer.end_iter();
         buffer.insert_with_tags_by_name(&mut end, &format!("\n{role}\n"), &["role"]);
+        self.scroll_to_bottom();
     }
 
     pub fn append_text(&self, text: &str) {
         let mut end = self.text.buffer().end_iter();
         self.text.buffer().insert(&mut end, text);
+        self.scroll_to_bottom();
     }
 
     pub fn append_user(&self, text: &str) {
@@ -181,6 +235,7 @@ impl ChatView {
         let mut end = buffer.end_iter();
         buffer.insert_with_tags_by_name(&mut end, text, &["user-body"]);
         buffer.insert(&mut end, "\n");
+        self.scroll_to_bottom();
     }
 
     pub fn begin_assistant(&self) -> gtk::TextMark {
@@ -215,6 +270,7 @@ impl ChatView {
                 buffer.insert(&mut end, "\n");
             }
         }
+        self.scroll_to_bottom();
     }
 
     fn append_inline(&self, text: &str) {
@@ -261,6 +317,7 @@ impl ChatView {
             buffer.delete_mark(&body_mark);
         }
         buffer.delete_mark(mark);
+        self.scroll_to_bottom();
     }
 
     /// Finish a streamed response without reading it back out of the GTK
@@ -280,6 +337,7 @@ impl ChatView {
             buffer.apply_tag_by_name("assistant-body", &body_start, &body_end);
         }
         buffer.delete_mark(mark);
+        self.scroll_to_bottom();
     }
 
     fn insert_inline(&self, widget: &impl IsA<gtk::Widget>) -> gtk::TextChildAnchor {
@@ -323,6 +381,7 @@ impl ChatView {
         expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
         let anchor = self.insert_inline(&expander);
         self.track_tool(anchor, expander.upcast());
+        self.scroll_to_bottom();
     }
 
     pub fn set_work_detail(&self, detail: WorkDetail) {
@@ -345,6 +404,9 @@ impl ChatView {
         expander.set_child(Some(&label));
         self.work_expanders.borrow_mut().push(expander.clone());
         self.insert_inline(&expander);
+        let view = self.clone();
+        label.connect_notify_local(Some("label"), move |_, _| view.scroll_to_bottom());
+        self.scroll_to_bottom();
         (expander, label)
     }
 
@@ -386,6 +448,7 @@ impl ChatView {
                 frame.set_visible(detail != WorkDetail::Compact);
                 let anchor = self.insert_inline(&frame);
                 self.track_tool(anchor, frame.upcast());
+                self.scroll_to_bottom();
                 return ToolCard { args, result, file: Some((stats, path)) };
             }
         }
@@ -398,6 +461,7 @@ impl ChatView {
         self.work_expanders.borrow_mut().push(expander.clone());
         let anchor = self.insert_inline(&expander);
         self.track_tool(anchor, expander.upcast());
+        self.scroll_to_bottom();
         ToolCard { args, result, file: None }
     }
 
@@ -407,6 +471,7 @@ impl ChatView {
             let (added, removed) = file_diff_stats(result);
             if added + removed > 0 { stats.set_text(&format!("+{added} −{removed}")); }
         }
+        self.scroll_to_bottom();
     }
 
     pub fn add_actions(&self, actions: &MessageActions) {
@@ -449,5 +514,6 @@ impl ChatView {
         let mut end = buffer.end_iter();
         let anchor = buffer.create_child_anchor(&mut end);
         self.text.add_child_at_anchor(&row, &anchor);
+        self.scroll_to_bottom();
     }
 }
