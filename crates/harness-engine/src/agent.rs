@@ -1,6 +1,6 @@
 //! One agent loop: assemble prompt, call the model, run tools, repeat.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -77,6 +77,35 @@ fn turn_kind(calls: &[ToolCall]) -> &'static str {
     } else {
         "tool"
     }
+}
+
+fn dispatch_task(arguments: &str) -> String {
+    serde_json::from_str::<Value>(arguments)
+        .ok()
+        .and_then(|value| value.get("task").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn task_words(text: &str) -> HashSet<String> {
+    const STOP: &[&str] = &[
+        "the", "a", "an", "to", "and", "of", "for", "with", "this", "that", "please",
+        "its", "it", "is", "in", "on", "at", "from", "into", "then", "just",
+    ];
+    text.split(|character: char| !character.is_alphanumeric())
+        .map(str::to_lowercase)
+        .filter(|word| word.len() > 2 && !STOP.contains(&word.as_str()))
+        .collect()
+}
+
+fn task_similarity(left: &str, right: &str) -> f64 {
+    let left = task_words(left);
+    let right = task_words(right);
+    if left.is_empty() || right.is_empty() {
+        return 0.0;
+    }
+    let intersection = left.intersection(&right).count() as f64;
+    let union = left.union(&right).count() as f64;
+    intersection / union
 }
 
 #[derive(Clone)]
@@ -300,6 +329,7 @@ pub async fn run_with_images(
     let mut loop_guarded = false;
     let mut last_compaction_step: Option<usize> = None;
     let mut dispatched: BTreeMap<String, String> = BTreeMap::new();
+    let mut recent_dispatches: Vec<String> = Vec::new();
     for step in 1..=config.max_steps {
         if config
             .cancel
@@ -656,10 +686,22 @@ pub async fn run_with_images(
                     );
                 } else if orchestrator && call.function.name == "subagent" {
                     let key = call.function.arguments.clone();
+                    let task = dispatch_task(&call.function.arguments);
+                    let repeated_goal = recent_dispatches
+                        .last()
+                        .map(|previous| task_similarity(previous, &task))
+                        .unwrap_or(0.0);
                     if let Some(previous) = dispatched.get(&key) {
                         format!(
                             "[duplicate subagent suppressed; use this previous result instead of retrying]\n{previous}"
                         )
+                    } else if repeated_goal >= 0.8 {
+                        let message = format!(
+                            "[orchestrator circuit breaker] The previous subagent goal was {:.0}% similar to this one. Do not retry the same goal with a different tool or wording. Report the blocker and the evidence already obtained, or split out a genuinely different task.",
+                            repeated_goal * 100.0
+                        );
+                        sink.notice(&message);
+                        message
                     } else {
                         let result = handle_subagent(
                             &config,
@@ -674,6 +716,12 @@ pub async fn run_with_images(
                         )
                         .await;
                         dispatched.insert(key, result.clone());
+                        if !task.is_empty() {
+                            recent_dispatches.push(task);
+                            if recent_dispatches.len() > 8 {
+                                recent_dispatches.remove(0);
+                            }
+                        }
                         result
                     }
                 } else if call.function.name == "subagent" {
