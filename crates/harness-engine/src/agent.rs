@@ -288,8 +288,8 @@ pub async fn run_with_images(
     if orchestrator {
         definitions.push(plan_definition());
         names.push("create_plan".to_string());
-        // The orchestrator is a coordinator, not an executor. Remove every
-        // workspace, shell, MCP, plugin, and web tool from its advertised set.
+        // The orchestrator may read a single file directly. Keep every
+        // workspace-writing, shell, MCP, plugin, and web tool out of its set.
         definitions.retain(|definition| {
             let name = definition
                 .get("function")
@@ -297,13 +297,13 @@ pub async fn run_with_images(
                 .and_then(serde_json::Value::as_str);
             matches!(
                 name,
-                Some("subagent" | "create_plan")
+                Some("subagent" | "create_plan" | "read_file")
             )
         });
         names.retain(|name| {
             matches!(
                 name.as_str(),
-                "subagent" | "create_plan"
+                "subagent" | "create_plan" | "read_file"
             )
         });
     }
@@ -741,6 +741,9 @@ pub async fn run_with_images(
                         (Some(task_id), _) => format!("subagent {task_id} not found"),
                         _ => "terminate_subagent requires `task_id`".to_string(),
                     }
+                } else if orchestrator && call.function.name == "read_file" {
+                    let result = execute_tool(&tools, &call.function.name, &call.function.arguments).await;
+                    truncate(&result, 12_000)
                 } else if orchestrator && call.function.name != "subagent" {
                     bail!(
                         "orchestrator policy violation: `{}` is forbidden in orchestrator mode; \

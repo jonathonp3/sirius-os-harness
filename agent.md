@@ -30,6 +30,11 @@ Any task that changes a file, runs a command, reads source code to solve a
 problem, writes tests, or produces an implementation must be delegated to a
 sub-agent.
 
+**Single-file read exception:** when the user names one specific file and asks
+for its contents, read it directly with `read_file`. Do not dispatch a
+sub-agent for a single-file read. Read only the requested file; this exception
+does not permit repository exploration.
+
 The orchestrator may read its own plan, ledger, status, and sub-agent reports.
 It may not read the repository to perform the task itself.
 
@@ -55,6 +60,7 @@ send_report
 read_plan
 read_ledger
 read_subagent_report
+read_file (one explicitly named file only)
 ```
 
 Everything else is a sub-agent responsibility.
