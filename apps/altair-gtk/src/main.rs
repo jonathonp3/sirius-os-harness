@@ -2112,6 +2112,11 @@ fn main() -> anyhow::Result<()> {
         window.add_controller(key);
 
         apply_theme(state.borrow().theme);
+        let close_app = app.clone();
+        window.connect_close_request(move |_| {
+            close_app.quit();
+            gtk::glib::Propagation::Proceed
+        });
         window.present();
         let restore_state = state.clone();
         let restore_list = session_list.clone();
