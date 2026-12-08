@@ -1410,7 +1410,6 @@ fn main() -> anyhow::Result<()> {
         let chat = chat_view.text.clone();
         let chat_scroll = gtk::ScrolledWindow::builder().child(&chat).vexpand(true).build();
         chat_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
-        chat_scroll.set_margin_start(12); chat_scroll.set_margin_end(12);
         chat_view.attach_scroll(&chat_scroll);
         let tools = chat_view.tools.clone();
         let input = sourceview5::View::new();
@@ -1470,7 +1469,6 @@ fn main() -> anyhow::Result<()> {
             if button.is_active() { spell_toggle_button.add_css_class("suggested-action"); } else { spell_toggle_button.remove_css_class("suggested-action"); }
         });
         let status = gtk::Label::new(Some("ready")); status.set_xalign(0.0); status.add_css_class("dim-label");
-        status.set_margin_start(12); status.set_margin_end(12);
 
         let state_rename_chat = state.clone(); let list_rename_chat = session_list.clone(); let window_rename_chat = window.clone();
         rename_chat.connect_clicked(move |_| {
@@ -1570,7 +1568,7 @@ fn main() -> anyhow::Result<()> {
         let sidebar_pane = sidebar.clone(); let split_pane = split.clone();
         sidebar_toggle.connect_toggled(move |toggle| {
             sidebar_pane.set_visible(toggle.is_active());
-            split_pane.set_position(if toggle.is_active() { 270 } else { 0 });
+            if toggle.is_active() { split_pane.set_position(270); }
         });
         let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&split));
         window.set_content(Some(&toolbar));
