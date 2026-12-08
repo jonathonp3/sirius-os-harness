@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.21" date="2026-12-08">
+      <description>
+        <p>Points AppImage updates at the stable release channel.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-03">
       <description><p>Renames the native GTK API client to Altair Native.</p></description>
     </release>

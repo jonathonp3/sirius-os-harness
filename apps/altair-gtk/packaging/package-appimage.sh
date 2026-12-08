@@ -52,7 +52,7 @@ if [ -z "$TOOL" ] || [ ! -x "$TOOL" ]; then
   chmod +x "$TOOL"
 fi
 
-UPDATE_INFO="gh-releases-zsync|jonathonp3|sirius-os-harness|latest-altair-native|AltairNative-*.AppImage.zsync"
+UPDATE_INFO="gh-releases-zsync|jonathonp3|sirius-os-harness|latest|AltairNative-*.AppImage.zsync"
 cd "$WORK"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" -n -u "$UPDATE_INFO" "$APPDIR" "$OUT"
 ZSYNC="$WORK/$(basename "$OUT").zsync"
