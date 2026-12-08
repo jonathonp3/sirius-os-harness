@@ -777,6 +777,9 @@ html body .composer-actions .spell-toggle.active {
 .model-row strong, .catalog-row strong { display: block; font-size: .84rem; overflow-wrap: anywhere; }
 .model-row small, .catalog-row small { display: block; font-size: .74rem; margin-top: .12rem; overflow-wrap: anywhere; }
 .model-row.selected { border-color: #3d7dff; background: rgba(61,125,255,.08); }
+.model-row .active-label { color: #5b93ff; font-size: .68rem; font-weight: 700; letter-spacing: .08em; flex: none; }
+.models-total { color: #9aa3b2; font-size: .76rem; margin: .2rem 0 .1rem; }
+.model-subhead { color: #9aa3b2; font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; margin-top: .55rem; }
 .model-search-row { display: flex; gap: .4rem; margin-bottom: .5rem; }
 .model-search-row input { flex: 1; min-width: 0; background: #10141a; color: #e8eaee; border: 1px solid #2a3039; border-radius: 7px; padding: .45rem .55rem; }
 .catalog-row + .catalog-row { margin-top: .3rem; }

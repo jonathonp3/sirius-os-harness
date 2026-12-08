@@ -164,13 +164,27 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
   }
 
   const percent = download.total ? Math.min(100, Math.round(((download.downloaded ?? 0) / download.total) * 100)) : 0;
+  const activeModel = models.find((model) => model.selected);
+  const otherModels = models.filter((model) => !model.selected);
+  const totalBytes = models.reduce((sum, model) => sum + (model.size || 0), 0);
 
   return (
     <>
       <section>
         <h3>Models</h3>
         <div className="model-list">
-          {models.map((model) => (
+          {activeModel && (
+            <div className="model-row selected">
+              <span>
+                <strong>{activeModel.alias}</strong>
+                <small className="muted">{humanSize(activeModel.size)} · {activeModel.path}</small>
+              </span>
+              <span className="active-label">ACTIVE</span>
+            </div>
+          )}
+          <div className="models-total">{models.length} model(s) · {humanSize(totalBytes)} total</div>
+          {otherModels.length > 0 && activeModel && <div className="model-subhead">Other installed models</div>}
+          {otherModels.map((model) => (
             <label className={`model-row ${model.selected ? "selected" : ""}`} key={model.path}>
               <span>
                 <strong>{model.alias}</strong>
