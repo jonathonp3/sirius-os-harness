@@ -28,6 +28,7 @@ const makeId = () => crypto.randomUUID();
 
 export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
+  const visibleProviders = (providers?.providers ?? []).filter((provider) => provider.id !== "local");
   const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -682,7 +683,7 @@ export function App() {
           {!visibleSessions.length && <div className="muted small">{sessionQuery.trim() ? "No matching messages." : "No sessions yet."}</div>}
         </div>
         <div className="sidebar-label">Providers</div>
-        {providers?.providers.map((provider) => (
+        {visibleProviders.map((provider) => (
           <button
             key={provider.id}
             className={`provider ${provider.id === providers.current_provider ? "active" : ""}`}
@@ -932,7 +933,7 @@ export function App() {
             hint: profile.model,
             run: () => void selectProfile(profile.name),
           })),
-          ...(providers?.providers ?? []).map((provider) => ({
+          ...visibleProviders.map((provider) => ({
             id: `provider-${provider.id}`,
             label: `Switch provider: ${provider.label}`,
             hint: provider.key_present ? "key ready" : "key missing",
@@ -1161,7 +1162,7 @@ export function App() {
             )}
             <section>
               <h3>Keys</h3>
-              {providers?.providers.map((provider) => (
+              {visibleProviders.map((provider) => (
                 <div className="setting-row" key={provider.id}>
                   <span>{provider.label}</span>
                   <strong className={provider.key_present ? "ok" : "warn"}>

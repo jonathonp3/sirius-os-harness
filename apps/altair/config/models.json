@@ -119,14 +119,6 @@
       "tool_policy": "full",
       "endpoint": "https://api.x.ai/v1",
       "api_key_env": "XAI_API_KEY"
-    },
-    "custom-openai": {
-      "provider": "custom",
-      "model": "local-model",
-      "context_limit": 32768,
-      "max_tokens": 4096,
-      "tool_policy": "full",
-      "endpoint": "http://localhost:8080/v1"
     }
   }
 }

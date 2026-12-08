@@ -67,13 +67,14 @@ Profile: `grok-4`.
 
 ## Custom OpenAI-compatible endpoint
 
-Profile: `custom-openai`. Edit `models.json` in the app config directory:
+Custom endpoints are opt-in and are not seeded by Altair. Add one to
+`models.json` in the app config directory:
 
 ```json
 "my-endpoint": {
   "provider": "custom",
   "model": "my-model",
-  "endpoint": "http://localhost:8080/v1",
+  "endpoint": "https://my-server.example/v1",
   "context_limit": 32768,
   "max_tokens": 4096,
   "tool_policy": "full",
