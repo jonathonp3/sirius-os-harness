@@ -1408,6 +1408,9 @@ fn main() -> anyhow::Result<()> {
         let chat_view = ChatView::new();
         register_chat_view(&chat_view);
         let chat = chat_view.text.clone();
+        chat.set_top_margin(10);
+        chat.set_left_margin(12);
+        chat.set_right_margin(12);
         let chat_scroll = gtk::ScrolledWindow::builder().child(&chat).vexpand(true).build();
         chat_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
         chat_scroll.set_margin_start(12);
