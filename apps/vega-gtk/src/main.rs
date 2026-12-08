@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,6 +24,21 @@ use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+fn last_session_path(data_dir: &Path) -> PathBuf { data_dir.join("last-session") }
+
+fn load_last_session(data_dir: &Path) -> Option<String> {
+    std::fs::read_to_string(last_session_path(data_dir)).ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
+}
+
+fn save_last_session(data_dir: &Path, id: &str) {
+    let _ = std::fs::create_dir_all(data_dir);
+    let _ = std::fs::write(last_session_path(data_dir), format!("{id}\n"));
+}
+
+fn clear_last_session(data_dir: &Path) {
+    let _ = std::fs::remove_file(last_session_path(data_dir));
+}
 
 enum UiEvent {
     Session(String),
@@ -1203,6 +1218,7 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
                 }
+                save_last_session(&data, &id);
                 state_open.borrow_mut().session = Some(id);
             }
             scroll_open.hadjustment().set_value(0.0);
@@ -1258,6 +1274,7 @@ fn main() -> anyhow::Result<()> {
                     },
                     None => match Session::create(&data, &model).await { Ok(session) => (session, Vec::new()), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
                 };
+                save_last_session(&data, &session.id);
                 let local_context = std::env::var("HARNESS_CONTEXT_LIMIT")
                     .ok()
                     .and_then(|value| value.parse::<usize>().ok())
@@ -1453,6 +1470,7 @@ fn main() -> anyhow::Result<()> {
             {
                 let mut st = state_new.borrow_mut();
                 st.session = None;
+                clear_last_session(&st.data);
                 st.approval_session = false;
                 st.response_start = None;
                 st.response_text.clear();
@@ -2101,6 +2119,33 @@ fn main() -> anyhow::Result<()> {
 
         apply_theme(initial_theme, &theme_provider);
         window.present();
+        let restore_state = state.clone();
+        let restore_list = session_list.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+            let (id, valid) = {
+                let st = restore_state.borrow();
+                match load_last_session(&st.data) {
+                    Some(id) => {
+                        let valid = st.sessions.iter().any(|session| session.id == id);
+                        (Some(id), valid)
+                    }
+                    None => (None, false),
+                }
+            };
+            let Some(id) = id else { return; };
+            if !valid {
+                clear_last_session(&restore_state.borrow().data);
+                return;
+            }
+            let mut child = restore_list.first_child();
+            while let Some(row) = child {
+                if row.widget_name().as_str() == id {
+                    restore_list.emit_by_name::<()>("row-activated", &[&row]);
+                    break;
+                }
+                child = row.next_sibling();
+            }
+        });
         if let Some(report) = update_notice.as_ref() {
             if report.updated() {
                 let dialog = adw::MessageDialog::new(

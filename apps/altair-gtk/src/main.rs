@@ -194,6 +194,21 @@ fn load_settings(home: &Path) -> GtkSettings {
     std::fs::read_to_string(settings_path(home)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
+fn last_session_path(data_dir: &Path) -> PathBuf { data_dir.join("last-session") }
+
+fn load_last_session(data_dir: &Path) -> Option<String> {
+    std::fs::read_to_string(last_session_path(data_dir)).ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
+}
+
+fn save_last_session(data_dir: &Path, id: &str) {
+    let _ = std::fs::create_dir_all(data_dir);
+    let _ = std::fs::write(last_session_path(data_dir), format!("{id}\n"));
+}
+
+fn clear_last_session(data_dir: &Path) {
+    let _ = std::fs::remove_file(last_session_path(data_dir));
+}
+
 fn save_settings(state: &Rc<RefCell<AppState>>) {
     let settings = {
         let st = state.borrow();
@@ -1822,7 +1837,8 @@ fn main() -> anyhow::Result<()> {
 
         let state_new = state.clone(); let title_new = chat_title.clone(); let status_new = status.clone(); let attachment_new = attachment_label.clone(); let chat_view_new = chat_view.clone();
         new_chat.connect_clicked(move |_| {
-            state_new.borrow_mut().session = None; chat_view_new.clear();
+            { let mut st = state_new.borrow_mut(); st.session = None; clear_last_session(&st.data_dir); }
+            chat_view_new.clear();
             state_new.borrow_mut().attachments.clear(); state_new.borrow_mut().images.clear(); attachment_new.set_text("");
             title_new.set_text("New chat"); status_new.set_text("ready");
         });
@@ -1868,6 +1884,7 @@ fn main() -> anyhow::Result<()> {
                     }
                 }
                 state_open.borrow_mut().session = Some(id);
+                save_last_session(&data, &state_open.borrow().session.clone().unwrap_or_default());
             }
             list_open.unselect_all();
             let chat_scroll_deferred = chat_scroll_open.clone();
@@ -1931,6 +1948,7 @@ fn main() -> anyhow::Result<()> {
                         Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; }
                     }
                 };
+                save_last_session(&data, &session.id);
                 let mut sink = Sink(tx.clone());
                 match run_with_images(config, &session, &request, history, images, &mut sink).await {
                     Ok(_) => { let _ = tx.send(UiEvent::Done); }
@@ -2070,6 +2088,33 @@ fn main() -> anyhow::Result<()> {
 
         apply_theme(state.borrow().theme);
         window.present();
+        let restore_state = state.clone();
+        let restore_list = session_list.clone();
+        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+            let (id, valid) = {
+                let st = restore_state.borrow();
+                match load_last_session(&st.data_dir) {
+                    Some(id) => {
+                        let valid = st.sessions.iter().any(|session| session.id == id);
+                        (Some(id), valid)
+                    }
+                    None => (None, false),
+                }
+            };
+            let Some(id) = id else { return; };
+            if !valid {
+                clear_last_session(&restore_state.borrow().data_dir);
+                return;
+            }
+            let mut child = restore_list.first_child();
+            while let Some(row) = child {
+                if row.widget_name().as_str() == id {
+                    restore_list.emit_by_name::<()>("row-activated", &[&row]);
+                    break;
+                }
+                child = row.next_sibling();
+            }
+        });
     });
     app.run();
     Ok(())
