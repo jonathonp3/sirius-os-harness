@@ -1258,6 +1258,10 @@ fn main() -> anyhow::Result<()> {
                     },
                     None => match Session::create(&data, &model).await { Ok(session) => (session, Vec::new()), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
                 };
+                let local_context = std::env::var("HARNESS_CONTEXT_LIMIT")
+                    .ok()
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .unwrap_or(32_768);
                 let config = Config {
                     endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
                     max_steps: std::env::var("HARNESS_MAX_STEPS").ok().and_then(|value| value.parse().ok()).filter(|value| *value > 0).unwrap_or(32),
@@ -1265,7 +1269,7 @@ fn main() -> anyhow::Result<()> {
                     plugins: plugins, mcp: mcp_servers, scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
                     approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort: None,
                     disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
-                    governor: Governor::new(ModelInfo { model, n_ctx: 16_384, slots: 1 }, 16_384, 512),
+                    governor: Governor::new(ModelInfo { model, n_ctx: local_context, slots: 1 }, local_context, 512),
                     cancel: Some(cancel), depth: 0,
                     max_depth: if orchestrator { 2 } else { 0 },
                     max_children: if orchestrator { 4 } else { 0 },

@@ -150,6 +150,21 @@ The default is 32. A higher limit does not guarantee a correct final answer; the
 verification policy in [Verification and routing](verification-routing.md) still
 applies.
 
+### Local prompt budget
+
+Vega's local governor now defaults to the host llama-server context of
+**32,768 tokens**, not the old hardcoded 16k. It can be overridden when the
+server uses a different context:
+
+```bash
+HARNESS_CONTEXT_LIMIT=16384 ~/Downloads/VegaGtk-*.AppImage
+```
+
+The override must not exceed the `--ctx-size` used by `llama-server`. A
+`prompt exceeds the local budget` error after switching orchestration off means
+the existing chat history is larger than the new request budget; start a new
+chat or reduce pasted content.
+
 ### Subagent step limits
 
 Subagents have their own budget. The default is now **24 steps**, with an
