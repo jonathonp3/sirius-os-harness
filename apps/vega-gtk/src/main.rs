@@ -1346,7 +1346,7 @@ fn main() -> anyhow::Result<()> {
         let input_changed_adapter = spell_adapter.clone();
         entry.buffer().connect_changed(move |buffer| {
             let has_text = !buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).trim().is_empty();
-            let too_large = buffer.char_count() > 20_000;
+            let too_large = buffer.char_count() > 2_000;
             let enabled = has_text && input_changed_available && !too_large;
             input_changed_adapter.set_enabled(input_changed_button.is_active() && enabled);
             input_changed_button.set_sensitive(enabled);

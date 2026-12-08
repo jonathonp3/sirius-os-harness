@@ -1477,7 +1477,7 @@ fn main() -> anyhow::Result<()> {
         let spell_guard_adapter = spell_adapter.clone();
         let spell_guard_button = spell.clone();
         source_buffer.connect_changed(move |buffer| {
-            let too_large = buffer.char_count() > 20_000;
+            let too_large = buffer.char_count() > 2_000;
             if too_large {
                 spell_guard_adapter.set_enabled(false);
                 spell_guard_button.set_sensitive(false);
