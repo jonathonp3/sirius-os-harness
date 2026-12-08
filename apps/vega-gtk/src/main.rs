@@ -1343,21 +1343,10 @@ fn main() -> anyhow::Result<()> {
 
         let input_changed_button = spell.clone();
         let input_changed_available = spell_available;
-        let input_changed_adapter = spell_adapter.clone();
         entry.buffer().connect_changed(move |buffer| {
             let has_text = !buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).trim().is_empty();
-            let too_large = buffer.char_count() > 2_000;
-            let enabled = has_text && input_changed_available && !too_large;
-            input_changed_adapter.set_enabled(input_changed_button.is_active() && enabled);
-            input_changed_button.set_sensitive(enabled);
-            if too_large {
-                input_changed_button.set_tooltip_text(Some("Spellcheck is paused for very large prompts"));
-            } else if !input_changed_available {
-                input_changed_button.set_tooltip_text(Some("No libspelling dictionary is available"));
-            } else {
-                input_changed_button.set_tooltip_text(None);
-            }
-            if enabled { input_changed_button.add_css_class("action-blue"); }
+            input_changed_button.set_sensitive(has_text && input_changed_available);
+            if has_text && input_changed_available { input_changed_button.add_css_class("action-blue"); }
             else { input_changed_button.remove_css_class("action-blue"); }
         });
 

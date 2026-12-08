@@ -1474,20 +1474,6 @@ fn main() -> anyhow::Result<()> {
             spell_toggle_adapter.set_enabled(button.is_active());
             if button.is_active() { spell_toggle_button.add_css_class("suggested-action"); } else { spell_toggle_button.remove_css_class("suggested-action"); }
         });
-        let spell_guard_adapter = spell_adapter.clone();
-        let spell_guard_button = spell.clone();
-        source_buffer.connect_changed(move |buffer| {
-            let too_large = buffer.char_count() > 2_000;
-            if too_large {
-                spell_guard_adapter.set_enabled(false);
-                spell_guard_button.set_sensitive(false);
-                spell_guard_button.set_tooltip_text(Some("Spellcheck is paused for very large prompts"));
-            } else {
-                spell_guard_button.set_sensitive(spell_available);
-                spell_guard_adapter.set_enabled(spell_available && spell_guard_button.is_active());
-                spell_guard_button.set_tooltip_text(if spell_available { None } else { Some("No libspelling dictionary is available") });
-            }
-        });
         let context = gtk::GestureClick::new();
         context.set_button(3);
         context.set_propagation_phase(gtk::PropagationPhase::Capture);
