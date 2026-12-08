@@ -1395,6 +1395,7 @@ fn main() -> anyhow::Result<()> {
         let chat = chat_view.text.clone();
         let chat_scroll = gtk::ScrolledWindow::builder().child(&chat).vexpand(true).build();
         chat_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
+        chat_view.attach_scroll(&chat_scroll);
         let tools = chat_view.tools.clone();
         let input = sourceview5::View::new();
         let source_buffer = sourceview5::Buffer::new(None);
