@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -33,7 +33,7 @@ pub struct McpServerConfig {
     pub url: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct McpTool {
     pub name: String,
     pub call_name: String,
@@ -44,7 +44,11 @@ pub struct McpTool {
 pub struct McpServer {
     pub name: String,
     pub tools: Vec<McpTool>,
-    transport: Transport,
+    /// Kept so the transport can be started on first use.
+    config: McpServerConfig,
+    /// Empty until the server is actually needed. Tool schemas come from the
+    /// on-disk cache at startup, so a server costs nothing until it is called.
+    transport: tokio::sync::OnceCell<Transport>,
 }
 
 #[derive(Default)]
@@ -58,12 +62,53 @@ pub struct McpFailure {
     pub error: String,
 }
 
+/// Send a request on an already-connected transport.
+///
+/// This deliberately does not touch the `OnceCell`, so `connect` can use it
+/// while it is still building the cell.
+async fn send_on(
+    transport: &Transport,
+    method: &str,
+    params: Value,
+    timeout: Duration,
+) -> Result<Value> {
+    match transport {
+        Transport::Stdio(transport) => transport.request(method, params, timeout).await,
+        Transport::Http(transport) => transport.request(method, params, timeout).await,
+    }
+}
+
+async fn notify_on(transport: &Transport, method: &str, params: Value) -> Result<()> {
+    match transport {
+        Transport::Stdio(transport) => transport.notify(method, params).await,
+        Transport::Http(transport) => transport.notify(method, params).await,
+    }
+}
+
 impl McpServer {
     pub fn transport_name(&self) -> &'static str {
-        match self.transport {
-            Transport::Stdio(_) => "stdio",
-            Transport::Http(_) => "http",
+        match self.transport.get() {
+            Some(Transport::Stdio(_)) => "stdio",
+            Some(Transport::Http(_)) => "http",
+            None => "not started",
         }
+    }
+
+    /// Start the server if it is not running yet.
+    ///
+    /// The tool schemas are known from the cache, so nothing needs the process
+    /// until a tool is actually called. Starting here keeps the cost off the
+    /// startup path.
+    async fn ensure_started(&self) -> Result<&Transport> {
+        self.transport
+            .get_or_try_init(|| async {
+                let started = McpServer::connect(self.config.clone()).await?;
+                started
+                    .transport
+                    .into_inner()
+                    .context("MCP transport missing after connect")
+            })
+            .await
     }
 }
 
@@ -97,21 +142,12 @@ pub async fn load(path: &Path) -> Result<McpLoad> {
     let mut servers = Vec::new();
     let mut failures = Vec::new();
     let mut call_names = HashSet::new();
-    // A server owned by a plugin the user disabled must not be spawned at all.
-    // Otherwise disabling a plugin hides its skill and tools but still pays the
-    // startup cost and memory for the server. Servers the user added directly
-    // are not managed by a plugin and always start.
-    let (enabled_managed, all_managed) = match (
-        crate::plugins::enabled_mcp_names(),
-        crate::plugins::managed_mcp_names(),
-    ) {
-        (Ok(enabled), Ok(managed)) => (enabled, managed),
-        _ => (HashSet::new(), HashSet::new()),
-    };
+    // MCP servers are independent of plugins and skills. A server listed in
+    // mcp.json is always started, so it is discoverable and callable even when
+    // the plugin that ships it is disabled, or when no plugin ships it at all.
+    // Disabling a plugin hides that plugin's skill text and plugin tools; it
+    // does not remove the MCP server.
     for server in config.servers {
-        if all_managed.contains(&server.name) && !enabled_managed.contains(&server.name) {
-            continue;
-        }
         match (&server.command, &server.url) {
             (Some(_), Some(_)) => bail!(
                 "MCP server `{}` sets both `command` and `url`; choose one",
@@ -123,7 +159,10 @@ pub async fn load(path: &Path) -> Result<McpLoad> {
             ),
             _ => {}
         }
-        let started = match McpServer::start(server.clone()).await {
+        // Tool schemas are cached so a server can be advertised without being
+        // spawned. Only a cold cache forces a spawn at startup.
+        let cached = cache::read(&server).unwrap_or_default();
+        let started = match McpServer::lazy(server.clone(), cached).await {
             Ok(started) => Arc::new(started),
             Err(error) => {
                 eprintln!("MCP server `{}` unavailable: {error:#}", server.name);
@@ -134,6 +173,9 @@ pub async fn load(path: &Path) -> Result<McpLoad> {
                 continue;
             }
         };
+        if let Err(error) = cache::write(&started) {
+            eprintln!("MCP server `{}` tool cache not written: {error:#}", started.name);
+        }
         for tool in &started.tools {
             if !call_names.insert(tool.call_name.clone()) {
                 bail!("duplicate MCP tool name `{}`", tool.call_name);
@@ -145,7 +187,9 @@ pub async fn load(path: &Path) -> Result<McpLoad> {
 }
 
 impl McpServer {
-    pub async fn start(config: McpServerConfig) -> Result<Self> {
+    /// Spawn the process (or open the HTTP client) and complete the MCP
+    /// handshake, returning the live transport and the advertised tools.
+    async fn connect(config: McpServerConfig) -> Result<Self> {
         let transport = if let Some(url) = config.url.clone() {
             if url.starts_with("https://") {
                 bail!("MCP HTTP server `{}` uses https, but this build has no TLS", config.name);
@@ -162,42 +206,66 @@ impl McpServer {
             Transport::Stdio(StdioTransport::start(&config).await?)
         };
 
-        let mut server = Self { name: config.name, tools: Vec::new(), transport };
-        server
-            .request(
-                "initialize",
-                json!({
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": { "name": "sirius-harness", "version": env!("CARGO_PKG_VERSION") }
-                }),
-                Duration::from_secs(20),
-            )
-            .await
-            .with_context(|| format!("initializing MCP server `{}`", server.name))?;
-        server
-            .notify("notifications/initialized", json!({}))
-            .await?;
+        let mut server = Self {
+            name: config.name.clone(),
+            tools: Vec::new(),
+            config,
+            transport: tokio::sync::OnceCell::new_with(Some(transport)),
+        };
+        let transport = server.transport.get().context("transport not set")?;
+        send_on(
+            transport,
+            "initialize",
+            json!({
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": { "name": "sirius-harness", "version": env!("CARGO_PKG_VERSION") }
+            }),
+            Duration::from_secs(20),
+        )
+        .await
+        .with_context(|| format!("initializing MCP server `{}`", server.name))?;
+        notify_on(transport, "notifications/initialized", json!({})).await?;
 
-        let listed = server
-            .request("tools/list", json!({}), Duration::from_secs(20))
-            .await?;
+        let listed = send_on(transport, "tools/list", json!({}), Duration::from_secs(20)).await?;
         server.tools = parse_tools(&listed, &server.name);
         Ok(server)
     }
 
-    async fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
-        match &self.transport {
-            Transport::Stdio(transport) => transport.request(method, params, timeout).await,
-            Transport::Http(transport) => transport.request(method, params, timeout).await,
+    /// Build a server handle without spawning anything.
+    ///
+    /// `tools` normally comes from the on-disk cache; when it is empty the
+    /// server is spawned once at startup so the schemas can be discovered and
+    /// cached for next time.
+    async fn lazy(config: McpServerConfig, tools: Vec<McpTool>) -> Result<Self> {
+        let server = Self {
+            name: config.name.clone(),
+            tools,
+            config,
+            transport: tokio::sync::OnceCell::new(),
+        };
+        if server.tools.is_empty() {
+            // No cache yet: pay the spawn once to learn the tool list.
+            let started = McpServer::connect(server.config.clone()).await?;
+            let tools = started.tools.clone();
+            return Ok(Self {
+                name: started.name,
+                tools,
+                config: started.config,
+                transport: tokio::sync::OnceCell::new_with(Some(
+                    started.transport.into_inner().context("transport vanished")?,
+                )),
+            });
         }
+        Ok(server)
+    }
+
+    async fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
+        send_on(self.ensure_started().await?, method, params, timeout).await
     }
 
     async fn notify(&self, method: &str, params: Value) -> Result<()> {
-        match &self.transport {
-            Transport::Stdio(transport) => transport.notify(method, params).await,
-            Transport::Http(transport) => transport.notify(method, params).await,
-        }
+        notify_on(self.ensure_started().await?, method, params).await
     }
 
     pub async fn call_tool(&self, name: &str, arguments: Value) -> Result<String> {
@@ -448,4 +516,53 @@ fn sanitize(value: &str) -> String {
             }
         })
         .collect()
+}
+
+/// On-disk cache of each server's tool schemas.
+///
+/// Starting every MCP server at boot costs a process per server and a
+/// handshake on the startup path. The tool list rarely changes, so it is
+/// cached and a server is only spawned when one of its tools is called.
+mod cache {
+    use super::{McpServer, McpTool};
+    use crate::paths;
+    use anyhow::{Context, Result};
+    use std::path::PathBuf;
+
+    fn dir() -> PathBuf {
+        paths::data_root().join("mcp-tools")
+    }
+
+    fn sanitize(name: &str) -> String {
+        name.chars()
+            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+            .collect()
+    }
+
+    fn path_for(name: &str) -> PathBuf {
+        dir().join(format!("{}.json", sanitize(name)))
+    }
+
+    pub fn read(server: &super::McpServerConfig) -> Result<Vec<McpTool>> {
+        let path = path_for(&server.name);
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
+        let tools: Vec<McpTool> = serde_json::from_str(&text)
+            .with_context(|| format!("parsing {}", path.display()))?;
+        Ok(tools)
+    }
+
+    pub fn write(server: &McpServer) -> Result<()> {
+        if server.tools.is_empty() {
+            return Ok(());
+        }
+        let path = path_for(&server.name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("creating {}", parent.display()))?;
+        }
+        let text = serde_json::to_string_pretty(&server.tools)?;
+        std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
+        Ok(())
+    }
 }

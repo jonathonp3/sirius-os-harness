@@ -1,6 +1,5 @@
 //! Explicit, command-backed plugin tools loaded from a JSON file.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
@@ -418,7 +417,7 @@ pub fn bootstrap_bundled() -> Result<()> {
         }
     }
     let loaded = load(&destination)?;
-    install_skills(&destination, &loaded)?;
+    let installed_skills = install_skills(&destination, &loaded)?;
     let Some(first) = loaded.first() else {
         bail!("bundled linux-ops package is empty");
     };
@@ -432,7 +431,7 @@ pub fn bootstrap_bundled() -> Result<()> {
         path: "linux-ops".to_string(),
         tools: loaded.iter().map(|plugin| plugin.name.clone()).collect(),
         mcp: Vec::new(),
-        skills: first.skills.clone(),
+        skills: installed_skills,
         previous: None,
     });
     save_registry(&registry)?;
@@ -477,48 +476,16 @@ fn hydrate_registry_mcp(registry: &mut Registry) -> bool {
             }
         }
         if entry.skills.is_empty() {
+            // Records written before skill ownership was tracked hold manifest
+            // paths (`skills/<name>/SKILL.md`), but skills are matched by the
+            // `name` in their frontmatter. Store the installed directory names
+            // instead, which is what the prompt and settings toggles compare.
             if let Some(skills) = package.as_ref().map(|package| package.skills.clone()) {
-                entry.skills = skills;
+                entry.skills = installed_skill_names(&skills);
             }
         }
     }
     true
-}
-
-/// MCP server names owned by plugins that are installed and enabled.
-///
-/// An MCP server listed in `mcp.json` should only be started when the plugin
-/// that owns it is enabled. Without this, disabling a plugin in settings hides
-/// its skill and tools but still pays to spawn the server on every launch.
-///
-/// Servers not owned by any installed plugin are returned separately by
-/// [`unmanaged_mcp_names`], so user-added servers keep working.
-pub fn enabled_mcp_names() -> Result<HashSet<String>> {
-    let mut registry = load_registry()?;
-    hydrate_registry_mcp(&mut registry);
-    let mut names = HashSet::new();
-    for entry in registry.plugins.iter().filter(|entry| entry.enabled) {
-        for name in &entry.mcp {
-            names.insert(name.clone());
-        }
-    }
-    Ok(names)
-}
-
-/// MCP server names that belong to an installed plugin, enabled or not.
-///
-/// Used to tell "this server is owned by a disabled plugin" apart from
-/// "this server was added by the user", so only the former is skipped.
-pub fn managed_mcp_names() -> Result<HashSet<String>> {
-    let mut registry = load_registry()?;
-    hydrate_registry_mcp(&mut registry);
-    let mut names = HashSet::new();
-    for entry in &registry.plugins {
-        for name in &entry.mcp {
-            names.insert(name.clone());
-        }
-    }
-    Ok(names)
 }
 
 pub fn load_installed() -> Result<Vec<Plugin>> {
@@ -676,6 +643,30 @@ fn skills_config_dir() -> Result<PathBuf> {
     Ok(crate::config_root().join("skills"))
 }
 
+/// Directory name a manifest skill path installs to.
+///
+/// `skills/photocraft-design/SKILL.md` installs as `photocraft-design`, which
+/// is the `name` in the skill's frontmatter and therefore the key the prompt
+/// and the settings toggles match on.
+fn skill_dir_name(relative: &Path, fallback: &str) -> String {
+    relative
+        .parent()
+        .and_then(|parent| parent.file_name())
+        .and_then(|name| name.to_str())
+        .filter(|name| *name != "skills")
+        .unwrap_or(fallback)
+        .to_string()
+}
+
+/// Installed skill names for a list of manifest skill paths.
+pub fn installed_skill_names(skills: &[String]) -> Vec<String> {
+    skills
+        .iter()
+        .map(|relative| skill_dir_name(Path::new(relative), ""))
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
 fn install_skill_files(package_dir: &Path, skills: &[String], fallback_name: &str) -> Result<Vec<String>> {
     let mut installed = Vec::new();
     for relative in skills {
@@ -691,13 +682,7 @@ fn install_skill_files(package_dir: &Path, skills: &[String], fallback_name: &st
         if !source.starts_with(package_dir) {
             bail!("skill path escapes package: {}", source.display());
         }
-        let parent = relative.parent().filter(|parent| !parent.as_os_str().is_empty());
-        let name = parent
-            .and_then(|parent| parent.file_name())
-            .and_then(|name| name.to_str())
-            .filter(|name| *name != "skills")
-            .unwrap_or(fallback_name)
-            .to_string();
+        let name = skill_dir_name(relative, fallback_name);
         let destination = skills_config_dir()?.join(&name);
         std::fs::create_dir_all(&destination)?;
         std::fs::copy(&source, destination.join("SKILL.md"))?;
@@ -773,7 +758,7 @@ fn install_mcp_bundle(source: &Path) -> Result<Installed> {
         std::fs::remove_dir_all(&destination)?;
     }
     copy_dir(source, &destination)?;
-    install_skill_files(&destination, &package.skills, &package.name)?;
+    let installed_skills = install_skill_files(&destination, &package.skills, &package.name)?;
     merge_mcp_config(&bundle)?;
     let mut registry = load_registry()?;
     registry.plugins.retain(|entry| entry.name != package.name);
@@ -788,7 +773,7 @@ fn install_mcp_bundle(source: &Path) -> Result<Installed> {
         path: package.name,
         tools: Vec::new(),
         mcp: mcp_names,
-        skills: package.skills.clone(),
+        skills: installed_skills,
         previous: None,
     };
     registry.plugins.push(entry.clone());
@@ -823,7 +808,7 @@ fn install_from_dir(source: &Path) -> Result<Installed> {
         std::fs::remove_dir_all(&destination)?;
     }
     copy_dir(source, &destination)?;
-    install_skills(&destination, &loaded)?;
+    let installed_skills = install_skills(&destination, &loaded)?;
     registry.plugins.retain(|entry| entry.name != package_name);
     let entry = Installed {
         name: package_name.clone(),
@@ -835,7 +820,7 @@ fn install_from_dir(source: &Path) -> Result<Installed> {
         path: package_name,
         tools: loaded.iter().map(|plugin| plugin.name.clone()).collect(),
         mcp: Vec::new(),
-        skills: first.skills.clone(),
+        skills: installed_skills,
         previous,
     };
     registry.plugins.push(entry.clone());
@@ -881,7 +866,7 @@ pub fn rollback(name: &str) -> Result<bool> {
         path: entry.path,
         tools: loaded.iter().map(|plugin| plugin.name.clone()).collect(),
         mcp: entry.mcp,
-        skills: first.skills.clone(),
+        skills: entry.skills,
         previous: Some(current_version),
     };
     registry.plugins[index] = updated;
