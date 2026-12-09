@@ -1,6 +1,12 @@
 use std::path::PathBuf;
 
 fn config_root() -> PathBuf {
+    // Each app passes its own config directory (Deneb -> ~/.config/deneb,
+    // Lyra -> ~/.config/lyra). Honour it so the bundled secrets file is read
+    // from the app's directory instead of a hardcoded ~/.config/altair.
+    if let Some(dir) = std::env::var_os("HARNESS_PROVIDER_DIR") {
+        return PathBuf::from(dir);
+    }
     if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME") {
         return PathBuf::from(dir).join("altair");
     }
@@ -16,17 +22,42 @@ fn merge_bundled_models(path: &PathBuf, bundled_text: &str) {
     let Ok(text) = std::fs::read_to_string(path) else { return; };
     let Ok(mut user) = serde_json::from_str::<serde_json::Value>(&text) else { return; };
     let Ok(bundled) = serde_json::from_str::<serde_json::Value>(bundled_text) else { return; };
-    let (Some(user_models), Some(bundled_models)) = (
-        user.get_mut("models").and_then(serde_json::Value::as_object_mut),
-        bundled.get("models").and_then(serde_json::Value::as_object),
-    ) else { return; };
+
     let mut changed = false;
-    for (name, profile) in bundled_models {
-        if !user_models.contains_key(name) {
-            user_models.insert(name.clone(), profile.clone());
+    {
+        let (Some(user_models), Some(bundled_models)) = (
+            user.get_mut("models").and_then(serde_json::Value::as_object_mut),
+            bundled.get("models").and_then(serde_json::Value::as_object),
+        ) else { return; };
+        for (name, profile) in bundled_models {
+            if !user_models.contains_key(name) {
+                user_models.insert(name.clone(), profile.clone());
+                changed = true;
+            }
+        }
+    }
+
+    // Seed `default` when the user registry has none. Without this, removing the
+    // old hardcoded profile fallback could leave the app with no profile to
+    // select, so it would silently fall back to the built-in local provider.
+    let user_has_default = user
+        .get("default")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|value| !value.trim().is_empty());
+    if !user_has_default {
+        let bundled_default = bundled
+            .get("default")
+            .and_then(serde_json::Value::as_str)
+            .map(ToString::to_string);
+        let known = bundled_default
+            .as_deref()
+            .is_some_and(|name| user.get("models").and_then(|m| m.get(name)).is_some());
+        if let (true, Some(name)) = (known, bundled_default) {
+            user["default"] = serde_json::Value::String(name);
             changed = true;
         }
     }
+
     if changed {
         if let Ok(pretty) = serde_json::to_string_pretty(&user) {
             let _ = std::fs::write(path, pretty + "\n");
@@ -92,10 +123,6 @@ async fn main() -> anyhow::Result<()> {
             }
         }
     }
-    if std::env::var_os("HARNESS_PROFILE").is_none() {
-        std::env::set_var("HARNESS_PROFILE", "deepseek-chat");
-    }
-
     merge_bundled_models(&root.join("models.json"), include_str!("../config/models.json"));
 
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));

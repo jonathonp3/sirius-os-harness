@@ -3,7 +3,7 @@
   "models": {
     "local-qwen": {
       "provider": "local",
-      "model": "Qwen2.5-7B-Instruct-Q5_K_M",
+      "model": "",
       "context_limit": 32768,
       "max_tokens": 4096,
       "tool_policy": "full",
