@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.31" date="2026-12-09">
+      <description>
+        <p>Pasted text is now spell-checked immediately instead of only after clicking into it.</p>
+      </description>
+    </release>
     <release version="0.3.30" date="2026-12-09">
       <description>
         <p>Right-click now targets the word under the pointer, and the approval dialog keeps its buttons on screen with a short preview.</p>

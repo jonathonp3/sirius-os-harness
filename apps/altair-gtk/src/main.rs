@@ -1454,6 +1454,9 @@ fn main() -> anyhow::Result<()> {
         }
         spell_adapter.set_enabled(spell_available);
         spell_adapter.invalidate_all();
+        // libspelling defers bulk inserts, so pasted text stays unchecked until
+        // something nudges the engine. Re-check the whole buffer after a paste.
+        harness_gtk::spell::recheck_after_paste(&source_buffer, &spell_adapter);
         input.set_extra_menu(Some(&spell_adapter.menu_model()));
         input.insert_action_group("spelling", Some(&spell_adapter));
         let emoji = gtk::MenuButton::new(); emoji.set_label("Emoji");

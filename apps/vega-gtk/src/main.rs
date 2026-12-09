@@ -1065,6 +1065,9 @@ fn main() -> anyhow::Result<()> {
         }
         spell_adapter.set_enabled(spell_available);
         spell_adapter.invalidate_all();
+        // libspelling defers bulk inserts, so pasted text stays unchecked until
+        // something nudges the engine. Re-check the whole buffer after a paste.
+        harness_gtk::spell::recheck_after_paste(&source_buffer, &spell_adapter);
         let entry = sourceview5::View::new();
         entry.set_buffer(Some(&source_buffer));
         entry.set_hexpand(true);
