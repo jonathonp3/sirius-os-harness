@@ -85,6 +85,41 @@ pub struct ToolCard {
     file: Option<(gtk::Label, String)>,
 }
 
+/// Collapsed header for a reasoning row.
+///
+/// While streaming, show the most recent completed line so the reader can see
+/// the model is making progress. Once settled, show the first line of the
+/// finished trace. Markdown emphasis is stripped and the result is capped so
+/// the header stays a single line, matching the Electron apps.
+fn reasoning_label(text: &str, streaming: bool) -> String {
+    let mut summary = String::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        summary = line.to_string();
+        if streaming {
+            // Keep scanning: the newest non-empty line wins while streaming.
+            continue;
+        }
+        break;
+    }
+    let plain = summary.replace("**", "");
+    let plain = plain.trim_start_matches(|c: char| matches!(c, '#' | '>' | '*' | '-' | ' ')).trim();
+    if plain.is_empty() {
+        return "Thinking".to_string();
+    }
+    let capped = if plain.chars().count() > 120 {
+        let mut short: String = plain.chars().take(119).collect();
+        short.push('…');
+        short
+    } else {
+        plain.to_string()
+    };
+    format!("Thinking · {capped}")
+}
+
 fn file_diff_stats(diff: &str) -> (usize, usize) {
     let mut added = 0;
     let mut removed = 0;
@@ -424,16 +459,32 @@ impl ChatView {
         let label = gtk::Label::new(Some(text));
         label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
         let detail = self.work_detail.get();
-        let expander = gtk::Expander::new(Some("Thinking…"));
+        let expander = gtk::Expander::new(Some(&reasoning_label(text, true)));
         expander.set_visible(detail != WorkDetail::Compact);
         expander.set_expanded(matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
         expander.set_child(Some(&label));
         self.work_expanders.borrow_mut().push(expander.clone());
         self.insert_inline(&expander);
         let view = self.clone();
-        label.connect_notify_local(Some("label"), move |_, _| view.scroll_to_bottom());
+        let expander_live = expander.clone();
+        // Keep the collapsed header in step with the streaming trace so the
+        // summary always reflects the latest completed line.
+        label.connect_notify_local(Some("label"), move |label, _| {
+            if !expander_live.is_expanded() {
+                expander_live.set_label(Some(&reasoning_label(&label.text(), true)));
+            }
+            view.scroll_to_bottom();
+        });
         self.scroll_to_bottom();
         (expander, label)
+    }
+
+    /// Settle a finished reasoning row: collapse it and show the summary of the
+    /// complete trace instead of the streaming preview.
+    pub fn finish_reasoning(&self, expander: &gtk::Expander, label: &gtk::Label) {
+        expander.set_label(Some(&reasoning_label(&label.text(), false)));
+        expander.set_expanded(false);
+        expander.add_css_class("analysis-complete");
     }
 
     pub fn add_tool(&self, name: &str, arguments: &str) -> ToolCard {

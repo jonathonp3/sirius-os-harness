@@ -1562,10 +1562,8 @@ fn main() -> anyhow::Result<()> {
                             chat_view_poll.finish_assistant_with(&mark, &content);
                             Some(content)
                         } else { None };
-                        if let Some((expander, _)) = st.reasoning_row.take() {
-                            expander.set_label(Some("Analysis completed"));
-                            expander.set_expanded(false);
-                            expander.add_css_class("analysis-complete");
+                        if let Some((expander, label)) = st.reasoning_row.take() {
+                            chat_view_poll.finish_reasoning(&expander, &label);
                         }
                         let session = st.session.clone();
                         st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; status_poll.set_text("ready");

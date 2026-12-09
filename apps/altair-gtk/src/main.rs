@@ -2043,7 +2043,7 @@ fn main() -> anyhow::Result<()> {
                                 chat_view_poll.finish_assistant(&mark);
                                 Some(content)
                             } else { None };
-                            if let Some((expander, _)) = st.reasoning_row.take() { expander.set_label(Some("Analysis completed")); expander.set_expanded(false); }
+                            if let Some((expander, label)) = st.reasoning_row.take() { chat_view_poll.finish_reasoning(&expander, &label); }
                             if st.collapse_work == "completion" { chat_view_poll.collapse_work(); }
                             let session = st.session.clone();
                             let usage = st.last_usage.take();
