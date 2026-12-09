@@ -97,7 +97,21 @@ pub async fn load(path: &Path) -> Result<McpLoad> {
     let mut servers = Vec::new();
     let mut failures = Vec::new();
     let mut call_names = HashSet::new();
+    // A server owned by a plugin the user disabled must not be spawned at all.
+    // Otherwise disabling a plugin hides its skill and tools but still pays the
+    // startup cost and memory for the server. Servers the user added directly
+    // are not managed by a plugin and always start.
+    let (enabled_managed, all_managed) = match (
+        crate::plugins::enabled_mcp_names(),
+        crate::plugins::managed_mcp_names(),
+    ) {
+        (Ok(enabled), Ok(managed)) => (enabled, managed),
+        _ => (HashSet::new(), HashSet::new()),
+    };
     for server in config.servers {
+        if all_managed.contains(&server.name) && !enabled_managed.contains(&server.name) {
+            continue;
+        }
         match (&server.command, &server.url) {
             (Some(_), Some(_)) => bail!(
                 "MCP server `{}` sets both `command` and `url`; choose one",

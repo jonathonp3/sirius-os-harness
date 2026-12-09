@@ -1,5 +1,6 @@
 //! Explicit, command-backed plugin tools loaded from a JSON file.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
@@ -375,6 +376,8 @@ pub struct Installed {
     #[serde(default)]
     pub mcp: Vec<String>,
     #[serde(default)]
+    pub skills: Vec<String>,
+    #[serde(default)]
     pub previous: Option<String>,
 }
 
@@ -429,6 +432,7 @@ pub fn bootstrap_bundled() -> Result<()> {
         path: "linux-ops".to_string(),
         tools: loaded.iter().map(|plugin| plugin.name.clone()).collect(),
         mcp: Vec::new(),
+        skills: first.skills.clone(),
         previous: None,
     });
     save_registry(&registry)?;
@@ -463,20 +467,58 @@ pub fn list_installed() -> Result<Vec<Installed>> {
 
 fn hydrate_registry_mcp(registry: &mut Registry) -> bool {
     for entry in &mut registry.plugins {
-        if !entry.mcp.is_empty() {
-            continue;
-        }
         let plugin_path = registry_dir().join(&entry.path).join("plugin.json");
-        let Some(name) = std::fs::read_to_string(plugin_path)
+        let package = std::fs::read_to_string(&plugin_path)
             .ok()
-            .and_then(|text| serde_json::from_str::<PackageFile>(&text).ok())
-            .and_then(|package| package.mcp.map(|bundle| bundle.name))
-        else {
-            continue;
-        };
-        entry.mcp.push(name);
+            .and_then(|text| serde_json::from_str::<PackageFile>(&text).ok());
+        if entry.mcp.is_empty() {
+            if let Some(name) = package.as_ref().and_then(|package| package.mcp.as_ref()).map(|bundle| bundle.name.clone()) {
+                entry.mcp.push(name);
+            }
+        }
+        if entry.skills.is_empty() {
+            if let Some(skills) = package.as_ref().map(|package| package.skills.clone()) {
+                entry.skills = skills;
+            }
+        }
     }
     true
+}
+
+/// MCP server names owned by plugins that are installed and enabled.
+///
+/// An MCP server listed in `mcp.json` should only be started when the plugin
+/// that owns it is enabled. Without this, disabling a plugin in settings hides
+/// its skill and tools but still pays to spawn the server on every launch.
+///
+/// Servers not owned by any installed plugin are returned separately by
+/// [`unmanaged_mcp_names`], so user-added servers keep working.
+pub fn enabled_mcp_names() -> Result<HashSet<String>> {
+    let mut registry = load_registry()?;
+    hydrate_registry_mcp(&mut registry);
+    let mut names = HashSet::new();
+    for entry in registry.plugins.iter().filter(|entry| entry.enabled) {
+        for name in &entry.mcp {
+            names.insert(name.clone());
+        }
+    }
+    Ok(names)
+}
+
+/// MCP server names that belong to an installed plugin, enabled or not.
+///
+/// Used to tell "this server is owned by a disabled plugin" apart from
+/// "this server was added by the user", so only the former is skipped.
+pub fn managed_mcp_names() -> Result<HashSet<String>> {
+    let mut registry = load_registry()?;
+    hydrate_registry_mcp(&mut registry);
+    let mut names = HashSet::new();
+    for entry in &registry.plugins {
+        for name in &entry.mcp {
+            names.insert(name.clone());
+        }
+    }
+    Ok(names)
 }
 
 pub fn load_installed() -> Result<Vec<Plugin>> {
@@ -746,6 +788,7 @@ fn install_mcp_bundle(source: &Path) -> Result<Installed> {
         path: package.name,
         tools: Vec::new(),
         mcp: mcp_names,
+        skills: package.skills.clone(),
         previous: None,
     };
     registry.plugins.push(entry.clone());
@@ -792,6 +835,7 @@ fn install_from_dir(source: &Path) -> Result<Installed> {
         path: package_name,
         tools: loaded.iter().map(|plugin| plugin.name.clone()).collect(),
         mcp: Vec::new(),
+        skills: first.skills.clone(),
         previous,
     };
     registry.plugins.push(entry.clone());
@@ -837,6 +881,7 @@ pub fn rollback(name: &str) -> Result<bool> {
         path: entry.path,
         tools: loaded.iter().map(|plugin| plugin.name.clone()).collect(),
         mcp: entry.mcp,
+        skills: first.skills.clone(),
         previous: Some(current_version),
     };
     registry.plugins[index] = updated;
@@ -850,8 +895,52 @@ pub fn set_enabled(name: &str, enabled: bool) -> Result<bool> {
         return Ok(false);
     };
     entry.enabled = enabled;
+    let skills = entry.skills.clone();
     save_registry(&registry)?;
+    // A plugin's bundled skills belong to the plugin. Disabling the plugin
+    // must also drop those skills from the prompt, otherwise the skill
+    // description keeps costing tokens after the user turned the plugin off.
+    set_skills_disabled(&skills, !enabled)?;
     Ok(true)
+}
+
+/// Add or remove names in the `skills` list of `gtk-disabled.json`.
+///
+/// Missing or malformed state is treated as empty rather than an error, so a
+/// corrupt settings file cannot block enabling or disabling a plugin.
+fn set_skills_disabled(skills: &[String], disabled: bool) -> Result<()> {
+    if skills.is_empty() {
+        return Ok(());
+    }
+    let path = crate::config_root().join("gtk-disabled.json");
+    let mut value: serde_json::Value = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_else(|| serde_json::json!({ "plugins": [], "skills": [] }));
+    if !value.is_object() {
+        value = serde_json::json!({ "plugins": [], "skills": [] });
+    }
+    let root = value.as_object_mut().context("settings root is not an object")?;
+    let items = root
+        .entry("skills")
+        .or_insert_with(|| serde_json::json!([]));
+    if !items.is_array() {
+        *items = serde_json::json!([]);
+    }
+    let list = items.as_array_mut().context("skills is not an array")?;
+    for skill in skills {
+        let present = list.iter().any(|item| item.as_str() == Some(skill.as_str()));
+        if disabled && !present {
+            list.push(serde_json::Value::String(skill.clone()));
+        } else if !disabled && present {
+            list.retain(|item| item.as_str() != Some(skill.as_str()));
+        }
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&value)? + "\n")?;
+    Ok(())
 }
 
 pub fn remove(name: &str) -> Result<bool> {

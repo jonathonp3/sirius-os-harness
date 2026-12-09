@@ -1,7 +1,7 @@
 ---
 name: photocraft-design
 display-name: PhotoCraft Design
-description: Compose and verify PhotoCraft icons using a locked structured spec, deterministic validation, and a read-only vision critic.
+description: Create, edit, or export images, icons, logos, photos, graphics, illustrations, banners, thumbnails, avatars, badges, and app icons. Also handles resizing, cropping, recolouring, background removal, text overlays, and format conversion (PNG, JPG, SVG, WebP, ICO). Use this whenever the user asks to create, make, generate, draw, design, render, compose, edit, modify, retouch, or export a visual asset. Compose and verify with a locked structured spec, deterministic validation, and a read-only vision critic.
 ---
 
 # PhotoCraft Design

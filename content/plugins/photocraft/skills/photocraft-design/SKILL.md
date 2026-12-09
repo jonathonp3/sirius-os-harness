@@ -1,7 +1,7 @@
 ---
 name: photocraft-design
 display-name: PhotoCraft Design
-description: Use for image creation, icon design, composition, editing, or visual verification. Trigger when the user says "create image", "edit image", "make an icon", "design a logo", or asks for PhotoCraft output. Reuse saved JSON specs when modifying an existing image. Compose and verify with a locked structured spec, deterministic validation, and a read-only vision critic.
+description: Create, edit, or export images, icons, logos, photos, graphics, illustrations, banners, thumbnails, avatars, badges, and app icons. Also handles resizing, cropping, recolouring, background removal, text overlays, and format conversion (PNG, JPG, SVG, WebP, ICO). Use this whenever the user asks to create, make, generate, draw, design, render, compose, edit, modify, retouch, or export a visual asset. Compose and verify with a locked structured spec, deterministic validation, and a read-only vision critic.
 ---
 
 # PhotoCraft Design
