@@ -87,8 +87,8 @@ async function startServer(): Promise<void> {
   delete env.MOONSHOT_API_KEY;
   delete env.OPENAI_API_KEY;
   Object.assign(env, {
-    ALTAIR_UI_DIR: existsSync(BUNDLED_UI) ? BUNDLED_UI : "/app/share/altair/ui",
-    HARNESS_REGISTRY: existsSync(USER_MODELS) ? USER_MODELS : existsSync(BUNDLED_MODELS) ? BUNDLED_MODELS : "/app/share/altair/models.json",
+    ALTAIR_UI_DIR: existsSync(BUNDLED_UI) ? BUNDLED_UI : "/app/lyra/resources/ui",
+    HARNESS_REGISTRY: existsSync(USER_MODELS) ? USER_MODELS : existsSync(BUNDLED_MODELS) ? BUNDLED_MODELS : "/app/lyra/resources/models.json",
     HARNESS_PROVIDER_DIR: CONFIG,
     HARNESS_PROFILE_FILE: profilePath,
     HARNESS_MCP: mcpPath,
@@ -107,7 +107,7 @@ async function startServer(): Promise<void> {
   } else {
     const args = [
       "run", "--command=altair",
-      "--env=ALTAIR_UI_DIR=/app/share/altair/ui",
+      "--env=ALTAIR_UI_DIR=/app/lyra/resources/ui",
       `--env=HARNESS_REGISTRY=${USER_MODELS}`,
       `--env=HARNESS_PROVIDER_DIR=${CONFIG}`,
       `--env=HARNESS_PROFILE_FILE=${CONFIG}/profile`,

@@ -99,7 +99,7 @@ async function startServer(): Promise<void> {
   delete env.MOONSHOT_API_KEY;
   delete env.OPENAI_API_KEY;
   Object.assign(env, {
-    ALTAIR_UI_DIR: existsSync(BUNDLED_UI) ? BUNDLED_UI : "/app/share/altair/ui",
+    ALTAIR_UI_DIR: existsSync(BUNDLED_UI) ? BUNDLED_UI : "/app/deneb/resources/ui",
     HARNESS_REGISTRY: REGISTRY,
     HARNESS_PROVIDER_DIR: CONFIG,
     HARNESS_SECRETS: join(CONFIG, "secrets.env"),
@@ -118,7 +118,7 @@ async function startServer(): Promise<void> {
   } else {
     const args = [
       "run", "--command=altair",
-      "--env=ALTAIR_UI_DIR=/app/share/altair/ui",
+      "--env=ALTAIR_UI_DIR=/app/deneb/resources/ui",
       `--env=HARNESS_REGISTRY=${REGISTRY}`,
       `--env=HARNESS_PROVIDER_DIR=${CONFIG}`,
       `--env=HARNESS_SECRETS=${CONFIG}/secrets.env`,
