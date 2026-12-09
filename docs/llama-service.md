@@ -29,16 +29,16 @@ user service.
 
 ## Files
 
-| Purpose | Host | PC2 |
-| --- | --- | --- |
-| User unit | `~/.config/systemd/user/llama-server.service` | same |
-| Start script | `~/.local/bin/sirius-harness-llama-start` | same |
-| Model control | `~/.local/bin/sirius-harness-modelctl` | same |
-| Selected model | `~/.config/sirius-harness/selected-model.json` | same |
-| Models | `~/.local/share/llama.cpp/models/` | same |
-| Distrobox name | `llama-dev` | `llama-build` |
-| llama-server binary | `~/.local/share/llama.cpp/build/bin/llama-server` | `~/llama.cpp-distrobox/build/bin/llama-server` |
-| Bind address | `127.0.0.1` | `0.0.0.0` |
+| Purpose | Host | PC2 | PC3/Kyle |
+| --- | --- | --- | --- |
+| User unit | `~/.config/systemd/user/llama-server.service` | same | same |
+| Start script | `~/.local/bin/sirius-harness-llama-start` | same | same |
+| Model control | `~/.local/bin/sirius-harness-modelctl` | same | same |
+| Selected model | `~/.config/sirius-harness/selected-model.json` | same | same |
+| Models | `~/.local/share/llama.cpp/models/` | same | same |
+| Runtime | Distrobox `llama-dev` | Distrobox `llama-build` | native binary |
+| llama-server binary | `~/.local/share/llama.cpp/build/bin/llama-server` | `~/llama.cpp-distrobox/build/bin/llama-server` | `~/.local/share/llama.cpp/bin/llama-server-qwen4` |
+| Bind address | `127.0.0.1` | `0.0.0.0` | `0.0.0.0` |
 
 The canonical names are `sirius-harness-*`. For one migration cycle,
 `local-harness-*` remain as symlinks in `~/.local/bin`, and
@@ -238,6 +238,46 @@ Environment=HARNESS_LLAMA_BINARY=/home/jonathon/llama.cpp-distrobox/build/bin/ll
 Environment=HARNESS_LLAMA_LIBRARY=/home/jonathon/llama.cpp-distrobox/build/bin
 Environment=HARNESS_LLAMA_HOST=0.0.0.0
 Environment=HARNESS_LLAMA_DEVICE=
+```
+
+## Direct-binary mode (PC3/Kyle)
+
+PC3 has no Distrobox. The canonical helper supports this with
+`HARNESS_LLAMA_DIRECT=1`:
+
+```ini
+[Service]
+Type=simple
+Environment=HARNESS_LLAMA_DIRECT=1
+Environment=HARNESS_LLAMA_BINARY=/var/home/kyle/.local/share/llama.cpp/bin/llama-server-qwen4
+Environment=HARNESS_LLAMA_HOST=0.0.0.0
+Environment=HARNESS_LLAMA_DEVICE=
+ExecStart=%h/.local/bin/sirius-harness-llama-start
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+LimitNOFILE=1048576
+MemoryMax=29G
+CPUQuota=800%
+TasksMax=256
+```
+
+PC3 now runs:
+
+```text
+Qwen3.6-35B-A3B-UD-Q4_K_XL
+ctx-size 65536
+n-cpu-moe 20
+```
+
+The old `qwen36-server.service` and `start-qwen36.sh` are retired from startup
+but retained for rollback.
+
+Install Vega on PC3:
+
+```text
+~/.local/appimages/vega_gtk.appimage
+~/.local/share/applications/vega_gtk.desktop
 ```
 
 ## Troubleshooting

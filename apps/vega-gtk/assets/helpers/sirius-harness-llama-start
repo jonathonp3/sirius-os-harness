@@ -59,11 +59,9 @@ library = os.environ.get("HARNESS_LLAMA_LIBRARY", str(ROOT / "build" / "bin"))
 host = os.environ.get("HARNESS_LLAMA_HOST", "127.0.0.1")
 port = os.environ.get("HARNESS_LLAMA_PORT", "8080")
 device = os.environ.get("HARNESS_LLAMA_DEVICE", "Vulkan0")
+direct = os.environ.get("HARNESS_LLAMA_DIRECT", "0") == "1"
 
-command = [
-    "/usr/bin/distrobox", "enter", "--name", distrobox, "--no-tty", "--",
-    "/usr/bin/env", f"LD_LIBRARY_PATH={library}",
-    str(binary),
+arguments = [
     "--model", str(model),
     *(["--mmproj", str(mmproj)] if mmproj else []),
     "--alias", alias,
@@ -80,4 +78,13 @@ command = [
     "--parallel", "1",
     "--cors-origins", "localhost",
 ]
+if direct:
+    command = [str(binary), *arguments]
+else:
+    command = [
+        "/usr/bin/distrobox", "enter", "--name", distrobox, "--no-tty", "--",
+        "/usr/bin/env", f"LD_LIBRARY_PATH={library}",
+        str(binary),
+        *arguments,
+    ]
 os.execv(command[0], command)
