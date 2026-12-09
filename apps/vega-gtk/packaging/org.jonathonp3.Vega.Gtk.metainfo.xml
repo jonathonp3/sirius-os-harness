@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.47" date="2026-12-09">
+      <description>
+        <p>Bundle hunspell dictionaries so the spell checker works on any host, and bound the approval dialog so its buttons stay visible.</p>
+      </description>
+    </release>
     <release version="1.1.34" date="2026-12-08">
       <description>
         <p>Fixes stale version metadata and points AppImage updates at the stable release channel.</p>

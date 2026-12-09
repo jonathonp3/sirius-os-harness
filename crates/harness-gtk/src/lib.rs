@@ -1,5 +1,6 @@
 //! Shared chat model and GTK renderer for the harness apps.
 
+pub mod approval;
 pub mod view;
 
 use harness_engine::feedback::FeedbackEntry;

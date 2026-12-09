@@ -37,6 +37,17 @@ function reasoningSummary(text: string, limit = 120): string {
   return plain.length > limit ? `${plain.slice(0, limit - 1)}…` : plain;
 }
 
+/**
+ * One-line summary of a tool call for the approval box heading. Collapses
+ * whitespace and truncates so a multi-kilobyte command does not become the
+ * heading.
+ */
+function approvalSummary(text: string, limit = 160): string {
+  const collapsed = text.split(/\s+/).filter(Boolean).join(" ");
+  if (!collapsed) return "";
+  return collapsed.length > limit ? `${collapsed.slice(0, limit - 1)}…` : collapsed;
+}
+
 export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
@@ -766,9 +777,16 @@ export function App() {
               )}
               {item.approval && (
                 <div className="approval">
-                  <strong>{item.approval.name}</strong>
-                  <p>{item.approval.reason}</p>
-                  <pre>{item.approval.arguments}</pre>
+                  <div className="approval-head">
+                    <strong>{item.approval.name}</strong>
+                    {approvalSummary(item.approval.arguments) && (
+                      <span className="approval-summary"> · {approvalSummary(item.approval.arguments)}</span>
+                    )}
+                  </div>
+                  {item.approval.reason && <p>{item.approval.reason}</p>}
+                  {/* Bounded, scrollable so a huge tool payload cannot push the
+                      buttons off the bottom of the window. */}
+                  <pre className="approval-arguments">{item.approval.arguments}</pre>
                   <div className="actions">
                     <button onClick={() => void decide(item.approval!, false)}>Deny</button>
                     <button className="primary" autoFocus onClick={() => void decide(item.approval!, true, "session")}>Until done</button>

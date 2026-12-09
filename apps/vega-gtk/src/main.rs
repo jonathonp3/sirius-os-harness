@@ -1538,22 +1538,21 @@ fn main() -> anyhow::Result<()> {
                             let _ = responder.send(true);
                             chat_view_poll.append_text(&format!("\n[auto-approved: {}]\n", request.name));
                         } else {
-                            let dialog = adw::MessageDialog::new(Some(&window_poll), Some("Approval required"), Some(&format!("{} {}\n\n{}", request.name, request.arguments, request.reason)));
-                            dialog.add_response("deny", "Deny");
-                            dialog.add_response("session", "Until done");
-                            dialog.add_response("approve", "Approve");
-                            dialog.set_default_response(Some("session"));
-                            dialog.set_response_appearance("session", adw::ResponseAppearance::Suggested);
-                            dialog.set_response_appearance("deny", adw::ResponseAppearance::Destructive);
-                            let pending = Rc::new(RefCell::new(Some((request, responder))));
-                            let pending_click = pending.clone();
                             let state_approval = state_poll.clone();
-                            dialog.connect_response(None, move |_, response| {
-                                let approved = response == "approve" || response == "session";
-                                if response == "session" { state_approval.borrow_mut().approval_session = true; }
-                                if let Some((_, responder)) = pending_click.borrow_mut().take() { let _ = responder.send(approved); }
-                            });
-                            dialog.present();
+                            let responder = Rc::new(RefCell::new(Some(responder)));
+                            let window_approval = window_poll.clone();
+                            harness_gtk::approval::present_approval(
+                                &window_approval,
+                                &request.name,
+                                &request.arguments,
+                                &request.reason,
+                                move |approved, session| {
+                                    if session { state_approval.borrow_mut().approval_session = true; }
+                                    if let Some(responder) = responder.borrow_mut().take() {
+                                        let _ = responder.send(approved);
+                                    }
+                                },
+                            );
                         }
                     }
                     UiEvent::Done => {

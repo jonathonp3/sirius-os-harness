@@ -36,10 +36,34 @@ for name in libspelling-1.so libicuuc.so libicui18n.so libicudata.so; do
   [ -n "$lib" ] && [ -f "$lib" ] && install -Dm755 "$lib" "$APPDIR/usr/lib/$(basename "$lib")"
 done
 
+# Bundle hunspell dictionaries. libspelling loads these through enchant at
+# runtime; without them the spell checker silently has no language and the
+# right-click menu shows no suggestions. They are small (~1 MB for three
+# locales) and bundling makes spelling independent of the host.
+SPELL_DIR="$APPDIR/usr/share/hunspell"
+mkdir -p "$SPELL_DIR"
+for locale in en_US en_GB en_AU; do
+  for ext in aff dic; do
+    src="/usr/share/hunspell/${locale}.${ext}"
+    if [ -f "$src" ]; then
+      install -Dm644 "$src" "$SPELL_DIR/${locale}.${ext}"
+    else
+      echo "warning: missing dictionary $src" >&2
+    fi
+  done
+done
+if [ -z "$(ls -A "$SPELL_DIR" 2>/dev/null)" ]; then
+  echo "error: no hunspell dictionaries found; spell check would be broken" >&2
+  exit 1
+fi
+
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
 export GSK_RENDERER="${GSK_RENDERER:-cairo}"
 export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# Put the bundled hunspell dictionaries on the data path so libspelling finds
+# them regardless of what the host has installed.
+export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 exec "$APPDIR/usr/bin/altair-gtk" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"

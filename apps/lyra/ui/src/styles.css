@@ -36,6 +36,12 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #aab4c4; font-size:
 .tool .preview { border-top: 1px solid #222832; padding-top: .5rem; }
 .approval { border: 1px solid #5a4520; background: #1a160f; border-radius: 10px; padding: .8rem; margin-top: .75rem; }
 .approval p { color: #d6b46a; margin: .35rem 0; }
+/* Approval box: keep the heading to one line and bound the arguments so the
+   action buttons stay visible no matter how large the tool payload is. */
+.approval-head { display: flex; align-items: baseline; gap: .15rem; min-width: 0; }
+.approval-head strong { flex: 0 0 auto; }
+.approval-summary { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9aa4b2; font-size: .8rem; }
+.approval-arguments { max-height: 220px; overflow: auto; margin: .35rem 0 0; }
 .actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: .5rem; }
 .error { margin: 0 1.5rem .5rem; border: 1px solid #5b2530; background: #1d1014; color: #ff9bad; padding: .65rem .8rem; border-radius: 8px; font-size: .85rem; }
 .composer { border-top: 1px solid #1d222a; padding: 1rem 1.25rem 1.25rem; max-width: 52rem; width: 100%; margin: 0 auto; }
