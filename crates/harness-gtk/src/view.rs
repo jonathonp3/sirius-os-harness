@@ -200,6 +200,40 @@ impl ChatView {
         });
     }
 
+    /// Scroll to the true bottom once the layout has settled.
+    ///
+    /// Restoring a session renders a whole transcript in one go. A single
+    /// deferred scroll is unreliable: the text view has not finished
+    /// allocating, so `upper` is still small and the view lands part-way up
+    /// the transcript. This retries across several frames until the
+    /// adjustment stops growing, then pins to `upper - page_size`.
+    pub fn scroll_to_bottom_settled(&self) {
+        let scroll = self.scroll.borrow().clone();
+        let Some(scroll) = scroll else { return };
+        let attempts = Rc::new(Cell::new(0u32));
+        let last_upper = Rc::new(Cell::new(f64::NAN));
+        let scroll_retry = scroll.clone();
+        let attempts_retry = attempts.clone();
+        let last_retry = last_upper.clone();
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+            let adjustment = scroll_retry.vadjustment();
+            let upper = adjustment.upper();
+            let target = (upper - adjustment.page_size()).max(0.0);
+            adjustment.set_value(target);
+            let attempt = attempts_retry.get() + 1;
+            attempts_retry.set(attempt);
+            let stable = (upper - last_retry.get()).abs() < 1.0;
+            last_retry.set(upper);
+            // Stop once the height has been stable for two frames, or after
+            // roughly half a second as a hard cap.
+            if (stable && attempt > 2) || attempt > 30 {
+                gtk::glib::ControlFlow::Break
+            } else {
+                gtk::glib::ControlFlow::Continue
+            }
+        });
+    }
+
     pub fn apply_palette(&self, palette: ChatPalette) {
         self.ensure_tags();
         let buffer = self.text.buffer();

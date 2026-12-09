@@ -1340,11 +1340,10 @@ fn main() -> anyhow::Result<()> {
                 state_open.borrow_mut().session = Some(id);
             }
             scroll_open.hadjustment().set_value(0.0);
-            let scroll_deferred = scroll_open.clone();
-            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
-                let adjustment = scroll_deferred.vadjustment();
-                adjustment.set_value(adjustment.upper());
-            });
+            // The transcript was just rebuilt; wait for the layout to settle
+            // before pinning to the bottom, otherwise the restored chat opens
+            // part-way up.
+            chat_view_open.scroll_to_bottom_settled();
             list_open.unselect_all();
         });
 

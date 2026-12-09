@@ -1912,11 +1912,10 @@ fn main() -> anyhow::Result<()> {
                 save_last_session(&data, &state_open.borrow().session.clone().unwrap_or_default());
             }
             list_open.unselect_all();
-            let chat_scroll_deferred = chat_scroll_open.clone();
-            gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(50), move || {
-                let adjustment = chat_scroll_deferred.vadjustment();
-                adjustment.set_value(adjustment.upper());
-            });
+            // The transcript was just rebuilt; wait for the layout to settle
+            // before pinning to the bottom, otherwise the restored chat opens
+            // part-way up.
+            chat_view_open.scroll_to_bottom_settled();
         });
 
         let state_send = state.clone(); let chat_send = chat.clone(); let input_send = input.clone(); let status_send = status.clone();

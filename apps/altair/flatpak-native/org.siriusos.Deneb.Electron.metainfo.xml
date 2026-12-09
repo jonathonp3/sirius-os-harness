@@ -22,6 +22,11 @@
     <binary>deneb-electron</binary>
   </provides>
   <releases>
+    <release version="0.3.20" date="2026-12-09">
+      <description>
+        <p>Open a restored chat scrolled to the latest message instead of part-way up the transcript.</p>
+      </description>
+    </release>
     <release version="0.3.19" date="2026-12-09">
       <description>
         <p>Bound the approval box so large tool payloads cannot push the buttons off screen.</p>

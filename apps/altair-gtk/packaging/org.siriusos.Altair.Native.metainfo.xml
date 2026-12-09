@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.29" date="2026-12-09">
+      <description>
+        <p>Open a restored chat scrolled to the latest message instead of part-way up the transcript.</p>
+      </description>
+    </release>
     <release version="0.3.28" date="2026-12-09">
       <description>
         <p>Bundle hunspell dictionaries so the spell checker works on any host, and bound the approval dialog so its buttons stay visible.</p>

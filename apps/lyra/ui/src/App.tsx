@@ -110,9 +110,24 @@ export function App() {
   useEffect(() => {
     const element = conversationRef.current;
     if (!element || !followingRef.current) return;
-    const frame = requestAnimationFrame(() => {
-      if (followingRef.current) element.scrollTop = element.scrollHeight;
-    });
+    // A single animation frame is not enough when a whole transcript is
+    // restored: markdown, images and code blocks change the height after the
+    // first paint, so the view lands part-way up. Keep pinning to the bottom
+    // until the height stops growing, then stop.
+    let frame = 0;
+    let lastHeight = -1;
+    let stable = 0;
+    let attempts = 0;
+    const pin = () => {
+      if (!followingRef.current) return;
+      element.scrollTop = element.scrollHeight;
+      const height = element.scrollHeight;
+      stable = height === lastHeight ? stable + 1 : 0;
+      lastHeight = height;
+      attempts += 1;
+      if (stable < 2 && attempts < 30) frame = requestAnimationFrame(pin);
+    };
+    frame = requestAnimationFrame(pin);
     return () => cancelAnimationFrame(frame);
   }, [items]);
   const [prompt, setPrompt] = useState("");
