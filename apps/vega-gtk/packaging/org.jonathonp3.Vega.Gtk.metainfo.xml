@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.49" date="2026-12-09">
+      <description>
+        <p>Right-click now targets the word under the pointer, and the approval dialog keeps its buttons on screen with a short preview.</p>
+      </description>
+    </release>
     <release version="1.1.48" date="2026-12-09">
       <description>
         <p>Open a restored chat scrolled to the latest message instead of part-way up the transcript.</p>

@@ -1,16 +1,10 @@
-//! Approval dialog shared by the GTK apps.
+//! Approval dialog helpers shared by the GTK apps.
 //!
-//! Tool arguments can be arbitrarily long. Putting them straight into a
-//! MessageDialog body pushes the response buttons off the bottom of the
-//! window, so the user cannot approve or deny. This builds a dialog with a
-//! bounded, scrollable argument area and always-visible buttons.
-
-use gtk4 as gtk;
-use gtk::prelude::*;
-
-/// Maximum height of the scrollable argument area, in pixels. Keeps the
-/// dialog on screen even for a very large tool payload.
-const ARGUMENT_VIEWPORT_HEIGHT: i32 = 220;
+//! Tool arguments can be arbitrarily long. Putting them straight into a native
+//! MessageDialog body makes the dialog grow until the response buttons are
+//! pushed off the bottom of the window, so the user cannot approve or deny.
+//! These helpers bound the body instead of replacing the native dialog, which
+//! keeps the platform look and avoids a second dialog implementation.
 
 /// Maximum characters shown in the one-line summary before truncation.
 const SUMMARY_LIMIT: usize = 160;
@@ -34,135 +28,65 @@ pub fn approval_summary(arguments: &str) -> String {
     capped
 }
 
-/// Present an approval dialog and call `respond` with the decision.
+/// Bounded preview of tool arguments for the approval dialog body.
 ///
-/// `respond` receives `true` for approve/until-done and `false` for deny, plus
-/// whether the decision should apply for the rest of the session.
-pub fn present_approval<F>(
-    parent: &impl IsA<gtk::Window>,
-    name: &str,
-    arguments: &str,
-    reason: &str,
-    respond: F,
-) where
-    F: Fn(bool, bool) + 'static,
-{
-    let dialog = gtk::Window::builder()
-        .title("Approval required")
-        .modal(true)
-        .transient_for(parent)
-        .default_width(560)
-        .resizable(false)
-        .build();
-    dialog.add_css_class("approval-dialog");
-
-    let respond = std::rc::Rc::new(respond);
-    let close = {
-        let dialog = dialog.clone();
-        move || {
-            dialog.close();
+/// The native dialog grows to fit its body, so a large tool payload pushes the
+/// response buttons off the bottom of the window. Cap the preview at a few
+/// lines and characters, and say so, rather than showing the whole payload.
+pub fn approval_preview(arguments: &str, max_lines: usize, max_chars: usize) -> String {
+    let trimmed = arguments.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let mut preview = String::new();
+    let mut lines = 0;
+    for line in trimmed.lines() {
+        if lines >= max_lines {
+            break;
         }
-    };
-
-    let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    outer.add_css_class("approval-body");
-
-    // Header: tool name plus a one-line summary of the call.
-    let heading = gtk::Label::new(Some(name));
-    heading.set_xalign(0.0);
-    heading.add_css_class("heading");
-    outer.append(&heading);
-
-    let summary = approval_summary(arguments);
-    if !summary.is_empty() {
-        let summary_label = gtk::Label::new(Some(&summary));
-        summary_label.set_xalign(0.0);
-        summary_label.set_wrap(true);
-        summary_label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        summary_label.set_lines(2);
-        summary_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        summary_label.add_css_class("dim-label");
-        summary_label.add_css_class("caption");
-        outer.append(&summary_label);
+        if !preview.is_empty() {
+            preview.push('\n');
+        }
+        preview.push_str(line);
+        lines += 1;
     }
-
-    if !reason.trim().is_empty() {
-        let reason_label = gtk::Label::new(Some(reason));
-        reason_label.set_xalign(0.0);
-        reason_label.set_wrap(true);
-        reason_label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        reason_label.add_css_class("approval-reason");
-        outer.append(&reason_label);
+    let truncated_lines = trimmed.lines().count() > max_lines;
+    let truncated_chars = preview.chars().count() > max_chars;
+    if truncated_chars {
+        preview = preview.chars().take(max_chars.saturating_sub(1)).collect();
+        preview.push('…');
+    } else if truncated_lines {
+        preview.push_str("\n…");
     }
+    preview
+}
 
-    // Arguments in a bounded, scrollable monospace view so a huge payload
-    // cannot stretch the dialog past the bottom of the screen.
-    let args_view = gtk::TextView::new();
-    args_view.set_editable(false);
-    args_view.set_cursor_visible(false);
-    args_view.set_monospace(true);
-    args_view.set_wrap_mode(gtk::WrapMode::Char);
-    args_view.buffer().set_text(arguments);
-    args_view.add_css_class("approval-arguments");
-
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&args_view)
-        .min_content_height(ARGUMENT_VIEWPORT_HEIGHT.min(120))
-        .max_content_height(ARGUMENT_VIEWPORT_HEIGHT)
-        .propagate_natural_height(true)
-        .hscrollbar_policy(gtk::PolicyType::Automatic)
-        .vscrollbar_policy(gtk::PolicyType::Automatic)
-        .build();
-    outer.append(&scroll);
-
-    // Buttons, always visible because they sit outside the scroll area.
-    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    actions.set_halign(gtk::Align::End);
-    actions.add_css_class("approval-actions");
-
-    let deny = gtk::Button::with_label("Deny");
-    deny.add_css_class("destructive-action");
-    let until_done = gtk::Button::with_label("Until done");
-    until_done.add_css_class("suggested-action");
-    let allow = gtk::Button::with_label("Allow");
-    actions.append(&deny);
-    actions.append(&until_done);
-    actions.append(&allow);
-    outer.append(&actions);
-
-    dialog.set_child(Some(&outer));
-
-    {
-        let respond = respond.clone();
-        let close = close.clone();
-        deny.connect_clicked(move |_| {
-            respond(false, false);
-            close();
-        });
+/// Body text for an approval dialog: tool name, bounded argument preview, and
+/// the reason. Kept short so the dialog never exceeds the window height.
+pub fn approval_body(name: &str, arguments: &str, reason: &str) -> String {
+    const MAX_LINES: usize = 6;
+    const MAX_CHARS: usize = 400;
+    let preview = approval_preview(arguments, MAX_LINES, MAX_CHARS);
+    let mut body = String::new();
+    if !preview.is_empty() {
+        body.push_str(&preview);
     }
-    {
-        let respond = respond.clone();
-        let close = close.clone();
-        until_done.connect_clicked(move |_| {
-            respond(true, true);
-            close();
-        });
+    let reason = reason.trim();
+    if !reason.is_empty() {
+        if !body.is_empty() {
+            body.push_str("\n\n");
+        }
+        body.push_str(reason);
     }
-    {
-        let respond = respond.clone();
-        let close = close.clone();
-        allow.connect_clicked(move |_| {
-            respond(true, false);
-            close();
-        });
+    if body.is_empty() {
+        body.push_str(name);
     }
-
-    dialog.present();
+    body
 }
 
 #[cfg(test)]
 mod tests {
-    use super::approval_summary;
+    use super::{approval_body, approval_preview, approval_summary};
 
     #[test]
     fn summary_collapses_whitespace() {
@@ -185,5 +109,45 @@ mod tests {
     #[test]
     fn summary_keeps_short_input() {
         assert_eq!(approval_summary("git status"), "git status");
+    }
+
+    #[test]
+    fn preview_caps_line_count() {
+        let many = (1..=20).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
+        let preview = approval_preview(&many, 6, 400);
+        assert_eq!(preview.lines().count(), 7);
+        assert!(preview.ends_with('…'));
+    }
+
+    #[test]
+    fn preview_caps_character_count() {
+        let wide = "y".repeat(2000);
+        let preview = approval_preview(&wide, 6, 400);
+        assert_eq!(preview.chars().count(), 400);
+        assert!(preview.ends_with('…'));
+    }
+
+    #[test]
+    fn preview_keeps_short_input_intact() {
+        assert_eq!(approval_preview("git status", 6, 400), "git status");
+    }
+
+    #[test]
+    fn preview_handles_empty() {
+        assert_eq!(approval_preview("   ", 6, 400), "");
+    }
+
+    #[test]
+    fn body_includes_reason_after_preview() {
+        let body = approval_body("bash", "ls -la", "Reads the directory");
+        assert!(body.contains("ls -la"));
+        assert!(body.contains("Reads the directory"));
+    }
+
+    #[test]
+    fn body_is_bounded_for_huge_payload() {
+        let huge = "z".repeat(10_000);
+        let body = approval_body("bash", &huge, "reason");
+        assert!(body.chars().count() < 500);
     }
 }

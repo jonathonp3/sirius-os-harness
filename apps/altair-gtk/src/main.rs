@@ -1481,7 +1481,16 @@ fn main() -> anyhow::Result<()> {
         let context_buffer = source_buffer.clone();
         let context_adapter = spell_adapter.clone();
         context.connect_pressed(move |_, _, x, y| {
-            if let Some(iter) = context_input.iter_at_location(x as i32, y as i32) {
+            // The gesture reports widget coordinates; iter_at_location expects
+            // buffer coordinates. Without this conversion the top margin and
+            // padding offset the hit test, so the cursor lands a line above
+            // the word that was clicked.
+            let (bx, by) = context_input.window_to_buffer_coords(
+                gtk::TextWindowType::Widget,
+                x as i32,
+                y as i32,
+            );
+            if let Some(iter) = context_input.iter_at_location(bx, by) {
                 let inside_selection = context_buffer.selection_bounds()
                     .map(|(start, end)| iter.offset() >= start.offset() && iter.offset() <= end.offset())
                     .unwrap_or(false);
@@ -2015,21 +2024,25 @@ fn main() -> anyhow::Result<()> {
                             if st.approval_session {
                                 let _ = responder.send(true);
                             } else {
+                                // Native dialog, but with a bounded body so a large
+                                // tool payload cannot push the buttons off screen.
+                                let body = harness_gtk::approval::approval_body(&request.name, &request.arguments, &request.reason);
+                                let dialog = adw::MessageDialog::new(Some(&window_poll), Some("Approval required"), Some(&body));
+                                dialog.add_response("deny", "Deny");
+                                dialog.add_response("session", "Until done");
+                                dialog.add_response("approve", "Approve");
+                                dialog.set_default_response(Some("session"));
+                                dialog.set_response_appearance("session", adw::ResponseAppearance::Suggested);
+                                dialog.set_response_appearance("deny", adw::ResponseAppearance::Destructive);
+                                let pending = Rc::new(RefCell::new(Some(responder)));
+                                let pending_click = pending.clone();
                                 let state_approval = state_poll.clone();
-                                let responder = Rc::new(RefCell::new(Some(responder)));
-                                let window_approval = window_poll.clone();
-                                harness_gtk::approval::present_approval(
-                                    &window_approval,
-                                    &request.name,
-                                    &request.arguments,
-                                    &request.reason,
-                                    move |approved, session| {
-                                        if session { state_approval.borrow_mut().approval_session = true; }
-                                        if let Some(responder) = responder.borrow_mut().take() {
-                                            let _ = responder.send(approved);
-                                        }
-                                    },
-                                );
+                                dialog.connect_response(None, move |_, response| {
+                                    let approved = response == "approve" || response == "session";
+                                    if response == "session" { state_approval.borrow_mut().approval_session = true; }
+                                    if let Some(responder) = pending_click.borrow_mut().take() { let _ = responder.send(approved); }
+                                });
+                                dialog.present();
                             }
                         }
                         UiEvent::Done => {

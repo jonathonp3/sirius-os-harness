@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.30" date="2026-12-09">
+      <description>
+        <p>Right-click now targets the word under the pointer, and the approval dialog keeps its buttons on screen with a short preview.</p>
+      </description>
+    </release>
     <release version="0.3.29" date="2026-12-09">
       <description>
         <p>Open a restored chat scrolled to the latest message instead of part-way up the transcript.</p>

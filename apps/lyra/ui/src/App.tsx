@@ -38,14 +38,23 @@ function reasoningSummary(text: string, limit = 120): string {
 }
 
 /**
- * One-line summary of a tool call for the approval box heading. Collapses
- * whitespace and truncates so a multi-kilobyte command does not become the
- * heading.
+ * Bounded preview of tool arguments for the approval box. The box grows to fit
+ * its content, so an unbounded payload pushes the buttons off screen. Cap it
+ * at a few lines and characters and mark the truncation.
  */
-function approvalSummary(text: string, limit = 160): string {
-  const collapsed = text.split(/\s+/).filter(Boolean).join(" ");
-  if (!collapsed) return "";
-  return collapsed.length > limit ? `${collapsed.slice(0, limit - 1)}…` : collapsed;
+function approvalPreview(text: string, maxLines = 6, maxChars = 400): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  const all = trimmed.split(/\r?\n/);
+  let preview = all.slice(0, maxLines).join("\n");
+  const truncatedLines = all.length > maxLines;
+  const truncatedChars = preview.length > maxChars;
+  if (truncatedChars) {
+    preview = `${preview.slice(0, maxChars - 1)}…`;
+  } else if (truncatedLines) {
+    preview = `${preview}\n…`;
+  }
+  return preview;
 }
 
 export function App() {
@@ -792,16 +801,11 @@ export function App() {
               )}
               {item.approval && (
                 <div className="approval">
-                  <div className="approval-head">
-                    <strong>{item.approval.name}</strong>
-                    {approvalSummary(item.approval.arguments) && (
-                      <span className="approval-summary"> · {approvalSummary(item.approval.arguments)}</span>
-                    )}
-                  </div>
+                  <strong>{item.approval.name}</strong>
                   {item.approval.reason && <p>{item.approval.reason}</p>}
-                  {/* Bounded, scrollable so a huge tool payload cannot push the
+                  {/* Bounded preview so a huge tool payload cannot push the
                       buttons off the bottom of the window. */}
-                  <pre className="approval-arguments">{item.approval.arguments}</pre>
+                  <pre className="approval-arguments">{approvalPreview(item.approval.arguments)}</pre>
                   <div className="actions">
                     <button onClick={() => void decide(item.approval!, false)}>Deny</button>
                     <button className="primary" autoFocus onClick={() => void decide(item.approval!, true, "session")}>Until done</button>
