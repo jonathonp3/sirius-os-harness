@@ -26,6 +26,17 @@ type SubagentInfo = { task_id: string; state: string; detail: string };
 
 const makeId = () => crypto.randomUUID();
 
+/**
+ * One-line summary of a reasoning trace, shown while the block is collapsed.
+ * Mirrors DeepSeek Harness: use the first non-empty line, strip Markdown
+ * emphasis, and cap the length so the row stays a single line.
+ */
+function reasoningSummary(text: string, limit = 120): string {
+  const line = text.split(/\r?\n/).map((part) => part.trim()).find((part) => part.length > 0) ?? "";
+  const plain = line.replaceAll("**", "").replace(/^[#>*\-\s]+/, "").trim();
+  return plain.length > limit ? `${plain.slice(0, limit - 1)}…` : plain;
+}
+
 export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   // Providers the user has explicitly ticked to show. Unused providers (no key
@@ -340,8 +351,8 @@ export function App() {
       update(id, (item) => ({
         ...item,
         text: item.text + event.text,
-        // DSH removes the thinking trace when the final answer starts.
-        reasoning: item.text ? item.reasoning : undefined,
+        // Keep the reasoning trace. It is collapsed, not discarded, so it stays
+        // readable after the answer lands.
       }));
     }
     if (event.type === "reasoning") {
@@ -387,7 +398,6 @@ export function App() {
       if (collapseWork === "completion") {
         setCollapsedWork((current) => new Set(current).add(id));
       }
-      update(id, (item) => ({ ...item, reasoning: undefined }));
       void refresh();
     }
   }
@@ -811,7 +821,21 @@ export function App() {
               {workDetail === "compact" && (item.reasoning || (item.tools?.length ?? 0) > 0) && (
                 <div className="work-hidden">Work hidden · {item.tools?.length ?? 0} tool step(s)</div>
               )}
-              {workDetail !== "compact" && (item.reasoning || (item.tools?.length ?? 0) > 0) && (
+              {workDetail !== "compact" && item.reasoning && (
+                <details
+                  className="work-block reasoning-block"
+                  open={workDetail === "detailed" || workDetail === "verbose" ? !collapsedWork.has(item.id) : undefined}
+                >
+                  <summary>
+                    <span className="reasoning-label">Thinking</span>
+                    {reasoningSummary(item.reasoning) && (
+                      <span className="reasoning-summary"> · {reasoningSummary(item.reasoning)}</span>
+                    )}
+                  </summary>
+                  <pre className="thinking-terminal">{item.reasoning}</pre>
+                </details>
+              )}
+              {workDetail !== "compact" && (item.tools?.length ?? 0) > 0 && (
                 <details
                   className="work-block"
                   open={workDetail === "detailed" || workDetail === "verbose" ? !collapsedWork.has(item.id) : undefined}
@@ -820,9 +844,6 @@ export function App() {
                     Work{item.tools?.length ? ` · ${item.tools.length} tool step(s)` : ""}
                     {workDetail === "standard" ? " · summary" : ""}
                   </summary>
-                  {workDetail !== "standard" && item.reasoning && (
-                    <pre className="thinking-terminal">{item.reasoning}</pre>
-                  )}
                   {item.tools?.map((tool, index) => (
                     <details className="tool" key={`${tool.name}-${index}`}>
                       <summary>{tool.name}</summary>
@@ -1193,8 +1214,8 @@ export function App() {
                   <dt>Standard</dt><dd>Show a collapsed work summary that you can expand.</dd>
                   <dt>Detailed</dt><dd>Show reasoning and tool steps while the answer is produced.</dd>
                   <dt>Verbose</dt><dd>Show full tool inputs and outputs.</dd>
-                  <dt>On completion</dt><dd>Close work details when the response finishes.</dd>
-                  <dt>On next message</dt><dd>Keep work details open until you send the next message.</dd>
+                  <dt>On completion</dt><dd>Collapse Thinking and work details as soon as the answer finishes.</dd>
+                  <dt>On next message</dt><dd>Leave them open until you send the next message, then collapse.</dd>
                 </dl>
               </details>
             </section>

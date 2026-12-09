@@ -26,6 +26,17 @@ type SubagentInfo = { task_id: string; state: string; detail: string };
 
 const makeId = () => crypto.randomUUID();
 
+/**
+ * One-line summary of a reasoning trace, shown while the block is collapsed.
+ * Mirrors DeepSeek Harness: use the first non-empty line, strip Markdown
+ * emphasis, and cap the length so the row stays a single line.
+ */
+function reasoningSummary(text: string, limit = 120): string {
+  const line = text.split(/\r?\n/).map((part) => part.trim()).find((part) => part.length > 0) ?? "";
+  const plain = line.replaceAll("**", "").replace(/^[#>*\-\s]+/, "").trim();
+  return plain.length > limit ? `${plain.slice(0, limit - 1)}…` : plain;
+}
+
 export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
@@ -307,8 +318,8 @@ export function App() {
       update(id, (item) => ({
         ...item,
         text: item.text + event.text,
-        // DSH removes the thinking trace when the final answer starts.
-        reasoning: item.text ? item.reasoning : undefined,
+        // Keep the reasoning trace. It is collapsed, not discarded, so it stays
+        // readable after the answer lands.
       }));
     }
     if (event.type === "reasoning") {
@@ -351,7 +362,6 @@ export function App() {
       approvalRemaining.current = 0;
       session.current = event.session;
       setActiveSession(event.session);
-      update(id, (item) => ({ ...item, reasoning: undefined }));
       void refresh();
     }
   }
@@ -731,7 +741,17 @@ export function App() {
           {items.map((item) => (
             <article key={item.id} className={`message ${item.role}`}>
               <div className="role">{item.role === "assistant" ? "Lyra" : item.role}</div>
-              {item.reasoning && <pre className="thinking-terminal">{item.reasoning}</pre>}
+              {item.reasoning && (
+                <details className="work-block reasoning-block">
+                  <summary>
+                    <span className="reasoning-label">Thinking</span>
+                    {reasoningSummary(item.reasoning) && (
+                      <span className="reasoning-summary"> · {reasoningSummary(item.reasoning)}</span>
+                    )}
+                  </summary>
+                  <pre className="thinking-terminal">{item.reasoning}</pre>
+                </details>
+              )}
               {item.tools?.map((tool, index) => (
                 <details className="tool" key={`${tool.name}-${index}`}>
                   <summary>{tool.name}</summary>

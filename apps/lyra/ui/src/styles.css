@@ -691,6 +691,13 @@ h2, h3, label { font-size: 14px; line-height: 1.5; }
   overflow: auto;
 }
 html[data-theme="light"] .thinking-terminal { background:#f1f5f9; border-color:#cbd5e1; color:#475569; }
+/* Reasoning disclosure: collapsed to one summary line, expandable in place. */
+.work-block { margin: .5rem 0; }
+.work-block > summary { font-size: .78rem; color: #8d98a8; }
+.reasoning-block > summary { display: flex; align-items: baseline; gap: .15rem; min-width: 0; }
+.reasoning-label { flex: 0 0 auto; color: #9aa4b2; }
+.reasoning-summary { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6f7987; }
+.reasoning-block[open] .reasoning-summary { display: none; }
 .session-snippet { display:block; color:#94a3b8; font-size:12px; line-height:1.35; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 html[data-theme="light"] .session-snippet { color:#64748b; }
 html[data-theme="light"] {
