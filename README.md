@@ -407,12 +407,13 @@ apps/vega-gtk/packaging/setup-assets.sh
 ```
 
 This creates `~/.harness/mcp.json` if absent, installs
-`sirius-harness-modelctl` and `sirius-harness-llama-start`, and adds the
+`local-harness-modelctl` and `local-harness-llama-start`, and adds the
 `llama-server.service` user unit.
 
 ## Documentation
 
 - [Installation](docs/install.md)
+- [llama.cpp and systemd service setup](docs/llama-service.md)
 - [Feature guide](docs/features.md)
 - [Models and providers](docs/models.md)
 - [Verification and routing](docs/verification-routing.md)

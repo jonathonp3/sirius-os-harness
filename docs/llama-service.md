@@ -1,0 +1,284 @@
+# llama.cpp and systemd setup
+
+This is the exact local-model service setup used by the Sirius Harness apps.
+It covers the host and the PC2 fallback worker. The service is a **user**
+systemd unit, not a system unit.
+
+## Topology
+
+```text
+Vega GTK / Lyra Electron
+        |
+        | OpenAI-compatible HTTP
+        v
+127.0.0.1:8080 (host)  or  0.0.0.0:8080 (PC2)
+        ^
+        |
+llama-server in a Distrobox container
+        ^
+        |
+llama-server.service (systemd --user)
+        ^
+        |
+local-harness-llama-start
+```
+
+Vega and Lyra never start `llama-server` directly. They select a model with
+`local-harness-modelctl`, which writes `selected-model.json` and restarts the
+user service.
+
+## Files
+
+| Purpose | Host | PC2 |
+| --- | --- | --- |
+| User unit | `~/.config/systemd/user/llama-server.service` | same |
+| Start script | `~/.local/bin/local-harness-llama-start` | same |
+| Model control | `~/.local/bin/local-harness-modelctl` | same |
+| Selected model | `~/.config/local-harness/selected-model.json` | same |
+| Vega mirror | `~/.config/sirius-harness/selected-model.json` | same |
+| Models | `~/.local/share/llama.cpp/models/` | same |
+| Distrobox name | `llama-dev` | `llama-build` |
+| llama-server binary | `~/.local/share/llama.cpp/build/bin/llama-server` | `~/llama.cpp-distrobox/build/bin/llama-server` |
+| Bind address | `127.0.0.1` | `0.0.0.0` |
+
+The two apps use the same helper names. Older docs that say
+`sirius-harness-modelctl` or `sirius-harness-llama-start` refer to legacy
+aliases; the current unit uses the `local-harness-*` names.
+
+## Unit
+
+`~/.config/systemd/user/llama-server.service`:
+
+```ini
+[Unit]
+Description=llama.cpp server in Distrobox
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/local-harness-llama-start
+ExecStop=/usr/bin/podman stop --time 10 --ignore llama-dev
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=default.target
+```
+
+On PC2, only `ExecStop` differs:
+
+```ini
+ExecStop=/usr/bin/podman stop --time 10 --ignore llama-build
+```
+
+Install and enable:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now llama-server.service
+systemctl --user status llama-server.service
+```
+
+## Start script
+
+`~/.local/bin/local-harness-llama-start` reads:
+
+```text
+~/.config/local-harness/selected-model.json
+```
+
+and starts the model through Distrobox. The host command shape is:
+
+```bash
+/usr/bin/distrobox enter --name llama-dev --no-tty -- \
+  /usr/bin/env LD_LIBRARY_PATH="$HOME/.local/share/llama.cpp/build/bin" \
+  "$HOME/.local/share/llama.cpp/build/bin/llama-server" \
+    --model "$MODEL" \
+    --alias "$ALIAS" \
+    --n-gpu-layers "$GPU_LAYERS" \
+    [--n-cpu-moe "$N_CPU_MOE"] \
+    --host 127.0.0.1 \
+    --port 8080 \
+    --ctx-size "$CTX_SIZE" \
+    --device Vulkan0 \
+    --flash-attn on \
+    --jinja \
+    --threads 8 \
+    --predict 4096 \
+    --parallel 1 \
+    --cors-origins localhost
+```
+
+PC2 uses `--name llama-build`, the PC2 binary path, `--host 0.0.0.0`, and does
+not pass `--device Vulkan0`.
+
+If `gpu_layers` is absent from `selected-model.json`, the host script chooses:
+
+```text
+30B model   -> 24
+9B/7B/2B    -> 99
+other       -> 24
+```
+
+It loads `mmproj` when a valid `mmproj` path is present.
+
+## Selected model
+
+The model-control helper writes:
+
+```text
+~/.config/local-harness/selected-model.json
+```
+
+Example for PC2:
+
+```json
+{
+  "path": "/var/home/jonathon/.local/share/llama.cpp/models/Qwen3.8-9B-Q4_K_M.gguf",
+  "alias": "Qwen3.8-9B-Q4_K_M",
+  "name": "Qwen3.8-9B-Q4_K_M",
+  "gpu_layers": 99,
+  "ctx_size": 16384
+}
+```
+
+Example host high-memory model:
+
+```json
+{
+  "path": "/var/home/jonathon/.local/share/llama.cpp/models/qwen3.6-35b-a3b/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf",
+  "alias": "Qwen3.6-35B-A3B-UD-Q4_K_XL",
+  "name": "Qwen3.6-35B-A3B-UD-Q4_K_XL",
+  "gpu_layers": 99,
+  "ctx_size": 32768,
+  "n_cpu_moe": 20
+}
+```
+
+Copy the same file to `~/.config/sirius-harness/selected-model.json` if the
+GTK apps need the current selector alongside the service selector.
+
+## Switching models
+
+Use the same helper on every PC:
+
+```bash
+~/.local/bin/local-harness-modelctl list
+~/.local/bin/local-harness-modelctl select /absolute/path/to/model.gguf
+```
+
+`select` updates `selected-model.json`, restarts `llama-server.service`, waits
+for `/health`, and rolls back on failure. If invoking a restart manually:
+
+```bash
+systemctl --user restart llama-server.service
+```
+
+Never start a second llama-server on port 8080 while the unit is active.
+
+## Verification
+
+```bash
+systemctl --user is-active llama-server.service
+systemctl --user is-enabled llama-server.service
+curl -fsS http://127.0.0.1:8080/health
+curl -sS http://127.0.0.1:8080/props
+curl -sS http://127.0.0.1:8080/v1/models
+```
+
+Expected:
+
+```text
+active
+enabled
+{"status":"ok"}
+model_alias and model_path present
+the same model id in /v1/models
+```
+
+On PC2, the worker endpoint is `http://192.168.50.192:8080`, so the bind must
+be `0.0.0.0`, not `127.0.0.1`.
+
+## PC2 standardization procedure
+
+This is the exact procedure used to replace the transient
+`qwen38-fallback.service`:
+
+```bash
+# On PC2
+install -m755 local-harness-llama-start ~/.local/bin/local-harness-llama-start
+install -m755 local-harness-modelctl ~/.local/bin/local-harness-modelctl
+install -m644 llama-server.service ~/.config/systemd/user/llama-server.service
+cp selected-model.json ~/.config/local-harness/selected-model.json
+cp selected-model.json ~/.config/sirius-harness/selected-model.json
+systemctl --user daemon-reload
+systemctl --user disable --now qwen38-fallback.service
+podman stop --time 10 --ignore llama-build
+systemctl --user enable --now llama-server.service
+```
+
+Rollback:
+
+```bash
+systemctl --user stop llama-server.service
+systemctl --user enable --now qwen38-fallback.service
+```
+
+Do not delete the old fallback unit until the new service has passed
+`/health`, `/props`, and `/v1/models`.
+
+## Troubleshooting
+
+### `systemctl --user` says inactive, but port 8080 is responding
+
+Another unit or a manual process owns the port. Find it:
+
+```bash
+ss -ltnp | grep 8080
+systemctl --user status qwen38-fallback.service
+podman ps
+```
+
+Standardize it by stopping the transient unit and starting
+`llama-server.service`, as above. Having the process outside the unit means
+model-switch restarts will operate on the wrong process.
+
+### Vega says “No active model detected”
+
+Vega detects the model from `/props`. The server may return a **full path** in
+`model_alias` or `model_path`. Vega 1.1.43+ matches full path, filename, and
+stem. Confirm:
+
+```bash
+curl -sS http://127.0.0.1:8080/props
+```
+
+If `model_alias` is a path, the model must still be under the models tree for
+the Models panel to list it.
+
+### Model switch fails
+
+Check, in order:
+
+```bash
+systemctl --user status llama-server.service
+journalctl --user -u llama-server.service -n 80 --no-pager
+~/.local/bin/local-harness-modelctl list
+```
+
+Common causes:
+
+- `llama-server.service` is not the process on 8080.
+- Distrobox name in the start script is wrong.
+- Model path is outside the models directory or unreadable.
+- Context/GPU configuration is too large for the machine.
+- The selected model is a split GGUF and only one shard was selected.
+
+## Related docs
+
+- [Models and providers](models.md)
+- [Prerequisites](prerequisites.md)
+- [Troubleshooting](troubleshooting.md)
+- [Worker pool](worker-pool.md)

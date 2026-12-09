@@ -8,6 +8,7 @@ https://github.com/jonathonp3/sirius-os-harness
 
 - [Current multi-PC handoff](HANDOFF.md)
 - [Prerequisites and host setup](prerequisites.md)
+- [llama.cpp and systemd setup](llama-service.md)
 - [Installation](install.md)
 - [Features](features.md)
 - [Provider manager and current app state](provider-manager.md)
