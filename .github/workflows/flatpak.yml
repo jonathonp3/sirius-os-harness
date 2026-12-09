@@ -316,4 +316,4 @@ jobs:
         run: |
           VERSION=$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' apps/lyra/desktop/package.json | head -1)
           cp artifacts/lyra-electron-flatpak/lyra-electron-stable.flatpak "Lyra-${VERSION}.flatpak"
-          gh release upload latest-lyra-electron "Lyra-${VERSION}.flatpak" --clobber
+          gh release upload latest "Lyra-${VERSION}.flatpak" --clobber

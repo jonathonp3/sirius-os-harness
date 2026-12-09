@@ -56,12 +56,27 @@ Lyra-<version>.AppImage.zsync
 Lyra-<version>.flatpak
 ```
 
-The app-specific tags remain useful for direct links and AppImageUpdate, but
-they must not be the only place a new build is uploaded. If they are kept as
-separate releases, mark them **pre-release** so `/releases/latest` continues to
-resolve to the consolidated release.
+The legacy `latest-<product>` tags are no longer published to. Every workflow
+publishes straight to the consolidated `latest` release, and each workflow
+prunes that product's previous assets after a successful upload, so the release
+cannot drift back to a stale build.
 
 ## Publishing a new build
+
+Publishing is automated. Pushing to `main` runs the product workflow, which
+builds from the committed source, publishes to `latest`, and prunes the
+previous version's assets. Do not build or upload locally.
+
+The workflows are:
+
+```text
+.github/workflows/desktop.yml        Deneb Electron
+.github/workflows/lyra-appimage.yml  Lyra Electron
+.github/workflows/gtk-appimage.yml   Vega GTK
+.github/workflows/altair-gtk.yml     Altair Native
+```
+
+Manual steps, only if a workflow is broken:
 
 1. Bump the version in the app metadata. Never rebuild a release and reuse the
    old version; Gearlever uses the version and zsync hash to decide whether an

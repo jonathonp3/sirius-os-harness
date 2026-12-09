@@ -304,7 +304,7 @@ async function checkForUpdates(): Promise<{ updated: boolean; message: string }>
     return { updated: false, message: "Flatpak updates are managed by `flatpak update org.siriusos.Lyra.Electron`." };
   }
   if (!process.env.APPIMAGE) return { updated: false, message: "Self-update is available in the AppImage build." };
-  const response = await fetch("https://api.github.com/repos/jonathonp3/sirius-os-harness/releases/tags/latest-lyra-electron", {
+  const response = await fetch("https://api.github.com/repos/jonathonp3/sirius-os-harness/releases/latest", {
     headers: { "User-Agent": "Lyra-Electron" },
   });
   if (!response.ok) return { updated: false, message: `Update check failed: HTTP ${response.status}` };

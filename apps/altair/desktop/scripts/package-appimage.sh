@@ -32,7 +32,7 @@ if [ -z "$TOOL" ] || [ ! -x "$TOOL" ]; then
   curl -fsSL -o "$TOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
   chmod +x "$TOOL"
 fi
-UPDATE_INFO="gh-releases-zsync|jonathonp3|sirius-os-harness|latest-deneb-electron|Deneb-*.AppImage.zsync"
+UPDATE_INFO="gh-releases-zsync|jonathonp3|sirius-os-harness|latest|Deneb-*.AppImage.zsync"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" -n -u "$UPDATE_INFO" "$APPDIR" "$SOURCE"
 
 # appimagetool writes the zsync next to its working directory when zsyncmake exists.

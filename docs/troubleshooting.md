@@ -77,29 +77,40 @@ default. Settings values and diagnostics have Copy buttons.
 
 ## AppImage update
 
-The AppImages use GitHub Releases:
+The AppImages use GitHub Releases. Every product publishes to one consolidated
+release:
 
 ```text
-Deneb Electron:            latest-deneb-electron
-Local Harness:     latest-vega-gtk
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
 ```
 
 Gearlever update source:
 
 ```text
+Type:        GitHub Releases
 Repository:  jonathonp3/sirius-os-harness
-File:        VegaGtk-*.AppImage
+Release tag: latest
+File:        <Product>-*.AppImage
 ```
 
-Both releases publish:
+The release publishes, for each product:
 
 ```text
 *.AppImage
 *.AppImage.zsync
 ```
 
-If an update does not appear, confirm the installed AppImage is the one from the
-current `latest-vega-gtk` or `latest-deneb-electron` release, not an older local copy.
+If an update does not appear, confirm the installed AppImage came from the
+`latest` release, not an older local copy. Check what GitHub considers latest:
+
+```bash
+gh api repos/jonathonp3/sirius-os-harness/releases/latest \
+  --jq '.tag_name, (.assets[] | .name)'
+```
+
+It must print `latest` and list the AppImage and `.zsync` for the product you
+are updating. `found 0 possible file targets` in the Gearlever log means the
+`latest` release has no filename matching that product's update pattern.
 
 ## GNOME Software
 

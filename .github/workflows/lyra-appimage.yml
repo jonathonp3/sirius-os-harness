@@ -1,0 +1,104 @@
+name: Lyra Electron
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/lyra/desktop/**"
+      - "apps/lyra/ui/**"
+      - "apps/lyra/config/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/lyra-appimage.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lyra-electron-appimage
+  cancel-in-progress: true
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Altair backend
+        run: cargo build --release --locked -p altair
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Build UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @sirius/lyra-ui build
+
+      - name: Install AppImage metadata tools
+        run: sudo apt-get update && sudo apt-get install -y zsync
+
+      - name: Build AppImage
+        working-directory: apps/lyra/desktop
+        run: |
+          # No package-lock.json is tracked for this package, so npm ci
+          # cannot be used here.
+          npm install
+          npm run dist
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: lyra-electron-appimage
+          path: |
+            apps/lyra/desktop/release/Lyra-*.AppImage
+            apps/lyra/desktop/release/Lyra-*.AppImage.zsync
+
+      - name: Publish to consolidated latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Latest desktop builds"
+          prerelease: false
+          make_latest: "true"
+          files: |
+            apps/lyra/desktop/release/Lyra-*.AppImage
+            apps/lyra/desktop/release/Lyra-*.AppImage.zsync
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Publish first, then prune, so a failed build can never leave the
+      # consolidated release without a Lyra asset.
+      - name: Prune older Lyra assets from latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          KEEP_IMG=$(basename "$(ls -t apps/lyra/desktop/release/Lyra-*.AppImage | head -1)")
+          KEEP_ZSYNC="${KEEP_IMG}.zsync"
+          echo "keeping: $KEEP_IMG $KEEP_ZSYNC"
+          ASSETS=$(gh release view latest --json assets --jq '.assets[].name' || true)
+          for name in $ASSETS; do
+            case "$name" in
+              Lyra-*.AppImage|Lyra-*.AppImage.zsync)
+                if [ "$name" != "$KEEP_IMG" ] && [ "$name" != "$KEEP_ZSYNC" ]; then
+                  echo "removing stale asset: $name"
+                  gh release delete-asset latest "$name" --yes
+                fi
+                ;;
+            esac
+          done

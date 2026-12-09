@@ -14,6 +14,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: vega-gtk-appimage
+  cancel-in-progress: true
+
 jobs:
   appimage:
     runs-on: ubuntu-24.04
@@ -53,13 +57,35 @@ jobs:
             apps/vega-gtk/VegaGtk-*.AppImage
             apps/vega-gtk/VegaGtk-*.AppImage.zsync
 
-      - name: Publish Vega GTK AppImage release
+      - name: Publish to consolidated latest release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-vega-gtk
-          name: "Vega GTK - Latest"
+          tag_name: latest
+          name: "Latest desktop builds"
+          prerelease: false
+          make_latest: "true"
           files: |
             apps/vega-gtk/VegaGtk-*.AppImage
             apps/vega-gtk/VegaGtk-*.AppImage.zsync
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prune older Vega assets from latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          KEEP_IMG=$(basename "$(ls -t apps/vega-gtk/VegaGtk-*.AppImage | head -1)")
+          KEEP_ZSYNC="${KEEP_IMG}.zsync"
+          echo "keeping: $KEEP_IMG $KEEP_ZSYNC"
+          ASSETS=$(gh release view latest --json assets --jq '.assets[].name' || true)
+          for name in $ASSETS; do
+            case "$name" in
+              VegaGtk-*.AppImage|VegaGtk-*.AppImage.zsync)
+                if [ "$name" != "$KEEP_IMG" ] && [ "$name" != "$KEEP_ZSYNC" ]; then
+                  echo "removing stale asset: $name"
+                  gh release delete-asset latest "$name" --yes
+                fi
+                ;;
+            esac
+          done

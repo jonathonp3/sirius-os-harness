@@ -315,7 +315,7 @@ Lyra has an in-app **Check for updates** action:
 Settings → Check for updates
 ```
 
-It uses IPC `altair:update`, reads the latest `latest-lyra-electron` release,
+It uses IPC `altair:update`, reads the consolidated `latest` release,
 downloads a newer AppImage, replaces the current AppImage, and relaunches.
 
 This is not automatic. It only works for the AppImage build and only when the
@@ -325,7 +325,7 @@ The content updater and the app updater are independent:
 
 ```text
 content updater: backend/altair --update
-app updater:     Electron IPC / latest-lyra-electron AppImage
+app updater:     Electron IPC / latest AppImage
 ```
 
 ### Vega GTK
@@ -333,10 +333,10 @@ app updater:     Electron IPC / latest-lyra-electron AppImage
 Vega release assets include an AppImage and `.zsync`:
 
 ```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
 ```
 
-The AppImage carries update information for `latest-vega-gtk`. AppImageUpdate or
+The AppImage carries update information for `latest`. AppImageUpdate or
 an equivalent zsync client can update it. Vega does not currently have an
 in-app AppImage self-update button.
 

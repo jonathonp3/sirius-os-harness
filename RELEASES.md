@@ -2,12 +2,22 @@
 
 Latest builds for the Sirius OS Harness apps.
 
-| App | Channel | Assets |
-| --- | --- | --- |
-| **Altair Native** | [`latest-altair-native`](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-altair-native) | `AltairNative-*.AppImage`, `.zsync` |
-| **Deneb Electron** | [`latest-deneb-electron`](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-deneb-electron) | `Deneb-*.AppImage`, `.zsync` |
-| **Vega GTK** | [`latest-vega-gtk`](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk) | `VegaGtk-*.AppImage`, `.zsync` |
-| **Lyra Electron** | [`latest-lyra-electron`](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-lyra-electron) | `Lyra-*.AppImage`, `.zsync` |
+All AppImages are published to one consolidated release:
+
+```text
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
+```
+
+| App | Assets |
+| --- | --- |
+| **Altair Native** | `AltairNative-*.AppImage`, `.zsync` |
+| **Deneb Electron** | `Deneb-*.AppImage`, `.zsync` |
+| **Vega GTK** | `VegaGtk-*.AppImage`, `.zsync` |
+| **Lyra Electron** | `Lyra-*.AppImage`, `.zsync` |
+
+The legacy `latest-<product>` tags are no longer published to. Gearlever reads
+GitHub's `/releases/latest` endpoint, which resolves to the consolidated
+release, so a build published only to an app-specific tag is invisible to it.
 
 ## Flatpak repositories
 

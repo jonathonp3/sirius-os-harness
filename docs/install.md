@@ -105,22 +105,19 @@ flatpak uninstall --user org.siriusos.Lyra.Electron
 
 ## AppImage
 
-### Deneb Electron
+Every AppImage is published to one consolidated release:
 
 ```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-deneb-electron
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
 ```
 
-### Vega GTK
+It carries the current build of each product:
 
 ```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk
-```
-
-### Lyra Electron
-
-```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-lyra-electron
+Deneb-<version>.AppImage
+VegaGtk-<version>.AppImage
+Lyra-<version>.AppImage
+AltairNative-<version>.AppImage
 ```
 
 The published AppImages embed GitHub zsync update information and a matching
@@ -134,7 +131,7 @@ Use:
 ```text
 Type:        GitHub Releases
 Repository:  jonathonp3/sirius-os-harness
-Release tag: latest-deneb-electron | latest-vega-gtk
+Release tag: latest
 File:        Deneb-*.AppImage | VegaGtk-*.AppImage | Lyra-*.AppImage
 ```
 

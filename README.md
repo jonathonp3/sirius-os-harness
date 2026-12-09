@@ -64,21 +64,16 @@ Lyra     plum field, ivory crescent, amber ring, aqua-gold orb
 
 | App | Latest channel |
 | --- | --- |
-| **Altair Native** | [latest-altair-native](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-altair-native) |
-| **Deneb Electron** | [latest-deneb-electron](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-deneb-electron) |
-| **Vega GTK** | [latest-vega-gtk](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk) |
-| **Lyra Electron** | [latest-lyra-electron](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-lyra-electron) |
+| **Altair Native** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
+| **Deneb Electron** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
+| **Vega GTK** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
+| **Lyra Electron** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
 
-Current app builds are **Altair Native 0.3.0** and **Deneb Electron 0.3.0**.
-The app-specific release tags above contain only the latest 0.3.0 AppImage,
-zsync, and Flatpak assets.
+Each product's current version is the filename in the `latest` release.
+The legacy `latest-<product>` tags are no longer published to. Use `latest`.
 
-| Artifact | SHA-256 |
-| --- | --- |
-| `AltairNative-0.3.0.AppImage` | `b3667bcf3744445650d63a7d42119b79a38e8d82a153083436f23e55b7352b81` |
-| `AltairNative-0.3.0.flatpak` | `53a3e7e656a7be0a15e49c2428547022666ccd06bf56e3df41714c2192fa86eb` |
-| `Deneb-0.3.0.AppImage` | `41589b8dcd2286a6ceca7ad520f146556ef1750e3cc26ad3322cc827b13d1a8f` |
-| `Deneb-0.3.0.flatpak` | `b2cd896c5ed2e5ad29751549dc4d7f49748bc85565ea99177568374d6bde19db` |
+Per-artifact checksums are published alongside each asset in the `latest`
+release. Do not rely on checksums copied into this file; they go stale.
 
 Full provider-manager, keychain, ordering, discovery, and packaging notes:
 [Provider manager and current app state](docs/provider-manager.md).
@@ -306,72 +301,28 @@ metadata is included in each Flatpak.
 
 ## AppImage downloads
 
-### Altair Native
-
-Latest release:
+Every AppImage is published to one consolidated release:
 
 ```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-altair-native
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
 ```
 
-Gearlever update source:
+It carries the current build of each product:
+
+```text
+AltairNative-<version>.AppImage
+Deneb-<version>.AppImage
+VegaGtk-<version>.AppImage
+Lyra-<version>.AppImage
+```
+
+Gearlever update source, identical for every product:
 
 ```text
 Type:        GitHub Releases
 Repository:  jonathonp3/sirius-os-harness
-Release tag: latest-altair-native
-File:        AltairNative-*.AppImage
-```
-
-### Deneb Electron
-
-Latest release:
-
-```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-deneb-electron
-```
-
-Gearlever update source:
-
-```text
-Type:        GitHub Releases
-Repository:  jonathonp3/sirius-os-harness
-Release tag: latest-deneb-electron
-File:        Deneb-*.AppImage
-```
-
-### Vega GTK
-
-Latest release:
-
-```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-vega-gtk
-```
-
-Gearlever update source:
-
-```text
-Type:        GitHub Releases
-Repository:  jonathonp3/sirius-os-harness
-Release tag: latest-vega-gtk
-File:        VegaGtk-*.AppImage
-```
-
-### Lyra Electron
-
-Latest release:
-
-```text
-https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-lyra-electron
-```
-
-Gearlever update source:
-
-```text
-Type:        GitHub Releases
-Repository:  jonathonp3/sirius-os-harness
-Release tag: latest-lyra-electron
-File:        Lyra-*.AppImage
+Release tag: latest
+File:        <Product>-*.AppImage
 ```
 
 All AppImages embed GitHub zsync update information and publish matching

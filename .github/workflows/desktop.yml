@@ -17,6 +17,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: deneb-electron-appimage
+  cancel-in-progress: true
+
 jobs:
   appimage:
     runs-on: ubuntu-24.04
@@ -63,13 +67,37 @@ jobs:
             apps/altair/desktop/release/Deneb-*.AppImage
             apps/altair/desktop/release/Deneb-*.AppImage.zsync
 
-      - name: Publish Deneb Electron release
+      - name: Publish to consolidated latest release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-deneb-electron
-          name: "Deneb Electron - Latest"
+          tag_name: latest
+          name: "Latest desktop builds"
+          prerelease: false
+          make_latest: "true"
           files: |
             apps/altair/desktop/release/Deneb-*.AppImage
             apps/altair/desktop/release/Deneb-*.AppImage.zsync
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Publish first, then prune, so a failed build can never leave the
+      # consolidated release without a Deneb asset.
+      - name: Prune older Deneb assets from latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          KEEP_IMG=$(basename "$(ls -t apps/altair/desktop/release/Deneb-*.AppImage | head -1)")
+          KEEP_ZSYNC="${KEEP_IMG}.zsync"
+          echo "keeping: $KEEP_IMG $KEEP_ZSYNC"
+          ASSETS=$(gh release view latest --json assets --jq '.assets[].name' || true)
+          for name in $ASSETS; do
+            case "$name" in
+              Deneb-*.AppImage|Deneb-*.AppImage.zsync)
+                if [ "$name" != "$KEEP_IMG" ] && [ "$name" != "$KEEP_ZSYNC" ]; then
+                  echo "removing stale asset: $name"
+                  gh release delete-asset latest "$name" --yes
+                fi
+                ;;
+            esac
+          done

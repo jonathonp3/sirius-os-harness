@@ -205,7 +205,7 @@ ipcMain.handle("altair:restart", async () => {
 
 async function checkForUpdates(): Promise<{ updated: boolean; message: string }> {
   if (!process.env.APPIMAGE) return { updated: false, message: "Self-update is available in the AppImage build." };
-  const response = await fetch("https://api.github.com/repos/jonathonp3/sirius-os-harness/releases/tags/latest-deneb-electron", {
+  const response = await fetch("https://api.github.com/repos/jonathonp3/sirius-os-harness/releases/latest", {
     headers: { "User-Agent": "Deneb-Electron" },
   });
   if (!response.ok) return { updated: false, message: `Update check failed: HTTP ${response.status}` };

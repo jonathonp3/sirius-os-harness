@@ -7,20 +7,16 @@ manager so a new chat can resume without rediscovering the implementation.
 
 ## Current release artifacts
 
-| App | Version | Asset | SHA-256 |
-| --- | --- | --- | --- |
-| Altair Native | 0.3.0 | `AltairNative-0.3.0.AppImage` | `b3667bcf3744445650d63a7d42119b79a38e8d82a153083436f23e55b7352b81` |
-| Altair Native | 0.3.0 | `AltairNative-0.3.0.flatpak` | `53a3e7e656a7be0a15e49c2428547022666ccd06bf56e3df41714c2192fa86eb` |
-| Deneb Electron | 0.3.0 | `Deneb-0.3.0.AppImage` | `41589b8dcd2286a6ceca7ad520f146556ef1750e3cc26ad3322cc827b13d1a8f` |
-| Deneb Electron | 0.3.0 | `Deneb-0.3.0.flatpak` | `b2cd896c5ed2e5ad29751549dc4d7f49748bc85565ea99177568374d6bde19db` |
+Do not record versions or checksums here; they go stale. The consolidated
+release is the source of truth:
 
-Download channels:
+```text
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
+```
 
-- <https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-altair-native>
-- <https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest-deneb-electron>
-
-Both release tags contain only the 0.3.0 artifacts. The repository-wide
-"Latest" badge still points at Lyra; use the app-specific tags above.
+Every product publishes there, and Gearlever reads that release through
+GitHub's `/releases/latest` endpoint. The legacy `latest-<product>` tags are
+no longer published to.
 
 ## Provider manager
 
