@@ -28,7 +28,23 @@ const makeId = () => crypto.randomUUID();
 
 export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
-  const visibleProviders = (providers?.providers ?? []).filter((provider) => provider.id !== "local");
+  // Providers the user has explicitly ticked to show. Unused providers (no key
+  // saved) stay hidden so the sidebar only lists what is actually usable.
+  const [shownProviders, setShownProviders] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("altair-shown-providers") || "[]"); } catch { return []; }
+  });
+  const [showAllProviders, setShowAllProviders] = useState<boolean>(() => localStorage.getItem("altair-show-all-providers") === "on");
+  const allProviders = (providers?.providers ?? []).filter((provider) => provider.id !== "local");
+  // A provider is visible when it has a key, is the active one, the user ticked
+  // it, or "show all" is on. The active provider is always visible so the
+  // sidebar never hides which provider is in use.
+  const visibleProviders = allProviders.filter((provider) =>
+    showAllProviders
+      || provider.key_present
+      || provider.id === providers?.current_provider
+      || shownProviders.includes(provider.id)
+  );
+  const hiddenCount = allProviders.length - visibleProviders.length;
   const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -184,11 +200,13 @@ export function App() {
     localStorage.setItem("altair-export-format", exportFormat);
     localStorage.setItem("altair-disabled-skills", JSON.stringify(disabledSkills));
     localStorage.setItem("altair-disabled-plugins", JSON.stringify(disabledPlugins));
+    localStorage.setItem("altair-shown-providers", JSON.stringify(shownProviders));
+    localStorage.setItem("altair-show-all-providers", showAllProviders ? "on" : "off");
     const scale = Math.max(0.7, Math.min(1.75, Number(screenSize) / 100 || 1));
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, orchestrator, permission, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
+  }, [effort, teamwork, orchestrator, permission, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins, shownProviders, showAllProviders]);
 
   function startSidebarResize(event: React.PointerEvent) {
     event.preventDefault();
@@ -682,7 +700,17 @@ export function App() {
           ))}
           {!visibleSessions.length && <div className="muted small">{sessionQuery.trim() ? "No matching messages." : "No sessions yet."}</div>}
         </div>
-        <div className="sidebar-label">Providers</div>
+        <div className="sidebar-label provider-head">
+          <span>Providers</span>
+          <label className="provider-toggle" title="Show providers that have no API key saved">
+            <input
+              type="checkbox"
+              checked={showAllProviders}
+              onChange={(event) => setShowAllProviders(event.target.checked)}
+            />
+            <span>Show unused</span>
+          </label>
+        </div>
         {visibleProviders.map((provider) => (
           <button
             key={provider.id}
@@ -693,6 +721,29 @@ export function App() {
             <small>{provider.key_present ? "key ready" : "key missing"}</small>
           </button>
         ))}
+        {showAllProviders && allProviders.length > 0 && (
+          <div className="provider-toggles">
+            {allProviders.map((provider) => {
+              const pinned = provider.key_present || provider.id === providers?.current_provider;
+              return (
+                <label className="provider-toggle" key={provider.id} title={pinned ? "Always shown: this provider has a key or is active" : `Show ${provider.label} in the provider list`}>
+                  <input
+                    type="checkbox"
+                    checked={visibleProviders.some((item) => item.id === provider.id)}
+                    disabled={pinned}
+                    onChange={(event) => setShownProviders((current) => event.target.checked
+                      ? [...current.filter((id) => id !== provider.id), provider.id]
+                      : current.filter((id) => id !== provider.id))}
+                  />
+                  <span>{provider.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+        {!showAllProviders && hiddenCount > 0 && (
+          <div className="muted small provider-hint">{hiddenCount} unused provider{hiddenCount === 1 ? "" : "s"} hidden</div>
+        )}
         {providers?.restart_required && (
           <div className="restart-box">
             <div className="hint">Restart Deneb to apply provider change.</div>
@@ -1162,7 +1213,9 @@ export function App() {
             )}
             <section>
               <h3>Keys</h3>
-              {visibleProviders.map((provider) => (
+              {/* Settings lists every provider so missing keys stay discoverable,
+                  even when the provider is hidden from the sidebar. */}
+              {allProviders.map((provider) => (
                 <div className="setting-row" key={provider.id}>
                   <span>{provider.label}</span>
                   <strong className={provider.key_present ? "ok" : "warn"}>
