@@ -473,8 +473,8 @@ flatpak install --user --bundle Lyra-0.1.8.flatpak
 A GPG-signed Flatpak repository is served from the Host:
 
 ```text
-http://192.168.50.249:8768/vega
-http://192.168.50.249:8768/lyra
+http://<host-lan-ip>:8768/vega
+http://<host-lan-ip>:8768/lyra
 ```
 
 Repository metadata:
@@ -497,11 +497,11 @@ Add a remote from a normal user session:
 ```bash
 flatpak remote-add --user \
   --gpg-import=/var/home/jonathon/Documents/flatpak-build/sirius-flatpak.gpg \
-  house-vega http://192.168.50.249:8768/vega
+  house-vega http://<host-lan-ip>:8768/vega
 
 flatpak remote-add --user \
   --gpg-import=/var/home/jonathon/Documents/flatpak-build/sirius-flatpak.gpg \
-  house-lyra http://192.168.50.249:8768/lyra
+  house-lyra http://<host-lan-ip>:8768/lyra
 ```
 
 Then install or update:

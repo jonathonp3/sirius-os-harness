@@ -43,7 +43,7 @@ Structure:
   "workers": [
     {
       "id": "pc2-4b",
-      "endpoint": "http://192.168.50.192:8080",
+      "endpoint": "http://<worker-lan-ip>:8080",
       "model": "Qwen3.5-4B-Q4_K_M.gguf",
       "classes": ["bulk", "draft"],
       "slots": 4

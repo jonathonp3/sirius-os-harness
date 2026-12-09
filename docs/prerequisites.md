@@ -1,6 +1,6 @@
 # Prerequisites and host setup
 
-Last verified: 2026-12-06 on Wolf-359.
+Last verified: 2026-12-06 on <host>.
 
 This is the setup guide for the current `sirius-os-harness` stack:
 
@@ -22,8 +22,8 @@ they do not contain llama.cpp or the model files.
 ```text
 llama.cpp in Distrobox          → 127.0.0.1:8080
 Altair host service             → 127.0.0.1:8791
-Signed Flatpak repository       → 192.168.50.249:8768/vega
-                                 192.168.50.249:8768/lyra
+Signed Flatpak repository       → <host-lan-ip>:8768/vega
+                                 <host-lan-ip>:8768/lyra
 Vega GTK Flatpak                → org.jonathonp3.Vega.Gtk
 Lyra Electron Flatpak           → org.siriusos.Lyra.Electron
 Worker agents (optional)        → :8765 HTTP, :8764/:8766 UDP
@@ -41,7 +41,7 @@ Lyra Electron   0.1.9
 Verified host:
 
 ```text
-Host:       Wolf-359
+Host:       <host>
 OS:         Fedora Linux 45 Silverblue/BlueBuild
 Desktop:    GNOME on Wayland
 User:       jonathon
@@ -376,8 +376,8 @@ org.electronjs.Electron2.BaseApp 25.08
 The current house repository is hosted on the Host:
 
 ```text
-http://192.168.50.249:8768/vega
-http://192.168.50.249:8768/lyra
+http://<host-lan-ip>:8768/vega
+http://<host-lan-ip>:8768/lyra
 ```
 
 GPG fingerprint:
@@ -397,11 +397,11 @@ From a normal desktop terminal:
 ```bash
 flatpak remote-add --user \
   --gpg-import=/tmp/sirius-flatpak.gpg \
-  house-vega http://192.168.50.249:8768/vega
+  house-vega http://<host-lan-ip>:8768/vega
 
 flatpak remote-add --user \
   --gpg-import=/tmp/sirius-flatpak.gpg \
-  house-lyra http://192.168.50.249:8768/lyra
+  house-lyra http://<host-lan-ip>:8768/lyra
 ```
 
 Install or update:

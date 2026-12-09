@@ -29,7 +29,7 @@ user service.
 
 ## Files
 
-| Purpose | Host | PC2 | PC3/Kyle |
+| Purpose | Host | Distrobox worker | Native worker |
 | --- | --- | --- | --- |
 | User unit | `~/.config/systemd/user/llama-server.service` | same | same |
 | Start script | `~/.local/bin/sirius-harness-llama-start` | same | same |
@@ -198,7 +198,7 @@ model_alias and model_path present
 the same model id in /v1/models
 ```
 
-On PC2, the worker endpoint is `http://192.168.50.192:8080`, so the bind must
+On PC2, the worker endpoint is `http://<worker-lan-ip>:8080`, so the bind must
 be `0.0.0.0`, not `127.0.0.1`.
 
 ## PC2 standardization procedure
@@ -240,7 +240,7 @@ Environment=HARNESS_LLAMA_HOST=0.0.0.0
 Environment=HARNESS_LLAMA_DEVICE=
 ```
 
-## Direct-binary mode (PC3/Kyle)
+## Direct-binary mode (native worker)
 
 PC3 has no Distrobox. The canonical helper supports this with
 `HARNESS_LLAMA_DIRECT=1`:
@@ -249,7 +249,7 @@ PC3 has no Distrobox. The canonical helper supports this with
 [Service]
 Type=simple
 Environment=HARNESS_LLAMA_DIRECT=1
-Environment=HARNESS_LLAMA_BINARY=/var/home/kyle/.local/share/llama.cpp/bin/llama-server-qwen4
+Environment=HARNESS_LLAMA_BINARY=%h/.local/share/llama.cpp/bin/llama-server-qwen4
 Environment=HARNESS_LLAMA_HOST=0.0.0.0
 Environment=HARNESS_LLAMA_DEVICE=
 ExecStart=%h/.local/bin/sirius-harness-llama-start
@@ -291,7 +291,7 @@ Lyra gets its model list through `sirius-harness-modelctl`, which scans the
 models tree recursively so subdirectory models such as
 `models/qwen3.6-35b-a3b/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf` are included.
 
-## Family PCs (James, Lucas, Nicholas)
+## Family worker PCs
 
 These PCs use the same Lyra-first setup, with Distrobox and the small 4B model:
 

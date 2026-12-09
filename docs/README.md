@@ -6,7 +6,7 @@ Current repository:
 https://github.com/jonathonp3/sirius-os-harness
 ```
 
-- [Current multi-PC handoff](HANDOFF.md)
+- [Sanitized multi-PC handoff template](HANDOFF.md)
 - [Prerequisites and host setup](prerequisites.md)
 - [llama.cpp and systemd setup](llama-service.md)
 - [Installation](install.md)

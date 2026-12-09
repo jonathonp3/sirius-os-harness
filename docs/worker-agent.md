@@ -139,8 +139,8 @@ Add the agent address to each worker:
 ```json
 {
   "id": "pc2-4b",
-  "endpoint": "http://192.168.50.192:8080",
-  "agent_endpoint": "http://192.168.50.192:8765",
+  "endpoint": "http://<worker-lan-ip>:8080",
+  "agent_endpoint": "http://<worker-lan-ip>:8765",
   "classes": ["bulk", "draft"],
   "slots": 4
 }
