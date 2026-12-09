@@ -280,6 +280,17 @@ Install Vega on PC3:
 ~/.local/share/applications/vega_gtk.desktop
 ```
 
+PC3's primary client is Lyra Electron:
+
+```text
+~/.local/appimages/lyra_electron.appimage
+~/.local/share/applications/lyra_electron.desktop
+```
+
+Lyra gets its model list through `sirius-harness-modelctl`, which scans the
+models tree recursively so subdirectory models such as
+`models/qwen3.6-35b-a3b/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf` are included.
+
 ## Troubleshooting
 
 ### `systemctl --user` says inactive, but port 8080 is responding

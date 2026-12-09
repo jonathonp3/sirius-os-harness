@@ -83,7 +83,7 @@ def models():
     result = []
     if not MODELS.is_dir():
         return result
-    for path in sorted(MODELS.glob("*.gguf")):
+    for path in sorted(MODELS.rglob("*.gguf")):
         if path.name.startswith("ggml-vocab-") or not path.is_file():
             continue
         result.append({
