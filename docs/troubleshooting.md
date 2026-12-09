@@ -157,9 +157,11 @@ chat, simplify the task, or raise the limit:
 HARNESS_MAX_STEPS=48 ~/Downloads/VegaGtk-1.0.1.AppImage
 ```
 
-The default is 32. A higher limit does not guarantee a correct final answer; the
-verification policy in [Verification and routing](verification-routing.md) still
-applies.
+The default is 32. `HARNESS_MAX_STEPS` is honoured by Vega GTK, Lyra Electron and
+Deneb Electron; the Electron apps pass it through to the bundled backend, so set
+it in the environment before launching the AppImage. A higher limit does not
+guarantee a correct final answer; the verification policy in
+[Verification and routing](verification-routing.md) still applies.
 
 ### Local prompt budget
 

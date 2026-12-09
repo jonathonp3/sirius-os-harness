@@ -117,6 +117,11 @@ async function startServer(): Promise<void> {
       "--env=HARNESS_APP_PROFILE=vega",
       "--env=HARNESS_HIDE_LOCAL_PROVIDER=0",
       "--env=HARNESS_HIDE_REMOTE_PROVIDERS=1",
+      // Forward the step limit into the sandbox; flatpak run does not inherit
+      // the caller's environment.
+      ...(process.env.HARNESS_MAX_STEPS
+        ? [`--env=HARNESS_MAX_STEPS=${process.env.HARNESS_MAX_STEPS}`]
+        : []),
       "org.siriusos.Altair",
       "--workspace", HOME,
       "serve", "--port", String(PORT), "--token", TOKEN,

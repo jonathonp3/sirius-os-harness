@@ -87,7 +87,7 @@ enum Command {
         #[arg(long, conflicts_with = "resume")]
         fork: Option<String>,
         /// Maximum model/tool steps before giving up.
-        #[arg(long, default_value_t = 8)]
+        #[arg(long, env = "HARNESS_MAX_STEPS", default_value_t = 32)]
         max_steps: usize,
         /// Maximum tokens to generate per model call.
         #[arg(long)]
@@ -123,7 +123,7 @@ enum Command {
         #[arg(long)]
         concurrency: Option<usize>,
         /// Maximum model/tool steps per chat.
-        #[arg(long, default_value_t = 8)]
+        #[arg(long, env = "HARNESS_MAX_STEPS", default_value_t = 32)]
         max_steps: usize,
         /// Maximum tokens to generate per model call.
         #[arg(long)]
@@ -149,7 +149,7 @@ enum Command {
         /// Workflow JSON file.
         file: PathBuf,
         /// Maximum model/tool steps per workflow step.
-        #[arg(long, default_value_t = 16)]
+        #[arg(long, env = "HARNESS_MAX_STEPS", default_value_t = 16)]
         max_steps: usize,
         /// Maximum tokens per workflow step.
         #[arg(long)]
