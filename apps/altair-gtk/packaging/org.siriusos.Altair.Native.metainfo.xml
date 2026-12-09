@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.32" date="2026-12-09">
+      <description>
+        <p>Sending a prompt now scrolls to the bottom immediately and keeps following the answer.</p>
+      </description>
+    </release>
     <release version="0.3.31" date="2026-12-09">
       <description>
         <p>Pasted text is now spell-checked immediately instead of only after clicking into it.</p>

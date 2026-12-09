@@ -1960,6 +1960,9 @@ fn main() -> anyhow::Result<()> {
             let workspace = st.workspaces.iter().find(|item| item.id == st.workspace_id).cloned();
             let data = st.data_dir.clone();
             st.busy = true; st.cancel = Some(cancel); status_send.set_text("sending…");
+            // Sending is an explicit request to see the answer, so resume
+            // following even if the user had scrolled up to read history.
+            chat_view_send.resume_following();
             chat_view_send.append_role("You"); chat_view_send.append_user(&format!("{request}\n"));
             chat_view_send.append_role("Altair");
             let mark = chat_view_send.begin_assistant();

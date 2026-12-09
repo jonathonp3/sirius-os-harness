@@ -1372,6 +1372,9 @@ fn main() -> anyhow::Result<()> {
             if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(60).collect::<String>()); }
             st.busy = true;
             status_send.set_text("thinking…");
+            // Sending is an explicit request to see the answer, so resume
+            // following even if the user had scrolled up to read history.
+            chat_view_send.resume_following();
             chat_view_send.append_role("You");
             chat_view_send.append_user(&format!("{prompt}\n"));
             chat_view_send.append_role("Agent");

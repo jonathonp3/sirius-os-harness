@@ -190,13 +190,32 @@ impl ChatView {
         let auto = self.auto_scrolling.clone();
         let pending = self.scroll_pending.clone();
         self.auto_scrolling.set(true);
-        gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(16), move || {
-            if follow.get() {
-                let adjustment = scroll.vadjustment();
-                adjustment.set_value((adjustment.upper() - adjustment.page_size()).max(0.0));
+        // A single deferred scroll runs before the text view has re-laid-out
+        // after an insert, so `upper` is still the old height and the view
+        // lands short of the bottom. Re-pin each frame until the height stops
+        // growing, then release the pending flag.
+        let last_upper = Rc::new(Cell::new(f64::NAN));
+        let attempts = Rc::new(Cell::new(0u32));
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+            if !follow.get() {
+                auto.set(false);
+                pending.set(false);
+                return gtk::glib::ControlFlow::Break;
             }
-            auto.set(false);
-            pending.set(false);
+            let adjustment = scroll.vadjustment();
+            let upper = adjustment.upper();
+            adjustment.set_value((upper - adjustment.page_size()).max(0.0));
+            let attempt = attempts.get() + 1;
+            attempts.set(attempt);
+            let stable = (upper - last_upper.get()).abs() < 1.0;
+            last_upper.set(upper);
+            if (stable && attempt > 2) || attempt > 30 {
+                auto.set(false);
+                pending.set(false);
+                gtk::glib::ControlFlow::Break
+            } else {
+                gtk::glib::ControlFlow::Continue
+            }
         });
     }
 
@@ -284,6 +303,14 @@ impl ChatView {
         while let Some(child) = self.tools.first_child() { self.tools.remove(&child); }
         self.tool_entries.borrow_mut().clear();
         self.tools_in_response.set(false);
+        self.follow_output.set(true);
+    }
+
+    /// Resume following new output.
+    ///
+    /// Sending a prompt is an explicit request to see the answer, so following
+    /// resumes even if the user had scrolled up to read history.
+    pub fn resume_following(&self) {
         self.follow_output.set(true);
     }
 
