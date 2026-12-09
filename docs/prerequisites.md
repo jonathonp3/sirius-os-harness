@@ -231,7 +231,7 @@ After=default.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/local-harness-llama-start
+ExecStart=%h/.local/bin/sirius-harness-llama-start
 ExecStop=/usr/bin/podman stop --time 10 --ignore llama-dev
 Restart=on-failure
 RestartSec=5
@@ -254,12 +254,12 @@ curl -sS http://127.0.0.1:8080/health
 ### Model switching
 
 ```bash
-~/.local/bin/local-harness-modelctl list
-~/.local/bin/local-harness-modelctl select /path/to/model.gguf
+~/.local/bin/sirius-harness-modelctl list
+~/.local/bin/sirius-harness-modelctl select /path/to/model.gguf
 systemctl --user restart llama-server
 ```
 
-`local-harness-modelctl` writes `selected-model.json`, restarts the unit, waits
+`sirius-harness-modelctl` writes `selected-model.json`, restarts the unit, waits
 for `/health`, and rolls back on failure.
 
 For the full host/PC2 unit, script, model, and troubleshooting reference, see

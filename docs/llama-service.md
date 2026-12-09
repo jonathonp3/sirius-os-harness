@@ -20,11 +20,11 @@ llama-server in a Distrobox container
 llama-server.service (systemd --user)
         ^
         |
-local-harness-llama-start
+sirius-harness-llama-start
 ```
 
 Vega and Lyra never start `llama-server` directly. They select a model with
-`local-harness-modelctl`, which writes `selected-model.json` and restarts the
+`sirius-harness-modelctl`, which writes `selected-model.json` and restarts the
 user service.
 
 ## Files
@@ -32,18 +32,18 @@ user service.
 | Purpose | Host | PC2 |
 | --- | --- | --- |
 | User unit | `~/.config/systemd/user/llama-server.service` | same |
-| Start script | `~/.local/bin/local-harness-llama-start` | same |
-| Model control | `~/.local/bin/local-harness-modelctl` | same |
-| Selected model | `~/.config/local-harness/selected-model.json` | same |
-| Vega mirror | `~/.config/sirius-harness/selected-model.json` | same |
+| Start script | `~/.local/bin/sirius-harness-llama-start` | same |
+| Model control | `~/.local/bin/sirius-harness-modelctl` | same |
+| Selected model | `~/.config/sirius-harness/selected-model.json` | same |
 | Models | `~/.local/share/llama.cpp/models/` | same |
 | Distrobox name | `llama-dev` | `llama-build` |
 | llama-server binary | `~/.local/share/llama.cpp/build/bin/llama-server` | `~/llama.cpp-distrobox/build/bin/llama-server` |
 | Bind address | `127.0.0.1` | `0.0.0.0` |
 
-The two apps use the same helper names. Older docs that say
-`sirius-harness-modelctl` or `sirius-harness-llama-start` refer to legacy
-aliases; the current unit uses the `local-harness-*` names.
+The canonical names are `sirius-harness-*`. For one migration cycle,
+`local-harness-*` remain as symlinks in `~/.local/bin`, and
+`~/.config/local-harness` is read only when the canonical config is absent.
+New units, docs, and desktop entries must use `sirius-harness-*`.
 
 ## Unit
 
@@ -56,7 +56,7 @@ After=default.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/local-harness-llama-start
+ExecStart=%h/.local/bin/sirius-harness-llama-start
 ExecStop=/usr/bin/podman stop --time 10 --ignore llama-dev
 Restart=on-failure
 RestartSec=5
@@ -83,10 +83,10 @@ systemctl --user status llama-server.service
 
 ## Start script
 
-`~/.local/bin/local-harness-llama-start` reads:
+`~/.local/bin/sirius-harness-llama-start` reads:
 
 ```text
-~/.config/local-harness/selected-model.json
+~/.config/sirius-harness/selected-model.json
 ```
 
 and starts the model through Distrobox. The host command shape is:
@@ -129,7 +129,7 @@ It loads `mmproj` when a valid `mmproj` path is present.
 The model-control helper writes:
 
 ```text
-~/.config/local-harness/selected-model.json
+~/.config/sirius-harness/selected-model.json
 ```
 
 Example for PC2:
@@ -165,8 +165,8 @@ GTK apps need the current selector alongside the service selector.
 Use the same helper on every PC:
 
 ```bash
-~/.local/bin/local-harness-modelctl list
-~/.local/bin/local-harness-modelctl select /absolute/path/to/model.gguf
+~/.local/bin/sirius-harness-modelctl list
+~/.local/bin/sirius-harness-modelctl select /absolute/path/to/model.gguf
 ```
 
 `select` updates `selected-model.json`, restarts `llama-server.service`, waits
@@ -208,11 +208,12 @@ This is the exact procedure used to replace the transient
 
 ```bash
 # On PC2
-install -m755 local-harness-llama-start ~/.local/bin/local-harness-llama-start
-install -m755 local-harness-modelctl ~/.local/bin/local-harness-modelctl
+install -m755 sirius-harness-llama-start ~/.local/bin/sirius-harness-llama-start
+install -m755 sirius-harness-modelctl ~/.local/bin/sirius-harness-modelctl
 install -m644 llama-server.service ~/.config/systemd/user/llama-server.service
-cp selected-model.json ~/.config/local-harness/selected-model.json
 cp selected-model.json ~/.config/sirius-harness/selected-model.json
+ln -sfn ~/.local/bin/sirius-harness-llama-start ~/.local/bin/local-harness-llama-start
+ln -sfn ~/.local/bin/sirius-harness-modelctl ~/.local/bin/local-harness-modelctl
 systemctl --user daemon-reload
 systemctl --user disable --now qwen38-fallback.service
 podman stop --time 10 --ignore llama-build
@@ -228,6 +229,16 @@ systemctl --user enable --now qwen38-fallback.service
 
 Do not delete the old fallback unit until the new service has passed
 `/health`, `/props`, and `/v1/models`.
+
+The PC2 unit also needs these environment overrides:
+
+```ini
+Environment=HARNESS_LLAMA_DISTROBOX=llama-build
+Environment=HARNESS_LLAMA_BINARY=/home/jonathon/llama.cpp-distrobox/build/bin/llama-server
+Environment=HARNESS_LLAMA_LIBRARY=/home/jonathon/llama.cpp-distrobox/build/bin
+Environment=HARNESS_LLAMA_HOST=0.0.0.0
+Environment=HARNESS_LLAMA_DEVICE=
+```
 
 ## Troubleshooting
 
@@ -265,7 +276,7 @@ Check, in order:
 ```bash
 systemctl --user status llama-server.service
 journalctl --user -u llama-server.service -n 80 --no-pager
-~/.local/bin/local-harness-modelctl list
+~/.local/bin/sirius-harness-modelctl list
 ```
 
 Common causes:

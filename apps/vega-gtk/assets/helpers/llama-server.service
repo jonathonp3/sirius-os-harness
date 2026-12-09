@@ -1,11 +1,15 @@
 [Unit]
-Description=llama.cpp server for Vega GTK
-After=network.target
+Description=llama.cpp server in Distrobox
+After=default.target
 
 [Service]
+Type=simple
 ExecStart=%h/.local/bin/sirius-harness-llama-start
+ExecStop=/usr/bin/podman stop --time 10 --ignore llama-dev
 Restart=on-failure
-RestartSec=2
+RestartSec=5
+TimeoutStopSec=60
+LimitNOFILE=1048576
 
 [Install]
 WantedBy=default.target
