@@ -122,6 +122,14 @@ process, publish to GitHub, and let Gearlever install that published artifact.
 This keeps the installed AppImage, its versioned Gearlever copy, and its update
 metadata consistent.
 
+Never copy a local build into `~/.local/appimages/`. That path is tracked by
+Gearlever, and replacing the file behind its back desynchronises the recorded
+version, the embedded zsync information, and the desktop entry. There is no
+repair short of removing and re-adding the app.
+
+The full procedure, including version bumping and AppStream metadata, is in
+[Build and release process](build-and-release.md).
+
 ## Troubleshooting Gearlever
 
 Check which release GitHub considers latest:
