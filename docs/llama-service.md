@@ -291,6 +291,33 @@ Lyra gets its model list through `sirius-harness-modelctl`, which scans the
 models tree recursively so subdirectory models such as
 `models/qwen3.6-35b-a3b/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf` are included.
 
+## Family PCs (James, Lucas, Nicholas)
+
+These PCs use the same Lyra-first setup, with Distrobox and the small 4B model:
+
+```text
+Distrobox:    llama-build
+Binary:       ~/.local/share/llama.cpp/build/bin/llama-server
+Model:        Qwen3.5-4B-Q4_K_M.gguf
+Context:      16384
+Slots:        4
+Bind:         0.0.0.0:8080
+Unit:         llama-server.service
+Helpers:      sirius-harness-llama-start / sirius-harness-modelctl
+Legacy:       local-harness-* symlinks
+```
+
+Their units preserve the original `MemoryMax=12G`, `MemoryHigh=10G`,
+`CPUQuota=800%`, and `TasksMax=256` limits, plus:
+
+```ini
+Environment=HARNESS_LLAMA_DISTROBOX=llama-build
+Environment=HARNESS_LLAMA_HOST=0.0.0.0
+Environment=HARNESS_LLAMA_DEVICE=Vulkan0
+Environment=HARNESS_LLAMA_PARALLEL=4
+ExecStop=/usr/bin/podman stop --time 10 --ignore llama-build
+```
+
 ## Troubleshooting
 
 ### `systemctl --user` says inactive, but port 8080 is responding

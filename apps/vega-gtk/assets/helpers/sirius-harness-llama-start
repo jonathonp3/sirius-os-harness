@@ -59,6 +59,7 @@ library = os.environ.get("HARNESS_LLAMA_LIBRARY", str(ROOT / "build" / "bin"))
 host = os.environ.get("HARNESS_LLAMA_HOST", "127.0.0.1")
 port = os.environ.get("HARNESS_LLAMA_PORT", "8080")
 device = os.environ.get("HARNESS_LLAMA_DEVICE", "Vulkan0")
+parallel = os.environ.get("HARNESS_LLAMA_PARALLEL", "1")
 direct = os.environ.get("HARNESS_LLAMA_DIRECT", "0") == "1"
 
 arguments = [
@@ -75,7 +76,7 @@ arguments = [
     "--jinja",
     "--threads", "8",
     "--predict", "4096",
-    "--parallel", "1",
+    "--parallel", parallel,
     "--cors-origins", "localhost",
 ]
 if direct:
