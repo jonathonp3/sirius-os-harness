@@ -165,6 +165,11 @@ async function createWindow(): Promise<void> {
   window.webContents.session.setSpellCheckerLanguages(["en-AU"]);
   window.webContents.session.setSpellCheckerEnabled(true);
   window.webContents.on("context-menu", (_event, params) => {
+    // A right-click on a file row or an image is handled by the renderer,
+    // which opens the file menu. Electron also fires this event for the same
+    // gesture, and its menu would replace the file menu, so skip it when the
+    // click was not inside an editable field.
+    if (!params.isEditable && !params.misspelledWord) return;
     const template: Electron.MenuItemConstructorOptions[] = [];
     if (params.misspelledWord) {
       for (const suggestion of params.dictionarySuggestions.slice(0, 6)) {

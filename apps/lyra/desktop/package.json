@@ -1,6 +1,6 @@
 {
   "name": "@sirius/lyra-electron",
-  "version": "0.2.30",
+  "version": "0.2.31",
   "private": true,
   "description": "Lyra Electron shell for local models",
   "main": "dist/main.js",
