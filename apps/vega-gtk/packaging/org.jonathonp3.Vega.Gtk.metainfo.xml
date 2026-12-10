@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.65" date="2026-12-10">
+      <description>
+        <p>The Zoom row is renamed Text size with the subtitle "Scale text in this app", which is what it actually does. Altair gains the Font and Font size rows Vega had, and both apps now restore the saved font on launch instead of resetting it.</p>
+      </description>
+    </release>
     <release version="1.1.64" date="2026-12-10">
       <description>
         <p>Vega gains the Work details and Collapse work details settings that Altair has. Reasoning and tool output now render the same way in both apps instead of always streaming expanded.</p>

@@ -113,6 +113,33 @@ thread_local! {
 /// settings backend that the GTK inspector's zoom control also drives. 100
 /// restores the default and removes the override rather than setting 1.0, so
 /// the desktop's own scaling is not pinned.
+/// Path of the saved font choice.
+fn font_path(home: &Path) -> PathBuf { home.join(".config/altair/gtk-font") }
+
+/// Read the saved font family and point size, defaulting to System at 12pt.
+fn load_font_settings(home: &Path) -> (String, u32) {
+    let text = std::fs::read_to_string(font_path(home)).unwrap_or_default();
+    let mut parts = text.trim().split('|');
+    let family = parts.next().filter(|value| !value.is_empty()).unwrap_or("System").to_string();
+    let size = parts.next().and_then(|value| value.parse::<u32>().ok()).unwrap_or(12).clamp(10, 28);
+    (family, size)
+}
+
+/// Apply the chosen font family and point size to the whole interface.
+fn apply_font_settings(home: &Path, family: &str, size: u32) {
+    let size = size.clamp(10, 28);
+    let family_css = if family == "System" { "inherit".to_string() } else { family.to_string() };
+    let css = format!("* {{ font-family: {family_css}; font-size: {size}pt; }}");
+    if let Some(display) = gtk::gdk::Display::default() {
+        let css_provider = gtk::CssProvider::new();
+        css_provider.load_from_data(&css);
+        gtk::style_context_add_provider_for_display(&display, &css_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+    }
+    let path = font_path(home);
+    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+    let _ = std::fs::write(path, format!("{family}|{size}"));
+}
+
 fn apply_zoom(percent: u32) {
     let percent = percent.clamp(80, 120);
     let Some(settings) = gtk::Settings::default() else { return };
@@ -1102,11 +1129,44 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         });
         appearance.add(&row);
 
-        // Interface scale, matching Vega's Appearance group.
+        // Font family and point size, matching Vega's Appearance group.
+        let font_model = gtk::StringList::new(&["System", "Sans", "Serif", "Monospace"]);
+        let font_row = adw::ComboRow::new();
+        font_row.set_title("Font");
+        font_row.set_model(Some(&font_model));
+        let home_font = state.borrow().home.clone();
+        let saved_font = load_font_settings(&home_font);
+        font_row.set_selected(match saved_font.0.as_str() {
+            "Sans" => 1, "Serif" => 2, "Monospace" => 3, _ => 0,
+        });
+        let size_spin = gtk::SpinButton::with_range(10.0, 28.0, 1.0);
+        size_spin.set_value(saved_font.1 as f64);
+        size_spin.set_valign(gtk::Align::Center);
+        let size_row = adw::ActionRow::new();
+        size_row.set_title("Font size");
+        size_row.set_subtitle("Point size for the chosen font");
+        size_row.add_suffix(&size_spin);
+        let family_of = |index: u32| match index { 1 => "Sans", 2 => "Serif", 3 => "Monospace", _ => "System" };
+        let font_row_clone = font_row.clone();
+        let home_size = home_font.clone();
+        size_spin.connect_value_changed(move |spin| {
+            let family = family_of(font_row_clone.selected());
+            apply_font_settings(&home_size, family, spin.value().round() as u32);
+        });
+        let size_spin_clone = size_spin.clone();
+        let home_font_row = home_font.clone();
+        font_row.connect_selected_notify(move |row| {
+            let family = family_of(row.selected());
+            apply_font_settings(&home_font_row, family, size_spin_clone.value().round() as u32);
+        });
+        appearance.add(&font_row);
+        appearance.add(&size_row);
+
+        // Text scale, matching Vega's Appearance group.
         let zoom_model = gtk::StringList::new(&["80%", "90%", "100%", "110%", "120%"]);
         let zoom_row = adw::ComboRow::new();
-        zoom_row.set_title("Zoom");
-        zoom_row.set_subtitle("Scale the whole interface");
+        zoom_row.set_title("Text size");
+        zoom_row.set_subtitle("Scale text in this app");
         zoom_row.set_model(Some(&zoom_model));
         let current_zoom = state.borrow().zoom;
         zoom_row.set_selected(match current_zoom { 80 => 0, 90 => 1, 110 => 3, 120 => 4, _ => 2 });
@@ -1332,6 +1392,7 @@ fn main() -> anyhow::Result<()> {
     }
     std::env::set_var("HARNESS_APP_PROFILE", "altair");
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let home_start = home.clone();
     let base = std::env::current_dir().unwrap_or_else(|_| home.clone());
     let data_dir = harness_engine::data_root();
     let profiles = load_profiles(&home);
@@ -1377,6 +1438,9 @@ fn main() -> anyhow::Result<()> {
         // GTK is only initialised once the application runs, so the zoom has
         // to be applied here rather than before `app.run()`.
         apply_zoom(state.borrow().zoom);
+        // Restore the saved font, which otherwise reset on every launch.
+        let (family, size) = load_font_settings(&home_start);
+        apply_font_settings(&home_start, &family, size);
         let window = adw::ApplicationWindow::builder().application(app).title("Altair Native").default_width(1100).default_height(740).build();
         let header = adw::HeaderBar::new();
         let sidebar_toggle = gtk::ToggleButton::new();

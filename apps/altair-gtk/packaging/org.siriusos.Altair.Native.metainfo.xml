@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.44" date="2026-12-10">
+      <description>
+        <p>The Zoom row is renamed Text size with the subtitle "Scale text in this app", which is what it actually does. Altair gains the Font and Font size rows Vega had, and both apps now restore the saved font on launch instead of resetting it.</p>
+      </description>
+    </release>
     <release version="0.3.43" date="2026-12-10">
       <description>
         <p>Fix a startup crash: the zoom was applied before GTK initialised, which aborted the app with "GTK has not been initialized".</p>

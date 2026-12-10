@@ -1004,6 +1004,7 @@ fn main() -> anyhow::Result<()> {
         .unwrap_or(100);
     let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
     let font_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
+    let font_provider_start = font_provider.clone();
 
     let update_notice = update_report.clone();
     let app = adw::Application::builder().application_id("org.jonathonp3.Vega.Gtk").build();
@@ -1011,6 +1012,15 @@ fn main() -> anyhow::Result<()> {
         // GTK is only initialised once the application runs, so the zoom has
         // to be applied here rather than before `app.run()`.
         apply_zoom(initial_zoom);
+        // The chosen font was saved but never restored on launch, so it reset
+        // to the default every time the app started.
+        let font_file_start = harness_engine::config_home().join("sirius-harness/gtk-font");
+        if let Ok(saved) = std::fs::read_to_string(&font_file_start) {
+            let mut parts = saved.trim().split('|');
+            let family = parts.next().unwrap_or("System");
+            let size = parts.next().and_then(|value| value.parse::<u32>().ok()).unwrap_or(12);
+            apply_font_settings(&font_provider_start, &font_file_start, family, size);
+        }
         let window = adw::ApplicationWindow::builder().application(app).title("Vega GTK").default_width(1100).default_height(760).build();
         if let Some(display) = gtk::gdk::Display::default() {
             let provider = gtk::CssProvider::new();
@@ -2207,7 +2217,8 @@ fn main() -> anyhow::Result<()> {
             size_spin.set_value(12.0);
             size_spin.set_valign(gtk::Align::Center);
             let size_row = adw::ActionRow::new();
-            size_row.set_title("Text size");
+            size_row.set_title("Font size");
+            size_row.set_subtitle("Point size for the chosen font");
             size_row.add_suffix(&size_spin);
             let provider_font = font_settings.clone();
             let file_font = font_file.clone();
@@ -2231,8 +2242,8 @@ fn main() -> anyhow::Result<()> {
             // Interface scale, matching Altair's Appearance group.
             let zoom_model = gtk::StringList::new(&["80%", "90%", "100%", "110%", "120%"]);
             let zoom_row = adw::ComboRow::new();
-            zoom_row.set_title("Zoom");
-            zoom_row.set_subtitle("Scale the whole interface");
+            zoom_row.set_title("Text size");
+            zoom_row.set_subtitle("Scale text in this app");
             zoom_row.set_model(Some(&zoom_model));
             let zoom_file_row = harness_engine::config_home().join("sirius-harness/gtk-zoom");
             let current_zoom = std::fs::read_to_string(&zoom_file_row).ok()
