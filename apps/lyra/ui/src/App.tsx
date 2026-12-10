@@ -815,7 +815,11 @@ export function App() {
                 </details>
               )}
               {item.tools?.map((tool, index) => (
-                <details className="tool" key={`${tool.name}-${index}`}>
+                <details
+                  className="tool"
+                  key={`${tool.name}-${index}`}
+                  open={findPaths(`${tool.arguments}\n${tool.preview ?? ""}`).length > 0}
+                >
                   <summary>{tool.name}</summary>
                   <pre>{tool.arguments}</pre>
                   {tool.preview && (
@@ -835,7 +839,13 @@ export function App() {
                 </details>
               ))}
               {item.role === "assistant" ? (
-                <Markdown text={item.text || (item.approval ? "Approval required." : "…")} />
+                <>
+                  <Markdown text={item.text || (item.approval ? "Approval required." : "…")} />
+                  {/* The agent usually names the file it wrote in the reply
+                      itself, so surface those paths here rather than only
+                      inside the collapsed tool block. */}
+                  <PathLinks text={item.text ?? ""} onOpen={openAgentPath} onMenu={agentPathMenu} />
+                </>
               ) : (
                 <div className="content">{item.text || (item.approval ? "Approval required." : "…")}</div>
               )}
