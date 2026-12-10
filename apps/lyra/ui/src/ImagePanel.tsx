@@ -32,9 +32,11 @@ export function ImagePanel({ open, workspace, workspacePath, onClose }: {
   }, [open, workspace]);
 
   function fileMenu(path: string) {
-    const native = (window as Window & { altairDesktop?: { fileMenu?: (path: string) => Promise<void> } }).altairDesktop;
+    const native = (window as Window & { altairDesktop?: { fileMenu?: (p: string, ws?: string) => Promise<void> } }).altairDesktop;
     if (!native?.fileMenu) return;
-    void native.fileMenu(workspacePath ? `${workspacePath.replace(/\/$/, "")}/${path}` : path);
+    // Pass the workspace so the desktop side can resolve a relative path; the
+    // menu used to degrade to "Copy path" only because it never received one.
+    void native.fileMenu(path, workspacePath);
   }
 
   if (!open) return null;

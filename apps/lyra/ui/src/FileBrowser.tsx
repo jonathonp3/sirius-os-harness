@@ -95,10 +95,11 @@ export function FileBrowser({
   }
 
   function showInFileManager(path: string) {
-    const native = (window as Window & { altairDesktop?: { fileMenu?: (path: string) => Promise<void> } }).altairDesktop;
+    const native = (window as Window & { altairDesktop?: { fileMenu?: (p: string, ws?: string) => Promise<void> } }).altairDesktop;
     if (!native?.fileMenu) return;
-    const full = workspacePath ? `${workspacePath.replace(/\/$/, "")}/${path}` : path;
-    void native.fileMenu(full);
+    // Hand over the relative path plus the workspace, so the desktop side owns
+    // resolution instead of each caller joining paths its own way.
+    void native.fileMenu(path, workspacePath);
   }
 
   function isBinary(name: string) {
