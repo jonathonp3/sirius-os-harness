@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.36" date="2026-12-10">
+      <description>
+        <p>A finished response is now formatted as it arrives. Headings, lists, quotes, bold, and code used to appear as raw markup until the chat was reopened, because a response containing tool cards was never re-rendered.</p>
+      </description>
+    </release>
     <release version="0.3.35" date="2026-12-10">
       <description>
         <p>Resume a long chat again: compaction summaries are replayed on load, old turns are actually dropped when over budget, and the prompt estimate no longer overstates size.</p>

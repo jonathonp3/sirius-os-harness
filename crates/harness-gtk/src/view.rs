@@ -131,6 +131,54 @@ fn file_diff_stats(diff: &str) -> (usize, usize) {
     (added, removed)
 }
 
+/// What a single markdown line should become when styled in place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MdLine {
+    Fence,
+    Code,
+    H1,
+    H2,
+    H3,
+    Quote,
+    List,
+    Plain,
+}
+
+/// Classify markdown lines, tracking fenced code blocks.
+///
+/// Kept separate from the GTK buffer work so it can be tested without a
+/// display.
+fn classify_markdown(lines: &[&str]) -> Vec<MdLine> {
+    let mut kinds = Vec::with_capacity(lines.len());
+    let mut in_code = false;
+    for line in lines {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            kinds.push(MdLine::Fence);
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            kinds.push(MdLine::Code);
+            continue;
+        }
+        kinds.push(if trimmed.starts_with("### ") {
+            MdLine::H3
+        } else if trimmed.starts_with("## ") {
+            MdLine::H2
+        } else if trimmed.starts_with("# ") {
+            MdLine::H1
+        } else if trimmed.starts_with("> ") {
+            MdLine::Quote
+        } else if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+            MdLine::List
+        } else {
+            MdLine::Plain
+        });
+    }
+    kinds
+}
+
 impl ChatView {
     pub fn new() -> Self { Self::new_with_palette(ChatPalette::default()) }
 
@@ -314,6 +362,14 @@ impl ChatView {
         self.follow_output.set(true);
     }
 
+    /// Whether a tool card has been placed inside the current response.
+    ///
+    /// Exposed so the render example can assert that finishing a response
+    /// styles the text in place instead of rebuilding it.
+    pub fn tools_in_response(&self) -> bool {
+        self.tools_in_response.get()
+    }
+
     pub fn append_role(&self, role: &str) {
         let buffer = self.text.buffer();
         self.ensure_tags();
@@ -410,7 +466,14 @@ impl ChatView {
         let mut start = buffer.iter_at_mark(mark);
         let mut end = buffer.end_iter();
         if self.tools_in_response.get() {
-            buffer.apply_tag_by_name("assistant-body", &start, &end);
+            // Same reasoning as `finish_assistant_with`: style in place so the
+            // tool cards inside this range are not destroyed.
+            let start_offset = start.offset();
+            let end_offset = end.offset();
+            self.style_markdown_region(start_offset, end_offset);
+            let body_start = buffer.iter_at_mark(mark);
+            let body_end = buffer.end_iter();
+            buffer.apply_tag_by_name("assistant-body", &body_start, &body_end);
             buffer.delete_mark(mark);
             self.scroll_to_bottom();
             return;
@@ -442,6 +505,13 @@ impl ChatView {
             let body = buffer.text(&start, &end, false);
             if body.trim().is_empty() {
                 self.append_markdown(text);
+            } else {
+                // Style the streamed text where it sits. Deleting and
+                // re-rendering would drop the tool cards, which are child
+                // anchors inside this same range.
+                let start_offset = start.offset();
+                let end_offset = end.offset();
+                self.style_markdown_region(start_offset, end_offset);
             }
             let body_start = buffer.iter_at_mark(mark);
             let body_end = buffer.end_iter();
@@ -459,6 +529,134 @@ impl ChatView {
         }
         buffer.delete_mark(mark);
         self.scroll_to_bottom();
+    }
+
+    /// Apply markdown styling to text that is already in the buffer.
+    ///
+    /// `finish_assistant_with` cannot simply delete the streamed text and
+    /// re-render it: tool cards live in the same buffer as child anchors, and
+    /// deleting their range destroys the widgets. Styling in place leaves the
+    /// anchors untouched, so the live view ends up looking like the reloaded
+    /// one. Edits run back to front so earlier offsets stay valid.
+    fn style_markdown_region(&self, start_offset: i32, end_offset: i32) {
+        if end_offset <= start_offset { return; }
+        let buffer = self.text.buffer();
+        let region = buffer.text(&buffer.iter_at_offset(start_offset), &buffer.iter_at_offset(end_offset), false).to_string();
+        if region.is_empty() { return; }
+
+        let mut lines: Vec<(i32, String)> = Vec::new();
+        let mut offset = 0i32;
+        for line in region.split('\n') {
+            lines.push((offset, line.to_string()));
+            offset += line.chars().count() as i32 + 1;
+        }
+
+        let raw: Vec<&str> = lines.iter().map(|(_, line)| line.as_str()).collect();
+        let kinds = classify_markdown(&raw);
+
+        // Never delete past the region: the final line may not carry a
+        // trailing newline, and the buffer continues with later messages.
+        let delete = |from: i32, count: i32| {
+            let count = count.min(end_offset - from);
+            if count <= 0 { return; }
+            let mut a = buffer.iter_at_offset(from);
+            let mut b = buffer.iter_at_offset(from + count);
+            buffer.delete(&mut a, &mut b);
+        };
+
+        for index in (0..lines.len()).rev() {
+            let (line_offset, line) = &lines[index];
+            let line_start = start_offset + line_offset;
+            let chars = line.chars().count() as i32;
+            let leading = (line.chars().count() - line.trim_start().chars().count()) as i32;
+            let body_start = line_start + leading;
+            match kinds[index] {
+                MdLine::Fence => delete(line_start, chars + 1),
+                MdLine::Code => {
+                    if chars > 0 {
+                        buffer.apply_tag_by_name("md-code", &buffer.iter_at_offset(line_start), &buffer.iter_at_offset(line_start + chars));
+                    }
+                }
+                MdLine::H1 | MdLine::H2 | MdLine::H3 => {
+                    let (marker, tag) = match kinds[index] {
+                        MdLine::H1 => (2, "md-h1"), MdLine::H2 => (3, "md-h2"), _ => (4, "md-h3"),
+                    };
+                    delete(body_start, marker);
+                    let end = line_start + chars - marker;
+                    if end > body_start {
+                        buffer.apply_tag_by_name(tag, &buffer.iter_at_offset(body_start), &buffer.iter_at_offset(end));
+                    }
+                }
+                MdLine::Quote => {
+                    delete(body_start, 2);
+                    let end = line_start + chars - 2;
+                    if end > body_start {
+                        buffer.apply_tag_by_name("md-quote", &buffer.iter_at_offset(body_start), &buffer.iter_at_offset(end));
+                    }
+                }
+                MdLine::List => {
+                    // "- " and "* " are both two characters, so the bullet
+                    // replaces the marker without shifting anything after it.
+                    delete(body_start, 2);
+                    let mut iter = buffer.iter_at_offset(body_start);
+                    buffer.insert_with_tags_by_name(&mut iter, "\u{2022} ", &["md-list"]);
+                    let end = line_start + chars;
+                    if end > body_start + 2 {
+                        buffer.apply_tag_by_name("md-list", &buffer.iter_at_offset(body_start + 2), &buffer.iter_at_offset(end));
+                    }
+                }
+                MdLine::Plain => {
+                    if chars > 0 {
+                        self.style_inline_region(body_start, line_start + chars);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Bold and inline-code spans inside one already-rendered line.
+    fn style_inline_region(&self, start_offset: i32, end_offset: i32) {
+        let buffer = self.text.buffer();
+        let text = buffer.text(&buffer.iter_at_offset(start_offset), &buffer.iter_at_offset(end_offset), false).to_string();
+        if text.is_empty() { return; }
+        // (open, close, marker length, tag). `**` and `` ` `` differ in how
+        // many characters the marker occupies, so the length is carried
+        // explicitly rather than assumed to be one.
+        let mut spans: Vec<(i32, i32, i32, &'static str)> = Vec::new();
+        let chars: Vec<char> = text.chars().collect();
+        let mut index = 0usize;
+        while index < chars.len() {
+            if index + 1 < chars.len() && chars[index] == '*' && chars[index + 1] == '*' {
+                if let Some(close) = (index + 2..chars.len().saturating_sub(1)).find(|&k| chars[k] == '*' && chars[k + 1] == '*') {
+                    spans.push((index as i32, close as i32, 2, "md-bold"));
+                    index = close + 2;
+                    continue;
+                }
+            }
+            if chars[index] == '`' {
+                if let Some(close) = (index + 1..chars.len()).find(|&k| chars[k] == '`') {
+                    spans.push((index as i32, close as i32, 1, "md-inline-code"));
+                    index = close + 1;
+                    continue;
+                }
+            }
+            index += 1;
+        }
+        // Work back to front so earlier offsets stay valid as markers are
+        // removed. The closing marker is deleted before the opening one.
+        for (open, close, marker, tag) in spans.into_iter().rev() {
+            let inner_start = start_offset + open + marker;
+            let inner_end = start_offset + close;
+            if inner_end > inner_start {
+                buffer.apply_tag_by_name(tag, &buffer.iter_at_offset(inner_start), &buffer.iter_at_offset(inner_end));
+            }
+            let mut a = buffer.iter_at_offset(start_offset + close);
+            let mut b = buffer.iter_at_offset(start_offset + close + marker);
+            buffer.delete(&mut a, &mut b);
+            let mut a = buffer.iter_at_offset(start_offset + open);
+            let mut b = buffer.iter_at_offset(start_offset + open + marker);
+            buffer.delete(&mut a, &mut b);
+        }
     }
 
     fn insert_inline(&self, widget: &impl IsA<gtk::Widget>) -> gtk::TextChildAnchor {
@@ -653,5 +851,34 @@ impl ChatView {
         let anchor = buffer.create_child_anchor(&mut end);
         self.text.add_child_at_anchor(&row, &anchor);
         self.scroll_to_bottom();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{classify_markdown, MdLine};
+
+    #[test]
+    fn classifies_headings_lists_and_quotes() {
+        let kinds = classify_markdown(&["# One", "## Two", "### Three", "- item", "* item", "> quote", "plain"]);
+        assert_eq!(kinds, vec![MdLine::H1, MdLine::H2, MdLine::H3, MdLine::List, MdLine::List, MdLine::Quote, MdLine::Plain]);
+    }
+
+    #[test]
+    fn fenced_code_is_not_treated_as_markdown() {
+        let kinds = classify_markdown(&["```", "# not a heading", "- not a list", "```", "# heading again"]);
+        assert_eq!(kinds, vec![MdLine::Fence, MdLine::Code, MdLine::Code, MdLine::Fence, MdLine::H1]);
+    }
+
+    #[test]
+    fn indented_markers_still_count() {
+        let kinds = classify_markdown(&["   ## Indented", "    - nested"]);
+        assert_eq!(kinds, vec![MdLine::H2, MdLine::List]);
+    }
+
+    #[test]
+    fn hashes_without_space_are_plain_text() {
+        let kinds = classify_markdown(&["#hashtag", "-dash", ">quote"]);
+        assert_eq!(kinds, vec![MdLine::Plain, MdLine::Plain, MdLine::Plain]);
     }
 }
