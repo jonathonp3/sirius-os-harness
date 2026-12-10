@@ -483,27 +483,37 @@ impl ChatView {
         let buffer = self.text.buffer();
         let mut rest = text;
         while !rest.is_empty() {
-            if let Some(start) = rest.find("**") {
-                if let Some(end) = rest[start + 2..].find("**") {
-                    if start > 0 { let mut iter = buffer.end_iter(); buffer.insert(&mut iter, &rest[..start]); }
+            // Take whichever marker opens first. Checking `**` before the
+            // backtick meant a code span sitting before a bold span was
+            // emitted verbatim, backticks and all.
+            let bold = rest.find("**");
+            let code = rest.find('`');
+            let (start, marker, tag) = match (bold, code) {
+                (Some(b), Some(c)) if b < c => (b, 2, "md-bold"),
+                (Some(_), Some(c)) => (c, 1, "md-inline-code"),
+                (Some(b), None) => (b, 2, "md-bold"),
+                (None, Some(c)) => (c, 1, "md-inline-code"),
+                (None, None) => {
                     let mut iter = buffer.end_iter();
-                    buffer.insert_with_tags_by_name(&mut iter, &rest[start + 2..start + 2 + end], &["md-bold"]);
-                    rest = &rest[start + 2 + end + 2..];
-                    continue;
+                    buffer.insert(&mut iter, rest);
+                    break;
                 }
+            };
+            let opener = if marker == 2 { "**" } else { "`" };
+            let Some(close) = rest[start + marker..].find(opener) else {
+                // Unclosed marker: keep the remaining text as written.
+                let mut iter = buffer.end_iter();
+                buffer.insert(&mut iter, rest);
+                break;
+            };
+            if start > 0 {
+                let mut iter = buffer.end_iter();
+                buffer.insert(&mut iter, &rest[..start]);
             }
-            if let Some(start) = rest.find('`') {
-                if let Some(end) = rest[start + 1..].find('`') {
-                    if start > 0 { let mut iter = buffer.end_iter(); buffer.insert(&mut iter, &rest[..start]); }
-                    let mut iter = buffer.end_iter();
-                    buffer.insert_with_tags_by_name(&mut iter, &rest[start + 1..start + 1 + end], &["md-inline-code"]);
-                    rest = &rest[start + 1 + end + 1..];
-                    continue;
-                }
-            }
+            let inner = &rest[start + marker..start + marker + close];
             let mut iter = buffer.end_iter();
-            buffer.insert(&mut iter, rest);
-            break;
+            buffer.insert_with_tags_by_name(&mut iter, inner, &[tag]);
+            rest = &rest[start + marker + close + marker..];
         }
     }
 
@@ -647,9 +657,13 @@ impl ChatView {
                     delete(body_start, 2);
                     let mut iter = buffer.iter_at_offset(body_start);
                     buffer.insert_with_tags_by_name(&mut iter, "\u{2022} ", &["md-list"]);
-                    let end = line_start + chars;
+                    // The marker is gone, so the line now ends two characters
+                    // earlier than the original. Styling to `line_start + chars`
+                    // ran two characters past the end of the item.
+                    let end = line_start + chars - 2;
                     if end > body_start + 2 {
                         buffer.apply_tag_by_name("md-list", &buffer.iter_at_offset(body_start + 2), &buffer.iter_at_offset(end));
+                        self.style_inline_region(body_start + 2, end);
                     }
                 }
                 MdLine::Plain => {
@@ -916,6 +930,23 @@ mod tests {
         assert_eq!(spans.len(), 2);
         assert_eq!(spans[0].2, 2, "bold markers are two characters wide");
         assert_eq!(spans[1].2, 1, "inline code markers are one character wide");
+    }
+
+    #[test]
+    fn spans_are_ordered_by_whichever_opens_first() {
+        // A code span before a bold span used to be emitted verbatim, because
+        // the scanner always looked for `**` first.
+        let spans = inline_spans("Use `x` and **y** here.");
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].3, "md-inline-code");
+        assert_eq!(spans[1].3, "md-bold");
+        assert!(spans[0].0 < spans[1].0, "spans must be in source order");
+    }
+
+    #[test]
+    fn unclosed_markers_are_left_alone() {
+        assert!(inline_spans("an **unclosed span").is_empty());
+        assert!(inline_spans("an `unclosed span").is_empty());
     }
 
     #[test]

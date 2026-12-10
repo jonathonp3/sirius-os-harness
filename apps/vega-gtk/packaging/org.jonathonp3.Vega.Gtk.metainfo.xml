@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.58" date="2026-12-10">
+      <description>
+        <p>Inline code that appears before a bold span no longer keeps its backticks, and list items are styled in place on the same range as the rest of the line.</p>
+      </description>
+    </release>
     <release version="1.1.57" date="2026-12-10">
       <description>
         <p>List items now keep their bold and inline code, and indented headings, quotes, and bullets keep their indentation instead of being flushed left.</p>
