@@ -86,12 +86,48 @@ async fn notify_on(transport: &Transport, method: &str, params: Value) -> Result
 }
 
 impl McpServer {
+    /// The transport this server is *configured* to use.
+    ///
+    /// This is deliberately independent of whether the process has been
+    /// spawned yet. Servers start lazily on first tool call, so reporting
+    /// runtime state here made every idle server display as "not started"
+    /// in the settings panel even though it was fully configured and usable.
     pub fn transport_name(&self) -> &'static str {
-        match self.transport.get() {
-            Some(Transport::Stdio(_)) => "stdio",
-            Some(Transport::Http(_)) => "http",
-            None => "not started",
+        if self.config.url.is_some() { "http" } else { "stdio" }
+    }
+
+    /// Whether the transport has actually been started.
+    ///
+    /// Only for diagnostics; the UI shows [`Self::transport_name`] because
+    /// lazy servers are usable without being started.
+    pub fn is_running(&self) -> bool {
+        self.transport.get().is_some()
+    }
+
+    /// Configured, callable state for the settings panel.
+    ///
+    /// `"running"` means the process or HTTP client is live. `"idle"` means the
+    /// server is configured and its tool schemas are known, but nothing has
+    /// spawned yet because no tool has been called. `"idle"` is healthy, not an
+    /// error: it is the normal state after startup.
+    pub fn state(&self) -> &'static str {
+        if self.is_running() { "running" } else { "idle" }
+    }
+
+    /// Actively probe the server: start it if needed and re-list its tools.
+    ///
+    /// This is what the settings panel's Verify button calls. Chat never calls
+    /// it, so an idle server still costs nothing until a tool is actually used.
+    pub async fn verify(&self) -> Result<Vec<String>> {
+        let transport = self.ensure_started().await?;
+        let listed = send_on(transport, "tools/list", json!({}), Duration::from_secs(20))
+            .await
+            .with_context(|| format!("listing tools for MCP server `{}`", self.name))?;
+        let tools = parse_tools(&listed, &self.name);
+        if let Err(error) = cache::write_tools(&self.name, &tools) {
+            eprintln!("MCP server `{}` tool cache not written: {error:#}", self.name);
         }
+        Ok(tools.into_iter().map(|tool| tool.call_name).collect())
     }
 
     /// Start the server if it is not running yet.
@@ -553,15 +589,19 @@ mod cache {
     }
 
     pub fn write(server: &McpServer) -> Result<()> {
-        if server.tools.is_empty() {
+        write_tools(&server.name, &server.tools)
+    }
+
+    pub fn write_tools(name: &str, tools: &[McpTool]) -> Result<()> {
+        if tools.is_empty() {
             return Ok(());
         }
-        let path = path_for(&server.name);
+        let path = path_for(name);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .with_context(|| format!("creating {}", parent.display()))?;
         }
-        let text = serde_json::to_string_pretty(&server.tools)?;
+        let text = serde_json::to_string_pretty(tools)?;
         std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
         Ok(())
     }

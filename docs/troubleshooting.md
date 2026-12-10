@@ -64,11 +64,36 @@ Install a Hunspell dictionary such as `hunspell-en` on the host, then restart
 Vega GTK. The app uses libspelling and falls back through `en_US`,
 `en_GB`, and `en`.
 
+## MCP server shows "idle"
+
+This is normal, not a fault.
+
+MCP servers start lazily. At startup the harness reads each server's tool
+schemas from the on-disk cache (`~/.local/share/sirius-harness/mcp-tools/`) and
+does **not** spawn the process. The server is fully configured and every tool is
+callable; it simply has no process until a tool is actually called.
+
+The MCP panel reports one of two states per server:
+
+| State | Meaning |
+| --- | --- |
+| `running` | The process or HTTP client is live. |
+| `idle` | Configured, tools known, nothing spawned yet. Healthy. |
+
+Press **Verify** on a server to start it and re-list its tools immediately. The
+panel then shows `running` and the tool count it just read. Verify is the only
+thing that starts an idle server without a tool call.
+
+Chat never probes MCP servers to report status. A server starts when, and only
+when, the model calls one of its tools. This keeps startup fast and avoids one
+process per configured server sitting idle.
+
 ## MCP tools fail
 
-Open **MCP → Reload**. Confirm the configured server command exists on the host
-and is executable. The MCP panel lists the server, transport, tools, and failure
-text.
+Press **Verify** on the failing server. Confirm the configured server command
+exists on the host and is executable. The MCP panel lists the server, transport,
+state, tools, and failure text. A failure entry means the server could not be
+started at all; `idle` means it is configured and waiting for a call.
 
 ## Text looks too small
 

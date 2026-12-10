@@ -87,6 +87,12 @@ async fn server_is_discoverable_without_spawning_and_starts_on_call() {
     assert_eq!(second.servers[0].tools.len(), 1);
     assert_eq!(starts(&marker), after_first, "warm cache must not spawn");
 
+    // The configured transport is reported before the process is started.
+    // Regression: this used to read "not started", which the settings panel
+    // displayed as if the server were broken.
+    assert_eq!(second.servers[0].transport_name(), "stdio");
+    assert!(!second.servers[0].is_running(), "warm cache starts nothing");
+
     // Calling a tool starts the server on demand.
     let out = second.servers[0]
         .call_tool("ping", serde_json::json!({}))
@@ -94,6 +100,8 @@ async fn server_is_discoverable_without_spawning_and_starts_on_call() {
         .unwrap();
     assert!(out.contains("pong"), "tool result: {out}");
     assert_eq!(starts(&marker), after_first + 1, "call spawns once");
+    assert!(second.servers[0].is_running(), "running after the call");
+    assert_eq!(second.servers[0].transport_name(), "stdio", "stable after start");
 }
 
 #[tokio::test]
@@ -120,4 +128,37 @@ fn plugin_skills_are_recorded_by_installed_name() {
         "skills/markdown-formatter/SKILL.md".to_string(),
     ]);
     assert_eq!(names, vec!["photocraft-design", "markdown-formatter"]);
+}
+
+#[tokio::test]
+async fn state_reports_idle_until_verified_then_running() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("starts.log");
+    let config = write_fixture(dir.path(), &marker);
+    std::env::set_var("XDG_DATA_HOME", dir.path().join("data"));
+
+    // Warm the cache with one load so the next load spawns nothing.
+    let _ = harness_engine::mcp::load(&config).await.unwrap();
+    let loaded = harness_engine::mcp::load(&config).await.unwrap();
+    let server = &loaded.servers[0];
+    let before = starts(&marker);
+
+    // Configured and callable, but nothing spawned: "idle" is healthy, not broken.
+    assert_eq!(server.state(), "idle");
+    assert!(!server.is_running());
+    assert_eq!(starts(&marker), before, "reporting state must not spawn");
+
+    // Verify is the explicit probe the settings panel uses. It starts the
+    // server and re-lists tools.
+    let tools = server.verify().await.unwrap();
+    assert_eq!(tools, vec!["mcp__fake__ping".to_string()]);
+    assert_eq!(server.state(), "running");
+    assert!(server.is_running());
+    assert_eq!(starts(&marker), before + 1, "verify spawns exactly once");
+
+    // Verifying again reuses the live transport instead of respawning.
+    let again = server.verify().await.unwrap();
+    assert_eq!(again, vec!["mcp__fake__ping".to_string()]);
+    assert_eq!(starts(&marker), before + 1, "second verify reuses the transport");
 }

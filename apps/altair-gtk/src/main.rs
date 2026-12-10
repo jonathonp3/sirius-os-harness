@@ -1243,7 +1243,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         let st = state.borrow();
         for server in st.mcp_servers.iter() {
             let row = adw::ActionRow::new(); row.set_title(&server.name);
-            row.set_subtitle(&format!("{} · {} tools", server.transport_name(), server.tools.len()));
+            row.set_subtitle(&format!("{} · {} tools · {}", server.transport_name(), server.tools.len(), server.state()));
             mcp.add(&row);
         }
         for failure in &st.mcp_failures {
@@ -1707,7 +1707,7 @@ fn main() -> anyhow::Result<()> {
             let st = state_mcp.borrow();
             let mut body = String::new();
             for server in st.mcp_servers.iter() {
-                body.push_str(&format!("{}\n  transport: {}\n  tools:\n", server.name, server.transport_name()));
+                body.push_str(&format!("{}\n  transport: {}\n  state: {}\n  tools:\n", server.name, server.transport_name(), server.state()));
                 for tool in &server.tools { body.push_str(&format!("    · {}\n", tool.name)); }
                 body.push('\n');
             }

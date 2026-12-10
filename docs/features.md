@@ -18,7 +18,7 @@ Deneb Electron is the API-backed harness for DeepSeek and Kimi.
 
 - DeepSeek and Kimi providers with model discovery and selection.
 - Provider/model switching from the desktop UI.
-- MCP connections and tool cards.
+- MCP connections and tool cards, with per-server state and Verify.
 - File and image attachments.
 - Built-in update check.
 - Native AppImage and Flatpak releases.
@@ -51,7 +51,9 @@ Vega GTK is the native desktop app for local llama.cpp models.
 
 ### Tools and settings
 
-- MCP server, tool, and failure browser with reload.
+- MCP server, tool, and failure browser with per-server **Verify**.
+- Each server shows `running` or `idle`. `idle` is healthy: servers start on the
+  first tool call, so nothing spawns at startup.
 - Skills and plugins switches, persisted in
   `~/.config/sirius-harness/gtk-disabled.json`.
 - Themes: System, Light, Dark, Sepia, Solarized Dark, Solarized Light

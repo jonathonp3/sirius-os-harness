@@ -151,6 +151,7 @@ pub async fn run(
         .route("/api/model-catalog/status", get(model_catalog_status))
         .route("/api/model-catalog/cancel", post(model_catalog_cancel))
         .route("/api/mcp/status", get(mcp_status))
+        .route("/api/mcp/verify", post(mcp_verify))
         .route("/api/skills", get(list_skills))
         .route("/api/plugins", get(list_plugins))
         .route("/api/bundles", get(list_bundles))
@@ -375,6 +376,8 @@ async fn mcp_status(
             json!({
                 "name": server.name,
                 "transport": server.transport_name(),
+                "running": server.is_running(),
+                "state": server.state(),
                 "tools": server.tools.iter().map(|tool| json!({
                     "name": tool.name,
                     "call_name": tool.call_name,
@@ -394,6 +397,44 @@ async fn mcp_status(
         "tool_count": state.config.mcp.iter().map(|server| server.tools.len()).sum::<usize>(),
     }))
     .into_response()
+}
+
+/// Actively start one MCP server and re-list its tools.
+///
+/// This is an explicit user action from the settings panel. Chat never calls
+/// it: servers stay lazy so an idle server costs no process.
+async fn mcp_verify(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<McpVerifyBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let Some(server) = state
+        .config
+        .mcp
+        .iter()
+        .find(|server| server.name == body.name)
+    else {
+        return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("unknown MCP server `{}`", body.name) }))).into_response();
+    };
+    match server.verify().await {
+        Ok(tools) => Json(json!({
+            "name": server.name,
+            "state": server.state(),
+            "running": server.is_running(),
+            "tools": tools,
+            "tool_count": tools.len(),
+        }))
+        .into_response(),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "name": server.name, "state": server.state(), "error": format!("{error:#}") })),
+        )
+            .into_response(),
+    }
 }
 
 async fn modelctl(args: &[&str]) -> Result<String> {
@@ -2678,6 +2719,11 @@ struct AuthQuery {
 struct OrchestratorQuery {
     token: Option<String>,
     session: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct McpVerifyBody {
+    name: String,
 }
 
 #[derive(Deserialize)]

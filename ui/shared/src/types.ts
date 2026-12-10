@@ -89,8 +89,17 @@ export type SessionDetail = {
 
 export type SkillInfo = { name: string; description: string };
 export type PluginInfo = { name: string; description: string };
+export type McpVerifyResult = {
+  name: string;
+  state: "running" | "idle";
+  running?: boolean;
+  tools?: string[];
+  tool_count?: number;
+  error?: string;
+};
+
 export type McpStatus = {
-  servers: { name: string; transport: string; tools: { name: string; call_name: string; description: string }[] }[];
+  servers: { name: string; transport: string; running: boolean; state: "running" | "idle"; tools: { name: string; call_name: string; description: string }[] }[];
   failures: { name: string; error: string }[];
   tool_count: number;
 };

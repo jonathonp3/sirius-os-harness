@@ -1757,8 +1757,9 @@ fn system_prompt(
          Tools available: {}.\n\
          Skills: load a procedure with the `skill` tool when its description matches.\n{skill_summary}\n\
 
-         MCP tools are connected and are expected capabilities, not optional extras:\n{mcp_summary}\n\
+         MCP servers are configured and their tools are callable on demand; idle servers start on first call:\n{mcp_summary}\n\
          - Use the matching MCP tool when the task fits; do not claim an MCP capability is unavailable without checking.\n\
+         - Do not call an MCP tool unless the request needs it. Never probe MCP servers just to report status; the settings panel has a Verify button for that.\n\
          - For web downloads, call `web_download` directly when the user asks to download a file. The host UI will ask for approval; do not ask for confirmation in chat first.
          - For PhotoCraft, use run_spec for JSON design specs, document_open only for images/PSD, and document_export for outputs.\n\
          Use a tool whenever the task requires reading, writing, listing, or running something; otherwise answer directly.\n\

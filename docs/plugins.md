@@ -152,6 +152,21 @@ Installation merges the server into:
 
 `%h` expands to the current home directory.
 
+### Server lifecycle
+
+An MCP server listed in `mcp.json` is always discovered, regardless of whether
+the plugin that ships it is enabled. Disabling a plugin hides that plugin's
+skills and command tools; it does not remove or disable the MCP server.
+
+Servers are **lazy**. At startup the harness loads each server's tool schemas
+from `~/.local/share/sirius-harness/mcp-tools/<server>.json` and does not spawn
+the process. The first tool call spawns it; the settings panel's **Verify**
+button spawns it on demand for diagnostics. A cold cache (no file yet) forces
+one spawn at startup so the schemas can be learned and written.
+
+This is why a configured server reports `idle` rather than `running`: it is
+usable and callable, but no process exists until something needs it.
+
 ## Why PhotoCraft is an MCP bundle
 
 PhotoCraft is stateful and multi-tool. MCP provides:

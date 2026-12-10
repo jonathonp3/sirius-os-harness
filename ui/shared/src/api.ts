@@ -1,5 +1,5 @@
 import { readSse } from "./sse";
-import type { SkillInfo, PluginInfo, McpStatus, AutomationTask } from "./types";
+import type { SkillInfo, PluginInfo, McpStatus, McpVerifyResult, AutomationTask } from "./types";
 import type { ChatRequest, DiscoveredModel, HarnessEvent, ManagedModel, ManagedProvider, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 export class HarnessClient {
@@ -157,6 +157,16 @@ export class HarnessClient {
     const response = await fetch(this.url("/api/mcp/status"), { headers: this.headers() });
     if (!response.ok) throw new Error(await response.text());
     return response.json() as Promise<McpStatus>;
+  }
+
+  async mcpVerify(name: string): Promise<McpVerifyResult> {
+    const response = await fetch(this.url("/api/mcp/verify"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ name }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json() as Promise<McpVerifyResult>;
   }
 
   async automations(): Promise<AutomationTask[]> {
