@@ -144,6 +144,36 @@ enum MdLine {
     Plain,
 }
 
+/// Locate `**bold**` and `` `code` `` spans in one line.
+///
+/// Returns `(open, close, marker length, tag)`. The marker length is carried
+/// explicitly because `**` occupies two characters and `` ` `` occupies one.
+fn inline_spans(text: &str) -> Vec<(i32, i32, i32, &'static str)> {
+    let mut spans = Vec::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut index = 0usize;
+    while index < chars.len() {
+        if index + 1 < chars.len() && chars[index] == '*' && chars[index + 1] == '*' {
+            if let Some(close) = (index + 2..chars.len().saturating_sub(1))
+                .find(|&k| chars[k] == '*' && chars[k + 1] == '*')
+            {
+                spans.push((index as i32, close as i32, 2, "md-bold"));
+                index = close + 2;
+                continue;
+            }
+        }
+        if chars[index] == '`' {
+            if let Some(close) = (index + 1..chars.len()).find(|&k| chars[k] == '`') {
+                spans.push((index as i32, close as i32, 1, "md-inline-code"));
+                index = close + 1;
+                continue;
+            }
+        }
+        index += 1;
+    }
+    spans
+}
+
 /// Classify markdown lines, tracking fenced code blocks.
 ///
 /// Kept separate from the GTK buffer work so it can be tested without a
@@ -419,10 +449,27 @@ impl ChatView {
                 else if let Some(value) = trimmed.strip_prefix("> ") { (Some("md-quote"), value) }
                 else if let Some(value) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) { (Some("md-list"), value) }
                 else { (None, line) };
+            let leading = &line[..line.len() - trimmed.len()];
             if let Some(tag) = tag {
+                // Keep the indentation the author wrote; it used to be dropped
+                // for headings, quotes, and list items.
+                if !leading.is_empty() {
+                    let mut iter = buffer.end_iter();
+                    buffer.insert(&mut iter, leading);
+                }
+                if tag == "md-list" {
+                    let mut iter = buffer.end_iter();
+                    buffer.insert_with_tags_by_name(&mut iter, "• ", &[tag]);
+                }
+                // Style bold and inline code inside the content rather than
+                // inserting the markers verbatim.
+                let content_start = buffer.end_iter().offset();
                 let mut iter = buffer.end_iter();
-                if tag == "md-list" { buffer.insert_with_tags_by_name(&mut iter, "• ", &[tag]); }
-                buffer.insert_with_tags_by_name(&mut iter, &format!("{content}\n"), &[tag]);
+                buffer.insert_with_tags_by_name(&mut iter, content, &[tag]);
+                let content_end = buffer.end_iter().offset();
+                self.style_inline_region(content_start, content_end);
+                let mut end = buffer.end_iter();
+                buffer.insert(&mut end, "\n");
             } else {
                 self.append_inline(content);
                 let mut end = buffer.end_iter();
@@ -619,29 +666,7 @@ impl ChatView {
         let buffer = self.text.buffer();
         let text = buffer.text(&buffer.iter_at_offset(start_offset), &buffer.iter_at_offset(end_offset), false).to_string();
         if text.is_empty() { return; }
-        // (open, close, marker length, tag). `**` and `` ` `` differ in how
-        // many characters the marker occupies, so the length is carried
-        // explicitly rather than assumed to be one.
-        let mut spans: Vec<(i32, i32, i32, &'static str)> = Vec::new();
-        let chars: Vec<char> = text.chars().collect();
-        let mut index = 0usize;
-        while index < chars.len() {
-            if index + 1 < chars.len() && chars[index] == '*' && chars[index + 1] == '*' {
-                if let Some(close) = (index + 2..chars.len().saturating_sub(1)).find(|&k| chars[k] == '*' && chars[k + 1] == '*') {
-                    spans.push((index as i32, close as i32, 2, "md-bold"));
-                    index = close + 2;
-                    continue;
-                }
-            }
-            if chars[index] == '`' {
-                if let Some(close) = (index + 1..chars.len()).find(|&k| chars[k] == '`') {
-                    spans.push((index as i32, close as i32, 1, "md-inline-code"));
-                    index = close + 1;
-                    continue;
-                }
-            }
-            index += 1;
-        }
+        let spans = inline_spans(&text);
         // Work back to front so earlier offsets stay valid as markers are
         // removed. The closing marker is deleted before the opening one.
         for (open, close, marker, tag) in spans.into_iter().rev() {
@@ -856,7 +881,7 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests {
-    use super::{classify_markdown, MdLine};
+    use super::{classify_markdown, inline_spans, MdLine};
 
     #[test]
     fn classifies_headings_lists_and_quotes() {
@@ -874,6 +899,23 @@ mod tests {
     fn indented_markers_still_count() {
         let kinds = classify_markdown(&["   ## Indented", "    - nested"]);
         assert_eq!(kinds, vec![MdLine::H2, MdLine::List]);
+    }
+
+    #[test]
+    fn list_marker_is_two_chars_wide() {
+        // "- " and "* " are both two characters, so the bullet replaces the
+        // marker without shifting the rest of the line.
+        for marker in ["- item", "* item"] {
+            assert_eq!(classify_markdown(&[marker]), vec![MdLine::List]);
+        }
+    }
+
+    #[test]
+    fn inline_spans_are_found_in_plain_text() {
+        let spans = inline_spans("a **bold** and `code` here");
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0].2, 2, "bold markers are two characters wide");
+        assert_eq!(spans[1].2, 1, "inline code markers are one character wide");
     }
 
     #[test]
