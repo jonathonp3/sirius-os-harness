@@ -847,7 +847,12 @@ export function App() {
                   <PathLinks text={item.text ?? ""} onOpen={openAgentPath} onMenu={agentPathMenu} />
                 </>
               ) : (
-                <div className="content">{item.text || (item.approval ? "Approval required." : "…")}</div>
+                <>
+                  <div className="content">{item.text || (item.approval ? "Approval required." : "…")}</div>
+                  {/* Tool output reloaded from a session arrives as a notice,
+                      so it needs the same path chips as a live tool block. */}
+                  <PathLinks text={item.text ?? ""} onOpen={openAgentPath} onMenu={agentPathMenu} />
+                </>
               )}
               {item.approval && (
                 <div className="approval">
