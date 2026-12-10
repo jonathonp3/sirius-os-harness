@@ -19,7 +19,7 @@ use harness_engine::mcp::{self, McpFailure, McpServer};
 use harness_engine::automations::{self, AutomationTask};
 use harness_engine::tools::{ToolPolicy, ToolScopes};
 use harness_engine::workspaces::{self, Workspace};
-use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, MessageActions, ToolCard};
+use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, MessageActions, ToolCard, WorkDetail};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
@@ -90,6 +90,12 @@ struct AppState {
     pending: Option<(ApprovalRequest, oneshot::Sender<bool>)>,
     approval_session: bool,
     reasoning_row: Option<(gtk::Expander, gtk::Label)>,
+    /// How much of the agent's work to show, matching Altair.
+    work_detail: WorkDetail,
+    /// When to collapse the work block: "completion" or "next".
+    collapse_work: String,
+    /// Where the work settings are persisted.
+    work_file: PathBuf,
     response_start: Option<gtk::TextMark>,
     response_text: String,
     mcp_path: PathBuf,
@@ -644,6 +650,29 @@ fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
     let _ = std::fs::write(path, serde_json::to_string_pretty(&serde_json::json!({"skills": skills, "plugins": plugins})).unwrap_or_default());
 }
 
+/// Persist the work-detail level and collapse behaviour, matching Altair.
+fn save_work_settings(state: &Rc<RefCell<AppState>>) {
+    let (detail, collapse, path) = {
+        let st = state.borrow();
+        let detail = match st.work_detail {
+            WorkDetail::Compact => "compact", WorkDetail::Standard => "standard",
+            WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose",
+        };
+        (detail.to_string(), st.collapse_work.clone(), st.work_file.clone())
+    };
+    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+    let _ = std::fs::write(path, serde_json::to_string_pretty(&serde_json::json!({"detail": detail, "collapse": collapse})).unwrap_or_default());
+}
+
+/// Read the saved work settings, falling back to Altair's defaults.
+fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String) {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+    let detail = value.get("detail").and_then(|v| v.as_str()).and_then(WorkDetail::parse).unwrap_or_default();
+    let collapse = value.get("collapse").and_then(|v| v.as_str()).unwrap_or("completion").to_string();
+    (detail, collapse)
+}
+
 /// Scale the whole interface by a percentage.
 ///
 /// GTK has no single "zoom" property, so the scale is applied through the
@@ -944,11 +973,13 @@ fn main() -> anyhow::Result<()> {
         .block_on(harness_engine::governor::probe_model(&endpoint, &configured_model))
         .map(|info| info.model)
         .unwrap_or(configured_model);
+    let work_file = config_home.join("sirius-harness/gtk-work.json");
+    let (initial_work, initial_collapse) = load_work_settings(&work_file);
     let state = Rc::new(RefCell::new(AppState {
         runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, theme: Theme::System,
         endpoint,
         model,
-        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, response_start: None, response_text: String::new(),
+        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator,
     }));
@@ -1542,6 +1573,9 @@ fn main() -> anyhow::Result<()> {
             let mut events = Vec::new();
             if let Some(rx) = &mut st.rx { while let Ok(event) = rx.try_recv() { events.push(event); } }
             for event in events {
+                // Match Altair: the work-detail level governs how much of the
+                // reasoning and tool output is shown while the answer streams.
+                chat_view_poll.set_work_detail(st.work_detail);
                 match event {
                     UiEvent::Session(id) => { st.session = Some(id); }
                     UiEvent::Token(text) => {
@@ -1602,6 +1636,7 @@ fn main() -> anyhow::Result<()> {
                         if let Some((expander, label)) = st.reasoning_row.take() {
                             chat_view_poll.finish_reasoning(&expander, &label);
                         }
+                        if st.collapse_work == "completion" { chat_view_poll.collapse_work(); }
                         let session = st.session.clone();
                         st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; status_poll.set_text("ready");
                         if let (Some(session), Some(content)) = (session, response) {
@@ -2229,6 +2264,45 @@ fn main() -> anyhow::Result<()> {
 
             let agent_group = adw::PreferencesGroup::new();
             agent_group.set_title("Agent");
+
+            // Work detail and collapse behaviour, matching Altair's Behavior
+            // group. Without these Vega always used the default level, which
+            // streamed the reasoning trace expanded in a narrow column.
+            let work_row = adw::ActionRow::new();
+            work_row.set_title("Work details");
+            work_row.set_subtitle("Compact hides work; Standard collapses it; Detailed shows steps; Verbose shows full tool I/O.");
+            let work_combo = gtk::ComboBoxText::new();
+            for (id, label) in [("compact", "Compact"), ("standard", "Standard"), ("detailed", "Detailed (default)"), ("verbose", "Verbose")] {
+                work_combo.append(Some(id), label);
+            }
+            work_combo.set_active_id(Some(match st.work_detail {
+                WorkDetail::Compact => "compact", WorkDetail::Standard => "standard",
+                WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose",
+            }));
+            work_combo.set_valign(gtk::Align::Center);
+            let state_work = state_settings.clone();
+            work_combo.connect_changed(move |combo| {
+                state_work.borrow_mut().work_detail = combo.active_id().as_deref().and_then(WorkDetail::parse).unwrap_or_default();
+                save_work_settings(&state_work);
+            });
+            work_row.add_suffix(&work_combo);
+            agent_group.add(&work_row);
+
+            let collapse_row = adw::ActionRow::new();
+            collapse_row.set_title("Collapse work details");
+            collapse_row.set_subtitle("On completion closes work when the answer finishes; On next message keeps it open until you send again.");
+            let collapse_combo = gtk::ComboBoxText::new();
+            collapse_combo.append(Some("completion"), "On completion");
+            collapse_combo.append(Some("next"), "On next message");
+            collapse_combo.set_active_id(Some(&st.collapse_work));
+            collapse_combo.set_valign(gtk::Align::Center);
+            let state_collapse = state_settings.clone();
+            collapse_combo.connect_changed(move |combo| {
+                state_collapse.borrow_mut().collapse_work = combo.active_id().unwrap_or_else(|| "completion".into()).to_string();
+                save_work_settings(&state_collapse);
+            });
+            collapse_row.add_suffix(&collapse_combo);
+            agent_group.add(&collapse_row);
             let orchestrator_row = adw::SwitchRow::new();
             orchestrator_row.set_title("Orchestrator mode");
             orchestrator_row.set_subtitle(" Plans and delegates; it does not edit files directly.");
