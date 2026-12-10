@@ -971,13 +971,15 @@ fn main() -> anyhow::Result<()> {
         .and_then(|value| value.trim().parse::<u32>().ok())
         .map(|value| value.clamp(80, 120))
         .unwrap_or(100);
-    apply_zoom(initial_zoom);
     let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
     let font_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
 
     let update_notice = update_report.clone();
     let app = adw::Application::builder().application_id("org.jonathonp3.Vega.Gtk").build();
     app.connect_activate(move |app| {
+        // GTK is only initialised once the application runs, so the zoom has
+        // to be applied here rather than before `app.run()`.
+        apply_zoom(initial_zoom);
         let window = adw::ApplicationWindow::builder().application(app).title("Vega GTK").default_width(1100).default_height(760).build();
         if let Some(display) = gtk::gdk::Display::default() {
             let provider = gtk::CssProvider::new();

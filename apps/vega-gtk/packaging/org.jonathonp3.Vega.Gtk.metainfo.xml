@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.63" date="2026-12-10">
+      <description>
+        <p>Fix a startup crash: the zoom was applied before GTK initialised, which aborted the app with "GTK has not been initialized".</p>
+      </description>
+    </release>
     <release version="1.1.62" date="2026-12-10">
       <description>
         <p>Settings gains a Zoom control at 80, 90, 100, 110, and 120 percent, with 100 as the default. Altair's Appearance group now matches Vega's.</p>

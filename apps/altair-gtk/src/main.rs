@@ -1370,12 +1370,13 @@ fn main() -> anyhow::Result<()> {
         zoom: saved.zoom.unwrap_or(100).clamp(80, 120),
     }));
 
-    apply_zoom(state.borrow().zoom);
-
     gtk::glib::set_application_name("Altair Native");
     gtk::glib::set_prgname(Some("altair-native"));
     let app = adw::Application::builder().application_id("org.siriusos.Altair.Native").build();
     app.connect_activate(move |app| {
+        // GTK is only initialised once the application runs, so the zoom has
+        // to be applied here rather than before `app.run()`.
+        apply_zoom(state.borrow().zoom);
         let window = adw::ApplicationWindow::builder().application(app).title("Altair Native").default_width(1100).default_height(740).build();
         let header = adw::HeaderBar::new();
         let sidebar_toggle = gtk::ToggleButton::new();
