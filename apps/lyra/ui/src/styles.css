@@ -842,3 +842,15 @@ html[data-theme="light"] .model-search-row input { background: #fff; color: #1b2
 .path-link:active {
   transform: translateY(1px);
 }
+
+/* An inline code span that names a file: click to open. */
+.markdown code.path-code {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 2px;
+}
+
+.markdown code.path-code:hover {
+  filter: brightness(1.25);
+}

@@ -840,7 +840,11 @@ export function App() {
               ))}
               {item.role === "assistant" ? (
                 <>
-                  <Markdown text={item.text || (item.approval ? "Approval required." : "…")} />
+                  <Markdown
+                    text={item.text || (item.approval ? "Approval required." : "…")}
+                    onOpenPath={openAgentPath}
+                    onPathMenu={agentPathMenu}
+                  />
                   {/* The agent usually names the file it wrote in the reply
                       itself, so surface those paths here rather than only
                       inside the collapsed tool block. */}

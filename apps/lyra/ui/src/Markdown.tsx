@@ -4,10 +4,15 @@ import DOMPurify from "dompurify";
 import hljs from "highlight.js";
 import "highlight.js/styles/github-dark.css";
 import githubLightCss from "highlight.js/styles/github.css?inline";
+import { findPaths } from "./paths";
 
 marked.setOptions({ gfm: true, breaks: true });
 
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, onOpenPath, onPathMenu }: {
+  text: string;
+  onOpenPath?: (path: string) => void;
+  onPathMenu?: (path: string) => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const id = "hljs-light-theme";
@@ -46,5 +51,49 @@ export function Markdown({ text }: { text: string }) {
       pre.appendChild(button);
     });
   }, [html]);
-  return <div ref={ref} className="markdown" dangerouslySetInnerHTML={{ __html: html }} />;
+  // An inline code span that names a file is the most natural place to click.
+  // `marked` renders it as <code>, which has no handler, so tag those spans and
+  // delegate the click from the container.
+  useEffect(() => {
+    const root = ref.current;
+    if (!root || !onOpenPath) return;
+    root.querySelectorAll("code").forEach((element) => {
+      if (element.closest("pre")) return;
+      const value = element.textContent ?? "";
+      if (!findPaths(value).length) return;
+      element.classList.add("path-code");
+      element.setAttribute("title", `Open ${value}`);
+    });
+  }, [html, onOpenPath]);
+
+  function handleClick(event: React.MouseEvent<HTMLDivElement>) {
+    if (!onOpenPath) return;
+    const target = (event.target as HTMLElement).closest("code.path-code");
+    if (!target) return;
+    const value = target.textContent ?? "";
+    const hit = findPaths(value)[0];
+    if (!hit) return;
+    event.preventDefault();
+    onOpenPath(hit.path);
+  }
+
+  function handleContextMenu(event: React.MouseEvent<HTMLDivElement>) {
+    if (!onPathMenu) return;
+    const target = (event.target as HTMLElement).closest("code.path-code");
+    if (!target) return;
+    const hit = findPaths(target.textContent ?? "")[0];
+    if (!hit) return;
+    event.preventDefault();
+    onPathMenu(hit.path);
+  }
+
+  return (
+    <div
+      ref={ref}
+      className="markdown"
+      onClick={handleClick}
+      onContextMenu={handleContextMenu}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
 }
