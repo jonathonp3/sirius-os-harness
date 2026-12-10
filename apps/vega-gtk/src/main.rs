@@ -644,6 +644,18 @@ fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
     let _ = std::fs::write(path, serde_json::to_string_pretty(&serde_json::json!({"skills": skills, "plugins": plugins})).unwrap_or_default());
 }
 
+/// Scale the whole interface by a percentage.
+///
+/// GTK has no single "zoom" property, so the scale is applied through the
+/// settings backend that the GTK inspector's zoom control also drives. 100
+/// restores the default text DPI rather than pinning the desktop's own scale.
+fn apply_zoom(percent: u32) {
+    let percent = percent.clamp(80, 120);
+    let Some(settings) = gtk::Settings::default() else { return };
+    let dpi = (96.0 * (percent as f64 / 100.0) * 1024.0).round() as i32;
+    settings.set_property("gtk-xft-dpi", dpi);
+}
+
 fn apply_font_settings(provider: &Rc<RefCell<Option<gtk::CssProvider>>>, file: &std::path::Path, family: &str, size: u32) {
     let size = size.clamp(10, 28);
     let family_css = if family == "System" { "inherit".to_string() } else { family.to_string() };
@@ -954,6 +966,12 @@ fn main() -> anyhow::Result<()> {
         "cobalt-neon" => Some(Theme::CobaltNeon), "everblush" => Some(Theme::Everblush), "horizon" => Some(Theme::Horizon), "ir-black" => Some(Theme::IrBlack), "system" => Some(Theme::System), _ => None,
     }).unwrap_or(Theme::System);
     state.borrow_mut().theme = initial_theme;
+    let zoom_file = config_home.join("sirius-harness/gtk-zoom");
+    let initial_zoom = std::fs::read_to_string(&zoom_file).ok()
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .map(|value| value.clamp(80, 120))
+        .unwrap_or(100);
+    apply_zoom(initial_zoom);
     let theme_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
     let font_provider: Rc<RefCell<Option<gtk::CssProvider>>> = Rc::new(RefCell::new(None));
 
@@ -2172,6 +2190,26 @@ fn main() -> anyhow::Result<()> {
             });
             appearance.add(&font_row);
             appearance.add(&size_row);
+
+            // Interface scale, matching Altair's Appearance group.
+            let zoom_model = gtk::StringList::new(&["80%", "90%", "100%", "110%", "120%"]);
+            let zoom_row = adw::ComboRow::new();
+            zoom_row.set_title("Zoom");
+            zoom_row.set_subtitle("Scale the whole interface");
+            zoom_row.set_model(Some(&zoom_model));
+            let zoom_file_row = harness_engine::config_home().join("sirius-harness/gtk-zoom");
+            let current_zoom = std::fs::read_to_string(&zoom_file_row).ok()
+                .and_then(|value| value.trim().parse::<u32>().ok())
+                .unwrap_or(100);
+            zoom_row.set_selected(match current_zoom { 80 => 0, 90 => 1, 110 => 3, 120 => 4, _ => 2 });
+            let zoom_file_apply = zoom_file_row.clone();
+            zoom_row.connect_selected_notify(move |row| {
+                let percent = match row.selected() { 0 => 80, 1 => 90, 3 => 110, 4 => 120, _ => 100 };
+                apply_zoom(percent);
+                if let Some(parent) = zoom_file_apply.parent() { let _ = std::fs::create_dir_all(parent); }
+                let _ = std::fs::write(&zoom_file_apply, format!("{percent}\n"));
+            });
+            appearance.add(&zoom_row);
 
             let screen_model = gtk::StringList::new(&["Small", "Medium", "Large"]);
             let screen_row = adw::ComboRow::new();

@@ -107,6 +107,26 @@ thread_local! {
     static THEME_PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
 }
 
+/// Scale the whole interface by a percentage.
+///
+/// GTK has no single "zoom" property, so the scale is applied through the
+/// settings backend that the GTK inspector's zoom control also drives. 100
+/// restores the default and removes the override rather than setting 1.0, so
+/// the desktop's own scaling is not pinned.
+fn apply_zoom(percent: u32) {
+    let percent = percent.clamp(80, 120);
+    let Some(settings) = gtk::Settings::default() else { return };
+    if percent == 100 {
+        // GTK's default text DPI; setting it explicitly is equivalent to
+        // having no override.
+        settings.set_property("gtk-xft-dpi", 96 * 1024);
+        return;
+    }
+    // Text DPI is 1024 * points-per-inch; the default is 96 dpi.
+    let dpi = (96.0 * (percent as f64 / 100.0) * 1024.0).round() as i32;
+    settings.set_property("gtk-xft-dpi", dpi);
+}
+
 fn apply_theme(theme: Theme) {
     apply_chat_palette(theme);
     let manager = adw::StyleManager::default();
@@ -186,6 +206,9 @@ struct GtkSettings {
     disabled_skills: Vec<String>,
     #[serde(default)]
     disabled_plugins: Vec<String>,
+    /// Interface scale as a percentage; 100 is the default.
+    #[serde(default)]
+    zoom: Option<u32>,
 }
 
 fn settings_path(home: &Path) -> PathBuf { home.join(".config/altair/gtk-settings.json") }
@@ -222,6 +245,7 @@ fn save_settings(state: &Rc<RefCell<AppState>>) {
             collapse_work: Some(st.collapse_work.clone()),
             disabled_skills: st.disabled_skills.iter().cloned().collect(),
             disabled_plugins: st.disabled_plugins.iter().cloned().collect(),
+            zoom: Some(st.zoom),
         }
     };
     let path = settings_path(&state.borrow().home);
@@ -270,6 +294,8 @@ struct AppState {
     work_detail: WorkDetail,
     collapse_work: String,
     theme: Theme,
+    /// Interface scale as a percentage; 100 is the default.
+    zoom: u32,
 }
 
 fn read_secret(home: &Path, name: &str) -> Option<String> {
@@ -1075,6 +1101,23 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
             save_settings(&state_theme);
         });
         appearance.add(&row);
+
+        // Interface scale, matching Vega's Appearance group.
+        let zoom_model = gtk::StringList::new(&["80%", "90%", "100%", "110%", "120%"]);
+        let zoom_row = adw::ComboRow::new();
+        zoom_row.set_title("Zoom");
+        zoom_row.set_subtitle("Scale the whole interface");
+        zoom_row.set_model(Some(&zoom_model));
+        let current_zoom = state.borrow().zoom;
+        zoom_row.set_selected(match current_zoom { 80 => 0, 90 => 1, 110 => 3, 120 => 4, _ => 2 });
+        let state_zoom = state.clone();
+        zoom_row.connect_selected_notify(move |row| {
+            let percent = match row.selected() { 0 => 80, 1 => 90, 3 => 110, 4 => 120, _ => 100 };
+            state_zoom.borrow_mut().zoom = percent;
+            apply_zoom(percent);
+            save_settings(&state_zoom);
+        });
+        appearance.add(&zoom_row);
     }
 
     let account = adw::PreferencesGroup::new(); account.set_title("Account");
@@ -1324,7 +1367,10 @@ fn main() -> anyhow::Result<()> {
         work_detail: saved.work_detail.as_deref().and_then(WorkDetail::parse).unwrap_or_default(),
         collapse_work: saved.collapse_work.unwrap_or_else(|| "completion".to_string()),
         theme: parse_theme(saved.theme.as_deref()),
+        zoom: saved.zoom.unwrap_or(100).clamp(80, 120),
     }));
+
+    apply_zoom(state.borrow().zoom);
 
     gtk::glib::set_application_name("Altair Native");
     gtk::glib::set_prgname(Some("altair-native"));
