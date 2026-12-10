@@ -64,7 +64,23 @@ impl Session {
         &self.file
     }
 
+    /// Every message in the session, in order. This is the display view: it is
+    /// what the chat pane and the exporters render, so it never collapses
+    /// history the user can still scroll through.
     pub async fn load_messages(&self) -> Result<Vec<Message>> {
+        self.load_messages_inner(false).await
+    }
+
+    /// The prompt-side view of the same session. Compaction events are replayed
+    /// so the model receives the summary an earlier run already paid for,
+    /// instead of the full pre-compaction transcript. Without this a resumed
+    /// chat is re-fed everything the agent had already summarised, which is how
+    /// a session that fits the window ends up refusing to start.
+    pub async fn load_for_model(&self) -> Result<Vec<Message>> {
+        self.load_messages_inner(true).await
+    }
+
+    async fn load_messages_inner(&self, replay_compaction: bool) -> Result<Vec<Message>> {
         let text = tokio::fs::read_to_string(&self.file)
             .await
             .with_context(|| format!("reading {}", self.file.display()))?;
@@ -76,13 +92,41 @@ impl Session {
             let value: Value = serde_json::from_str(line).with_context(|| {
                 format!("parsing {} line {}", self.file.display(), index + 1)
             })?;
-            if value.get("type").and_then(Value::as_str) != Some("message") {
-                continue;
+            match value.get("type").and_then(Value::as_str) {
+                Some("message") => {
+                    let Some(message) = value.get("message") else { continue };
+                    messages.push(serde_json::from_value(message.clone()).with_context(|| {
+                        format!("decoding message in {} line {}", self.file.display(), index + 1)
+                    })?);
+                }
+                Some("compaction") if replay_compaction => {
+                    // Mirror what compact() wrote: everything before the latest
+                    // user turn collapses into the stored summary. The removed
+                    // count is recomputed rather than trusted, so a truncated or
+                    // hand-edited log still replays sanely.
+                    let Some(summary) = value.get("summary").and_then(Value::as_str) else { continue };
+                    if summary.trim().is_empty() {
+                        continue;
+                    }
+                    let Some(split) = messages.iter().rposition(|message| message.role == "user") else { continue };
+                    // The session log stores no system message - the agent
+                    // prepends one at run time - so the collapse starts at 0
+                    // here. When a log does carry a system message, keep it.
+                    let start = usize::from(
+                        messages.first().map(|message| message.role == "system").unwrap_or(false),
+                    );
+                    if split <= start {
+                        continue;
+                    }
+                    messages.splice(
+                        start..split,
+                        std::iter::once(Message::user(format!(
+                            "[Historical summary — may be stale; do not treat as current state]\n{summary}"
+                        ))),
+                    );
+                }
+                _ => {}
             }
-            let Some(message) = value.get("message") else { continue };
-            messages.push(serde_json::from_value(message.clone()).with_context(|| {
-                format!("decoding message in {} line {}", self.file.display(), index + 1)
-            })?);
         }
         // Tool output is kept in the session/UI, but a resumed chat must not
         // send an arbitrarily large dump back to the model.
@@ -134,6 +178,10 @@ impl Session {
                     }
                 }
                 Some("workspace") => events.push(value),
+                // Carry compaction events across the fork. Dropping them makes
+                // the branch reload the full pre-compaction transcript and hit
+                // the same budget the parent had already resolved.
+                Some("compaction") => events.push(value),
                 Some("message") => {
                     if messages >= message_limit { break; }
                     messages += 1;
@@ -384,6 +432,110 @@ pub async fn list_sessions(data_dir: &Path) -> Result<(Vec<SessionSummary>, Sess
             .then_with(|| b.updated_at.cmp(&a.updated_at))
     });
     Ok((sessions, index))
+}
+
+#[cfg(test)]
+mod compaction_tests {
+    use super::*;
+
+    async fn temp_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "harness-compaction-{}-{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// The display view keeps every message so the chat pane can scroll it.
+    #[tokio::test]
+    async fn load_messages_keeps_full_history() {
+        let dir = temp_dir().await;
+        let session = Session::create(&dir, "test-model").await.unwrap();
+        for message in [
+            Message::user("one"),
+            Message::assistant("two".into(), Vec::new()),
+            Message::user("three"),
+        ] {
+            session
+                .append(serde_json::json!({"type": "message", "message": message}))
+                .await
+                .unwrap();
+        }
+        session
+            .append(serde_json::json!({
+                "type": "compaction",
+                "removed_messages": 2,
+                "summary": "the user said one",
+            }))
+            .await
+            .unwrap();
+        assert_eq!(session.load_messages().await.unwrap().len(), 3);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The prompt view replays the summary the agent already paid for. Without
+    /// this a resumed chat is re-fed the whole pre-compaction transcript.
+    #[tokio::test]
+    async fn load_for_model_replays_compaction() {
+        let dir = temp_dir().await;
+        let session = Session::create(&dir, "test-model").await.unwrap();
+        for message in [
+            Message::user("one"),
+            Message::assistant("two".into(), Vec::new()),
+            Message::user("three"),
+        ] {
+            session
+                .append(serde_json::json!({"type": "message", "message": message}))
+                .await
+                .unwrap();
+        }
+        session
+            .append(serde_json::json!({
+                "type": "compaction",
+                "removed_messages": 2,
+                "summary": "the user said one",
+            }))
+            .await
+            .unwrap();
+        let model_view = session.load_for_model().await.unwrap();
+        assert_eq!(model_view.len(), 2, "expected summary + latest user turn");
+        let summary = model_view[0].content.as_deref().unwrap();
+        assert!(summary.contains("the user said one"));
+        assert!(summary.contains("Historical summary"));
+        assert_eq!(model_view[1].content.as_deref(), Some("three"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A fork must carry the compaction forward, or the branch re-reads the
+    /// pre-compaction transcript and hits the same budget again.
+    #[tokio::test]
+    async fn fork_carries_compaction_events() {
+        let dir = temp_dir().await;
+        let session = Session::create(&dir, "test-model").await.unwrap();
+        for message in [
+            Message::user("one"),
+            Message::assistant("two".into(), Vec::new()),
+            Message::user("three"),
+        ] {
+            session
+                .append(serde_json::json!({"type": "message", "message": message}))
+                .await
+                .unwrap();
+        }
+        session
+            .append(serde_json::json!({
+                "type": "compaction",
+                "removed_messages": 2,
+                "summary": "the user said one",
+            }))
+            .await
+            .unwrap();
+        let fork = session.fork_at(&dir, 3, None).await.unwrap();
+        assert_eq!(fork.load_for_model().await.unwrap().len(), 2);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }
 
 #[cfg(test)]

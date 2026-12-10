@@ -1396,7 +1396,7 @@ fn main() -> anyhow::Result<()> {
             let handle = rt.spawn(async move {
                 let (session, history) = match session_id {
                     Some(id) => match Session::open(&data, &id).await {
-                        Ok(session) => match session.load_messages().await { Ok(history) => (session, history), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
+                        Ok(session) => match session.load_for_model().await { Ok(history) => (session, history), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
                         Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; }
                     },
                     None => match Session::create(&data, &model).await { Ok(session) => (session, Vec::new()), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },

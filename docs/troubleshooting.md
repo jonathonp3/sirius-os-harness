@@ -190,18 +190,45 @@ guarantee a correct final answer; the verification policy in
 
 ### Local prompt budget
 
-Vega's local governor now defaults to the host llama-server context of
-**32,768 tokens**, not the old hardcoded 16k. It can be overridden when the
-server uses a different context:
+Vega's local governor defaults to the host llama-server context of
+**32,768 tokens**, not the old hardcoded 16k. Every app honours an override:
 
 ```bash
 HARNESS_CONTEXT_LIMIT=16384 ~/Downloads/VegaGtk-*.AppImage
 ```
 
-The override must not exceed the `--ctx-size` used by `llama-server`. A
-`prompt exceeds the local budget` error after switching orchestration off means
-the existing chat history is larger than the new request budget; start a new
-chat or reduce pasted content.
+`HARNESS_CONTEXT_LIMIT` is read by Vega GTK, Altair Native, Deneb, Lyra and the
+CLI. The CLI also accepts `--context-limit`. The override must not exceed the
+`--ctx-size` used by `llama-server`; the governor clamps it to the window the
+server advertises.
+
+A `prompt exceeds the local budget` error means the prompt did not fit after
+trimming. Before starting a new chat, check the notice line the agent prints —
+`context: dropped N old turn(s), truncated M tool result(s)` — because a chat
+that used to resume may now fit. If it still does not:
+
+1. start a new chat, or
+2. resume the old one and let compaction run, or
+3. reduce pasted content and old logs.
+
+Two defects made this error appear on chats that actually fit, both fixed in
+the 2026-12-10 builds:
+
+- **Compaction was not replayed on load.** The agent wrote a `compaction` event
+  after summarising history, then `load_messages` skipped it on resume and
+  re-fed the full pre-compaction transcript. One reported session had 12
+  compactions and reloaded at ~1.04M estimated tokens; replaying them brings it
+  to ~3.6k. The chat pane still shows every message, because the display view
+  and the prompt view are now separate (`load_messages` vs `load_for_model`).
+- **The drop-oldest-turns loop never ran.** A resumed history is
+  `[system, user, …]`, so the first user message is always at index 1 and the
+  loop stopped there, dropping nothing in any app. It now drops whole turns and
+  never separates a `tool_call` from its `tool_result`.
+
+The estimate is also no longer pessimistic. It previously divided the prompt by
+2 characters per token; measured against the local tokenizer this corpus runs at
+~3.2 overall (tool output is denser than prose), so the divisor is now 3 and the
+figure lands near the real token count instead of 1.6x above it.
 
 ### Subagent step limits
 

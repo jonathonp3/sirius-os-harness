@@ -1999,7 +1999,7 @@ async fn chat(
                         return;
                     }
                 };
-                let history = match session.load_messages().await {
+                let history = match session.load_for_model().await {
                     Ok(messages) => messages,
                     Err(error) => {
                         let _ = tx.send(SseEvent::Error { message: format!("{error:#}") });

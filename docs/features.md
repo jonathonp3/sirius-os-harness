@@ -7,6 +7,7 @@ Deneb Electron is the API-backed harness for DeepSeek and Kimi.
 ### Chat and sessions
 
 - Workspaces and searchable session history.
+- Long chats resume without re-sending history the agent already compacted.
 - Pin, rename, and delete sessions.
 - Bulk session selection and export.
 - Export as Markdown, JSON, HTML, or text.

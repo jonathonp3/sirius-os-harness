@@ -316,7 +316,15 @@ fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profil
         anyhow::bail!("missing {} in ~/.config/altair/secrets.env", profile.api_key_env.as_deref().or(spec.key_env).unwrap_or("API key"));
     }
     let max_tokens = profile.max_tokens.unwrap_or(spec.max_tokens);
-    let context_limit = profile.context_limit.unwrap_or(spec.context_limit);
+    // HARNESS_CONTEXT_LIMIT is the escape hatch every other app already
+    // honours. Altair Native ignored it, so the budget error it printed told
+    // users to raise a limit they had no way to raise. The override may not
+    // exceed the model's advertised window; the governor clamps again anyway.
+    let context_limit = std::env::var("HARNESS_CONTEXT_LIMIT")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value >= 512)
+        .unwrap_or_else(|| profile.context_limit.unwrap_or(spec.context_limit));
     let policy = policy_override.or_else(|| profile.tool_policy.as_deref().and_then(ToolPolicy::parse)).unwrap_or(ToolPolicy::ReadOnly);
     Ok(Config {
         endpoint,
@@ -1973,7 +1981,7 @@ fn main() -> anyhow::Result<()> {
             st.task = Some(rt.spawn(async move {
                 let (session, history) = if let Some(id) = session_id {
                     match Session::open(&data, &id).await {
-                        Ok(session) => match session.load_messages().await { Ok(history) => (session, history), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
+                        Ok(session) => match session.load_for_model().await { Ok(history) => (session, history), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
                         Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; }
                     }
                 } else {

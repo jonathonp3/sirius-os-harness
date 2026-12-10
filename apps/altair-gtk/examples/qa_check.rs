@@ -194,7 +194,7 @@ async fn main() -> anyhow::Result<()> {
             let cancel = Arc::new(AtomicBool::new(false));
             let (first, _) = check.config("deepseek-chat", None, ToolPolicy::ReadOnly, false, Arc::new(Allow), cancel.clone())?;
             let session = check.run(first, "Reply with exactly: ONE").await;
-            let history = session.load_messages().await?;
+            let history = session.load_for_model().await?;
             println!("HISTORY {} messages", history.len());
             let (second, _) = check.config("kimi-k3", None, ToolPolicy::ReadOnly, false, Arc::new(Allow), cancel)?;
             match agent::run(second, &session, "Reply with exactly: TWO", history, &mut Sink).await {

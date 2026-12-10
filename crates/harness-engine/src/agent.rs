@@ -431,18 +431,20 @@ pub async fn run_with_images(
         }
         if report.estimate > report.budget {
             bail!(
-                "prompt (~{} tokens) exceeds the local budget ({}). Reduce pasted content or old logs, start a new chat, or raise --context-limit.",
+                "prompt (~{} tokens) exceeds the local budget ({}). {}",
                 report.estimate,
-                report.budget
+                report.budget,
+                CONTEXT_HINT
             );
         }
         if report.estimate * 10 >= report.budget * 8 {
             if let Ok(exact) = client.count_tokens(&messages, &definitions).await {
                 if exact > report.budget {
                     bail!(
-                        "exact prompt ({} tokens) exceeds the local budget ({}). Reduce pasted content or old logs, start a new chat, or raise --context-limit.",
+                        "exact prompt ({} tokens) exceeds the local budget ({}). {}",
                         exact,
-                        report.budget
+                        report.budget,
+                        CONTEXT_HINT
                     );
                 }
             }
@@ -914,6 +916,11 @@ pub async fn run_with_images(
     bail!("reached tool-step limit ({}) without a final answer; raise HARNESS_MAX_STEPS or start a new chat", config.max_steps)
 }
 
+
+/// Printed by both budget bails. Not every app exposes a way to raise the
+/// limit, so the advice names the environment variable first and only mentions
+/// the flag where it exists.
+const CONTEXT_HINT: &str = "Reduce pasted content or old logs, start a new chat, or raise the context limit (HARNESS_CONTEXT_LIMIT, or --context-limit where the app accepts it).";
 
 const HISTORY_OLD_TOOL_CHARS: usize = 1_500;
 

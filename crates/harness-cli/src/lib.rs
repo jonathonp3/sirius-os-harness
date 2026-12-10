@@ -385,11 +385,11 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             let mut history = Vec::new();
             let session = if let Some(id) = resume {
                 let session = session::Session::open(&data_dir, &id).await?;
-                history = session.load_messages().await?;
+                history = session.load_for_model().await?;
                 session
             } else if let Some(id) = fork {
                 let parent = session::Session::open(&data_dir, &id).await?;
-                history = parent.load_messages().await?;
+                history = parent.load_for_model().await?;
                 let session = session::Session::create(&data_dir, &model).await?;
                 session
                     .append(serde_json::json!({ "type": "fork", "parent": parent.id }))

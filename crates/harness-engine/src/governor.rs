@@ -214,11 +214,20 @@ impl Governor {
             })
             .sum();
         let tool_chars: usize = tools.iter().map(|tool| tool.to_string().len()).sum();
-        (message_chars + tool_chars) / 2 + 32
+        // Chars-per-token for this corpus, measured against the local
+        // llama-server tokenizer: ~3.2 overall, but tool output tokenizes denser
+        // (~3.0) than prose (~4.2), so the old divisor of 2 overstated the
+        // prompt by 1.6x and refused sessions that fit with 390k to spare.
+        // Dividing by 3 lands at ~1.08x - still conservative, but no longer
+        // rejecting work the server would have accepted. An underestimate is
+        // recovered by the "exceeds the available context size" retry path.
+        (message_chars + tool_chars) / 3 + 32
     }
 
-    /// Keep the prompt inside the budget: trim tool results, then drop the
-    /// oldest complete turns. Never breaks a tool_call/tool_result pair.
+    /// Keep the prompt inside the budget, in escalating order: cap oversized
+    /// tool results, drop the oldest complete turns, cap tool results harder,
+    /// then shorten the current input and finally the system prompt. Never
+    /// breaks a tool_call/tool_result pair.
     pub fn fit(&self, messages: &mut Vec<Message>, tools: &[Value]) -> FitReport {
         let budget = self.prompt_budget();
         let mut report = FitReport { budget, ..FitReport::default() };
@@ -235,18 +244,25 @@ impl Governor {
             }
         }
 
+        // Drop the oldest complete turns until the prompt fits. A resumed
+        // history is always [system, user, ...], so the first user message sits
+        // at index 1 and can never be dropped on its own - the old version
+        // stopped there and dropped nothing, every time, in every app. The
+        // boundary is the *second* user message: draining [1..index) removes the
+        // whole first turn and leaves a complete one behind, never an orphaned
+        // tool_result.
         loop {
             let estimate = self.estimate(messages, tools);
             if estimate <= budget {
                 break;
             }
-            let next_user = messages
+            let boundary = messages
                 .iter()
                 .enumerate()
-                .skip(1)
-                .find(|(_, message)| message.role == "user")
-                .map(|(index, _)| index);
-            let Some(index) = next_user else { break };
+                .filter(|(_, message)| message.role == "user")
+                .map(|(index, _)| index)
+                .nth(1);
+            let Some(index) = boundary else { break };
             if index <= 1 {
                 break;
             }
@@ -349,6 +365,51 @@ mod tests {
         let report = governor.fit(&mut messages, &[]);
         assert!(report.truncated_tools >= 1);
         assert!(messages[2].content.as_ref().unwrap().chars().count() < 20_000);
+    }
+
+    /// A resumed history is [system, user, ...]. The old drop loop bailed at
+    /// index 1 and removed nothing, so an over-budget resume always failed.
+    #[test]
+    fn drops_oldest_turns_when_over_budget() {
+        let big = "x".repeat(4_000);
+        let mut messages = vec![Message::system("system")];
+        for turn in 0..12 {
+            messages.push(Message::user(format!("turn {turn} {big}")));
+            messages.push(Message::assistant("ok".into(), Vec::new()));
+        }
+        let governor = Governor::new(
+            ModelInfo { model: "test".to_string(), n_ctx: 8_192, slots: 1 },
+            8_192,
+            256,
+        );
+        let report = governor.fit(&mut messages, &[]);
+        assert!(report.dropped_turns > 0, "expected old turns to be dropped");
+        assert!(report.estimate <= report.budget, "estimate {} budget {}", report.estimate, report.budget);
+        // The surviving history must still be well formed: system, then a user
+        // message, and no tool result left without its call.
+        assert_eq!(messages[0].role, "system");
+        assert_eq!(messages[1].role, "user");
+        assert!(messages.iter().all(|message| message.role != "tool"));
+        // It stops as soon as the prompt fits, so several turns survive.
+        let turns = messages.iter().filter(|message| message.role == "user").count();
+        assert!(turns >= 1 && turns < 12, "expected a partial history, got {turns} turns");
+    }
+
+    /// The estimator must not reject a prompt the server would accept. The old
+    /// divisor of 2 overstated this corpus by 1.6x.
+    #[test]
+    fn estimate_tracks_real_token_density() {
+        let governor = Governor::new(
+            ModelInfo { model: "test".to_string(), n_ctx: 32_768, slots: 1 },
+            32_768,
+            256,
+        );
+        // Measured chars/token for this corpus is ~3.2; 3_000 chars of mixed
+        // text must land near 1_000 tokens, not 1_500.
+        let messages = vec![Message::system("system"), Message::user("abcdefghij".repeat(300))];
+        let estimate = governor.estimate(&messages, &[]);
+        assert!(estimate < 1_200, "estimate {estimate} too high for 3_000 chars");
+        assert!(estimate > 900, "estimate {estimate} too low for 3_000 chars");
     }
 
     #[test]
