@@ -166,8 +166,11 @@ fn inline_segments(text: &str, base: &[&'static str]) -> Vec<(String, Vec<&'stat
         let Some(close) = rest[start + marker..].find(opener) else { break };
         plain.push_str(&rest[..start]);
         if !plain.is_empty() {
-            let mut tags = base.to_vec();
-            out.push((std::mem::take(&mut plain), std::mem::take(&mut tags)));
+            // `mem::take` on the tags emptied the vector before it was pushed,
+            // so the text preceding a span lost the block's base tag. That is
+            // why a heading only rendered as a heading when it contained no
+            // bold or code span.
+            out.push((std::mem::take(&mut plain), base.to_vec()));
         }
         let inner = &rest[start + marker..start + marker + close];
         let mut tags = base.to_vec();
@@ -974,6 +977,27 @@ mod tests {
         let segs = inline_segments(input, &[]);
         let joined: String = segs.iter().map(|(t, _)| t.as_str()).collect();
         assert_eq!(joined, input);
+    }
+
+    #[test]
+    fn text_before_a_span_keeps_the_block_tag() {
+        // `mem::take` on the tag vector emptied it before the push, so the
+        // text preceding a bold span lost the heading tag and rendered as
+        // plain body text.
+        let segs = inline_segments("Not suitable — cannot fit", &["md-h2"]);
+        assert_eq!(segs.len(), 1);
+        assert_eq!(segs[0].0, "Not suitable — cannot fit");
+        assert_eq!(segs[0].1, vec!["md-h2"]);
+    }
+
+    #[test]
+    fn heading_with_a_span_keeps_the_tag_on_both_parts() {
+        let segs = inline_segments("One **difference** here", &["md-h2"]);
+        assert_eq!(segs.len(), 3);
+        for (_, tags) in &segs {
+            assert!(tags.contains(&"md-h2"), "every segment keeps the block tag");
+        }
+        assert!(segs[1].1.contains(&"md-bold"));
     }
 
     #[test]
