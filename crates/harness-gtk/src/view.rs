@@ -631,11 +631,28 @@ impl ChatView {
         let region = buffer.text(&buffer.iter_at_offset(start_offset), &buffer.iter_at_offset(end_offset), false).to_string();
         if region.is_empty() { return; }
 
+        // A tool card is a child anchor: it occupies one character in the
+        // buffer (U+FFFC) but is absent from the extracted text, so
+        // accumulating text lengths drifts by one per anchor and every later
+        // line is styled against the wrong range. Walk the buffer instead and
+        // mark anchor lines so they can be skipped.
         let mut lines: Vec<(i32, String)> = Vec::new();
-        let mut offset = 0i32;
-        for line in region.split('\n') {
-            lines.push((offset, line.to_string()));
-            offset += line.chars().count() as i32 + 1;
+        let mut line_start = start_offset;
+        loop {
+            let mut text = String::new();
+            let mut probe = buffer.iter_at_offset(line_start);
+            while probe.offset() < end_offset && probe.char() != '\n' {
+                if probe.child_anchor().is_some() {
+                    text.push('\u{fffc}');
+                } else {
+                    text.push(probe.char());
+                }
+                if !probe.forward_char() { break; }
+            }
+            lines.push((line_start, text));
+            if probe.offset() >= end_offset { break; }
+            if !probe.forward_char() { break; }
+            line_start = probe.offset();
         }
 
         let raw: Vec<&str> = lines.iter().map(|(_, line)| line.as_str()).collect();
@@ -648,11 +665,19 @@ impl ChatView {
         // line and left backticks behind inside a bold span.
         for index in (0..lines.len()).rev() {
             let (line_offset, line) = &lines[index];
-            let line_start = start_offset + line_offset;
+            // `line_offset` is already absolute (it came from the buffer),
+            // so adding `start_offset` again shifted every line.
+            let line_start = *line_offset;
             let chars = line.chars().count() as i32;
+            // `chars` counts the anchor placeholder too, which matches the
+            // buffer width of the line.
             let trimmed = line.trim_start();
             let leading = (line.chars().count() - trimmed.chars().count()) as i32;
 
+            // Leave anchor lines alone: they hold the tool card widgets.
+            if line.contains('\u{fffc}') {
+                continue;
+            }
             if kinds[index] == MdLine::Fence {
                 let mut a = buffer.iter_at_offset(line_start);
                 let mut b = buffer.iter_at_offset((line_start + chars + 1).min(end_offset));

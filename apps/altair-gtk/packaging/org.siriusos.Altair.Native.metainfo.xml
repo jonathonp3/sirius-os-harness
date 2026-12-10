@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.41" date="2026-12-10">
+      <description>
+        <p>A response containing a tool card no longer duplicates or drops characters. Line offsets are now read from the buffer, because a tool card occupies a buffer position that is absent from the extracted text.</p>
+      </description>
+    </release>
     <release version="0.3.40" date="2026-12-10">
       <description>
         <p>A heading, quote, or bullet containing a bold or code span lost its block styling, so the line rendered as large bold body text until the chat was reopened.</p>

@@ -53,6 +53,8 @@ fn main() {
         ("bold before code", "Use **y** and `x` here.\n"),
         ("inline in list", "- first `item` here\n- second **bold** item\n"),
         ("heading with bold", "## One **difference** between them\n"),
+        ("heading then body", "## Heading\n\nBody **bold** text.\n"),
+        ("list after heading", "## H\n\n- one\n- two\n"),
     ];
     let mut failures = 0;
     for (name, md) in cases {
