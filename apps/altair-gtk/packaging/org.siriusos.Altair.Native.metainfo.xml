@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.39" date="2026-12-10">
+      <description>
+        <p>Rebuild each styled line from segments instead of deleting markers in place. Deleting shifted every later offset, which truncated the tail of a line and left backticks inside a bold span; inline code nested in bold is now unwrapped and styled.</p>
+      </description>
+    </release>
     <release version="0.3.38" date="2026-12-10">
       <description>
         <p>Inline code that appears before a bold span no longer keeps its backticks, and list items are styled in place on the same range as the rest of the line.</p>

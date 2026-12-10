@@ -144,6 +144,55 @@ enum MdLine {
     Plain,
 }
 
+/// Split one line into `(text, tags)` segments, stripping `**` and backticks.
+///
+/// Building the line from segments avoids deleting markers in place, which
+/// shifts every later offset and is what used to truncate a line's tail.
+fn inline_segments(text: &str, base: &[&'static str]) -> Vec<(String, Vec<&'static str>)> {
+    let mut out: Vec<(String, Vec<&'static str>)> = Vec::new();
+    let mut plain = String::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let bold = rest.find("**");
+        let code = rest.find('`');
+        let (start, marker, tag) = match (bold, code) {
+            (Some(b), Some(c)) if b < c => (b, 2, "md-bold"),
+            (Some(_), Some(c)) => (c, 1, "md-inline-code"),
+            (Some(b), None) => (b, 2, "md-bold"),
+            (None, Some(c)) => (c, 1, "md-inline-code"),
+            (None, None) => break,
+        };
+        let opener = if marker == 2 { "**" } else { "`" };
+        let Some(close) = rest[start + marker..].find(opener) else { break };
+        plain.push_str(&rest[..start]);
+        if !plain.is_empty() {
+            let mut tags = base.to_vec();
+            out.push((std::mem::take(&mut plain), std::mem::take(&mut tags)));
+        }
+        let inner = &rest[start + marker..start + marker + close];
+        let mut tags = base.to_vec();
+        tags.push(tag);
+        if tag == "md-bold" {
+            // A bold span can contain inline code: `**`~/.local/...` is 104 GB**`.
+            // Recurse so the backticks are stripped and the code is tagged.
+            let mut nested = inline_segments(inner, &tags);
+            if nested.is_empty() {
+                out.push((inner.to_string(), tags));
+            } else {
+                out.append(&mut nested);
+            }
+        } else {
+            out.push((inner.to_string(), tags));
+        }
+        rest = &rest[start + marker + close + marker..];
+    }
+    plain.push_str(rest);
+    if !plain.is_empty() {
+        out.push((plain, base.to_vec()));
+    }
+    out
+}
+
 /// Locate `**bold**` and `` `code` `` spans in one line.
 ///
 /// Returns `(open, close, marker length, tag)`. The marker length is carried
@@ -461,13 +510,14 @@ impl ChatView {
                     let mut iter = buffer.end_iter();
                     buffer.insert_with_tags_by_name(&mut iter, "• ", &[tag]);
                 }
-                // Style bold and inline code inside the content rather than
-                // inserting the markers verbatim.
-                let content_start = buffer.end_iter().offset();
-                let mut iter = buffer.end_iter();
-                buffer.insert_with_tags_by_name(&mut iter, content, &[tag]);
-                let content_end = buffer.end_iter().offset();
-                self.style_inline_region(content_start, content_end);
+                // Build the content from segments so bold and inline code
+                // inside a heading, quote, or bullet are styled rather than
+                // inserted with their markers intact.
+                for (text, tags) in inline_segments(content, &[tag]) {
+                    if text.is_empty() { continue; }
+                    let mut iter = buffer.end_iter();
+                    buffer.insert_with_tags_by_name(&mut iter, &text, &tags);
+                }
                 let mut end = buffer.end_iter();
                 buffer.insert(&mut end, "\n");
             } else {
@@ -480,40 +530,17 @@ impl ChatView {
     }
 
     fn append_inline(&self, text: &str) {
+        // One implementation for both paths, so a span nested inside another
+        // behaves the same whether the text is streamed or styled in place.
         let buffer = self.text.buffer();
-        let mut rest = text;
-        while !rest.is_empty() {
-            // Take whichever marker opens first. Checking `**` before the
-            // backtick meant a code span sitting before a bold span was
-            // emitted verbatim, backticks and all.
-            let bold = rest.find("**");
-            let code = rest.find('`');
-            let (start, marker, tag) = match (bold, code) {
-                (Some(b), Some(c)) if b < c => (b, 2, "md-bold"),
-                (Some(_), Some(c)) => (c, 1, "md-inline-code"),
-                (Some(b), None) => (b, 2, "md-bold"),
-                (None, Some(c)) => (c, 1, "md-inline-code"),
-                (None, None) => {
-                    let mut iter = buffer.end_iter();
-                    buffer.insert(&mut iter, rest);
-                    break;
-                }
-            };
-            let opener = if marker == 2 { "**" } else { "`" };
-            let Some(close) = rest[start + marker..].find(opener) else {
-                // Unclosed marker: keep the remaining text as written.
-                let mut iter = buffer.end_iter();
-                buffer.insert(&mut iter, rest);
-                break;
-            };
-            if start > 0 {
-                let mut iter = buffer.end_iter();
-                buffer.insert(&mut iter, &rest[..start]);
-            }
-            let inner = &rest[start + marker..start + marker + close];
+        for (segment, tags) in inline_segments(text, &[]) {
+            if segment.is_empty() { continue; }
             let mut iter = buffer.end_iter();
-            buffer.insert_with_tags_by_name(&mut iter, inner, &[tag]);
-            rest = &rest[start + marker + close + marker..];
+            if tags.is_empty() {
+                buffer.insert(&mut iter, &segment);
+            } else {
+                buffer.insert_with_tags_by_name(&mut iter, &segment, &tags);
+            }
         }
     }
 
@@ -611,90 +638,62 @@ impl ChatView {
         let raw: Vec<&str> = lines.iter().map(|(_, line)| line.as_str()).collect();
         let kinds = classify_markdown(&raw);
 
-        // Never delete past the region: the final line may not carry a
-        // trailing newline, and the buffer continues with later messages.
-        let delete = |from: i32, count: i32| {
-            let count = count.min(end_offset - from);
-            if count <= 0 { return; }
-            let mut a = buffer.iter_at_offset(from);
-            let mut b = buffer.iter_at_offset(from + count);
-            buffer.delete(&mut a, &mut b);
-        };
-
+        // Rewrite one line at a time, last line first, so the offsets of the
+        // lines still to be handled never move. Each line is rebuilt from
+        // segments rather than having its markers deleted in place: deleting
+        // shifts every later offset, which is what truncated the tail of a
+        // line and left backticks behind inside a bold span.
         for index in (0..lines.len()).rev() {
             let (line_offset, line) = &lines[index];
             let line_start = start_offset + line_offset;
             let chars = line.chars().count() as i32;
-            let leading = (line.chars().count() - line.trim_start().chars().count()) as i32;
-            let body_start = line_start + leading;
-            match kinds[index] {
-                MdLine::Fence => delete(line_start, chars + 1),
-                MdLine::Code => {
-                    if chars > 0 {
-                        buffer.apply_tag_by_name("md-code", &buffer.iter_at_offset(line_start), &buffer.iter_at_offset(line_start + chars));
-                    }
-                }
-                MdLine::H1 | MdLine::H2 | MdLine::H3 => {
-                    let (marker, tag) = match kinds[index] {
-                        MdLine::H1 => (2, "md-h1"), MdLine::H2 => (3, "md-h2"), _ => (4, "md-h3"),
-                    };
-                    delete(body_start, marker);
-                    let end = line_start + chars - marker;
-                    if end > body_start {
-                        buffer.apply_tag_by_name(tag, &buffer.iter_at_offset(body_start), &buffer.iter_at_offset(end));
-                    }
-                }
-                MdLine::Quote => {
-                    delete(body_start, 2);
-                    let end = line_start + chars - 2;
-                    if end > body_start {
-                        buffer.apply_tag_by_name("md-quote", &buffer.iter_at_offset(body_start), &buffer.iter_at_offset(end));
-                    }
-                }
-                MdLine::List => {
-                    // "- " and "* " are both two characters, so the bullet
-                    // replaces the marker without shifting anything after it.
-                    delete(body_start, 2);
-                    let mut iter = buffer.iter_at_offset(body_start);
-                    buffer.insert_with_tags_by_name(&mut iter, "\u{2022} ", &["md-list"]);
-                    // The marker is gone, so the line now ends two characters
-                    // earlier than the original. Styling to `line_start + chars`
-                    // ran two characters past the end of the item.
-                    let end = line_start + chars - 2;
-                    if end > body_start + 2 {
-                        buffer.apply_tag_by_name("md-list", &buffer.iter_at_offset(body_start + 2), &buffer.iter_at_offset(end));
-                        self.style_inline_region(body_start + 2, end);
-                    }
-                }
-                MdLine::Plain => {
-                    if chars > 0 {
-                        self.style_inline_region(body_start, line_start + chars);
-                    }
-                }
-            }
-        }
-    }
+            let trimmed = line.trim_start();
+            let leading = (line.chars().count() - trimmed.chars().count()) as i32;
 
-    /// Bold and inline-code spans inside one already-rendered line.
-    fn style_inline_region(&self, start_offset: i32, end_offset: i32) {
-        let buffer = self.text.buffer();
-        let text = buffer.text(&buffer.iter_at_offset(start_offset), &buffer.iter_at_offset(end_offset), false).to_string();
-        if text.is_empty() { return; }
-        let spans = inline_spans(&text);
-        // Work back to front so earlier offsets stay valid as markers are
-        // removed. The closing marker is deleted before the opening one.
-        for (open, close, marker, tag) in spans.into_iter().rev() {
-            let inner_start = start_offset + open + marker;
-            let inner_end = start_offset + close;
-            if inner_end > inner_start {
-                buffer.apply_tag_by_name(tag, &buffer.iter_at_offset(inner_start), &buffer.iter_at_offset(inner_end));
+            if kinds[index] == MdLine::Fence {
+                let mut a = buffer.iter_at_offset(line_start);
+                let mut b = buffer.iter_at_offset((line_start + chars + 1).min(end_offset));
+                buffer.delete(&mut a, &mut b);
+                continue;
             }
-            let mut a = buffer.iter_at_offset(start_offset + close);
-            let mut b = buffer.iter_at_offset(start_offset + close + marker);
-            buffer.delete(&mut a, &mut b);
-            let mut a = buffer.iter_at_offset(start_offset + open);
-            let mut b = buffer.iter_at_offset(start_offset + open + marker);
-            buffer.delete(&mut a, &mut b);
+
+            let (content_start, segments) = match kinds[index] {
+                MdLine::Code => (line_start, vec![(line.clone(), vec!["md-code"])]),
+                MdLine::H1 => (line_start + leading, inline_segments(trimmed.strip_prefix("# ").unwrap_or(trimmed), &["md-h1"])),
+                MdLine::H2 => (line_start + leading, inline_segments(trimmed.strip_prefix("## ").unwrap_or(trimmed), &["md-h2"])),
+                MdLine::H3 => (line_start + leading, inline_segments(trimmed.strip_prefix("### ").unwrap_or(trimmed), &["md-h3"])),
+                MdLine::Quote => (line_start + leading, inline_segments(trimmed.strip_prefix("> ").unwrap_or(trimmed), &["md-quote"])),
+                MdLine::List => {
+                    let rest = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")).unwrap_or(trimmed);
+                    let mut segs = vec![("\u{2022} ".to_string(), vec!["md-list"])];
+                    segs.extend(inline_segments(rest, &["md-list"]));
+                    (line_start + leading, segs)
+                }
+                MdLine::Plain | MdLine::Fence => (line_start, inline_segments(line, &[])),
+            };
+
+            // Indentation is kept as an untagged prefix for block lines.
+            let mut all: Vec<(String, Vec<&'static str>)> = Vec::new();
+            if content_start > line_start {
+                all.push((line[..leading as usize].to_string(), Vec::new()));
+            }
+            all.extend(segments);
+
+            let content_end = line_start + chars;
+            if content_end > content_start {
+                let mut a = buffer.iter_at_offset(content_start);
+                let mut b = buffer.iter_at_offset(content_end);
+                buffer.delete(&mut a, &mut b);
+            }
+            let mut iter = buffer.iter_at_offset(content_start);
+            for (text, tags) in all {
+                if text.is_empty() { continue; }
+                if tags.is_empty() {
+                    buffer.insert(&mut iter, &text);
+                } else {
+                    buffer.insert_with_tags_by_name(&mut iter, &text, &tags);
+                }
+            }
         }
     }
 
@@ -895,7 +894,7 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests {
-    use super::{classify_markdown, inline_spans, MdLine};
+    use super::{classify_markdown, inline_segments, inline_spans, MdLine};
 
     #[test]
     fn classifies_headings_lists_and_quotes() {
@@ -947,6 +946,34 @@ mod tests {
     fn unclosed_markers_are_left_alone() {
         assert!(inline_spans("an **unclosed span").is_empty());
         assert!(inline_spans("an `unclosed span").is_empty());
+    }
+
+    #[test]
+    fn segments_strip_all_markers() {
+        let segs = inline_segments("a **bold** and `code` here", &[]);
+        let joined: String = segs.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(joined, "a bold and code here");
+        assert!(!joined.contains('*') && !joined.contains('`'));
+    }
+
+    #[test]
+    fn code_inside_bold_is_styled_and_unwrapped() {
+        // `**`~/.local/share/llama.cpp/models` is 104 GB**`
+        let segs = inline_segments("**`path` is 104 GB**", &[]);
+        let joined: String = segs.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(joined, "path is 104 GB");
+        assert!(!joined.contains('`'));
+        let code = segs.iter().find(|(t, _)| t == "path").expect("code segment");
+        assert!(code.1.contains(&"md-inline-code"));
+        assert!(code.1.contains(&"md-bold"));
+    }
+
+    #[test]
+    fn segments_preserve_every_character_of_plain_text() {
+        let input = "plain text with no markers at all";
+        let segs = inline_segments(input, &[]);
+        let joined: String = segs.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(joined, input);
     }
 
     #[test]
