@@ -2254,6 +2254,33 @@ fn main() -> anyhow::Result<()> {
             }
             page.add(&plugins_group);
 
+            // Mirror Altair's settings: list every configured MCP server with its
+            // transport, tool count, and status, plus any server that failed to
+            // load. `idle` is the healthy state for a lazily-spawned server.
+            let mcp_group = adw::PreferencesGroup::new();
+            mcp_group.set_title("MCP servers");
+            for server in st.mcp_servers.iter() {
+                let row = adw::ActionRow::new();
+                row.set_title(&server.name);
+                row.set_subtitle(&format!("{} \u{b7} {} tools \u{b7} {}", server.transport_name(), server.tools.len(), server.state()));
+                row.set_subtitle_selectable(true);
+                mcp_group.add(&row);
+            }
+            for failure in st.mcp_failures.iter() {
+                let row = adw::ActionRow::new();
+                row.set_title(&failure.name);
+                row.set_subtitle(&failure.error);
+                row.set_subtitle_selectable(true);
+                mcp_group.add(&row);
+            }
+            if st.mcp_servers.is_empty() && st.mcp_failures.is_empty() {
+                let row = adw::ActionRow::new();
+                row.set_title("No MCP servers");
+                row.set_subtitle(&st.mcp_path.display().to_string());
+                mcp_group.add(&row);
+            }
+            page.add(&mcp_group);
+
             let diagnostics_group = adw::PreferencesGroup::new();
             diagnostics_group.set_title("Diagnostics");
             for (title, subtitle) in [

@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.55" date="2026-12-10">
+      <description>
+        <p>Settings now lists the configured MCP servers with their transport, tool count, and status, matching Altair. Also fixes the AppImage packaging script aborting on SIGPIPE while locating bundled libraries.</p>
+      </description>
+    </release>
     <release version="1.1.54" date="2026-12-10">
       <description>
         <p>Resume a long chat again: compaction summaries are replayed on load, old turns are actually dropped when over budget, and the prompt estimate no longer overstates size.</p>
