@@ -866,6 +866,51 @@ pub async fn run_with_images(
         }
     }
 
+    // Step budget exhausted. Rather than discarding the whole turn, ask the model
+    // once more with tools disabled so the user gets a usable report of what was
+    // done and what remains.
+    sink.notice(&format!(
+        "step limit ({}) reached; requesting a summary of work so far",
+        config.max_steps
+    ));
+    messages.push(Message::user(format!(
+        "[Step limit] You have used all {} tool steps for this turn. Tools are now disabled. Do not call any tool. Reply with a concise report: what you completed, what is still unfinished, and the exact next step. Do not claim anything you did not verify.",
+        config.max_steps
+    )));
+    let mut ignore = |_reasoning: bool, _text: &str| {};
+    match client
+        .complete(
+            &messages,
+            &[],
+            config.max_tokens,
+            config.temperature,
+            config.think,
+            config.reasoning_effort.as_deref(),
+            config.cancel.as_ref(),
+            None,
+            &mut ignore,
+        )
+        .await
+    {
+        Ok(turn) if !turn.content.trim().is_empty() => {
+            let content = format!(
+                "{}\n\n_(stopped at the {}-step tool limit; raise HARNESS_MAX_STEPS for longer runs)_",
+                turn.content.trim(),
+                config.max_steps
+            );
+            session
+                .append(serde_json::json!({
+                    "type": "message",
+                    "message": Message::assistant(content.clone(), Vec::new()),
+                }))
+                .await?;
+            if let Some(usage) = turn.usage {
+                final_usage = Some(usage);
+            }
+            return Ok(Outcome { content, usage: final_usage });
+        }
+        _ => {}
+    }
     bail!("reached tool-step limit ({}) without a final answer; raise HARNESS_MAX_STEPS or start a new chat", config.max_steps)
 }
 
