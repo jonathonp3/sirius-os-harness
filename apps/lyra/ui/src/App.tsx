@@ -4,6 +4,8 @@ import { Markdown } from "./Markdown";
 import { CommandPalette } from "./CommandPalette";
 import { FileBrowser } from "./FileBrowser";
 import { ImagePanel } from "./ImagePanel";
+import { findPaths } from "./paths";
+import { PathLinks } from "./PathLinks";
 import { McpPanel } from "./McpPanel";
 import { TasksPanel } from "./TasksPanel";
 import { ToolPanel } from "./ToolPanel";
@@ -478,6 +480,31 @@ export function App() {
     setFilesOpen(false);
   }
 
+  // Resolve the selected workspace's directory once, so paths the agent
+  // reports relative to it can be opened.
+  const workspacePath = workspaces.find((item) => item.id === workspace)?.path ?? "";
+
+  function openAgentPath(path: string) {
+    const native = (window as Window & {
+      altairDesktop?: { openPath?: (p: string, ws?: string) => Promise<{ ok: boolean; error?: string }> };
+    }).altairDesktop;
+    if (!native?.openPath) {
+      setError("Opening files needs the desktop app.");
+      return;
+    }
+    void native.openPath(path, workspacePath).then((result) => {
+      if (!result.ok) setError(result.error ?? "Could not open that file.");
+    });
+  }
+
+  function agentPathMenu(path: string) {
+    const native = (window as Window & {
+      altairDesktop?: { fileMenu?: (p: string, ws?: string) => Promise<void> };
+    }).altairDesktop;
+    if (!native?.fileMenu) return;
+    void native.fileMenu(path, workspacePath);
+  }
+
   function handleImages(files: FileList | null) {
     if (!files) return;
     for (const file of Array.from(files).slice(0, 4 - images.length)) {
@@ -791,7 +818,20 @@ export function App() {
                 <details className="tool" key={`${tool.name}-${index}`}>
                   <summary>{tool.name}</summary>
                   <pre>{tool.arguments}</pre>
-                  {tool.preview && <pre className="preview">{tool.preview}</pre>}
+                  {tool.preview && (
+                    <pre
+                      className="preview"
+                      onContextMenu={(event) => {
+                        const hit = findPaths(tool.preview ?? "")[0];
+                        if (!hit) return;
+                        event.preventDefault();
+                        agentPathMenu(hit.path);
+                      }}
+                    >
+                      {tool.preview}
+                    </pre>
+                  )}
+                  <PathLinks text={`${tool.arguments}\n${tool.preview ?? ""}`} onOpen={openAgentPath} onMenu={agentPathMenu} />
                 </details>
               ))}
               {item.role === "assistant" ? (
