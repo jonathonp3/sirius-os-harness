@@ -38,7 +38,10 @@ install -Dm755 "$PWD/packaging/setup-assets.sh" "$APPDIR/usr/share/vega/setup-as
 
 mkdir -p "$APPDIR/usr/lib"
 for name in libspelling-1.so libicuuc.so libicui18n.so libicudata.so; do
-  lib=$(ldconfig -p 2>/dev/null | awk -v n="$name" '$1 ~ ("^" n "[.0-9]*$") {print $NF; exit}')
+  # `awk ... exit` closes the pipe early, which makes ldconfig die of SIGPIPE.
+  # Under `set -o pipefail` that aborts the whole build, so read the full list
+  # and pick the first match in awk without an early exit.
+  lib=$(ldconfig -p 2>/dev/null | awk -v n="$name" '$1 ~ ("^" n "[.0-9]*$") && !found {print $NF; found=1}')
   [ -n "$lib" ] && [ -f "$lib" ] && install -Dm755 "$lib" "$APPDIR/usr/lib/$(basename "$lib")"
 done
 
