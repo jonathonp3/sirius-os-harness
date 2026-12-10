@@ -30,6 +30,9 @@ impl Session {
             .context("system clock before epoch")?
             .as_millis();
         let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
+        // The counter is what makes this unique. Two sessions created in the
+        // same millisecond used to collide on the timestamp alone, so the
+        // second one appended to the first one's log.
         let id = format!("{millis:x}-{:x}-{sequence:x}", std::process::id());
         let file = dir.join(format!("{id}.jsonl"));
         let session = Self { id, file };
@@ -213,6 +216,11 @@ impl Session {
             .await
             .with_context(|| format!("opening {}", self.file.display()))?;
         file.write_all(line.as_bytes()).await?;
+        // tokio's File buffers writes and dropping it does not flush, so a
+        // reader that opens the log straight after an append could miss the
+        // last line. That showed up as a compaction event being ignored on
+        // reload.
+        file.flush().await?;
         Ok(())
     }
 }
