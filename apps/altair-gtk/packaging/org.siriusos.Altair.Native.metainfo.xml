@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.51" date="2026-12-11">
+      <description>
+        <p>A prompt is no longer refused when the local estimate says it is over budget but the model server's own token count says it fits. The estimate assumed three characters per token; code tokenizes nearer four, so chats carrying pasted code or logs were turned away with thousands of tokens to spare. The current input and the system prompt are now shortened only after the server confirms the prompt really does not fit.</p>
+      </description>
+    </release>
     <release version="0.3.50" date="2026-12-11">
       <description>
         <p>The system prompt no longer changes mid-chat, so the provider can reuse its cached prefix: replies start faster and cost less. The token line now reports cache hits and misses.</p>
