@@ -7,4 +7,5 @@ contextBridge.exposeInMainWorld("altairDesktop", {
   listThemes: () => ipcRenderer.invoke("altair:list-themes"),
   readTheme: (id: string) => ipcRenderer.invoke("altair:read-theme", id),
   openExternal: (url: string) => ipcRenderer.invoke("altair:open-external", url),
+  appInfo: () => ipcRenderer.invoke("altair:app-info"),
 });

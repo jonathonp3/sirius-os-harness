@@ -268,6 +268,17 @@ async function checkForUpdates(): Promise<{ updated: boolean; message: string }>
 
 ipcMain.handle("altair:update", checkForUpdates);
 
+/// Identity for the About section. The renderer is sandboxed and has no access
+/// to the package manifest, so the version and app id come from the main
+/// process, which is the only place that knows them.
+ipcMain.handle("altair:app-info", () => ({
+  name: app.getName(),
+  version: app.getVersion(),
+  appId: "org.siriusos.Deneb.Electron",
+  electron: process.versions.electron,
+  chrome: process.versions.chrome,
+}));
+
 /// Resolve a `file://` URL to a path the app is willing to open.
 ///
 /// Only files under the home directory or the temp directory are allowed, the

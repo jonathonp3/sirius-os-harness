@@ -13,6 +13,14 @@ export interface CustomTheme {
   path: string;
 }
 
+export interface AppInfo {
+  name: string;
+  version: string;
+  appId: string;
+  electron: string;
+  chrome: string;
+}
+
 export interface DesktopBridge {
   restart?: () => Promise<boolean>;
   checkForUpdates?: () => Promise<{ updated: boolean; message: string }>;
@@ -20,6 +28,7 @@ export interface DesktopBridge {
   listThemes?: () => Promise<CustomTheme[]>;
   readTheme?: (id: string) => Promise<{ ok: boolean; css?: string; error?: string }>;
   openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>;
+  appInfo?: () => Promise<AppInfo>;
 }
 
 export function desktop(): DesktopBridge | undefined {

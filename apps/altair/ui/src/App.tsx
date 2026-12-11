@@ -12,6 +12,7 @@ import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
 import { useFollowScroll } from "./useFollowScroll";
+import { desktop } from "./desktop";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
@@ -92,6 +93,7 @@ export function App() {
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [appInfo, setAppInfo] = useState<{ name: string; version: string; appId: string; electron: string; chrome: string } | null>(null);
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem("altair-theme") ?? "dark";
     // A `custom-<id>` value is resolved against the themes on disk by
@@ -245,6 +247,15 @@ export function App() {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
+
+  // The renderer cannot read the package manifest, so the version comes from
+  // the main process. Fetch it when Settings opens rather than on every render.
+  useEffect(() => {
+    if (!settingsOpen || appInfo) return;
+    const bridge = desktop();
+    if (!bridge?.appInfo) return;
+    void bridge.appInfo().then(setAppInfo).catch(() => { /* no bridge in a browser */ });
+  }, [settingsOpen, appInfo]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -1358,6 +1369,17 @@ export function App() {
                 <button onClick={() => void restart()}>Restart Deneb</button>
               </div>
               {updateStatus && <div className="setting-note">{updateStatus}</div>}
+            </section>
+            <section>
+              <h3>About</h3>
+              <div className="setting-row"><span>Application</span><code>{appInfo?.name ?? "Deneb"}</code></div>
+              <div className="setting-row"><span>Version</span><code>{appInfo?.version ?? "—"}</code></div>
+              <div className="setting-row"><span>Application ID</span><code>{appInfo?.appId ?? "org.siriusos.Deneb.Electron"}</code></div>
+              <div className="setting-row"><span>Electron</span><code>{appInfo?.electron ?? "—"}</code></div>
+              <div className="setting-row"><span>Chromium</span><code>{appInfo?.chrome ?? "—"}</code></div>
+              <div className="setting-note">
+                Deneb is the Electron API client for DeepSeek and Kimi, sharing the Sirius OS Harness engine with Altair Native and Vega GTK.
+              </div>
             </section>
           </aside>
         </div>
