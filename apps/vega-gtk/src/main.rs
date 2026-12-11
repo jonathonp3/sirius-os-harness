@@ -1560,10 +1560,23 @@ fn main() -> anyhow::Result<()> {
                     None => match Session::create(&data, &model).await { Ok(session) => (session, Vec::new()), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
                 };
                 save_last_session(&data, &session.id);
+                // Ask the server for its real window on every send. The model can be
+                // switched underneath us, which restarts llama-server with a new
+                // --ctx-size, so a value sampled once at startup goes stale and the
+                // governor starts building prompts the server rejects with 400.
+                let probed = tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    harness_engine::governor::probe_model(&endpoint, &model),
+                )
+                .await
+                .ok()
+                .and_then(|result| result.ok());
+                let model_ctx = probed.as_ref().map(|info| info.n_ctx).unwrap_or(32_768);
+                let model_slots = probed.as_ref().map(|info| info.slots).unwrap_or(1);
                 let local_context = std::env::var("HARNESS_CONTEXT_LIMIT")
                     .ok()
                     .and_then(|value| value.parse::<usize>().ok())
-                    .unwrap_or(32_768);
+                    .unwrap_or(model_ctx);
                 let config = Config {
                     endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
                     max_steps: std::env::var("HARNESS_MAX_STEPS").ok().and_then(|value| value.parse().ok()).filter(|value| *value > 0).unwrap_or(32),
@@ -1571,7 +1584,7 @@ fn main() -> anyhow::Result<()> {
                     plugins: plugins, mcp: mcp_servers, scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
                     approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort: None,
                     disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
-                    governor: Governor::new(ModelInfo { model, n_ctx: local_context, slots: 1 }, local_context, 512),
+                    governor: Governor::new(ModelInfo { model, n_ctx: model_ctx, slots: model_slots }, local_context, 512),
                     cancel: Some(cancel), depth: 0,
                     max_depth: if orchestrator { 2 } else { 0 },
                     max_children: if orchestrator { 4 } else { 0 },

@@ -69,6 +69,10 @@ enum Theme { #[default] System, Light, Dark, GoldenSand, Dracula, Nord, Catppucc
 
 /// Prefix that marks a saved theme value as a custom scheme id.
 const CUSTOM_PREFIX: &str = "custom:";
+/// Sentinel id for the "All workspaces" entry in the workspace picker. It is
+/// never a real workspace: it only relaxes the chat-list filter and is skipped
+/// when a new chat is tagged with the workspace it ran in.
+const ALL_WORKSPACES: &str = "all";
 
 /// Split a saved theme value into the built-in theme and, when the value names
 /// a custom scheme, the scheme id. Keeping the id beside the enum rather than
@@ -381,7 +385,9 @@ fn save_settings(state: &Rc<RefCell<AppState>>) {
                 _ => theme_key(st.theme).to_string(),
             }),
             profile: st.profiles.get(st.current).map(|entry| entry.name.clone()),
-            workspace: Some(st.workspace_id.clone()),
+            // Persist the workspace the agent actually runs in, never the
+            // "all" filter, so the working directory survives a restart.
+            workspace: active_workspace(&st).map(|item| item.id),
             reasoning: st.reasoning_override.clone(),
             policy: if st.workspace_write || st.policy_override == Some(ToolPolicy::Full) { Some("write".to_string()) } else { st.policy_override.map(|policy| policy.label().to_string()) },
             work_detail: Some(match st.work_detail { WorkDetail::Compact => "compact", WorkDetail::Standard => "standard", WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose" }.to_string()),
@@ -394,6 +400,17 @@ fn save_settings(state: &Rc<RefCell<AppState>>) {
     let path = settings_path(&state.borrow().home);
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     if let Ok(text) = serde_json::to_string_pretty(&settings) { let _ = std::fs::write(path, text); }
+}
+
+/// The concrete workspace behind the current selection. The picker may sit on
+/// "All workspaces", in which case the workspace that matters is the one that
+/// owns `workspace` (the directory the agent runs in).
+fn active_workspace(st: &AppState) -> Option<Workspace> {
+    st.workspaces
+        .iter()
+        .find(|item| item.id == st.workspace_id)
+        .or_else(|| st.workspaces.iter().find(|item| Path::new(&item.path) == st.workspace.as_path()))
+        .cloned()
 }
 
 struct AppState {
@@ -709,12 +726,26 @@ fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &Path
     chooser.show();
 }
 
+/// Whether a chat belongs in the sidebar for the selected workspace filter and
+/// search query. It is one predicate so the "nothing is silently hidden" rule
+/// can be asserted directly:
+/// - "All workspaces" shows everything,
+/// - a pinned chat survives any workspace filter (it is a deliberate keep),
+/// - an untagged chat predates workspace tagging and must never vanish,
+/// - and only search narrows the result further.
+fn chat_visible(item: &SessionSummary, workspace_id: &str, query: &str) -> bool {
+    let matches_workspace = workspace_id == ALL_WORKSPACES
+        || item.pinned
+        || item.workspace.is_empty()
+        || item.workspace == workspace_id;
+    matches_workspace && (query.is_empty() || item.title.to_lowercase().contains(query))
+}
+
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
     while let Some(child) = list.first_child() { list.remove(&child); }
     let st = state.borrow();
     let query = st.search.to_lowercase();
-    for item in st.sessions.iter().filter(|item| item.workspace == st.workspace_id || item.workspace.is_empty()) {
-        if !query.is_empty() && !item.title.to_lowercase().contains(&query) { continue; }
+    for item in st.sessions.iter().filter(|item| chat_visible(item, &st.workspace_id, &query)) {
         let label = gtk::Label::new(Some(&item.title));
         label.set_xalign(0.0); label.set_ellipsize(gtk::pango::EllipsizeMode::End); label.set_hexpand(true);
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -1596,7 +1627,14 @@ fn main() -> anyhow::Result<()> {
     let runtime = Arc::new(Runtime::new()?);
     let workspaces = runtime.block_on(workspaces::list(&data_dir, &base)).unwrap_or_else(|_| vec![workspaces::home_workspace(&base)]);
     let home_workspace = workspaces::home_workspace(&base);
-    let workspace = saved.workspace.as_ref().and_then(|id| workspaces.iter().find(|item| item.id == *id)).cloned().unwrap_or(home_workspace);
+    // Altair always opens on "All workspaces". The picker filters chats that are
+    // already on disk, and restoring a saved filter is what made history look
+    // lost: only chats filed under the restored workspace were listed, so a
+    // chat tagged with any other workspace (or one whose id no longer resolves)
+    // was invisible on launch. The saved workspace is still honoured as the
+    // working directory, so new chats keep going where the user left off.
+    let workspace = saved.workspace.as_deref().and_then(|id| workspaces.iter().find(|item| item.id == id)).cloned().unwrap_or_else(|| home_workspace.clone());
+    let workspace_id = ALL_WORKSPACES.to_string();
     let sessions = runtime.block_on(session::list_sessions(&data_dir)).map(|(items, _)| items).unwrap_or_default();
     let mcp_path = home.join(".config/altair/mcp.json");
     let mcp = if mcp_path.is_file() { runtime.block_on(harness_engine::mcp::load(&mcp_path)).unwrap_or_default() } else { harness_engine::mcp::McpLoad::default() };
@@ -1605,7 +1643,7 @@ fn main() -> anyhow::Result<()> {
     let (tx, rx) = unbounded_channel();
     let state = Rc::new(RefCell::new(AppState {
         runtime: runtime.clone(), home: home.clone(), base: base.clone(), data_dir,
-        profiles, current, profile_combo: None, profile_refreshing: false, workspaces, workspace_id: workspace.id.clone(), workspace: PathBuf::from(&workspace.path),
+        profiles, current, profile_combo: None, profile_refreshing: false, workspaces, workspace_id, workspace: PathBuf::from(&workspace.path),
         sessions, session: None, search: String::new(), busy: false, cancel: None, task: None,
         tx, rx: Some(rx), tool_rows: Vec::new(), tool_names: Vec::new(), reasoning_row: None, response_start: None,
         approval_session: false, attachments: Vec::new(), images: Vec::new(), selected: HashSet::new(),
@@ -1652,6 +1690,7 @@ fn main() -> anyhow::Result<()> {
         workspace_label.add_css_class("dim-label");
         header.pack_start(&workspace_label);
         let workspace_combo = gtk::ComboBoxText::new();
+        workspace_combo.append(Some(ALL_WORKSPACES), "All workspaces");
         for item in &state.borrow().workspaces { workspace_combo.append(Some(&item.id), &item.name); }
         workspace_combo.set_active_id(Some(&state.borrow().workspace_id));
         header.pack_start(&workspace_combo);
@@ -2203,7 +2242,12 @@ fn main() -> anyhow::Result<()> {
         workspace_combo.connect_changed(move |combo| {
             if let Some(id) = combo.active_id() {
                 let mut st = state_ws.borrow_mut();
-                if let Some(workspace) = st.workspaces.iter().find(|item| item.id == id.as_str()).cloned() {
+                if id == ALL_WORKSPACES {
+                    // Only the filter changes here: the working directory stays
+                    // on the last concrete workspace so a new chat still has a
+                    // sane cwd (and is tagged with it).
+                    st.workspace_id = ALL_WORKSPACES.to_string();
+                } else if let Some(workspace) = st.workspaces.iter().find(|item| item.id == id.as_str()).cloned() {
                     st.workspace_id = workspace.id; st.workspace = PathBuf::from(workspace.path);
                 }
                 drop(st);
@@ -2238,7 +2282,17 @@ fn main() -> anyhow::Result<()> {
         let window_open = window.clone(); let status_open = status.clone(); let chat_view_open = chat_view.clone(); let chat_scroll_open = chat_scroll.clone();
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
-            let (runtime, data, title) = { let st = state_open.borrow(); (st.runtime.clone(), st.data_dir.clone(), st.sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_else(|| "Chat".into())) };
+            let (runtime, data, title) = {
+                let mut st = state_open.borrow_mut();
+                let found = st.sessions.iter().find(|item| item.id == id).cloned();
+                // Opening a chat from "All workspaces" must run in the workspace
+                // it is filed under, otherwise the next turn uses the wrong cwd.
+                let run_in = found.as_ref()
+                    .and_then(|found| st.workspaces.iter().find(|item| item.id == found.workspace))
+                    .map(|item| PathBuf::from(&item.path));
+                if let Some(path) = run_in { st.workspace = path; }
+                (st.runtime.clone(), st.data_dir.clone(), found.map(|item| item.title).unwrap_or_else(|| "Chat".into()))
+            };
             title_open.set_text(&title);
             if let Ok(session) = runtime.block_on(Session::open(&data, &id)) {
                 if let Ok(history) = runtime.block_on(session.load_messages()) {
@@ -2311,7 +2365,9 @@ fn main() -> anyhow::Result<()> {
             st.attachments.clear(); st.images.clear(); attachment_send.set_text("");
             if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(50).collect::<String>()); }
             let session_id = st.session.clone();
-            let workspace = st.workspaces.iter().find(|item| item.id == st.workspace_id).cloned();
+            // Under "All workspaces" there is no id to tag, so the chat is
+            // filed under the workspace it actually runs in.
+            let workspace = active_workspace(&st);
             let data = st.data_dir.clone();
             st.busy = true; st.cancel = Some(cancel); status_send.set_text("sending…");
             // Sending is an explicit request to see the answer, so resume
@@ -2533,6 +2589,36 @@ mod tests {
         let path = std::env::temp_dir().join(format!("altair-gtk-{tag}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&path).unwrap();
         path
+    }
+
+    fn summary(id: &str, workspace: &str, pinned: bool) -> SessionSummary {
+        SessionSummary {
+            id: id.into(), title: format!("chat {id}"), model: "m".into(), created_at: 0, updated_at: 0,
+            pinned, message_count: 1, workspace: workspace.into(), workspace_name: workspace.into(),
+        }
+    }
+
+    #[test]
+    fn all_workspaces_shows_every_chat() {
+        let chats = vec![summary("a", "home", false), summary("b", "ws-2", false), summary("c", "", false)];
+        for chat in &chats {
+            assert!(chat_visible(chat, ALL_WORKSPACES, ""), "{} hidden under all", chat.id);
+        }
+    }
+
+    #[test]
+    fn pinned_chats_survive_a_workspace_filter() {
+        let pinned = summary("p", "other-workspace", true);
+        let plain = summary("q", "other-workspace", false);
+        assert!(chat_visible(&pinned, "ws-1", ""));
+        assert!(!chat_visible(&plain, "ws-1", ""));
+    }
+
+    #[test]
+    fn untagged_chats_stay_visible_and_search_still_narrows() {
+        assert!(chat_visible(&summary("legacy", "", false), "ws-1", ""));
+        assert!(chat_visible(&summary("p", "ws-1", true), ALL_WORKSPACES, "chat p"));
+        assert!(!chat_visible(&summary("p", "ws-1", true), ALL_WORKSPACES, "no-such-chat"));
     }
 
     fn profile(provider: &str, model: &str, env: &str) -> Profile {

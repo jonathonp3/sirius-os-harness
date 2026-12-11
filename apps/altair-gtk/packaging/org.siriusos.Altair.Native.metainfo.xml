@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.49" date="2026-12-11">
+      <description>
+        <p>Chats are no longer hidden by the workspace filter. The sidebar opens on "All workspaces", untagged chats always show, and pinned chats stay visible in every workspace.</p>
+      </description>
+    </release>
     <release version="0.3.48" date="2026-12-11">
       <description>
         <p>The prompt no longer names a skill the app cannot show.</p>
