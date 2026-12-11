@@ -22,6 +22,11 @@
     <binary>deneb-electron</binary>
   </provides>
   <releases>
+    <release version="0.3.29" date="2026-12-11">
+      <description>
+        <p>Custom themes are selectable from the Theme list; user messages are readable in the Day theme.</p>
+      </description>
+    </release>
     <release version="0.3.28" date="2026-12-11">
       <description>
         <p>Copy from the chat with right-click; custom themes are found in ~/.config/deneb/themes; file links open locally.</p>
