@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.69" date="2026-12-11">
+      <description>
+        <p>The active model can now be renamed, and explains why it must be switched away before deleting.</p>
+      </description>
+    </release>
     <release version="1.1.68" date="2026-12-11">
       <description>
         <p>Models can be renamed and deleted from the Models panel, with confirmation and error reporting.</p>
