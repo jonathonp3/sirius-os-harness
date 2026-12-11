@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.71" date="2026-12-11">
+      <description>
+        <p>Adds the theme-builder skill, so a custom theme can be described and installed.</p>
+      </description>
+    </release>
     <release version="1.1.70" date="2026-12-11">
       <description>
         <p>Deleting a model removes its row from the Models list, not just the file.</p>

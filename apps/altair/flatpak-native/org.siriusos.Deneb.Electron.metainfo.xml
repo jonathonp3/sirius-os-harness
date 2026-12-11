@@ -22,6 +22,11 @@
     <binary>deneb-electron</binary>
   </provides>
   <releases>
+    <release version="0.3.34" date="2026-12-11">
+      <description>
+        <p>Adds the theme-builder skill, so a custom theme can be described and installed.</p>
+      </description>
+    </release>
     <release version="0.3.33" date="2026-12-11">
       <description>
         <p>The window title reads Deneb, and Settings has an About section with the version.</p>
