@@ -827,6 +827,12 @@ html body .composer-actions .spell-toggle.active {
 .model-row small, .catalog-row small { display: block; font-size: .74rem; margin-top: .12rem; overflow-wrap: anywhere; }
 .model-row.selected { border-color: #3d7dff; background: rgba(61,125,255,.08); }
 .model-row .active-label { color: #5b93ff; font-size: .68rem; font-weight: 700; letter-spacing: .08em; flex: none; }
+/* The selectable half of a model row. The action buttons sit outside this
+ * label, so pressing Rename or Delete cannot also toggle the radio and switch
+ * the active model as a side effect. */
+.model-row-label { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex: 1; min-width: 0; cursor: pointer; }
+.model-actions { display: flex; gap: .3rem; flex: none; }
+.model-actions button { font-size: .74rem; padding: .25rem .5rem; }
 .models-total { color: #9aa3b2; font-size: .76rem; margin: .2rem 0 .1rem; }
 .model-subhead { color: #9aa3b2; font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; margin-top: .55rem; }
 .model-search-row { display: flex; gap: .4rem; margin-bottom: .5rem; }

@@ -40,6 +40,37 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
     }
   }
 
+  // Renaming keeps the extension so a .gguf stays a .gguf and llama.cpp still
+  // recognises it. The server does the same, but the prompt shows the stem so
+  // the user is not asked to retype ".gguf".
+  async function renameModel(model: LocalModel) {
+    const stem = model.name.replace(/\.[^.]+$/, "");
+    const entered = window.prompt("Rename model", stem);
+    if (entered === null) return;
+    const name = entered.trim();
+    if (!name) return;
+    try {
+      await client().renameLocalModel(model.path, name);
+      setMessage(`Renamed to ${name}`);
+      // Re-read from the server rather than patching local state, so the list
+      // always reflects what is actually on disk.
+      await loadModels();
+    } catch (error) {
+      setMessage(String(error));
+    }
+  }
+
+  async function deleteModel(model: LocalModel) {
+    if (!window.confirm(`Delete ${model.path}?\n\nThis removes the file from disk and cannot be undone.`)) return;
+    try {
+      await client().deleteLocalModel(model.path);
+      setMessage("Model deleted");
+      await loadModels();
+    } catch (error) {
+      setMessage(String(error));
+    }
+  }
+
   useEffect(() => { void loadModels(); return () => { if (poll.current) window.clearInterval(poll.current); }; }, []);
 
   useEffect(() => {
@@ -180,23 +211,33 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
                 <small className="muted">{humanSize(activeModel.size)} · {activeModel.path}</small>
               </span>
               <span className="active-label">ACTIVE</span>
+              <span className="model-actions">
+                <button className="ghost" onClick={() => void renameModel(activeModel)}>Rename</button>
+                <button className="ghost" onClick={() => void deleteModel(activeModel)}>Delete</button>
+              </span>
             </div>
           )}
           <div className="models-total">{models.length} model(s) · {humanSize(totalBytes)} total</div>
           {otherModels.length > 0 && activeModel && <div className="model-subhead">Other installed models</div>}
           {otherModels.map((model) => (
-            <label className={`model-row ${model.selected ? "selected" : ""}`} key={model.path}>
-              <span>
-                <strong>{model.alias}</strong>
-                <small className="muted">{humanSize(model.size)} · {model.name}</small>
+            <div className={`model-row ${model.selected ? "selected" : ""}`} key={model.path}>
+              <label className="model-row-label">
+                <span>
+                  <strong>{model.alias}</strong>
+                  <small className="muted">{humanSize(model.size)} · {model.name}</small>
+                </span>
+                <input
+                  type="radio"
+                  name="lyra-model"
+                  checked={model.selected}
+                  onChange={() => choose(model)}
+                />
+              </label>
+              <span className="model-actions">
+                <button className="ghost" onClick={() => void renameModel(model)}>Rename</button>
+                <button className="ghost" onClick={() => void deleteModel(model)}>Delete</button>
               </span>
-              <input
-                type="radio"
-                name="lyra-model"
-                checked={model.selected}
-                onChange={() => choose(model)}
-              />
-            </label>
+            </div>
           ))}
           {!models.length && <div className="muted small">No llama.cpp models installed.</div>}
         </div>

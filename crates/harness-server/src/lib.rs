@@ -144,6 +144,8 @@ pub async fn run(
         .route("/api/local-models", get(local_models))
         .route("/api/local-models/tags", post(set_local_model_tags))
         .route("/api/local-models/select", post(select_local_model))
+        .route("/api/local-models/rename", post(rename_local_model))
+        .route("/api/local-models/delete", post(delete_local_model))
         .route("/api/model-catalog/curated", get(model_catalog_curated))
         .route("/api/model-catalog/search", get(model_catalog_search))
         .route("/api/model-catalog/files", get(model_catalog_files))
@@ -978,6 +980,112 @@ async fn set_local_model_tags(
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("saving tags: {error}") }))).into_response();
     }
     Json(json!({ "path": path, "tags": clean })).into_response()
+}
+
+#[derive(Deserialize)]
+struct ModelRenameBody {
+    path: String,
+    name: String,
+}
+
+/// Resolve a path that must live inside the llama.cpp models directory.
+///
+/// This is a canonicalised prefix test rather than the substring check the tag
+/// endpoint uses: `<models>/../.ssh/id_rsa` contains the models directory as a
+/// substring but resolves outside it. Canonicalising first collapses `..` and
+/// follows symlinks, so the prefix test is done on the real path.
+fn resolve_model_path(raw: &str) -> Result<std::path::PathBuf> {
+    let home = std::env::var("HOME").context("HOME is not set")?;
+    resolve_model_path_in(std::path::Path::new(&home), raw)
+}
+
+/// The body of `resolve_model_path`, with the home directory passed in so it
+/// can be tested without mutating the process environment.
+fn resolve_model_path_in(home: &std::path::Path, raw: &str) -> Result<std::path::PathBuf> {
+    let root = home.join(".local/share/llama.cpp/models");
+    let root = root.canonicalize().context("resolving the models directory")?;
+    let resolved = std::path::PathBuf::from(raw.trim())
+        .canonicalize()
+        .with_context(|| format!("resolving {raw}"))?;
+    if resolved == root {
+        bail!("that is the models directory, not a model");
+    }
+    if !resolved.starts_with(&root) {
+        bail!("path is outside the models directory");
+    }
+    Ok(resolved)
+}
+
+/// Work out where a rename should land.
+///
+/// Only a bare name is accepted — no separators — so a rename can never move
+/// the file out of its directory or turn it into a path. The extension is
+/// preserved, because a `.gguf` that loses its extension stops being a model
+/// as far as llama.cpp is concerned.
+fn model_rename_target(source: &std::path::Path, name: &str) -> Result<std::path::PathBuf> {
+    let name = name.trim();
+    if name.is_empty() || name.contains('/') || name.contains('\\') || name == "." || name == ".." {
+        bail!("invalid name");
+    }
+    let parent = source.parent().ok_or_else(|| anyhow::anyhow!("model has no parent directory"))?;
+    let extension = source.extension().map(|value| value.to_string_lossy().to_string()).unwrap_or_default();
+    let file_name = if extension.is_empty() { name.to_string() } else { format!("{name}.{extension}") };
+    Ok(parent.join(file_name))
+}
+
+async fn rename_local_model(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<ModelRenameBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let source = match resolve_model_path(&body.path) {
+        Ok(path) => path,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    let target = match model_rename_target(&source, &body.name) {
+        Ok(target) => target,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    if target == source {
+        return Json(json!({ "ok": true, "path": source.display().to_string() })).into_response();
+    }
+    let file_name = target.file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_default();
+    if target.exists() {
+        return (StatusCode::CONFLICT, Json(json!({ "error": format!("{file_name} already exists") }))).into_response();
+    }
+    match tokio::fs::rename(&source, &target).await {
+        Ok(()) => Json(json!({ "ok": true, "path": target.display().to_string(), "name": file_name })).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error}") }))).into_response(),
+    }
+}
+
+async fn delete_local_model(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<ModelSelectBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let path = match resolve_model_path(&body.path) {
+        Ok(path) => path,
+        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    };
+    // llama-server holds the active model open. Unlinking it would leave the
+    // service pointing at a file that no longer exists.
+    let active = std::path::Path::new(&state.config.model).canonicalize().ok();
+    if active.as_deref() == Some(path.as_path()) {
+        return (StatusCode::CONFLICT, Json(json!({ "error": "that model is active; switch to another model before deleting it" }))).into_response();
+    }
+    match tokio::fs::remove_file(&path).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error}") }))).into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -2930,4 +3038,101 @@ impl EventSink for ChannelSink {
     }
 
     fn usage(&mut self, _prompt: u64, _completion: u64, _cached: u64) {}
+}
+
+#[cfg(test)]
+mod model_path_tests {
+    use super::resolve_model_path_in;
+
+    /// Build a home directory containing a models directory and a model file,
+    /// plus a sibling secret file for the traversal cases.
+    fn fixture(tag: &str) -> std::path::PathBuf {
+        let home = std::env::temp_dir().join(format!("harness-modelpath-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".local/share/llama.cpp/models/sub")).unwrap();
+        std::fs::write(home.join(".local/share/llama.cpp/models/model.gguf"), b"x").unwrap();
+        std::fs::write(home.join(".local/share/llama.cpp/models/sub/nested.gguf"), b"x").unwrap();
+        std::fs::write(home.join("secret.txt"), b"x").unwrap();
+        home
+    }
+
+    #[test]
+    fn accepts_a_model_in_the_models_directory() {
+        let home = fixture("ok");
+        let path = home.join(".local/share/llama.cpp/models/model.gguf");
+        let resolved = resolve_model_path_in(&home, &path.display().to_string()).unwrap();
+        assert!(resolved.ends_with("model.gguf"));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn accepts_a_model_in_a_subdirectory() {
+        let home = fixture("sub");
+        let path = home.join(".local/share/llama.cpp/models/sub/nested.gguf");
+        assert!(resolve_model_path_in(&home, &path.display().to_string()).is_ok());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn refuses_a_path_outside_the_models_directory() {
+        let home = fixture("outside");
+        let path = home.join("secret.txt");
+        assert!(resolve_model_path_in(&home, &path.display().to_string()).is_err());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn refuses_traversal_that_contains_the_models_directory_as_text() {
+        // This is the case the old substring check would have accepted: the
+        // string contains the models directory, but resolves outside it.
+        let home = fixture("traversal");
+        let raw = format!("{}/.local/share/llama.cpp/models/../../../secret.txt", home.display());
+        assert!(resolve_model_path_in(&home, &raw).is_err());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn refuses_the_models_directory_itself() {
+        let home = fixture("root");
+        let path = home.join(".local/share/llama.cpp/models");
+        assert!(resolve_model_path_in(&home, &path.display().to_string()).is_err());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn refuses_a_path_that_does_not_exist() {
+        let home = fixture("missing");
+        let path = home.join(".local/share/llama.cpp/models/ghost.gguf");
+        assert!(resolve_model_path_in(&home, &path.display().to_string()).is_err());
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn rename_keeps_the_extension() {
+        let source = std::path::Path::new("/m/Qwen3-Coder-30B-IQ4_XS.gguf");
+        let target = super::model_rename_target(source, "my-model").unwrap();
+        assert_eq!(target, std::path::Path::new("/m/my-model.gguf"));
+    }
+
+    #[test]
+    fn rename_keeps_a_compound_extension() {
+        let source = std::path::Path::new("/m/model.gguf.part");
+        let target = super::model_rename_target(source, "half").unwrap();
+        assert_eq!(target, std::path::Path::new("/m/half.part"));
+    }
+
+    #[test]
+    fn rename_without_an_extension_adds_none() {
+        let source = std::path::Path::new("/m/plain");
+        let target = super::model_rename_target(source, "renamed").unwrap();
+        assert_eq!(target, std::path::Path::new("/m/renamed"));
+    }
+
+    #[test]
+    fn rename_refuses_separators() {
+        let source = std::path::Path::new("/m/model.gguf");
+        for name in ["../escape", "a/b", "a\\b", ".", "..", "  "] {
+            assert!(super::model_rename_target(source, name).is_err(), "should refuse {name:?}");
+        }
+    }
 }

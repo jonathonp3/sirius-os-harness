@@ -2,6 +2,18 @@ import { readSse } from "./sse";
 import type { SkillInfo, PluginInfo, McpStatus, McpVerifyResult, AutomationTask } from "./types";
 import type { ChatRequest, DiscoveredModel, HarnessEvent, ManagedModel, ManagedProvider, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
+/// Read an error response, preferring the server's `error` field over raw JSON.
+async function errorText(response: Response): Promise<string> {
+  const text = await response.text();
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed.error === "string") return parsed.error;
+  } catch {
+    // Not JSON; fall through to the raw body.
+  }
+  return text;
+}
+
 export class HarnessClient {
   constructor(
     private readonly base = "",
@@ -59,6 +71,26 @@ export class HarnessClient {
 
   async selectLocalModel(path: string): Promise<{ ok?: boolean; active?: string }> {
     const response = await fetch(this.url("/api/local-models/select"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ path }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json()
+  }
+
+  async renameLocalModel(path: string, name: string): Promise<{ ok?: boolean; path?: string; name?: string }> {
+    const response = await fetch(this.url("/api/local-models/rename"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ path, name }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json()
+  }
+
+  async deleteLocalModel(path: string): Promise<{ ok?: boolean }> {
+    const response = await fetch(this.url("/api/local-models/delete"), {
       method: "POST",
       headers: this.headers(),
       body: JSON.stringify({ path }),
