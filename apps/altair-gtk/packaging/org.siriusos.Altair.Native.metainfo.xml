@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.48" date="2026-12-11">
+      <description>
+        <p>The prompt no longer names a skill the app cannot show.</p>
+      </description>
+    </release>
     <release version="0.3.47" date="2026-12-11">
       <description>
         <p>Adds the theme-builder skill, so a custom theme can be described and installed.</p>
