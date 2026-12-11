@@ -38,6 +38,8 @@ The spec must contain:
 - ordered shape elements
 - text content, font, size, position, and color
 - no unspecified geometry
+- every shape needs `x`/`y` plus `width`/`height`; a `circle` has no `radius`
+  field, so `x`/`y` alone gives it zero area and it fails as an empty layer
 
 Do not ask a vision model to generate shapes.
 
@@ -64,7 +66,7 @@ Treat its score and warnings as hard evidence.
 If it reports:
 
 - low contrast
-- empty layers
+- empty layers - almost always a shape given `x`/`y` without `width`/`height`
 - out-of-bounds geometry
 - duplicate geometry
 - text overflow

@@ -177,6 +177,10 @@ Spec constraints that prevent common failures:
   `"stops": [[0, "#003366"], [0.3, "#66ccff"]]`
 - include at least one actual shape layer; a gradient background alone may not
   satisfy the validator
+- every shape needs a bounding box, not just a position: `x`/`y` is the
+  top-left corner and `width`/`height` set the size. A `circle` has no `radius`
+  field, so `{"kind": "circle", "x": 512, "y": 512}` alone has zero area and
+  fails as an empty layer
 - text `x`/`y` are top-left unless `width`, `height`, and `align: "center"` make
   the box center at `x`
 - use absolute paths for `run_spec` and `document_export`
@@ -186,7 +190,7 @@ Spec constraints that prevent common failures:
 If it reports:
 
 - low contrast
-- empty layers
+- empty layers - almost always a shape given `x`/`y` without `width`/`height`
 - out-of-bounds geometry
 - duplicate geometry
 - text overflow
