@@ -1725,6 +1725,22 @@ fn apply_orchestrator_routing(config: &mut Config, prompt: &str) {
     }
 }
 
+/// The reasoning instruction, which differs by whether the model was shown the
+/// `chunked-reasoning` skill.
+///
+/// The capability profile hides that skill from Altair and Deneb, but the
+/// `skill` tool resolves names against disk rather than the profile, so an
+/// unconditional "load `chunked-reasoning`" either works by luck (the file
+/// happens to be installed) or fails with `unknown skill`. Tell the model to
+/// load it only when it is actually in the list it was given.
+fn reasoning_hint(has_chunked_reasoning: bool) -> &'static str {
+    if has_chunked_reasoning {
+        "- For simple lookups and routine edits, answer directly. For arithmetic, logic, architecture, security, or other high-stakes conclusions, load `chunked-reasoning` and verify each step.\n"
+    } else {
+        "- For simple lookups and routine edits, answer directly. For arithmetic, logic, architecture, security, or other high-stakes conclusions, reason in small verified steps and check each one before relying on it.\n"
+    }
+}
+
 fn system_prompt(
     workspace: &std::path::Path,
     tools: &[String],
@@ -1796,6 +1812,9 @@ fn system_prompt(
         .map(|(name, description)| format!("- {name}: {description}"))
         .collect::<Vec<_>>()
         .join("\n");
+    let reasoning_hint = reasoning_hint(
+        skills.iter().any(|(name, _)| name == "chunked-reasoning"),
+    );
     let style = if remote {
         "- Give complete, technically precise answers. Use structure, tables, and code examples when they genuinely clarify; do not pad or repeat.\n\
          - Prefer inspecting the workspace and running the appropriate tool over guessing.\n\
@@ -1857,8 +1876,7 @@ fn system_prompt(
          - Historical summaries are background only; never repeat a current status from them without re-checking.\n\
          - Verify cached profile values before destructive operations and refresh with plugin__system_profile when needed.\n\
          {delegation}\
-         - For simple lookups and routine edits, answer directly. For arithmetic, logic, architecture, security, or other high-stakes conclusions, load `chunked-reasoning` and verify each step.
-         - For reasoning answers, end with one line: `ANSWER: <value>`.
+         {reasoning_hint}         - For reasoning answers, end with one line: `ANSWER: <value>`.
          - Answer directly; do not produce long deliberation.\n\
          Formatting:\n\
          - Use compact Markdown. Prefer short \"- \" bullets, one fact per line, over long paragraphs.\n\
@@ -1940,5 +1958,18 @@ mod history_projection_tests {
         assert_eq!(project_history(&mut messages), 1);
         assert!(messages[1].content.as_ref().unwrap().contains("older tool output shortened"));
         assert_eq!(messages[4].content.as_deref(), Some(long.as_str()));
+    }
+
+    #[test]
+    fn reasoning_hint_names_the_skill_only_when_it_is_available() {
+        let with = super::reasoning_hint(true);
+        assert!(with.contains("`chunked-reasoning`"), "should name the skill the model was shown");
+        assert!(with.contains("load"), "should tell the model to load it");
+
+        let without = super::reasoning_hint(false);
+        assert!(!without.contains("chunked-reasoning"), "must not name a skill that was not listed");
+        // The advice still has to land: a hidden skill means reason carefully
+        // inline, not that high-stakes questions get a pass.
+        assert!(without.contains("verified steps"), "should still ask for verified reasoning");
     }
 }

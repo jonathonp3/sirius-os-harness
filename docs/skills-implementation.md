@@ -298,7 +298,11 @@ EOF
   prompt lists by frontmatter. A mismatch means the model is told about a skill
   it cannot load — `unknown skill`.
 - **Adding to `KNOWN_SKILLS` hides it from Altair and Deneb.** The allow-list is
-  `API_SKILLS`; anything known but not allow-listed disappears there.
+  `API_SKILLS`; anything known but not allow-listed disappears there. If the
+  system prompt names a skill, make that line conditional on it being visible —
+  `reasoning_hint()` in `agent.rs` is the worked example, and the `skill` tool
+  does **not** enforce the profile, so an unconditional mention works by luck or
+  fails with `unknown skill`.
 - **`display-name` does nothing today.** The UI shows `name`.
 - **The manifest is optional but all-or-nothing per skill.** If an entry exists
   and the file has changed, the load fails. Editing an installed plugin skill by
