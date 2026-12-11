@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Vega GTK
+Name=Vega
 Comment=Native GTK4 frontend for local models
 Exec=vega-gtk
 Icon=org.jonathonp3.Vega.Gtk

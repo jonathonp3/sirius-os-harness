@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Altair Native
+Name=Altair
 Comment=Native GTK4 API client for DeepSeek and Kimi
 Exec=altair-gtk
 Icon=org.siriusos.Altair.Native

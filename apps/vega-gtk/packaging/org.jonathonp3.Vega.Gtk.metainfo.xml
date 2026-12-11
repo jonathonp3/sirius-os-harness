@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>org.jonathonp3.Vega.Gtk</id>
-  <name>Vega GTK</name>
+  <name>Vega</name>
   <summary>Native GTK4 frontend for local models</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
@@ -9,7 +9,7 @@
     <name>Jonathon</name>
   </developer>
   <description>
-    <p>Vega GTK is a native GTK4 and libadwaita interface for local models running on the Local Harness engine within Sirius OS.</p>
+    <p>Vega is a native GTK4 and libadwaita interface for local models running on the Local Harness engine within Sirius OS.</p>
   </description>
   <launchable type="desktop-id">org.jonathonp3.Vega.Gtk.desktop</launchable>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-harness</url>

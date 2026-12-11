@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>org.siriusos.Altair.Native</id>
-  <name>Altair Native</name>
+  <name>Altair</name>
   <summary>Native GTK4 client for DeepSeek and Kimi</summary>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
@@ -9,7 +9,7 @@
     <name>Jonathon</name>
   </developer>
   <description>
-    <p>Altair Native is a native GTK4 and libadwaita frontend for the Altair remote-model experience: profiles, workspaces, sessions, Markdown chat, attachments, exports, approvals, MCP tools, and local feedback.</p>
+    <p>Altair is a native GTK4 and libadwaita frontend for the Altair remote-model experience: profiles, workspaces, sessions, Markdown chat, attachments, exports, approvals, MCP tools, and local feedback.</p>
   </description>
   <launchable type="desktop-id">org.siriusos.Altair.Native.desktop</launchable>
   <url type="homepage">https://github.com/jonathonp3/sirius-os-harness</url>

@@ -1210,14 +1210,14 @@ fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppS
 }
 
 fn show_about(parent: &impl IsA<gtk::Window>) {
-    let dialog = adw::MessageDialog::new(Some(parent), Some("Altair Native"),
+    let dialog = adw::MessageDialog::new(Some(parent), Some("Altair"),
         Some(&format!("Version {}\nApplication ID: org.siriusos.Altair.Native\n\nOpenAI-compatible desktop harness client.", env!("CARGO_PKG_VERSION"))));
     dialog.add_response("close", "Close");
     dialog.present();
 }
 
 fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
-    let window = gtk::Window::builder().title("Altair Native settings").transient_for(parent).modal(true).default_width(680).default_height(680).build();
+    let window = gtk::Window::builder().title("Altair settings").transient_for(parent).modal(true).default_width(680).default_height(680).build();
     let header = adw::HeaderBar::new();
     let close = gtk::Button::with_label("Close");
     header.pack_end(&close);
@@ -1560,7 +1560,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
     }
 
     let about_group = adw::PreferencesGroup::new(); about_group.set_title("About");
-    let about = adw::ActionRow::new(); about.set_title("Altair Native");
+    let about = adw::ActionRow::new(); about.set_title("Altair");
     about.set_subtitle(&format!("Version {}\nApplication ID: org.siriusos.Altair.Native", env!("CARGO_PKG_VERSION")));
     about.set_subtitle_selectable(true); about_group.add(&about); page.add(&about_group);
 
@@ -1626,7 +1626,7 @@ fn main() -> anyhow::Result<()> {
         zoom: saved.zoom.unwrap_or(100).clamp(80, 120),
     }));
 
-    gtk::glib::set_application_name("Altair Native");
+    gtk::glib::set_application_name("Altair");
     gtk::glib::set_prgname(Some("altair-native"));
     let app = adw::Application::builder().application_id("org.siriusos.Altair.Native").build();
     app.connect_activate(move |app| {
@@ -1637,7 +1637,7 @@ fn main() -> anyhow::Result<()> {
         // Restore the saved font, which otherwise reset on every launch.
         let (family, size) = load_font_settings(&home_start);
         apply_font_settings(&home_start, &family, size);
-        let window = adw::ApplicationWindow::builder().application(app).title("Altair Native").default_width(1100).default_height(740).build();
+        let window = adw::ApplicationWindow::builder().application(app).title("Altair").default_width(1100).default_height(740).build();
         let header = adw::HeaderBar::new();
         let sidebar_toggle = gtk::ToggleButton::new();
         sidebar_toggle.set_icon_name("sidebar-show-symbolic");
@@ -1673,7 +1673,7 @@ fn main() -> anyhow::Result<()> {
         let settings = gtk::Button::from_icon_name("emblem-system-symbolic");
         settings.set_tooltip_text(Some("Altair settings"));
         let about_button = gtk::Button::from_icon_name("help-about-symbolic");
-        about_button.set_tooltip_text(Some(&format!("About Altair Native {}", env!("CARGO_PKG_VERSION"))));
+        about_button.set_tooltip_text(Some(&format!("About Altair {}", env!("CARGO_PKG_VERSION"))));
         header.pack_end(&settings);
         header.pack_end(&about_button);
         header.pack_end(&tools_button);
