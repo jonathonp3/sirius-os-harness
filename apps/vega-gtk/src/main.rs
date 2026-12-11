@@ -2101,10 +2101,75 @@ fn main() -> anyhow::Result<()> {
                 let badge = gtk::Label::new(Some("ACTIVE")); badge.add_css_class("active-badge"); badge.add_css_class("caption"); title_row.append(&badge);
                 content.append(&title_row);
                 let meta = gtk::Label::new(Some(&format!("{size} · {}", active.display()))); meta.set_xalign(0.0); meta.set_wrap(true); meta.set_selectable(true); meta.add_css_class("dim-label"); content.append(&meta);
+                let active_controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
                 let restart = gtk::Button::with_label("Restart model"); restart.add_css_class("suggested-action");
                 let panel_restart = panel.clone(); let status_restart = model_status.clone(); let state_restart = state_models.clone(); let refresh_restart = models_refresh.clone(); let path_restart = active.clone();
                 restart.connect_clicked(move |_| switch_model(&panel_restart, &status_restart, &state_restart, &refresh_restart, path_restart.clone()));
-                content.append(&restart);
+                active_controls.append(&restart);
+
+                // The active model used to have no Rename or Delete at all, so
+                // the file you were most likely to want gone was the one you
+                // could not touch. Rename is safe while it runs; delete is not,
+                // so it is offered only after the model is switched away.
+                let active_rename = gtk::Button::with_label("Rename");
+                let path_active_rename = active.clone();
+                let panel_active_rename = panel.clone();
+                let status_active_rename = model_status.clone();
+                let refresh_active_rename = models_refresh.clone();
+                let title_active_rename = title.clone();
+                active_rename.connect_clicked(move |_| {
+                    let current = path_active_rename.file_stem().map(|v| v.to_string_lossy().to_string()).unwrap_or_default();
+                    let extension = path_active_rename.extension().map(|v| v.to_string_lossy().to_string()).unwrap_or_default();
+                    let path_target = path_active_rename.clone();
+                    let panel_target = panel_active_rename.clone();
+                    let status_target = status_active_rename.clone();
+                    let refresh_target = refresh_active_rename.clone();
+                    let title_target = title_active_rename.clone();
+                    prompt_text(&panel_active_rename, "Rename model", &current, move |entered| {
+                        let entered = entered.trim();
+                        if entered.is_empty() { return; }
+                        let Some(parent) = path_target.parent() else { return; };
+                        let file_name = if extension.is_empty() { entered.to_string() } else { format!("{entered}.{extension}") };
+                        let target = parent.join(&file_name);
+                        if target == path_target { return; }
+                        if target.exists() {
+                            status_target.set_text(&format!("{} already exists", target.display()));
+                            return;
+                        }
+                        match std::fs::rename(&path_target, &target) {
+                            Ok(()) => {
+                                title_target.set_text(&file_name);
+                                status_target.set_text(&format!("Renamed to {file_name}. Restart the model to use the new name."));
+                                refresh_target.emit_clicked();
+                            }
+                            Err(error) => {
+                                let dialog = adw::MessageDialog::new(Some(&panel_target), Some("Rename failed"), Some(&format!("{error}")));
+                                dialog.add_response("close", "Close");
+                                dialog.present();
+                            }
+                        }
+                    });
+                });
+                active_controls.append(&active_rename);
+
+                let active_delete = gtk::Button::with_label("Delete");
+                let path_active_delete = active.clone();
+                let panel_active_delete = panel.clone();
+                active_delete.connect_clicked(move |_| {
+                    // Refuse while it is loaded: llama-server holds the file
+                    // open, and removing it under a running process leaves the
+                    // service pointing at nothing.
+                    let dialog = adw::MessageDialog::new(
+                        Some(&panel_active_delete),
+                        Some("Switch model first"),
+                        Some(&format!("{} is the active model.\n\nSwitch to another model, then delete it. Deleting a model that llama-server has loaded would leave the service pointing at a file that no longer exists.", path_active_delete.display())),
+                    );
+                    dialog.add_response("close", "Close");
+                    dialog.present();
+                });
+                active_controls.append(&active_delete);
+
+                content.append(&active_controls);
                 frame.set_child(Some(&content)); list.append(&frame);
                 models.retain(|path| path != active);
             } else {
