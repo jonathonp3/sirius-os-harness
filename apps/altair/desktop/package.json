@@ -1,6 +1,6 @@
 {
   "name": "@sirius/deneb-electron",
-  "version": "0.3.26",
+  "version": "0.3.27",
   "private": true,
   "description": "Deneb Electron shell for API models",
   "main": "dist/main.js",
