@@ -18,6 +18,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Worker agent](worker-agent.md)
 - [Build and release process](build-and-release.md)
 - [Custom themes (GTK)](custom-themes.md)
+- [How skills are implemented](skills-implementation.md)
 - [Custom themes (Electron)](custom-themes-electron.md)
 - [Automatic updates](updates.md)
 - [Gearlever releases and updates](gearlever-releases.md)
