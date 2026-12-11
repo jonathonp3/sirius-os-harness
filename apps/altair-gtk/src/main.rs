@@ -65,7 +65,7 @@ struct ProfileEntry {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Theme { #[default] System, Light, Dark, GoldenSand, Dracula, Nord, CatppuccinFrappe, CobaltNeon, Everblush, Horizon, IrBlack, Xterm, Custom }
+enum Theme { #[default] System, Light, Dark, GoldenSand, Dracula, Nord, CatppuccinFrappe, Everblush, Horizon, IrBlack, Xterm, Custom }
 
 /// Prefix that marks a saved theme value as a custom scheme id.
 const CUSTOM_PREFIX: &str = "custom:";
@@ -87,7 +87,7 @@ fn parse_theme(value: Option<&str>) -> Theme {
     match value.unwrap_or("system") {
         "light" => Theme::Light, "dark" => Theme::Dark, "golden-sand" => Theme::GoldenSand, "dracula" => Theme::Dracula,
         "nord" => Theme::Nord, "catppuccin-frappe" => Theme::CatppuccinFrappe,
-        "cobalt-neon" => Theme::CobaltNeon, "everblush" => Theme::Everblush,
+        "everblush" => Theme::Everblush,
         "horizon" => Theme::Horizon, "ir-black" => Theme::IrBlack, "xterm" => Theme::Xterm,
         "custom" => Theme::Custom,
         _ => Theme::System,
@@ -99,7 +99,7 @@ fn theme_key(theme: Theme) -> &'static str {
         Theme::System => "system", Theme::Light => "light", Theme::Dark => "dark",
         Theme::GoldenSand => "golden-sand",
         Theme::Dracula => "dracula", Theme::Nord => "nord",
-        Theme::CatppuccinFrappe => "catppuccin-frappe", Theme::CobaltNeon => "cobalt-neon",
+        Theme::CatppuccinFrappe => "catppuccin-frappe",
         Theme::Everblush => "everblush", Theme::Horizon => "horizon",
         Theme::IrBlack => "ir-black", Theme::Xterm => "xterm",
         Theme::Custom => "custom",
@@ -113,7 +113,6 @@ fn theme_css(theme: Theme) -> Option<&'static str> {
         Theme::Dracula => Some("window, .background { background-color:#282A36; color:#F8F8F2; } headerbar { background-color:#21222C; color:#F8F8F2; } textview, text { background-color:#282A36; color:#F8F8F2; } entry { background-color:#1E1F29; color:#F8F8F2; border-color:#6272A4; }"),
         Theme::Nord => Some("window, .background { background-color:#2E3440; color:#D8DEE9; } headerbar { background-color:#3B4252; color:#D8DEE9; } textview, text { background-color:#2E3440; color:#D8DEE9; } entry { background-color:#2E3440; color:#D8DEE9; border-color:#4C566A; }"),
         Theme::CatppuccinFrappe => Some("window, .background { background-color:#303446; color:#C6D0F5; } headerbar { background-color:#292C3C; color:#C6D0F5; } textview, text { background-color:#303446; color:#C6D0F5; } entry { background-color:#292C3C; color:#C6D0F5; border-color:#51576D; }"),
-        Theme::CobaltNeon => Some("window, .background { background-color:#142631; color:#8FFF9F; } headerbar { background-color:#10232D; color:#8FFF9F; } textview, text { background-color:#142631; color:#8FFF9F; } entry { background-color:#0D1D25; color:#8FFF9F; border-color:#2A5F73; }"),
         Theme::Everblush => Some("window, .background { background-color:#141B1E; color:#DADADA; } headerbar { background-color:#232A2D; color:#DADADA; } textview, text { background-color:#141B1E; color:#DADADA; } entry { background-color:#1B2225; color:#DADADA; border-color:#3D4548; }"),
         Theme::Horizon => Some("window, .background { background-color:#1C1E26; color:#D5D8DA; } headerbar { background-color:#232530; color:#D5D8DA; } textview, text { background-color:#1C1E26; color:#D5D8DA; } entry { background-color:#16161C; color:#D5D8DA; border-color:#3B3E52; }"),
         Theme::IrBlack => Some("window, .background { background-color:#000000; color:#F1F1F1; } headerbar { background-color:#0A0A0A; color:#F1F1F1; } textview, text { background-color:#000000; color:#F1F1F1; } entry { background-color:#000000; color:#F1F1F1; border-color:#333333; }"),
@@ -291,7 +290,6 @@ fn chat_palette(theme: Theme) -> SharedPalette {
         Theme::Dracula => ("#44475A", "#282A36", "#323443", "#F8F8F2", "#1E1F29", "#8BE9FD", "#BD93F9", "#8BE9FD", "#6272A4"),
         Theme::Nord => ("#434C5E", "#2E3440", "#333946", "#D8DEE9", "#2E3440", "#8FBCBB", "#88C0D0", "#88C0D0", "#7B88A1"),
         Theme::CatppuccinFrappe => ("#414559", "#303446", "#2E3142", "#C6D0F5", "#292C3C", "#8CAAEE", "#CA9EE6", "#8CAAEE", "#838BA7"),
-        Theme::CobaltNeon => ("#1B3A47", "#142631", "#12232D", "#8FFF9F", "#0D1D25", "#3BA5FF", "#3BA5FF", "#3BA5FF", "#5F8A94"),
         Theme::Everblush => ("#2A3134", "#141B1E", "#161D20", "#DADADA", "#1B2225", "#67B0E8", "#8CCF7E", "#67B0E8", "#7A8487"),
         Theme::Horizon => ("#2E303E", "#1C1E26", "#1A1B22", "#D5D8DA", "#16161C", "#26BBD9", "#E95678", "#26BBD9", "#6C6F93"),
         Theme::IrBlack => ("#1A1A1A", "#000000", "#0A0A0A", "#F1F1F1", "#000000", "#A8FF60", "#96CBFE", "#96CBFE", "#8A8A8A"),
@@ -1229,11 +1227,11 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
     {
         // Built-in themes first, then whatever custom schemes are on disk.
         // The two are kept in one list so the row stays a single control.
-        const BUILTINS: [(&str, Theme); 12] = [
+        const BUILTINS: [(&str, Theme); 11] = [
             ("System", Theme::System), ("Light", Theme::Light), ("Dark", Theme::Dark),
             ("Golden Sand", Theme::GoldenSand), ("Xterm", Theme::Xterm), ("Dracula", Theme::Dracula),
             ("Nord", Theme::Nord), ("Catppuccin Frappe", Theme::CatppuccinFrappe),
-            ("Cobalt Neon", Theme::CobaltNeon), ("Everblush", Theme::Everblush),
+            ("Everblush", Theme::Everblush),
             ("Horizon", Theme::Horizon), ("IR Black", Theme::IrBlack),
         ];
         let home = state.borrow().home.clone();

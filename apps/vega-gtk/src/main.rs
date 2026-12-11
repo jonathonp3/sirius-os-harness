@@ -79,6 +79,8 @@ struct AppState {
     workspace_id: String,
     workspaces: Vec<Workspace>,
     theme: Theme,
+    /// Id of the active custom scheme, when `theme` is `Theme::Custom`.
+    custom_theme: Option<String>,
     endpoint: String,
     model: String,
     session: Option<String>,
@@ -260,7 +262,7 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Theme { System, Light, Dark, Sepia, SolarizedLight, Xterm, Dracula, Nord, CatppuccinFrappe, CobaltNeon, Everblush, Horizon, IrBlack }
+enum Theme { System, Light, Dark, Sepia, SolarizedLight, Xterm, Dracula, Nord, CatppuccinFrappe, Everblush, Horizon, IrBlack, Custom }
 
 struct ChatPalette {
     user_bg: &'static str,
@@ -270,6 +272,7 @@ struct ChatPalette {
     code_bg: &'static str,
     code_fg: &'static str,
     heading_fg: &'static str,
+    bold_fg: &'static str,
     link_fg: &'static str,
     role_fg: &'static str,
 }
@@ -278,51 +281,49 @@ fn chat_palette(theme: Theme) -> ChatPalette {
     match theme {
         Theme::SolarizedLight => ChatPalette {
             user_bg: "#F6EFDC", agent_bg: "#FFFFFF", inline_bg: "#FEF7EB", inline_fg: "#1f1f1f",
-            code_bg: "#FFFFFF", code_fg: "#268BD2", heading_fg: "#1f1f1f", link_fg: "#268BD2", role_fg: "#657B83",
+            code_bg: "#FFFFFF", code_fg: "#268BD2", heading_fg: "#1f1f1f", bold_fg: "#3A4A50", link_fg: "#268BD2", role_fg: "#657B83",
         },
         Theme::Xterm => ChatPalette {
             user_bg: "#1A1A1A", agent_bg: "#000000", inline_bg: "#121200", inline_fg: "#FFFF00",
-            code_bg: "#050505", code_fg: "#00FFFF", heading_fg: "#FFFF00", link_fg: "#5C5CFF", role_fg: "#B0B0B0",
+            code_bg: "#050505", code_fg: "#00FFFF", heading_fg: "#FFFF00", bold_fg: "#FFFF00", link_fg: "#5C5CFF", role_fg: "#B0B0B0",
         },
         Theme::Dracula => ChatPalette {
             user_bg: "#44475A", agent_bg: "#282A36", inline_bg: "#323443", inline_fg: "#F8F8F2",
-            code_bg: "#1E1F29", code_fg: "#8BE9FD", heading_fg: "#BD93F9", link_fg: "#8BE9FD", role_fg: "#6272A4",
+            code_bg: "#1E1F29", code_fg: "#8BE9FD", heading_fg: "#BD93F9", bold_fg: "#BD93F9", link_fg: "#8BE9FD", role_fg: "#6272A4",
         },
         Theme::Nord => ChatPalette {
             user_bg: "#434C5E", agent_bg: "#2E3440", inline_bg: "#333946", inline_fg: "#D8DEE9",
-            code_bg: "#2E3440", code_fg: "#8FBCBB", heading_fg: "#88C0D0", link_fg: "#88C0D0", role_fg: "#7B88A1",
+            code_bg: "#2E3440", code_fg: "#8FBCBB", heading_fg: "#88C0D0", bold_fg: "#88C0D0", link_fg: "#88C0D0", role_fg: "#7B88A1",
         },
         Theme::CatppuccinFrappe => ChatPalette {
             user_bg: "#414559", agent_bg: "#303446", inline_bg: "#2E3142", inline_fg: "#C6D0F5",
-            code_bg: "#292C3C", code_fg: "#8CAAEE", heading_fg: "#CA9EE6", link_fg: "#8CAAEE", role_fg: "#838BA7",
-        },
-        Theme::CobaltNeon => ChatPalette {
-            user_bg: "#1B3A47", agent_bg: "#142631", inline_bg: "#12232D", inline_fg: "#8FFF9F",
-            code_bg: "#0D1D25", code_fg: "#3BA5FF", heading_fg: "#3BA5FF", link_fg: "#3BA5FF", role_fg: "#5F8A94",
+            code_bg: "#292C3C", code_fg: "#8CAAEE", heading_fg: "#CA9EE6", bold_fg: "#CA9EE6", link_fg: "#8CAAEE", role_fg: "#838BA7",
         },
         Theme::Everblush => ChatPalette {
             user_bg: "#2A3134", agent_bg: "#141B1E", inline_bg: "#161D20", inline_fg: "#DADADA",
-            code_bg: "#1B2225", code_fg: "#67B0E8", heading_fg: "#8CCF7E", link_fg: "#67B0E8", role_fg: "#7A8487",
+            code_bg: "#1B2225", code_fg: "#67B0E8", heading_fg: "#8CCF7E", bold_fg: "#8CCF7E", link_fg: "#67B0E8", role_fg: "#7A8487",
         },
         Theme::Horizon => ChatPalette {
             user_bg: "#2E303E", agent_bg: "#1C1E26", inline_bg: "#1A1B22", inline_fg: "#D5D8DA",
-            code_bg: "#16161C", code_fg: "#26BBD9", heading_fg: "#E95678", link_fg: "#26BBD9", role_fg: "#6C6F93",
+            code_bg: "#16161C", code_fg: "#26BBD9", heading_fg: "#E95678", bold_fg: "#E95678", link_fg: "#26BBD9", role_fg: "#6C6F93",
         },
         Theme::IrBlack => ChatPalette {
             user_bg: "#1A1A1A", agent_bg: "#000000", inline_bg: "#000000", inline_fg: "#F1F1F1",
-            code_bg: "#000000", code_fg: "#A8FF60", heading_fg: "#96CBFE", link_fg: "#96CBFE", role_fg: "#8A8A8A",
+            code_bg: "#000000", code_fg: "#A8FF60", heading_fg: "#96CBFE", bold_fg: "#96CBFE", link_fg: "#96CBFE", role_fg: "#8A8A8A",
         },
         Theme::Sepia => ChatPalette {
             user_bg: "#EFE2C8", agent_bg: "#FFFAF0", inline_bg: "#FBF3E4", inline_fg: "#3b2f2f",
-            code_bg: "#FFFAF0", code_fg: "#8A5A00", heading_fg: "#3b2f2f", link_fg: "#8A5A00", role_fg: "#6b5a45",
+            code_bg: "#FFFAF0", code_fg: "#8A5A00", heading_fg: "#3b2f2f", bold_fg: "#3b2f2f", link_fg: "#8A5A00", role_fg: "#6b5a45",
         },
         Theme::Dark => ChatPalette {
             user_bg: "#2B3036", agent_bg: "#1E1E1E", inline_bg: "#282A2D", inline_fg: "#F0F0F0",
-            code_bg: "#141414", code_fg: "#9CDCFE", heading_fg: "#F5F5F5", link_fg: "#6EA8FE", role_fg: "#AAAAAA",
+            code_bg: "#141414", code_fg: "#9CDCFE", heading_fg: "#F5F5F5", bold_fg: "#F5F5F5", link_fg: "#6EA8FE", role_fg: "#AAAAAA",
         },
-        Theme::System | Theme::Light => ChatPalette {
+        // A custom scheme overrides these in `custom_chat_palette`; the
+        // fallback keeps the view readable if the scheme omits a colour.
+        Theme::System | Theme::Light | Theme::Custom => ChatPalette {
             user_bg: "#EEF2F7", agent_bg: "#FFFFFF", inline_bg: "#FFFAF1", inline_fg: "#1f1f1f",
-            code_bg: "#FFFFFF", code_fg: "#005CC5", heading_fg: "#1f1f1f", link_fg: "#0969DA", role_fg: "#6B6B6B",
+            code_bg: "#FFFFFF", code_fg: "#005CC5", heading_fg: "#1f1f1f", bold_fg: "#1f1f1f", link_fg: "#0969DA", role_fg: "#6B6B6B",
         },
     }
 }
@@ -357,10 +358,15 @@ fn register_chat_view(view: &ChatView) {
     });
 }
 
-fn apply_chat_palette(theme: Theme) {
+fn apply_chat_palette(theme: Theme, home: &Path, custom_id: Option<&str>) {
     CHAT_THEME.with(|current| current.set(theme));
+    let base = shared_palette(theme);
+    let palette = match (theme, custom_id) {
+        (Theme::Custom, Some(id)) => custom_chat_palette(home, id, base),
+        _ => base,
+    };
     CHAT_VIEWS.with(|views| {
-        for view in views.borrow().iter() { view.apply_palette(shared_palette(theme)); }
+        for view in views.borrow().iter() { view.apply_palette(palette.clone()); }
     });
 }
 
@@ -372,16 +378,60 @@ fn theme_css(theme: Theme) -> Option<&'static str> {
         Theme::Dracula => Some("window, .background { background-color: #282A36; color: #F8F8F2; } headerbar { background-color: #21222C; color: #F8F8F2; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #282A36; color: #F8F8F2; } entry { background-color: #1E1F29; color: #F8F8F2; border-color: #6272A4; } label.dim-label { color: #6272A4; }"),
         Theme::Nord => Some("window, .background { background-color: #2E3440; color: #D8DEE9; } headerbar { background-color: #3B4252; color: #D8DEE9; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #2E3440; color: #D8DEE9; } entry { background-color: #2E3440; color: #D8DEE9; border-color: #4C566A; } label.dim-label { color: #7B88A1; }"),
         Theme::CatppuccinFrappe => Some("window, .background { background-color: #303446; color: #C6D0F5; } headerbar { background-color: #292C3C; color: #C6D0F5; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #303446; color: #C6D0F5; } entry { background-color: #292C3C; color: #C6D0F5; border-color: #51576D; } label.dim-label { color: #838BA7; }"),
-        Theme::CobaltNeon => Some("window, .background { background-color: #142631; color: #8FFF9F; } headerbar { background-color: #10232D; color: #8FFF9F; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #142631; color: #8FFF9F; } entry { background-color: #0D1D25; color: #8FFF9F; border-color: #2A5F73; } label.dim-label { color: #5F8A94; }"),
         Theme::Everblush => Some("window, .background { background-color: #141B1E; color: #DADADA; } headerbar { background-color: #232A2D; color: #DADADA; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #141B1E; color: #DADADA; } entry { background-color: #1B2225; color: #DADADA; border-color: #3D4548; } label.dim-label { color: #7A8487; }"),
         Theme::Horizon => Some("window, .background { background-color: #1C1E26; color: #D5D8DA; } headerbar { background-color: #232530; color: #D5D8DA; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #1C1E26; color: #D5D8DA; } entry { background-color: #16161C; color: #D5D8DA; border-color: #3B3E52; } label.dim-label { color: #6C6F93; }"),
         Theme::IrBlack => Some("window, .background { background-color: #000000; color: #F1F1F1; } headerbar { background-color: #0A0A0A; color: #F1F1F1; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #000000; color: #F1F1F1; } entry { background-color: #000000; color: #F1F1F1; border-color: #333333; } label.dim-label { color: #8A8A8A; }"),
         Theme::Sepia => Some("window { background-color: #f4ecd8; color: #3b2f2f; } headerbar { background-color: #e8dcc0; } textview, text { background-color: #f4ecd8; color: #3b2f2f; } entry { background-color: #fffaf0; color: #3b2f2f; }"),
+        // A custom scheme carries its own colours; see `custom_theme_css`.
+        Theme::Custom => None,
     }
 }
 
-fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>) {
-    apply_chat_palette(theme);
+/// Directory holding this app's custom colour schemes.
+fn custom_styles_dir(home: &Path) -> PathBuf {
+    harness_gtk::scheme::styles_dir(home, "vega")
+}
+
+/// Build the window CSS for a custom scheme.
+fn custom_theme_css(home: &Path, id: &str) -> Option<String> {
+    let dir = custom_styles_dir(home);
+    let colors = harness_gtk::scheme::scheme_colors(&dir, id)?;
+    let bg = colors.text_bg.clone()?;
+    let fg = colors.text_fg.clone()?;
+    let selection = colors.selection_bg.clone().unwrap_or_else(|| fg.clone());
+    let mut css = format!(
+        "window, .background, headerbar {{ background-color:{bg}; color:{fg}; }} \
+         #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text {{ background-color:{bg}; color:{fg}; }} \
+         entry {{ background-color:{bg}; color:{fg}; border-color:{selection}; }} \
+         selection {{ background-color:{selection}; }}"
+    );
+    if let Some(dim) = colors.role_fg.clone() {
+        css.push_str(&format!(" label.dim-label {{ color:{dim}; }}"));
+    }
+    Some(css)
+}
+
+/// Map a custom scheme onto the chat palette, falling back to `base`.
+fn custom_chat_palette(home: &Path, id: &str, base: SharedPalette) -> SharedPalette {
+    let dir = custom_styles_dir(home);
+    let Some(colors) = harness_gtk::scheme::scheme_colors(&dir, id) else { return base };
+    let pick = |value: Option<String>, fallback: String| value.unwrap_or(fallback);
+    SharedPalette {
+        role_fg: pick(colors.role_fg, base.role_fg),
+        user_bg: pick(colors.inline_bg.clone(), base.user_bg),
+        agent_bg: pick(colors.text_bg.clone(), base.agent_bg),
+        heading_fg: pick(colors.heading_fg, base.heading_fg),
+        bold_fg: pick(colors.bold_fg, base.bold_fg),
+        code_fg: pick(colors.code_fg, base.code_fg),
+        code_bg: pick(colors.code_bg, base.code_bg),
+        inline_fg: pick(colors.inline_fg, base.inline_fg),
+        inline_bg: pick(colors.inline_bg, base.inline_bg),
+        link_fg: pick(colors.link_fg, base.link_fg),
+    }
+}
+
+fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>, home: &Path, custom_id: Option<&str>) {
+    apply_chat_palette(theme, home, custom_id);
     let display = gtk::gdk::Display::default();
     if let Some(display) = &display {
         if let Some(old) = provider.borrow_mut().take() {
@@ -392,11 +442,21 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>) {
     match theme {
         Theme::System => { manager.set_color_scheme(adw::ColorScheme::Default); }
         Theme::Light | Theme::Sepia | Theme::SolarizedLight => { manager.set_color_scheme(adw::ColorScheme::ForceLight); }
-        Theme::Dark | Theme::Xterm | Theme::Dracula | Theme::Nord | Theme::CatppuccinFrappe | Theme::CobaltNeon | Theme::Everblush | Theme::Horizon | Theme::IrBlack => { manager.set_color_scheme(adw::ColorScheme::ForceDark); }
+        Theme::Dark | Theme::Xterm | Theme::Dracula | Theme::Nord | Theme::CatppuccinFrappe | Theme::Everblush | Theme::Horizon | Theme::IrBlack => { manager.set_color_scheme(adw::ColorScheme::ForceDark); }
+        Theme::Custom => {
+            let dark = custom_id
+                .map(|id| harness_gtk::scheme::is_dark(&custom_styles_dir(home), id))
+                .unwrap_or(false);
+            manager.set_color_scheme(if dark { adw::ColorScheme::ForceDark } else { adw::ColorScheme::ForceLight });
+        }
     }
-    if let (Some(css), Some(display)) = (theme_css(theme), display) {
+    let css = match theme {
+        Theme::Custom => custom_id.and_then(|id| custom_theme_css(home, id)),
+        _ => theme_css(theme).map(str::to_string),
+    };
+    if let (Some(css), Some(display)) = (css, display) {
         let css_provider = gtk::CssProvider::new();
-        css_provider.load_from_data(css);
+        css_provider.load_from_data(&css);
         gtk::style_context_add_provider_for_display(&display, &css_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         *provider.borrow_mut() = Some(css_provider);
     }
@@ -979,7 +1039,7 @@ fn main() -> anyhow::Result<()> {
     let work_file = config_home.join("sirius-harness/gtk-work.json");
     let (initial_work, initial_collapse) = load_work_settings(&work_file);
     let state = Rc::new(RefCell::new(AppState {
-        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, theme: Theme::System,
+        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, theme: Theme::System, custom_theme: None,
         endpoint,
         model,
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
@@ -994,12 +1054,21 @@ fn main() -> anyhow::Result<()> {
     }
 
     let theme_file = config_home.join("sirius-harness/gtk-theme");
-    let initial_theme = std::fs::read_to_string(&theme_file).ok().and_then(|value| match value.trim() {
-        "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Xterm), "solarized-light" | "golden-sand" | "golden_sand" => Some(Theme::SolarizedLight), "xterm" => Some(Theme::Xterm),
-        "dracula" => Some(Theme::Dracula), "nord" => Some(Theme::Nord), "catppuccin-frappe" | "catppuccin" => Some(Theme::CatppuccinFrappe),
-        "cobalt-neon" => Some(Theme::CobaltNeon), "everblush" => Some(Theme::Everblush), "horizon" => Some(Theme::Horizon), "ir-black" => Some(Theme::IrBlack), "system" => Some(Theme::System), _ => None,
-    }).unwrap_or(Theme::System);
+    let saved_theme = std::fs::read_to_string(&theme_file).ok().map(|value| value.trim().to_string());
+    // A custom scheme is saved as "custom:<id>"; anything else names a built-in.
+    let (initial_theme, initial_custom) = match saved_theme.as_deref() {
+        Some(value) if value.starts_with("custom:") => {
+            let id = value.trim_start_matches("custom:").to_string();
+            if id.is_empty() { (Theme::System, None) } else { (Theme::Custom, Some(id)) }
+        }
+        other => (other.and_then(|value| match value {
+            "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Xterm), "solarized-light" | "golden-sand" | "golden_sand" => Some(Theme::SolarizedLight), "xterm" => Some(Theme::Xterm),
+            "dracula" => Some(Theme::Dracula), "nord" => Some(Theme::Nord), "catppuccin-frappe" | "catppuccin" => Some(Theme::CatppuccinFrappe),
+            "everblush" => Some(Theme::Everblush), "horizon" => Some(Theme::Horizon), "ir-black" => Some(Theme::IrBlack), "system" => Some(Theme::System), _ => None,
+        }).unwrap_or(Theme::System), None),
+    };
     state.borrow_mut().theme = initial_theme;
+    state.borrow_mut().custom_theme = initial_custom.clone();
     let zoom_file = config_home.join("sirius-harness/gtk-zoom");
     let initial_zoom = std::fs::read_to_string(&zoom_file).ok()
         .and_then(|value| value.trim().parse::<u32>().ok())
@@ -2187,26 +2256,55 @@ fn main() -> anyhow::Result<()> {
 
             let appearance = adw::PreferencesGroup::new();
             appearance.set_title("Appearance");
-            let theme_model = gtk::StringList::new(&["System", "Light", "Dark", "Sepia", "Golden Sand", "Xterm", "Dracula", "Nord", "Catppuccin Frappe", "Cobalt Neon", "Everblush", "Horizon", "IR Black"]);
+            // Built-in themes first, then any custom schemes on disk.
+            const BUILTINS: [(&str, Theme, &str); 12] = [
+                ("System", Theme::System, "system"), ("Light", Theme::Light, "light"),
+                ("Dark", Theme::Dark, "dark"), ("Sepia", Theme::Sepia, "sepia"),
+                ("Golden Sand", Theme::SolarizedLight, "golden-sand"), ("Xterm", Theme::Xterm, "xterm"),
+                ("Dracula", Theme::Dracula, "dracula"), ("Nord", Theme::Nord, "nord"),
+                ("Catppuccin Frappe", Theme::CatppuccinFrappe, "catppuccin-frappe"),
+                ("Everblush", Theme::Everblush, "everblush"), ("Horizon", Theme::Horizon, "horizon"),
+                ("IR Black", Theme::IrBlack, "ir-black"),
+            ];
+            let home_settings = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+            let custom_list = harness_gtk::scheme::list_schemes(&custom_styles_dir(&home_settings));
+            let mut labels: Vec<&str> = BUILTINS.iter().map(|(name, _, _)| *name).collect();
+            let custom_names: Vec<String> = custom_list.iter().map(|scheme| scheme.name.clone()).collect();
+            labels.extend(custom_names.iter().map(String::as_str));
+            let theme_model = gtk::StringList::new(&labels);
             let theme_row = adw::ComboRow::new();
             theme_row.set_title("Theme");
             theme_row.set_model(Some(&theme_model));
-            let theme_index = match st.theme { Theme::System => 0, Theme::Light => 1, Theme::Dark => 2, Theme::Sepia => 3, Theme::SolarizedLight => 4, Theme::Xterm => 5, Theme::Dracula => 6, Theme::Nord => 7, Theme::CatppuccinFrappe => 8, Theme::CobaltNeon => 9, Theme::Everblush => 10, Theme::Horizon => 11, Theme::IrBlack => 12 };
-            theme_row.set_selected(theme_index);
+            let theme_index = match st.theme {
+                Theme::Custom => {
+                    let active = st.custom_theme.clone();
+                    custom_list.iter().position(|scheme| Some(&scheme.id) == active.as_ref())
+                        .map(|index| BUILTINS.len() + index)
+                        .unwrap_or(0)
+                }
+                other => BUILTINS.iter().position(|(_, theme, _)| *theme == other).unwrap_or(0),
+            };
+            theme_row.set_selected(theme_index as u32);
             let provider_theme = provider_settings.clone();
             let file_theme = file_settings.clone();
             let state_theme = state_settings.clone();
+            let custom_pick = custom_list.clone();
+            let home_pick = home_settings.clone();
             theme_row.connect_selected_notify(move |row| {
-                let (theme, key) = match row.selected() {
-                    1 => (Theme::Light, "light"), 2 => (Theme::Dark, "dark"), 3 => (Theme::Sepia, "sepia"),
-                    4 => (Theme::SolarizedLight, "golden-sand"), 5 => (Theme::Xterm, "xterm"),
-                    6 => (Theme::Dracula, "dracula"), 7 => (Theme::Nord, "nord"),
-                    8 => (Theme::CatppuccinFrappe, "catppuccin-frappe"), 9 => (Theme::CobaltNeon, "cobalt-neon"),
-                    10 => (Theme::Everblush, "everblush"), 11 => (Theme::Horizon, "horizon"),
-                    12 => (Theme::IrBlack, "ir-black"), _ => (Theme::System, "system"),
+                let index = row.selected() as usize;
+                let (theme, custom_id, key) = match BUILTINS.get(index) {
+                    Some((_, theme, key)) => (*theme, None, (*key).to_string()),
+                    None => match custom_pick.get(index - BUILTINS.len()) {
+                        Some(scheme) => (Theme::Custom, Some(scheme.id.clone()), format!("custom:{}", scheme.id)),
+                        None => (Theme::System, None, "system".to_string()),
+                    },
                 };
-                state_theme.borrow_mut().theme = theme;
-                apply_theme(theme, &provider_theme);
+                {
+                    let mut st = state_theme.borrow_mut();
+                    st.theme = theme;
+                    st.custom_theme = custom_id.clone();
+                }
+                apply_theme(theme, &provider_theme, &home_pick, custom_id.as_deref());
                 if let Some(parent) = file_theme.parent() { let _ = std::fs::create_dir_all(parent); }
                 let _ = std::fs::write(&file_theme, key);
             });
@@ -2449,7 +2547,7 @@ fn main() -> anyhow::Result<()> {
             panel.present();
         });
 
-        apply_theme(initial_theme, &theme_provider);
+        apply_theme(initial_theme, &theme_provider, &home, initial_custom.as_deref());
         let close_app = app.clone();
         window.connect_close_request(move |_| {
             close_app.quit();
