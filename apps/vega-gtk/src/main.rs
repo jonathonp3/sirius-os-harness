@@ -141,6 +141,35 @@ fn prompt_text<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, titl
     dialog.present();
 }
 
+/// Whether a GGUF is shard 2 or later of a split model.
+///
+/// llama.cpp names the shards of a split model `NAME-00001-of-000NN.gguf` and
+/// discovers the rest by that convention, so shard 1 already represents the
+/// whole model. Listing the others offers the user a file that cannot load.
+fn is_later_shard(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    let Some(stem) = name.strip_suffix(".gguf") else { return false };
+    split_shard_index(stem).map(|index| index != 1).unwrap_or(false)
+}
+
+/// Parses the shard index out of `NAME-00001-of-00002`.
+fn split_shard_index(stem: &str) -> Option<u32> {
+    let (head, tail) = stem.rsplit_once("-of-")?;
+    if tail.len() != 5 || !tail.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let (prefix, index) = head.rsplit_once('-')?;
+    if prefix.is_empty() || index.len() != 5 {
+        return None;
+    }
+    if !index.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    index.parse::<u32>().ok()
+}
+
 fn collect_models(dir: &Path, models: &mut Vec<PathBuf>, vocab: &mut Vec<PathBuf>, depth: usize) {
     if depth > 3 {
         return;
@@ -161,6 +190,8 @@ fn collect_models(dir: &Path, models: &mut Vec<PathBuf>, vocab: &mut Vec<PathBuf
         }
         if name.starts_with("ggml-vocab") || name.contains("vocab") {
             vocab.push(path);
+        } else if is_later_shard(&path) {
+            continue;
         } else {
             models.push(path);
         }
@@ -2801,4 +2832,37 @@ fn main() -> anyhow::Result<()> {
     });
     app.run();
     Ok(())
+}
+
+#[cfg(test)]
+mod shard_tests {
+    use super::{is_later_shard, split_shard_index};
+    use std::path::Path;
+
+    #[test]
+    fn reads_the_shard_index() {
+        assert_eq!(split_shard_index("Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002"), Some(1));
+        assert_eq!(split_shard_index("Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002"), Some(2));
+        assert_eq!(split_shard_index("Llama-3-00003-of-00007"), Some(3));
+    }
+
+    #[test]
+    fn ignores_names_that_are_not_shards() {
+        // The n-gram table stores its shard number in metadata, not its name.
+        assert_eq!(split_shard_index("Qwen4-35B-A3B-ngram-Q8_0"), None);
+        assert_eq!(split_shard_index("Qwen4-35B-A3B-Cloudroom-2bit"), None);
+        assert_eq!(split_shard_index("-00001-of-00002"), None);
+        assert_eq!(split_shard_index("Model-0001-of-0002"), None);
+        assert_eq!(split_shard_index("Model-00001-of-0002x"), None);
+        assert_eq!(split_shard_index("Model-0000a-of-00002"), None);
+    }
+
+    #[test]
+    fn only_shard_one_represents_the_model() {
+        assert!(!is_later_shard(Path::new("/m/Model-00001-of-00002.gguf")));
+        assert!(is_later_shard(Path::new("/m/Model-00002-of-00002.gguf")));
+        assert!(is_later_shard(Path::new("/m/Model-00003-of-00007.gguf")));
+        assert!(!is_later_shard(Path::new("/m/Model-2bit.gguf")));
+        assert!(!is_later_shard(Path::new("/m/Model-00001-of-00002.GGUF")));
+    }
 }

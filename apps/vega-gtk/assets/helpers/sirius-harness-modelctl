@@ -8,6 +8,7 @@ import re
 import shutil
 import shlex
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -28,6 +29,152 @@ DEFAULT = MODELS / "Qwen3.5-9B-Q4_K_M.gguf"
 SERVICE = "llama-server.service"
 HF = "https://huggingface.co"
 DOWNLOAD = CONFIG / "download.json"
+
+# llama.cpp names the shards of a split model NAME-00001-of-000NN.gguf and
+# discovers the rest by that convention, so shard 1 is the one to start from.
+SPLIT_RE = re.compile(r"^(?P<stem>.+)-(?P<index>\d{5})-of-(?P<count>\d{5})\.gguf$", re.IGNORECASE)
+
+# GGUF value types. Arrays (9) and strings (8) are handled separately.
+GGUF_FIXED = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
+
+
+class _Cursor:
+    """Reads a GGUF header with a hard byte cap, so a truncated or hostile file
+    cannot make the caller read gigabytes looking for a key that is not there."""
+
+    def __init__(self, handle, limit):
+        self.handle = handle
+        self.limit = limit
+        self.used = 0
+
+    def read(self, count):
+        if count < 0 or self.used + count > self.limit:
+            raise ValueError("GGUF header exceeds the read limit")
+        chunk = self.handle.read(count)
+        if len(chunk) != count:
+            raise ValueError("truncated GGUF header")
+        self.used += count
+        return chunk
+
+    def unpack(self, fmt):
+        return struct.unpack(fmt, self.read(struct.calcsize(fmt)))[0]
+
+
+def _skip_gguf_value(cursor, kind):
+    fmt = GGUF_FIXED.get(kind)
+    if fmt is not None:
+        cursor.read(struct.calcsize(fmt))
+        return
+    if kind == 8:
+        cursor.read(cursor.unpack("<Q"))
+        return
+    if kind == 9:
+        element = cursor.unpack("<I")
+        count = cursor.unpack("<Q")
+        if element in (8, 9):
+            for _ in range(count):
+                _skip_gguf_value(cursor, element)
+        elif element in GGUF_FIXED:
+            cursor.read(struct.calcsize(GGUF_FIXED[element]) * count)
+        else:
+            raise ValueError(f"unknown GGUF array element type {element}")
+        return
+    raise ValueError(f"unknown GGUF value type {kind}")
+
+
+def _read_gguf_value(cursor, kind):
+    fmt = GGUF_FIXED.get(kind)
+    if fmt is not None:
+        return cursor.unpack(fmt)
+    if kind == 8:
+        return cursor.read(cursor.unpack("<Q")).decode("utf-8", "replace")
+    raise ValueError(f"unreadable GGUF value type {kind}")
+
+
+def gguf_meta(path, wanted, limit=6 * 1024 * 1024):
+    """Return the requested header keys, reading only as far as the last one.
+
+    Stops early once every wanted key is found, so probing a 15 GB model costs
+    the few kilobytes of the key section rather than the weights.
+    """
+    found = {}
+    wanted = set(wanted)
+    try:
+        with open(path, "rb") as handle:
+            cursor = _Cursor(handle, limit)
+            if cursor.read(4) != b"GGUF":
+                return found
+            if cursor.unpack("<I") < 2:
+                return found
+            cursor.unpack("<Q")  # tensor count, unused
+            count = cursor.unpack("<Q")
+            for _ in range(count):
+                key = cursor.read(cursor.unpack("<Q")).decode("utf-8", "replace")
+                kind = cursor.unpack("<I")
+                if key in wanted:
+                    found[key] = _read_gguf_value(cursor, kind)
+                    if len(found) == len(wanted):
+                        break
+                else:
+                    _skip_gguf_value(cursor, kind)
+    except (OSError, ValueError, struct.error):
+        return found
+    return found
+
+
+def split_parts(path):
+    """Return (index, count, stem) for NAME-00001-of-000NN.gguf, else None."""
+    match = SPLIT_RE.match(path.name)
+    if not match:
+        return None
+    return int(match.group("index")), int(match.group("count")), match.group("stem")
+
+
+def model_layers(path):
+    """The companion GGUF a model needs passed as --ple.
+
+    A companion may be recorded next to the model (a `.ple` sidecar written by
+    `install`) or already be live in selected-model.json. Reading both matters:
+    a model that is currently running with a table must keep it when it is
+    selected again, and a model whose table the user pointed at by hand must not
+    lose it either.
+    """
+    candidates = []
+    sidecar = Path(str(path) + ".ple")
+    if sidecar.is_file():
+        try:
+            candidates.append(Path(sidecar.read_text(encoding="utf-8").strip()).expanduser())
+        except OSError:
+            pass
+    selected = read_selected()
+    if selected.get("ple") and selected.get("path") == str(path):
+        candidates.append(Path(str(selected["ple"])).expanduser())
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def is_model(path):
+    """A loadable model declares an architecture. Companion tables - n-gram
+    lookups, MTP patches, vocabulary files - carry split keys or nothing at all
+    and are silently unloadable if offered in the model list."""
+    return bool(gguf_meta(path, {"general.architecture"}).get("general.architecture"))
+
+
+def listable(path):
+    """Whether a GGUF belongs in the user's model list.
+
+    Shard 2 and later are the same model as shard 1 and fail to load on their
+    own, so only shard 1 represents the set.
+    """
+    parts = split_parts(path)
+    if parts is not None and parts[0] != 1:
+        return False
+    lowered = path.name.lower()
+    if lowered.startswith("mmproj") or lowered.startswith("ggml-vocab"):
+        return False
+    return is_model(path)
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 HEALTH = "http://127.0.0.1:8080/health"
 MODELS_API = "http://127.0.0.1:8080/v1/models"
@@ -55,7 +202,13 @@ def read_selected():
     if not path.is_file():
         path = DEFAULT
     alias = str(data.get("alias") or path.stem)
-    return {"path": str(path), "alias": alias, "name": path.stem}
+    # Keep the caller's tuning (gpu_layers, ctx_size, mmproj, ple). Rebuilding
+    # the dict from scratch silently dropped them, so re-selecting a model
+    # reverted a card that had been tuned to its VRAM back to auto defaults.
+    result = dict(data)
+    parts = split_parts(path)
+    result.update({"path": str(path), "alias": alias, "name": parts[2] if parts else path.stem})
+    return result
 
 
 def active_alias():
@@ -84,15 +237,23 @@ def models():
     if not MODELS.is_dir():
         return result
     for path in sorted(MODELS.rglob("*.gguf")):
-        if path.name.startswith("ggml-vocab-") or not path.is_file():
+        if not path.is_file() or not listable(path):
             continue
-        result.append({
-            "name": path.stem,
-            "alias": path.stem,
+        parts = split_parts(path)
+        name = parts[2] if parts else path.stem
+        entry = {
+            "name": name,
+            "alias": name,
             "path": str(path),
             "size": path.stat().st_size,
             "selected": str(path) == selected["path"],
-        })
+        }
+        if parts:
+            entry["split_count"] = parts[1]
+        layers = model_layers(path)
+        if layers is not None:
+            entry["ple"] = str(layers)
+        result.append(entry)
     return result
 
 
@@ -115,10 +276,14 @@ def wait_healthy(seconds=120):
     return False
 
 
-def write_selected(path, mmproj=None):
-    data = {"path": str(path), "alias": path.stem, "name": path.stem}
+def write_selected(path, mmproj=None, ple=None):
+    parts = split_parts(path)
+    name = parts[2] if parts else path.stem
+    data = {"path": str(path), "alias": name, "name": name}
     if mmproj:
         data["mmproj"] = str(mmproj)
+    if ple:
+        data["ple"] = str(ple)
     CONFIG.mkdir(parents=True, exist_ok=True)
     temp = SELECTED.with_suffix(".json.tmp")
     temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -235,60 +400,138 @@ def cmd_install(args):
     target = next((item for item in files if item["name"] == args.file), None)
     if target is None:
         fail("file is not a GGUF in this repo")
+
+    # A split model is one model in NN files. Downloading only the shard the
+    # user clicked leaves a file that cannot load, so pull every shard from the
+    # header of the name that llama.cpp will look for.
+    shards = [target]
+    parts = split_parts(Path(target["name"]))
+    if parts is not None:
+        index, count, stem = parts
+        if count < 1 or index < 1 or index > count:
+            fail("split shard number is out of range")
+        shards = []
+        missing = []
+        for number in range(1, count + 1):
+            wanted = f"{stem}-{number:05d}-of-{count:05d}.gguf"
+            found = next((item for item in files if Path(item["name"]).name == wanted), None)
+            if found is None:
+                missing.append(wanted)
+            else:
+                shards.append(found)
+        # Some repos store the extra shard under its own name - an n-gram
+        # table, say - rather than following the shard convention. llama.cpp
+        # loads such a file through --ple, so one missing shard may be covered
+        # by it. More than one cannot be, and a shard cannot be invented.
+        if missing:
+            if len(missing) > 1:
+                fail("split model is missing " + ", ".join(missing) + " in this repo")
+            if not getattr(args, "ple", None):
+                fail(
+                    f"split model is missing {missing[0]} in this repo; "
+                    "point --ple at the file that provides it"
+                )
+        if not shards:
+            fail("none of the split shards are present in this repo")
+
     name = Path(target["name"]).name
     destination = MODELS / name
     if destination.exists():
         fail(f"model already exists: {destination}")
+    for shard in shards[1:]:
+        shard_destination = MODELS / Path(shard["name"]).name
+        if shard_destination.exists():
+            fail(f"shard already exists: {shard_destination}")
 
-    aux = None
-    if args.mmproj:
-        aux = next((item for item in files if item["name"] == args.mmproj), None)
-        if aux is None:
-            fail("mmproj is not a file in this repo")
-        aux_destination = MODELS / Path(aux["name"]).name
-        if aux_destination.exists():
-            fail(f"mmproj already exists: {aux_destination}")
-    else:
-        aux_destination = None
+    # Optional companions. mmproj is the vision projector; ple is the extra
+    # shard a model needs passed explicitly (--ple), such as an n-gram table
+    # that the repo stores outside the NAME-0000N-of-0000N naming convention.
+    companions = []
+    for attribute, sidecar_suffix in (("mmproj", "mmproj"), ("ple", "ple")):
+        requested = getattr(args, attribute, None)
+        if not requested:
+            continue
+        item = next((entry for entry in files if entry["name"] == requested), None)
+        if item is None:
+            fail(f"{attribute} is not a file in this repo")
+        item_destination = MODELS / Path(item["name"]).name
+        if item_destination.exists():
+            fail(f"{attribute} already exists: {item_destination}")
+        companions.append((attribute, item, item_destination, sidecar_suffix))
 
-    size = int(target.get("size") or 0)
-    if size <= 0:
-        fail("could not determine model size")
-    aux_size = int(aux.get("size") or 0) if aux else 0
+    for shard in shards:
+        if int(shard.get("size") or 0) <= 0:
+            fail(f"could not determine the size of {shard['name']}")
+
     MODELS.mkdir(parents=True, exist_ok=True)
-    part = destination.with_suffix(destination.suffix + ".part")
-    resume_from = part.stat().st_size if part.exists() else 0
-    if resume_from > size:
-        part.unlink(missing_ok=True)
-        resume_from = 0
-    needed = max(0, size - resume_from) + aux_size + 1024 ** 3
+    jobs = []
+    needed = 0
+    for shard in shards:
+        shard_destination = MODELS / Path(shard["name"]).name
+        shard_part = shard_destination.with_suffix(shard_destination.suffix + ".part")
+        shard_size = int(shard.get("size") or 0)
+        resume_from = shard_part.stat().st_size if shard_part.exists() else 0
+        if resume_from > shard_size:
+            shard_part.unlink(missing_ok=True)
+            resume_from = 0
+        needed += max(0, shard_size - resume_from)
+        jobs.append((shard, shard_destination, shard_size, resume_from))
+    for _, item, _, _ in companions:
+        needed += int(item.get("size") or 0)
+    needed += 1024 ** 3
     free = shutil.disk_usage(MODELS).free
     if free < needed:
         fail(f"not enough free disk space: need {needed} bytes")
+
+    # The first shard's progress drives the number the UI shows, so the whole
+    # set is reported as one download rather than resetting per shard.
+    total = sum(size for _, _, size, _ in jobs) + sum(int(item.get("size") or 0) for _, item, _, _ in companions)
+    first_resume = jobs[0][3]
     token = uuid.uuid4().hex
     status = {
         "state": "downloading",
         "repo": repo,
         "file": target["name"],
         "destination": str(destination),
-        "total": size + aux_size,
-        "downloaded": resume_from,
+        "total": total,
+        "downloaded": first_resume,
         "sha256": target.get("sha256", ""),
         "pid": os.getpid(),
         "token": token,
         "started": int(time.time()),
-        "message": "resuming download" if resume_from else "starting download",
+        "message": "resuming download" if first_resume else "starting download",
+        "files": [item["name"] for item, _, _, _ in jobs],
     }
-    if aux:
-        status["mmproj"] = aux["name"]
-        status["mmproj_destination"] = str(aux_destination)
-        Path(str(destination) + ".mmproj").write_text(str(aux_destination) + "\n", encoding="utf-8")
+    if len(jobs) > 1:
+        status["split_count"] = len(jobs)
+        status["shards"] = [str(Path(destination).name)] + [
+            Path(item["name"]).name for item, _, _, _ in jobs[1:]
+        ]
+    for attribute, item, item_destination, sidecar_suffix in companions:
+        status[f"{attribute}_destination"] = str(item_destination)
+        Path(str(destination) + f".{sidecar_suffix}").write_text(
+            str(item_destination) + "\n", encoding="utf-8"
+        )
     write_download(status)
 
     script = str(Path(__file__).resolve())
-    commands = [[sys.executable, script, "_download", repo, target["name"], str(size), target.get("sha256", ""), str(destination), token]]
-    if aux:
-        commands.append([sys.executable, script, "_download", repo, aux["name"], str(aux_size), aux.get("sha256", ""), str(aux_destination), token])
+    commands = []
+    offset = 0
+    for item, item_destination, item_size, resume_from in jobs:
+        commands.append([
+            sys.executable, script, "_download", repo, item["name"], str(item_size),
+            item.get("sha256", ""), str(item_destination), token,
+            str(offset), str(total),
+        ])
+        offset += item_size
+    for _, item, item_destination, _ in companions:
+        item_size = int(item.get("size") or 0)
+        commands.append([
+            sys.executable, script, "_download", repo, item["name"], str(item_size),
+            item.get("sha256", ""), str(item_destination), token,
+            str(offset), str(total),
+        ])
+        offset += item_size
     shell = " && ".join(" ".join(shlex.quote(part) for part in command) for command in commands)
     process = subprocess.Popen(
         ["/bin/sh", "-c", shell],
@@ -337,13 +580,14 @@ def cmd_download_cancel(_args):
                 os.kill(pid, signal.SIGTERM)
             except OSError:
                 pass
-    destination = Path(str(status.get("destination") or ""))
-    if destination.name:
-        part = destination.with_suffix(destination.suffix + ".part")
-        try:
-            part.unlink()
-        except OSError:
-            pass
+    for name in [status.get("destination")] + list(status.get("shards") or []):
+        destination = Path(str(name or ""))
+        if destination.name:
+            part = destination.with_suffix(destination.suffix + ".part")
+            try:
+                part.unlink()
+            except OSError:
+                pass
     status["state"] = "cancelled"
     status["message"] = "download cancelled"
     write_download(status)
@@ -357,6 +601,8 @@ def cmd_download_worker(args):
         return
     destination = Path(args.destination)
     part = destination.with_suffix(destination.suffix + ".part")
+    offset = int(getattr(args, "offset", 0) or 0)
+    grand_total = int(getattr(args, "grand_total", 0) or 0)
     url = f"{HF}/{urllib.parse.quote(args.repo, safe='/')}/resolve/main/{urllib.parse.quote(args.file, safe='/')}?download=true"
     headers = {"User-Agent": "sirius-harness-modelctl/1"}
     hf_token_value = hf_token()
@@ -405,7 +651,7 @@ def cmd_download_worker(args):
                     status = read_download()
                     if status.get("token") != download_token or status.get("state") == "cancelled":
                         raise RuntimeError("cancelled")
-                    status.update({"pid": os.getpid(), "token": download_token, "downloaded": downloaded, "total": total, "message": "downloading"})
+                    status.update({"pid": os.getpid(), "token": download_token, "downloaded": offset + downloaded, "total": grand_total or total, "message": "downloading"})
                     write_download(status)
         if args.sha256 and digest.hexdigest().lower() != args.sha256.lower():
             raise RuntimeError("SHA-256 checksum mismatch")
@@ -420,8 +666,8 @@ def cmd_download_worker(args):
             "pid": os.getpid(),
             "token": download_token,
             "state": "complete",
-            "downloaded": downloaded,
-            "total": total or downloaded,
+            "downloaded": offset + downloaded,
+            "total": grand_total or (total or downloaded),
             "message": "installed",
             "destination": str(destination),
         })
@@ -466,6 +712,12 @@ def cmd_select(args):
         target.relative_to(MODELS)
     except ValueError:
         fail("model must be under the llama.cpp models directory")
+    parts = split_parts(target)
+    if parts is not None and parts[0] != 1:
+        first = target.parent / f"{parts[2]}-00001-of-{parts[1]:05d}.gguf"
+        fail(f"that is shard {parts[0]} of {parts[1]}; select the first shard instead: {first}")
+    if not is_model(target):
+        fail(f"not a loadable model (no architecture): {target}")
     previous = read_selected()
     if str(target) == previous["path"] and healthy():
         print(json.dumps({"ok": True, "selected": previous, "active": active_alias()}))
@@ -477,7 +729,8 @@ def cmd_select(args):
         candidate = Path(sidecar.read_text(encoding="utf-8").strip()).expanduser()
         if candidate.is_file():
             mmproj = candidate
-    selected = write_selected(target, mmproj)
+    ple = model_layers(target)
+    selected = write_selected(target, mmproj, ple)
     result = run_systemctl("restart")
     if result.returncode != 0:
         if previous_file is not None:
@@ -516,6 +769,7 @@ def main():
     install.add_argument("repo")
     install.add_argument("file")
     install.add_argument("--mmproj", default=None)
+    install.add_argument("--ple", default=None)
     sub.add_parser("download-status")
     sub.add_parser("download-cancel")
     worker = sub.add_parser("_download")
@@ -525,6 +779,8 @@ def main():
     worker.add_argument("sha256")
     worker.add_argument("destination")
     worker.add_argument("token")
+    worker.add_argument("offset", nargs="?", default="0")
+    worker.add_argument("grand_total", nargs="?", default="0")
     args = parser.parse_args()
     if args.command == "list":
         cmd_list(args)

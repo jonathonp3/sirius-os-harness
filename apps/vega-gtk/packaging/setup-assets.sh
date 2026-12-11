@@ -48,6 +48,12 @@ done
 if [ ! -f "$UNIT/llama-server.service" ]; then
   install -Dm644 "$ASSETS/helpers/llama-server.service" "$UNIT/llama-server.service"
 fi
+# The default context window lives in a drop-in so a local edit survives an
+# upgrade. Without it a fresh install runs at the launcher's own default and
+# the prompt budget no longer matches the KV cache the card can hold.
+if [ ! -f "$UNIT/llama-server.service.d/20-ctx.conf" ]; then
+  install -Dm644 "$ASSETS/helpers/llama-server.service.d/20-ctx.conf" "$UNIT/llama-server.service.d/20-ctx.conf"
+fi
 systemctl --user daemon-reload 2>/dev/null || true
 systemctl --user enable llama-server.service 2>/dev/null || true
 

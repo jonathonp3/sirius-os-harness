@@ -37,6 +37,15 @@ if candidate.is_file():
     if candidate_mmproj.is_file():
         mmproj = candidate_mmproj
 
+ple = None
+candidate_ple = configured.get("ple")
+if candidate_ple:
+    candidate_path = Path(str(candidate_ple)).expanduser()
+    if candidate_path.is_file():
+        ple = candidate_path
+    else:
+        print(f"llama extra shard missing, ignoring: {candidate_path}", file=sys.stderr)
+
 if not model.is_file():
     print(f"llama model not found: {model}", file=sys.stderr)
     sys.exit(1)
@@ -51,7 +60,7 @@ elif "9b" in name or "7b" in name or "2b" in name:
 else:
     gpu_layers = "24"
 
-ctx_size = str(configured.get("ctx_size") or "16384")
+ctx_size = str(configured.get("ctx_size") or os.environ.get("HARNESS_LLAMA_CTX") or "16384")
 n_cpu_moe = configured.get("n_cpu_moe")
 distrobox = os.environ.get("HARNESS_LLAMA_DISTROBOX", "llama-dev")
 binary = Path(os.environ.get("HARNESS_LLAMA_BINARY", str(ROOT / "build" / "bin" / "llama-server")))
@@ -65,6 +74,7 @@ direct = os.environ.get("HARNESS_LLAMA_DIRECT", "0") == "1"
 arguments = [
     "--model", str(model),
     *(["--mmproj", str(mmproj)] if mmproj else []),
+    *(["--ple", str(ple)] if ple else []),
     "--alias", alias,
     "--n-gpu-layers", gpu_layers,
     *(["--n-cpu-moe", str(n_cpu_moe)] if n_cpu_moe is not None else []),

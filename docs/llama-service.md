@@ -157,8 +157,63 @@ Example host high-memory model:
 }
 ```
 
+Keys other than `path`, `alias` and `name` are carried through untouched by
+`select`, so tuning a model to the card does not have to be redone. The
+optional keys the start script understands are:
+
+| key | meaning |
+| --- | --- |
+| `gpu_layers` | `--n-gpu-layers`; inferred from the model name when absent |
+| `ctx_size` | `--ctx-size`; falls back to `HARNESS_LLAMA_CTX`, then 16384 |
+| `n_cpu_moe` | `--n-cpu-moe`, for offloading experts when VRAM is short |
+| `mmproj` | `--mmproj`, the vision projector |
+| `ple` | `--ple`, an extra shard such as an n-gram table |
+
 Copy the same file to `~/.config/sirius-harness/selected-model.json` if the
 GTK apps need the current selector alongside the service selector.
+
+## Models split across files
+
+Some models ship as more than one file. `modelctl` handles them, but the naming
+rule matters because llama.cpp finds the extra shards by filename.
+
+### Shards of one model
+
+A model split by size is named `NAME-00001-of-000NN.gguf` and llama.cpp loads
+the rest because they sit beside shard 1 with that name. Give `install` the
+first shard and it fetches every shard:
+
+```bash
+~/.local/bin/sirius-harness-modelctl install owner/repo NAME-00001-of-00002.gguf
+```
+
+Only shard 1 is offered in `list`: the others carry the same model and cannot
+load on their own, so `select` refuses them and tells you the first shard to
+use instead.
+
+### Extra shards that are not named as shards
+
+Some repositories keep an extra table under its own name - Qwen4's n-gram table
+lives at `ngram/...-ngram-Q8_0.gguf`, not at `NAME-00002-of-00002.gguf`. Such a
+file has no architecture of its own, so llama.cpp only loads it when it is
+passed explicitly with `--ple`. Name it at install time:
+
+```bash
+~/.local/bin/sirius-harness-modelctl install ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF \
+  Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf \
+  --ple ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf
+```
+
+`install` writes the path to a `NAME-00001-of-00002.gguf.ple` sidecar beside the
+model. `select` copies it into `selected-model.json` as `ple`, and the start
+script passes `--ple <path>`. No symlink is needed: the table may live in any
+directory, on any drive.
+
+The same sidecar mechanism carries the vision projector, written as `.mmproj`
+and passed as `--mmproj`.
+
+A split model needs both files to load. If only shard 1 is present the start
+script exits with the path it expected, so check `ls` before blaming the card.
 
 ## Switching models
 
