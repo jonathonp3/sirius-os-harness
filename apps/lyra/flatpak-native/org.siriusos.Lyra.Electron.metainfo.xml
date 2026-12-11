@@ -22,6 +22,11 @@
     <binary>lyra-electron</binary>
   </provides>
   <releases>
+    <release version="0.2.33" date="2026-12-11">
+      <description>
+        <p>Copy from the chat with right-click; custom themes are found in ~/.config/lyra/themes; file links open locally.</p>
+      </description>
+    </release>
     <release version="0.2.32" date="2026-12-11">
       <description>
         <p>Custom CSS themes load from ~/.config/lyra/themes; the scrollbar is always visible; links open in the system browser.</p>
