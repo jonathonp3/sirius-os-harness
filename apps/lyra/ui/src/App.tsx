@@ -631,7 +631,7 @@ export function App() {
     <div className="shell">
       <aside className="sidebar" style={{ width: sidebarWidth }}>
         <div className="sidebar-resizer" onPointerDown={startSidebarResize} title="Drag to resize sessions" />
-        <div className="brand"><img className="brand-wordmark brand-icon" src={denebIcon} alt="Lyra Electron" /></div>
+        <div className="brand"><img className="brand-wordmark brand-icon" src={denebIcon} alt="Lyra" /></div>
         <button className="new-chat" onClick={newChat}>New chat <kbd>⌘N</kbd></button>
         <div className="sidebar-label">Workspaces</div>
         <div className="workspace-list">

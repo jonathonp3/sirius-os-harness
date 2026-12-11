@@ -2,7 +2,7 @@
   "name": "@sirius/deneb-electron",
   "version": "0.3.31",
   "private": true,
-  "description": "Deneb Electron shell for API models",
+  "description": "Deneb shell for API models",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -17,7 +17,7 @@
   },
   "build": {
     "appId": "org.siriusos.Deneb.Electron",
-    "productName": "Deneb Electron",
+    "productName": "Deneb",
     "artifactName": "Deneb-${version}.${ext}",
     "directories": {
       "output": "release"

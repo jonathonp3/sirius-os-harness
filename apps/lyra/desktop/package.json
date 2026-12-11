@@ -2,7 +2,7 @@
   "name": "@sirius/lyra-electron",
   "version": "0.2.36",
   "private": true,
-  "description": "Lyra Electron shell for local models",
+  "description": "Lyra shell for local models",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
@@ -17,7 +17,7 @@
   },
   "build": {
     "appId": "org.siriusos.Lyra.Electron",
-    "productName": "Lyra Electron",
+    "productName": "Lyra",
     "artifactName": "Lyra-${version}.${ext}",
     "directories": {
       "output": "release"

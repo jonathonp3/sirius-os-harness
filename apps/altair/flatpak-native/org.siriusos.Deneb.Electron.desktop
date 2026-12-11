@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Deneb Electron
+Name=Deneb
 Comment=Electron shell for API models
 Exec=deneb-electron %U
 Icon=org.siriusos.Deneb.Electron
 Terminal=false
 Categories=Development;
-StartupWMClass=Deneb Electron
+StartupWMClass=Deneb
 StartupNotify=true

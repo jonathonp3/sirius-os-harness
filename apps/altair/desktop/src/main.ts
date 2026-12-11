@@ -153,7 +153,7 @@ async function createWindow(): Promise<void> {
     height: 860,
     minWidth: 860,
     minHeight: 600,
-    title: "Deneb Electron",
+    title: "Deneb",
     backgroundColor: "#0b0d10",
     autoHideMenuBar: true,
     webPreferences: { preload: join(__dirname, "preload.js"), sandbox: true, contextIsolation: true },
@@ -251,7 +251,7 @@ async function checkForUpdates(): Promise<{ updated: boolean; message: string }>
   const asset = release.assets?.find((item) => /^Deneb-.*\.AppImage$/.test(item.name));
   if (!asset) return { updated: false, message: "No AppImage asset found." };
   const version = asset.name.match(/Deneb-(.+)\.AppImage/)?.[1];
-  if (!version || version === app.getVersion()) return { updated: false, message: `Deneb Electron ${app.getVersion()} is up to date.` };
+  if (!version || version === app.getVersion()) return { updated: false, message: `Deneb ${app.getVersion()} is up to date.` };
   const download = await fetch(asset.browser_download_url);
   if (!download.ok) return { updated: false, message: `Download failed: HTTP ${download.status}` };
   const target = process.env.APPIMAGE;
