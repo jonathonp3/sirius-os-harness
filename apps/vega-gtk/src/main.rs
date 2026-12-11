@@ -116,6 +116,31 @@ struct AppState {
     orchestrator: bool,
 }
 
+/// Ask for a single line of text. Used by the model panel to rename a file.
+fn prompt_text<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, title: &str, initial: &str, callback: F) {
+    let dialog = adw::MessageDialog::new(Some(parent), Some(title), None);
+    let entry = gtk::Entry::new();
+    entry.set_text(initial);
+    entry.set_activates_default(true);
+    dialog.set_extra_child(Some(&entry));
+    dialog.add_response("cancel", "Cancel");
+    dialog.add_response("ok", "OK");
+    dialog.set_default_response(Some("ok"));
+    dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+    let entry_value = entry.clone();
+    let callback = Rc::new(RefCell::new(Some(callback)));
+    let callback_click = callback.clone();
+    dialog.connect_response(None, move |dialog, response| {
+        if response == "ok" {
+            if let Some(callback) = callback_click.borrow_mut().take() {
+                callback(entry_value.text().to_string());
+            }
+        }
+        dialog.close();
+    });
+    dialog.present();
+}
+
 fn collect_models(dir: &Path, models: &mut Vec<PathBuf>, vocab: &mut Vec<PathBuf>, depth: usize) {
     if depth > 3 {
         return;
@@ -2186,10 +2211,87 @@ fn main() -> anyhow::Result<()> {
                             });
                         });
                     }
+                    let rename_button = gtk::Button::with_label("Rename"); controls.append(&rename_button);
                     let delete_button = gtk::Button::with_label("Delete"); controls.append(&delete_button);
                     content.append(&controls); frame.set_child(Some(&content)); list.append(&frame);
-                    let path_delete = path.clone(); let frame_delete = frame.clone(); let list_delete = list.clone();
-                    delete_button.connect_clicked(move |_| { let _ = std::fs::remove_file(&path_delete); list_delete.remove(&frame_delete); });
+
+                    // Rename keeps the extension, so a .gguf stays a .gguf and
+                    // llama.cpp still recognises it.
+                    let path_rename = path.clone();
+                    let panel_rename = panel.clone();
+                    let status_rename = model_status.clone();
+                    let refresh_rename = models_refresh.clone();
+                    let title_rename = title.clone();
+                    rename_button.connect_clicked(move |_| {
+                        let current = path_rename.file_stem().map(|v| v.to_string_lossy().to_string()).unwrap_or_default();
+                        let extension = path_rename.extension().map(|v| v.to_string_lossy().to_string()).unwrap_or_default();
+                        let path_target = path_rename.clone();
+                        let panel_target = panel_rename.clone();
+                        let status_target = status_rename.clone();
+                        let refresh_target = refresh_rename.clone();
+                        let title_target = title_rename.clone();
+                        prompt_text(&panel_rename, "Rename model", &current, move |entered| {
+                            let entered = entered.trim();
+                            if entered.is_empty() { return; }
+                            let Some(parent) = path_target.parent() else { return; };
+                            let file_name = if extension.is_empty() { entered.to_string() } else { format!("{entered}.{extension}") };
+                            let target = parent.join(&file_name);
+                            if target == path_target { return; }
+                            if target.exists() {
+                                status_target.set_text(&format!("{} already exists", target.display()));
+                                return;
+                            }
+                            match std::fs::rename(&path_target, &target) {
+                                Ok(()) => {
+                                    title_target.set_text(&file_name);
+                                    status_target.set_text(&format!("Renamed to {file_name}"));
+                                    // Rebuild the list so the row carries the new path.
+                                    refresh_target.emit_clicked();
+                                }
+                                Err(error) => {
+                                    let dialog = adw::MessageDialog::new(Some(&panel_target), Some("Rename failed"), Some(&format!("{error}")));
+                                    dialog.add_response("close", "Close");
+                                    dialog.present();
+                                }
+                            }
+                        });
+                    });
+
+                    // Delete asks first and reports a failure instead of
+                    // removing the row and leaving the file on disk.
+                    let path_delete = path.clone();
+                    let frame_delete = frame.clone();
+                    let list_delete = list.clone();
+                    let panel_delete = panel.clone();
+                    let status_delete = model_status.clone();
+                    delete_button.connect_clicked(move |_| {
+                        let dialog = adw::MessageDialog::new(
+                            Some(&panel_delete),
+                            Some("Delete model?"),
+                            Some(&format!("Delete {}?\n\nThis removes the file from disk and cannot be undone.", path_delete.display())),
+                        );
+                        dialog.add_response("cancel", "Cancel");
+                        dialog.add_response("delete", "Delete");
+                        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+                        let path_after = path_delete.clone();
+                        let frame_after = frame_delete.clone();
+                        let list_after = list_delete.clone();
+                        let status_after = status_delete.clone();
+                        dialog.connect_response(None, move |_, response| {
+                            if response != "delete" { return; }
+                            match std::fs::remove_file(&path_after) {
+                                Ok(()) => {
+                                    list_after.remove(&frame_after);
+                                    status_after.set_text("Model deleted");
+                                }
+                                Err(error) => {
+                                    // Leave the row in place: the file is still there.
+                                    status_after.set_text(&format!("Delete failed: {error}"));
+                                }
+                            }
+                        });
+                        dialog.present();
+                    });
                 }
             }
             let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
