@@ -10,8 +10,8 @@ trap 'rm -rf "$TMP"' EXIT
 cd "$TMP"
 APPIMAGE_EXTRACT_AND_RUN=1 "$SOURCE" --appimage-extract >/dev/null
 APPDIR="$TMP/squashfs-root"
-install -Dm644 "$OLDPWD/../flatpak-native/org.siriusos.Lyra.Electron.metainfo.xml" "$APPDIR/usr/share/metainfo/org.siriusos.Lyra.Electron.metainfo.xml"
-install -Dm644 "$OLDPWD/../flatpak-native/org.siriusos.Lyra.Electron.metainfo.xml" "$APPDIR/usr/share/metainfo/lyra-electron.appdata.xml"
+install -Dm644 "$OLDPWD/../packaging/org.siriusos.Lyra.Electron.metainfo.xml" "$APPDIR/usr/share/metainfo/org.siriusos.Lyra.Electron.metainfo.xml"
+install -Dm644 "$OLDPWD/../packaging/org.siriusos.Lyra.Electron.metainfo.xml" "$APPDIR/usr/share/metainfo/lyra-electron.appdata.xml"
 
 python3 - "$APPDIR" <<'PY'
 from pathlib import Path

@@ -205,8 +205,8 @@ Each app ships a metainfo file, installed as both `.metainfo.xml` and
 
 | App | File |
 | --- | --- |
-| Deneb Electron | `apps/altair/flatpak-native/org.siriusos.Deneb.Electron.metainfo.xml` |
-| Lyra Electron | `apps/lyra/flatpak-native/org.siriusos.Lyra.Electron.metainfo.xml` |
+| Deneb Electron | `apps/altair/packaging/org.siriusos.Deneb.Electron.metainfo.xml` |
+| Lyra Electron | `apps/lyra/packaging/org.siriusos.Lyra.Electron.metainfo.xml` |
 | Vega GTK | `apps/vega-gtk/packaging/org.jonathonp3.Vega.Gtk.metainfo.xml` |
 | Altair Native | `apps/altair-gtk/packaging/org.siriusos.Altair.Native.metainfo.xml` |
 
@@ -230,25 +230,14 @@ Keep older entries; do not replace them.
 
 What the metadata affects:
 
-- **GNOME Software and KDE Discover** read it for the Flatpak listing, name,
-  icon, screenshots, and changelog.
 - **AppImage desktop integration** copies it into the AppImage so the installed
-  entry has a proper name and icon.
+  entry has a proper name, icon, and changelog.
 - It does **not** affect Gearlever's update decision. Gearlever uses the asset
   filename version and the zsync, never the appdata.
 
 So a stale appdata will not break updates, but it will show the wrong version
 in software centres and in the AppImage's own metadata. Fix it in the same
 commit as the version bump.
-
-## Flatpak
-
-Flatpaks are built by `flatpak.yml` and published to a signed repository on
-GitHub Pages, not to the `latest` release. Users update them with
-`flatpak update`, not Gearlever.
-
-The Lyra `.flatpak` is also attached to `latest` for direct download. That is
-the only Flatpak bundle on the release; the others live in the repository.
 
 ## Verifying a release
 

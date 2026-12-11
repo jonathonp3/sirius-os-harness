@@ -1,22 +1,5 @@
 # Troubleshooting
 
-## Flatpak remote or signature errors
-
-Re-add the remote with the current public key:
-
-```bash
-wget2 -q -O /tmp/sirius-os-harness.gpg https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/sirius-os-harness.gpg
-
-sudo flatpak remote-delete --system deneb-electron 2>/dev/null || true
-sudo flatpak remote-delete --system vega-gtk 2>/dev/null || true
-
-sudo flatpak remote-add --system --if-not-exists \
-  --gpg-import=/tmp/sirius-os-harness.gpg \
-  vega-gtk https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
-```
-
-Use the same pattern for `deneb-electron` and its repository URL.
-
 ## Vega GTK cannot reach a model
 
 ```bash
@@ -137,27 +120,13 @@ It must print `latest` and list the AppImage and `.zsync` for the product you
 are updating. `found 0 possible file targets` in the Gearlever log means the
 `latest` release has no filename matching that product's update pattern.
 
-## GNOME Software
-
-GNOME Software reads the AppStream metadata installed by the Flatpak. Refresh
-the Flatpak metadata:
-
-```bash
-flatpak update --appstream
-```
-
-If the app is missing, confirm the remote is present:
-
-```bash
-flatpak remotes --system
-flatpak remote-ls --system vega-gtk
-```
-
 ## Logs
 
+Run the AppImage from a terminal to see its output:
+
 ```bash
-flatpak run org.jonathonp3.Vega.Gtk
-flatpak run org.siriusos.Deneb.Electron
+./VegaGtk-<version>.AppImage
+./Lyra-<version>.AppImage
 ```
 
 For the local model service:

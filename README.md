@@ -409,19 +409,9 @@ pnpm --filter @sirius/lyra-ui build
 | `.github/workflows/altair-gtk.yml` | Altair Native AppImage |
 | `.github/workflows/desktop.yml` | Deneb Electron AppImage |
 | `.github/workflows/gtk-appimage.yml` | Vega GTK AppImage |
-| `.github/workflows/flatpak.yml` | Deneb, Altair, Vega, and Lyra Flatpaks |
 
 The Vega jobs install `libgtksourceview-5-dev` and `libspelling-1-dev` explicitly;
 the Fedora equivalents are `gtksourceview5-devel` and `libspelling-devel`.
-
-Flatpak manifests:
-
-```text
-apps/altair-gtk/flatpak.yml                              Altair Native
-apps/altair/flatpak-native/org.siriusos.Deneb.Electron.yml  Deneb Electron
-apps/vega-gtk/flatpak.yml                               Vega GTK
-apps/lyra/flatpak-native/org.siriusos.Lyra.Electron.yml Lyra Electron
-```
 
 AppImage packaging:
 

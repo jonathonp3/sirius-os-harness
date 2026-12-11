@@ -10,8 +10,8 @@ trap 'rm -rf "$TMP"' EXIT
 cd "$TMP"
 APPIMAGE_EXTRACT_AND_RUN=1 "$SOURCE" --appimage-extract >/dev/null
 APPDIR="$TMP/squashfs-root"
-install -Dm644 "$OLDPWD/../flatpak-native/org.siriusos.Deneb.Electron.metainfo.xml" "$APPDIR/usr/share/metainfo/org.siriusos.Deneb.Electron.metainfo.xml"
-install -Dm644 "$OLDPWD/../flatpak-native/org.siriusos.Deneb.Electron.metainfo.xml" "$APPDIR/usr/share/metainfo/deneb-electron.appdata.xml"
+install -Dm644 "$OLDPWD/../packaging/org.siriusos.Deneb.Electron.metainfo.xml" "$APPDIR/usr/share/metainfo/org.siriusos.Deneb.Electron.metainfo.xml"
+install -Dm644 "$OLDPWD/../packaging/org.siriusos.Deneb.Electron.metainfo.xml" "$APPDIR/usr/share/metainfo/deneb-electron.appdata.xml"
 
 python3 - "$APPDIR" <<'PY'
 from pathlib import Path

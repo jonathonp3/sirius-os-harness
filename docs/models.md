@@ -8,7 +8,7 @@ Vega GTK talks to a llama.cpp server:
 http://127.0.0.1:8080
 ```
 
-The server and its models are host services, not part of the Flatpak sandbox.
+The server and its models are host services, separate from the app itself.
 
 ### Model location
 

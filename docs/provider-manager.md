@@ -200,39 +200,6 @@ per-token charge but is subject to rate limits and hidden reasoning tokens.
 `openrouter/auto` is the gateway route. It is not client-side automatic
 fallback.
 
-## Flatpak installation
-
-### Electron base for Deneb
-
-Install this before the Deneb Flatpak:
-
-```bash
-flatpak install flathub org.electronjs.Electron2.BaseApp/x86_64/25.08
-```
-
-If Flathub is not configured:
-
-```bash
-flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-flatpak install flathub org.electronjs.Electron2.BaseApp/x86_64/25.08
-```
-
-Then:
-
-```bash
-flatpak install --user ~/Downloads/Deneb-0.3.0.flatpak
-```
-
-### Altair
-
-```bash
-flatpak install --user ~/Downloads/AltairNative-0.3.0.flatpak
-```
-
-The Deneb Flatpak bundle is published, but it was not install-tested in this
-environment because the Electron base could not be installed inside the
-sandbox. Install the base on the normal desktop session first.
-
 ## Current limitations
 
 - Native API protocol support is **OpenAI Chat Completions only**.
@@ -264,20 +231,3 @@ cd apps/altair-gtk
 VERSION=0.3.0 BIN=../../target/release/altair-gtk bash packaging/package-appimage.sh
 ```
 
-Flatpak manifests:
-
-```text
-apps/altair-gtk/flatpak.yml
-apps/altair/flatpak-native/org.siriusos.Deneb.Electron.yml
-```
-
-The normal Flatpak build needs `flatpak-builder` and working user namespaces.
-A nested DSH sandbox may reject the build sandbox with:
-
-```text
-Unable to allocate instance id
-```
-
-In that case, assemble bundles with `flatpak build-init`, `flatpak build-finish`,
-`flatpak build-export`, and `flatpak build-bundle`, or build from a normal host
-session.

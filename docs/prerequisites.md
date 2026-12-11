@@ -14,7 +14,7 @@ sirius-os-harness
 └── worker-agent
 ```
 
-The model server is a host service. The Flatpak apps are sandboxed clients, and
+The model server is a host service. The apps are clients over loopback, and
 they do not contain llama.cpp or the model files.
 
 ## 1. Current architecture
@@ -22,10 +22,8 @@ they do not contain llama.cpp or the model files.
 ```text
 llama.cpp in Distrobox          → 127.0.0.1:8080
 Altair host service             → 127.0.0.1:8791
-Signed Flatpak repository       → <host-lan-ip>:8768/vega
-                                 <host-lan-ip>:8768/lyra
-Vega GTK Flatpak                → org.jonathonp3.Vega.Gtk
-Lyra Electron Flatpak           → org.siriusos.Lyra.Electron
+Gearlever update feed           → github.com/jonathonp3/sirius-os-harness
+Vega GTK / Lyra Electron        → AppImage from the `latest` release
 Worker agents (optional)        → :8765 HTTP, :8764/:8766 UDP
 ```
 
@@ -54,7 +52,6 @@ Required host packages are already present on this machine:
 ```bash
 podman --version
 distrobox --version
-flatpak --version
 fusermount3 --version
 python3 --version
 openssl version
@@ -88,7 +85,6 @@ from inside it:
 ```text
 podman
 distrobox
-flatpak remote-add
 ```
 
 Run them from a normal desktop terminal. The model server and repository
@@ -317,7 +313,7 @@ sudo dnf install -y \
   gtksourceview5-devel libspelling-devel
 ```
 
-Vega's Flatpak packaging also carries current ICU and libspelling runtime
+Vega's packaging also carries current ICU and libspelling runtime
 libraries under:
 
 ```text
@@ -344,85 +340,29 @@ pnpm run build
 pnpm exec electron-builder --linux AppImage
 ```
 
-The Flatpak target uses the unpacked Electron output:
+The AppImage is built from the unpacked Electron output:
 
 ```text
 apps/lyra/desktop/release/linux-unpacked
 ```
 
-### Flatpak Builder
-
-The host does not have `flatpak-builder` on `PATH`. Use the Builder Flatpak:
-
-```bash
-flatpak install flathub org.flatpak.Builder
-flatpak run --filesystem=home --command=flatpak-builder org.flatpak.Builder \
-  --force-clean --install-deps-from=flathub \
-  --repo=REPO --state-dir=STATE BUILD_DIR MANIFEST
-```
-
-Required runtimes on this host:
-
-```text
-org.gnome.Sdk          51
-org.freedesktop.Sdk    25.08
-org.electronjs.Electron2.BaseApp 25.08
-```
-
 ## 5. Install the apps
 
-### Current signed house repository
+### AppImages
 
-The current house repository is hosted on the Host:
-
-```text
-http://<host-lan-ip>:8768/vega
-http://<host-lan-ip>:8768/lyra
-```
-
-GPG fingerprint:
+Each app is a single AppImage from one consolidated release:
 
 ```text
-E805F829BB8B673B9D24C8CAD2BCBD00325CF48B
+https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
 ```
-
-The public key is committed at `deploy/flatpak/sirius-flatpak.asc`:
 
 ```bash
-gpg --dearmor < deploy/flatpak/sirius-flatpak.asc > /tmp/sirius-flatpak.gpg
+chmod +x ~/Downloads/VegaGtk-*.AppImage
+~/Downloads/VegaGtk-*.AppImage
 ```
 
-From a normal desktop terminal:
-
-```bash
-flatpak remote-add --user \
-  --gpg-import=/tmp/sirius-flatpak.gpg \
-  house-vega http://<host-lan-ip>:8768/vega
-
-flatpak remote-add --user \
-  --gpg-import=/tmp/sirius-flatpak.gpg \
-  house-lyra http://<host-lan-ip>:8768/lyra
-```
-
-Install or update:
-
-```bash
-flatpak install --user house-vega org.jonathonp3.Vega.Gtk
-flatpak install --user house-lyra org.siriusos.Lyra.Electron
-
-flatpak update --user org.jonathonp3.Vega.Gtk
-flatpak update --user org.siriusos.Lyra.Electron
-```
-
-Both the repository summary and app commits are GPG-signed. Unsigned commits are
-rejected by Flatpak during install.
-
-If `flatpak remote-add --user` fails with `O_TMPFILE: Read-only file system`,
-you are in a sandbox. Use a normal session, or use a writable test installation:
-
-```bash
-export FLATPAK_USER_DIR=/var/home/jonathon/Documents/flatpak-user
-```
+Updating is handled by Gearlever or another AppImage update tool; the assets
+carry embedded zsync information. See [Installation](install.md).
 
 ### App IDs
 
@@ -433,20 +373,13 @@ Altair Native           org.siriusos.Altair.Native
 Deneb Electron          org.siriusos.Deneb.Electron
 ```
 
-The current host has older side-loaded builds:
-
-```text
-Vega GTK        1.0.1   gtk-origin
-Lyra Electron   0.1.0   electron-origin
-```
-
-Replace them with the current signed repository builds rather than copying old
-bundles forward.
+These names the app metadata is published under; they are unchanged by the move
+to AppImage-only.
 
 ## 6. Altair host service
 
 Altair is the host-side harness service. It is separate from Vega and Lyra and
-runs outside Flatpak.
+runs independently of the desktop apps.
 
 Binary:
 
@@ -545,15 +478,16 @@ The bundled plugin manifest already uses:
 }
 ```
 
-The `%h` path expands to the host home inside Flatpak, so `flatpak-spawn --host`
-can launch the host binary.
+`%h` expands to the user's home. The `flatpak-spawn --host` wrapper is only
+needed when the app itself runs inside a sandbox; the AppImage launches the
+command directly, and the app strips the wrapper when it is not sandboxed.
 
 MCP configuration locations:
 
 ```text
 Vega:    ~/.harness/mcp.json
 Lyra:    ~/.config/lyra/mcp.json
-Lyra Flatpak: ~/.config/lyra/mcp-flatpak.json
+Lyra: ~/.config/lyra/mcp.json
 Altair:  ~/.config/altair/mcp.json
 ```
 
@@ -609,91 +543,7 @@ Publisher-only private key:
 
 Never commit this key.
 
-## 9. Publish a Flatpak repository
-
-This section is for rebuilding or moving the hosted repository.
-
-### GPG key
-
-```bash
-export GNUPGHOME="$HOME/.config/sirius-flatpak-gpg"
-mkdir -p "$GNUPGHOME"
-chmod 700 "$GNUPGHOME"
-
-gpg --batch --passphrase '' --quick-gen-key \
-  'Sirius House Flatpak <flatpak@sirius.local>' ed25519 sign 0
-
-gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/{print $10; exit}'
-```
-
-Export the public key:
-
-```bash
-gpg --armor --export > sirius-flatpak.asc
-gpg --export "$(gpg --list-secret-keys --with-colons | \
-  awk -F: '/^fpr:/{print $10; exit}')" > sirius-flatpak.gpg
-
-KEY=$(gpg --list-secret-keys --with-colons | \
-  awk -F: '/^fpr:/{print $10; exit}')
-```
-
-### Build and sign
-
-Build the app commit into a repo, then sign both the commits and repository
-summary:
-
-```bash
-flatpak build-export --gpg-sign="$KEY" --gpg-homedir="$GNUPGHOME" \
-  REPO APP_DIR
-
-flatpak build-sign --gpg-sign="$KEY" --gpg-homedir="$GNUPGHOME" REPO
-flatpak build-update-repo --gpg-sign="$KEY" --gpg-homedir="$GNUPGHOME" REPO
-```
-
-Signing only `summary` is not enough. Flatpak rejects app commits with:
-
-```text
-GPG verification enabled, but no signatures found
-```
-
-### Host the repository
-
-Current tree:
-
-```text
-/var/home/jonathon/Documents/flatpak-host/vega
-/var/home/jonathon/Documents/flatpak-host/lyra
-```
-
-Unit:
-
-```ini
-[Unit]
-Description=Sirius Flatpak repository
-After=default.target
-
-[Service]
-Type=simple
-WorkingDirectory=/var/home/jonathon/Documents/flatpak-host
-ExecStart=/usr/bin/python3 -m http.server 8768 --bind 0.0.0.0
-Restart=on-failure
-RestartSec=3
-
-[Install]
-WantedBy=default.target
-```
-
-```bash
-systemctl --user daemon-reload
-systemctl --user enable --now sirius-flatpak-repo
-curl -sI http://127.0.0.1:8768/vega/summary
-```
-
-The current repo is LAN HTTP. GPG authenticates metadata and commits, but the
-transport is not confidential. Add TLS or a VPN before exposing it beyond the
-LAN.
-
-## 10. Optional worker agent
+## 9. Optional worker agent
 
 Worker nodes need the same llama.cpp model service plus the worker agent.
 
@@ -736,14 +586,13 @@ The pool is only safe to use when:
 - the user is not actively using the machine in a way the guards reject;
 - leases/capacity are respected.
 
-## 11. Verification
+## 10. Verification
 
 ### Services
 
 ```bash
 systemctl --user status llama-server
 systemctl --user status altair
-systemctl --user status sirius-flatpak-repo
 ```
 
 ### Endpoints
@@ -759,15 +608,6 @@ curl -sI http://127.0.0.1:8768/vega/summary
 ```bash
 curl -s http://127.0.0.1:8080/v1/models
 ~/.local/bin/sirius-harness-modelctl list
-```
-
-### Flatpak
-
-```bash
-flatpak list --columns=application,version,origin,branch
-flatpak remotes --columns=name,url
-flatpak update --user house-vega org.jonathonp3.Vega.Gtk
-flatpak update --user house-lyra org.siriusos.Lyra.Electron
 ```
 
 ### Updates
@@ -823,9 +663,6 @@ These are real state notes so a new session does not guess:
 - `altair.service` was crash-looping on `deepseek-v4.1-flash` not existing in
   the Altair registry at last verification.
 - Vega/Lyra installed versions are older than current releases.
-- The signed repository test used a writable
-  `FLATPAK_USER_DIR=/var/home/jonathon/Documents/flatpak-user` because the
-  default Flatpak user directory was read-only in the agent sandbox.
 
 ## Related
 

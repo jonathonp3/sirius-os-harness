@@ -19,93 +19,11 @@ Lyra Electron           org.siriusos.Lyra.Electron
 
 Both local-model apps require the host-side llama.cpp service, model store, and
 model helper. Complete [Prerequisites and host setup](prerequisites.md) first.
-The Flatpak does not contain llama.cpp or the model files.
-
-## Flatpak
-
-### Add Flathub and the signing key
-
-```bash
-sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-wget2 -q -O /tmp/sirius-os-harness.gpg https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/sirius-os-harness.gpg
-```
-
-### Altair Native
-
-```bash
-sudo flatpak remote-add --system --if-not-exists \
-  --gpg-import=/tmp/sirius-os-harness.gpg \
-  altair-native https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
-
-flatpak install --system -y altair-native org.siriusos.Altair.Native
-```
-
-### Deneb Electron
-
-```bash
-sudo flatpak remote-add --system --if-not-exists \
-  --gpg-import=/tmp/sirius-os-harness.gpg \
-  deneb-electron https://jonathonp3.github.io/sirius-os-harness/deneb-electron/deneb-electron.flatpakrepo
-
-flatpak install --system -y deneb-electron org.siriusos.Deneb.Electron
-```
-
-### Vega GTK
-
-**First step:** complete
-[Prerequisites and host setup](prerequisites.md), including the
-`llama-server` user service at `127.0.0.1:8080`.
-
-```bash
-sudo flatpak remote-add --system --if-not-exists \
-  --gpg-import=/tmp/sirius-os-harness.gpg \
-  vega-gtk https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
-
-flatpak install --system -y vega-gtk org.jonathonp3.Vega.Gtk
-```
-
-### Lyra Electron
-
-**First step:** complete
-[Prerequisites and host setup](prerequisites.md), including the
-`llama-server` user service at `127.0.0.1:8080`.
-
-Lyra is installed from the signed house repository described in
-[Prerequisites and host setup](prerequisites.md):
-
-```bash
-flatpak install --user house-lyra org.siriusos.Lyra.Electron
-flatpak run org.siriusos.Lyra.Electron
-```
-
-### Clean up
-
-```bash
-rm /tmp/sirius-os-harness.gpg
-```
-
-The published remotes are signed and expose AppStream metadata to GNOME
-Software.
-
-### Update
-
-```bash
-flatpak update --system org.siriusos.Deneb.Electron
-flatpak update --system org.jonathonp3.Vega.Gtk
-flatpak update --user org.siriusos.Lyra.Electron
-```
-
-### Uninstall
-
-```bash
-flatpak uninstall --system org.siriusos.Deneb.Electron
-flatpak uninstall --system org.jonathonp3.Vega.Gtk
-flatpak uninstall --user org.siriusos.Lyra.Electron
-```
+The AppImages do not contain llama.cpp or the model files.
 
 ## AppImage
 
-Every AppImage is published to one consolidated release:
+Every app is published as an AppImage, all from one consolidated release:
 
 ```text
 https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
@@ -160,19 +78,13 @@ the app you installed; both install the identical shared service, so running
 both is harmless and neither overwrites a local edit.
 
 ```bash
-# AppImage: extract, then run the script from inside it
+# Vega GTK
 ./VegaGtk-<version>.AppImage --appimage-extract
 ./squashfs-root/usr/share/vega/setup-assets.sh
 
+# Lyra Electron
 ./Lyra-<version>.AppImage --appimage-extract
 ./squashfs-root/resources/setup-assets.sh
-
-# Flatpak, Lyra Electron
-flatpak run --command=setup-assets.sh org.siriusos.Lyra.Electron
-
-# Flatpak, Vega GTK: the script ships under /app/share/vega rather than on PATH
-flatpak run --command=sh org.siriusos.Vega.Gtk \
-  /app/share/vega/setup-assets.sh
 ```
 
 Lyra bundles its helpers from Vega's source directory at build time rather than

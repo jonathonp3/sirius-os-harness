@@ -218,9 +218,8 @@ if skills.is_empty() { skills.push(("journal-check", "...")); }
 ```
 
 Fixing it means giving Altair an `assets/skills` tree, a `setup-assets.sh` like
-Vega's, a copy step in `package-appimage.sh`, and the equivalent in
-`apps/altair-gtk/flatpak.yml`. Deliberately not done yet — it touches two
-release paths.
+Vega's, and a copy step in `package-appimage.sh`. Lyra already ships one.
+Deliberately not done yet for Altair.
 
 ## Disabling a skill
 

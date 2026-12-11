@@ -39,21 +39,17 @@ The consolidated release is:
 https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
 ```
 
-It must contain the current AppImage and `.zsync` for every AppImage product,
-plus any Flatpak bundles that are published:
+It must contain the current AppImage and `.zsync` for every product:
 
 ```text
 AltairNative-<version>.AppImage
 AltairNative-<version>.AppImage.zsync
-AltairNative-<version>.flatpak
 VegaGtk-<version>.AppImage
 VegaGtk-<version>.AppImage.zsync
-VegaGtk-<version>.flatpak
 Deneb-<version>.AppImage
 Deneb-<version>.AppImage.zsync
 Lyra-<version>.AppImage
 Lyra-<version>.AppImage.zsync
-Lyra-<version>.flatpak
 ```
 
 The legacy `latest-<product>` tags are no longer published to. Every workflow

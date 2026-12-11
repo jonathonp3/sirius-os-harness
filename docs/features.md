@@ -22,7 +22,7 @@ Deneb Electron is the API-backed harness for DeepSeek and Kimi.
 - MCP connections and tool cards, with per-server state and Verify.
 - File and image attachments.
 - Built-in update check.
-- Native AppImage and Flatpak releases.
+- Native AppImage releases.
 
 ## Vega GTK
 
