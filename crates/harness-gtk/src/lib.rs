@@ -1,6 +1,7 @@
 //! Shared chat model and GTK renderer for the harness apps.
 
 pub mod approval;
+pub mod paths;
 pub mod spell;
 pub mod view;
 

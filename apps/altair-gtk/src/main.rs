@@ -91,7 +91,7 @@ fn theme_key(theme: Theme) -> &'static str {
 fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
-        Theme::GoldenSand => Some("window, .background, headerbar { background-color:#F8E7B7; color:#586E75; } textview, text { background-color:#FFFFFF; color:#586E75; } entry { background-color:#F6EFDC; color:#586E75; border-color:#93A1A1; } label.dim-label { color:#657B83; }"),
+        Theme::GoldenSand => Some("window, .background, headerbar { background-color:#F8E7B7; color:#586E75; } textview, text { background-color:#FFFFFF; color:#586E75; } entry { background-color:#F6EFDC; color:#586E75; border-color:#93A1A1; } label.dim-label { color:#657B83; } scrollbar slider { background-color:#93A1A1; min-width:10px; min-height:32px; border-radius:6px; } scrollbar trough { background-color:#EDE3C8; min-width:12px; }"),
         Theme::Dracula => Some("window, .background { background-color:#282A36; color:#F8F8F2; } headerbar { background-color:#21222C; color:#F8F8F2; } textview, text { background-color:#282A36; color:#F8F8F2; } entry { background-color:#1E1F29; color:#F8F8F2; border-color:#6272A4; }"),
         Theme::Nord => Some("window, .background { background-color:#2E3440; color:#D8DEE9; } headerbar { background-color:#3B4252; color:#D8DEE9; } textview, text { background-color:#2E3440; color:#D8DEE9; } entry { background-color:#2E3440; color:#D8DEE9; border-color:#4C566A; }"),
         Theme::CatppuccinFrappe => Some("window, .background { background-color:#303446; color:#C6D0F5; } headerbar { background-color:#292C3C; color:#C6D0F5; } textview, text { background-color:#303446; color:#C6D0F5; } entry { background-color:#292C3C; color:#C6D0F5; border-color:#51576D; }"),
@@ -154,6 +154,29 @@ fn apply_zoom(percent: u32) {
     settings.set_property("gtk-xft-dpi", dpi);
 }
 
+/// Make the chat scrollbar visible in every theme.
+///
+/// Adwaita draws a thin, low-contrast slider that disappears against the
+/// lighter themes. A minimum width and an explicit colour keep it findable,
+/// which matters because it is also the click target for jumping to the end.
+fn apply_scrollbar_style() {
+    let Some(display) = gtk::gdk::Display::default() else { return };
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(
+        // `currentColor` is the theme's text colour, so these alphas adapt to
+        // every theme: a dark theme gets a light bar and vice versa. The values
+        // are deliberately low so the bar reads as a hint rather than a stripe.
+        "scrollbar slider { min-width: 10px; min-height: 32px; border-radius: 6px; \
+         background-color: alpha(currentColor, 0.22); } \
+         scrollbar slider:hover { background-color: alpha(currentColor, 0.38); } \
+         scrollbar slider:active { background-color: alpha(currentColor, 0.50); } \
+         scrollbar trough { min-width: 12px; background-color: alpha(currentColor, 0.05); }",
+    );
+    gtk::style_context_add_provider_for_display(
+        &display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+    );
+}
+
 fn apply_theme(theme: Theme) {
     apply_chat_palette(theme);
     let manager = adw::StyleManager::default();
@@ -183,17 +206,20 @@ thread_local! {
 
 fn chat_palette(theme: Theme) -> SharedPalette {
     let (user, agent, inline, fg, code_bg, code_fg, heading, link, role) = match theme {
-        Theme::GoldenSand => ("#F6EFDC", "#FFFFFF", "#FBE7C6", "#1F1F1F", "#FFFFFF", "#268BD2", "#1F1F1F", "#268BD2", "#657B83"),
-        Theme::Dracula => ("#44475A", "#282A36", "#44475A", "#F8F8F2", "#1E1F29", "#8BE9FD", "#BD93F9", "#8BE9FD", "#6272A4"),
-        Theme::Nord => ("#434C5E", "#2E3440", "#3B4252", "#D8DEE9", "#2E3440", "#8FBCBB", "#88C0D0", "#88C0D0", "#7B88A1"),
-        Theme::CatppuccinFrappe => ("#414559", "#303446", "#292C3C", "#C6D0F5", "#292C3C", "#8CAAEE", "#CA9EE6", "#8CAAEE", "#838BA7"),
-        Theme::CobaltNeon => ("#1B3A47", "#142631", "#0D1D25", "#8FFF9F", "#0D1D25", "#3BA5FF", "#3BA5FF", "#3BA5FF", "#5F8A94"),
-        Theme::Everblush => ("#2A3134", "#141B1E", "#1B2225", "#DADADA", "#1B2225", "#67B0E8", "#8CCF7E", "#67B0E8", "#7A8487"),
-        Theme::Horizon => ("#2E303E", "#1C1E26", "#16161C", "#D5D8DA", "#16161C", "#26BBD9", "#E95678", "#26BBD9", "#6C6F93"),
-        Theme::IrBlack => ("#1A1A1A", "#000000", "#000000", "#F1F1F1", "#000000", "#A8FF60", "#96CBFE", "#96CBFE", "#8A8A8A"),
-        Theme::Xterm => ("#1A1A1A", "#000000", "#333300", "#FFFF00", "#050505", "#00FFFF", "#FFFF00", "#5C5CFF", "#B0B0B0"),
-        Theme::Dark => ("#2B3036", "#1E1E1E", "#3B4148", "#F0F0F0", "#141414", "#9CDCFE", "#F5F5F5", "#6EA8FE", "#AAAAAA"),
-        Theme::System | Theme::Light => ("#EEF2F7", "#FFFFFF", "#FFF1D6", "#1F1F1F", "#FFFFFF", "#005CC5", "#1F1F1F", "#0969DA", "#6B6B6B"),
+        // The third value is the inline-code background. It is a subtle tint of
+        // the chat background rather than a saturated colour, so a code span
+        // reads as a highlight without competing with the text.
+        Theme::GoldenSand => ("#F6EFDC", "#FFFFFF", "#FEF7EB", "#1F1F1F", "#FFFFFF", "#268BD2", "#1F1F1F", "#268BD2", "#657B83"),
+        Theme::Dracula => ("#44475A", "#282A36", "#323443", "#F8F8F2", "#1E1F29", "#8BE9FD", "#BD93F9", "#8BE9FD", "#6272A4"),
+        Theme::Nord => ("#434C5E", "#2E3440", "#333946", "#D8DEE9", "#2E3440", "#8FBCBB", "#88C0D0", "#88C0D0", "#7B88A1"),
+        Theme::CatppuccinFrappe => ("#414559", "#303446", "#2E3142", "#C6D0F5", "#292C3C", "#8CAAEE", "#CA9EE6", "#8CAAEE", "#838BA7"),
+        Theme::CobaltNeon => ("#1B3A47", "#142631", "#12232D", "#8FFF9F", "#0D1D25", "#3BA5FF", "#3BA5FF", "#3BA5FF", "#5F8A94"),
+        Theme::Everblush => ("#2A3134", "#141B1E", "#161D20", "#DADADA", "#1B2225", "#67B0E8", "#8CCF7E", "#67B0E8", "#7A8487"),
+        Theme::Horizon => ("#2E303E", "#1C1E26", "#1A1B22", "#D5D8DA", "#16161C", "#26BBD9", "#E95678", "#26BBD9", "#6C6F93"),
+        Theme::IrBlack => ("#1A1A1A", "#000000", "#0A0A0A", "#F1F1F1", "#000000", "#A8FF60", "#96CBFE", "#96CBFE", "#8A8A8A"),
+        Theme::Xterm => ("#1A1A1A", "#000000", "#121200", "#FFFF00", "#050505", "#00FFFF", "#FFFF00", "#5C5CFF", "#B0B0B0"),
+        Theme::Dark => ("#2B3036", "#1E1E1E", "#282A2D", "#F0F0F0", "#141414", "#9CDCFE", "#F5F5F5", "#6EA8FE", "#AAAAAA"),
+        Theme::System | Theme::Light => ("#EEF2F7", "#FFFFFF", "#FFFAF1", "#1F1F1F", "#FFFFFF", "#005CC5", "#1F1F1F", "#0969DA", "#6B6B6B"),
     };
     SharedPalette {
         user_bg: user.into(), agent_bg: agent.into(), inline_bg: inline.into(), inline_fg: fg.into(),
@@ -1438,6 +1464,7 @@ fn main() -> anyhow::Result<()> {
         // GTK is only initialised once the application runs, so the zoom has
         // to be applied here rather than before `app.run()`.
         apply_zoom(state.borrow().zoom);
+        apply_scrollbar_style();
         // Restore the saved font, which otherwise reset on every launch.
         let (family, size) = load_font_settings(&home_start);
         apply_font_settings(&home_start, &family, size);
@@ -1527,11 +1554,50 @@ fn main() -> anyhow::Result<()> {
         let chat_view = ChatView::new();
         register_chat_view(&chat_view);
         let chat = chat_view.text.clone();
+        // Left click on a file path opens it with the default application.
+        // The view is not editable, so it does not take focus on click and the
+        // gesture needs to run in the capture phase to see the press at all.
+        let path_click = gtk::GestureClick::new();
+        path_click.set_button(1);
+        path_click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let chat_paths = chat_view.clone();
+        let chat_click = chat.clone();
+        path_click.connect_pressed(move |gesture, _, x, y| {
+            let (bx, by) = chat_click.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
+            if let Some(iter) = chat_click.iter_at_location(bx, by) {
+                if chat_paths.open_path_at(iter.offset()) {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                }
+            }
+        });
+        chat.add_controller(path_click);
+
+        // Right click on a path offers open, reveal, and copy.
+        let path_menu = gtk::GestureClick::new();
+        path_menu.set_button(3);
+        path_menu.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let menu_paths = chat_view.clone();
+        let menu_chat = chat.clone();
+        path_menu.connect_pressed(move |gesture, _, x, y| {
+            let (bx, by) = menu_chat.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
+            if let Some(iter) = menu_chat.iter_at_location(bx, by) {
+                if menu_paths.path_menu_at(&menu_chat, iter.offset(), x, y) {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                }
+            }
+        });
+        chat.add_controller(path_menu);
+        // Styling for the path widgets. GTK text areas keep an I-beam cursor
+        // over links by convention, so no cursor is set.
+        chat_view.attach_path_style();
         chat.set_top_margin(10);
         chat.set_left_margin(12);
         chat.set_right_margin(12);
         let chat_scroll = gtk::ScrolledWindow::builder().child(&chat).vexpand(true).build();
-        chat_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
+        chat_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        // Overlay scrolling hides the bar until you scroll, which is why the
+        // chat appeared to have none. A reserved bar is always visible.
+        chat_scroll.set_overlay_scrolling(false);
         chat_scroll.set_margin_start(12);
         chat_view.attach_scroll(&chat_scroll);
         let tools = chat_view.tools.clone();

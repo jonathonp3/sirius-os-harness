@@ -277,35 +277,35 @@ struct ChatPalette {
 fn chat_palette(theme: Theme) -> ChatPalette {
     match theme {
         Theme::SolarizedLight => ChatPalette {
-            user_bg: "#F6EFDC", agent_bg: "#FFFFFF", inline_bg: "#FBE7C6", inline_fg: "#1f1f1f",
+            user_bg: "#F6EFDC", agent_bg: "#FFFFFF", inline_bg: "#FEF7EB", inline_fg: "#1f1f1f",
             code_bg: "#FFFFFF", code_fg: "#268BD2", heading_fg: "#1f1f1f", link_fg: "#268BD2", role_fg: "#657B83",
         },
         Theme::Xterm => ChatPalette {
-            user_bg: "#1A1A1A", agent_bg: "#000000", inline_bg: "#333300", inline_fg: "#FFFF00",
+            user_bg: "#1A1A1A", agent_bg: "#000000", inline_bg: "#121200", inline_fg: "#FFFF00",
             code_bg: "#050505", code_fg: "#00FFFF", heading_fg: "#FFFF00", link_fg: "#5C5CFF", role_fg: "#B0B0B0",
         },
         Theme::Dracula => ChatPalette {
-            user_bg: "#44475A", agent_bg: "#282A36", inline_bg: "#44475A", inline_fg: "#F8F8F2",
+            user_bg: "#44475A", agent_bg: "#282A36", inline_bg: "#323443", inline_fg: "#F8F8F2",
             code_bg: "#1E1F29", code_fg: "#8BE9FD", heading_fg: "#BD93F9", link_fg: "#8BE9FD", role_fg: "#6272A4",
         },
         Theme::Nord => ChatPalette {
-            user_bg: "#434C5E", agent_bg: "#2E3440", inline_bg: "#3B4252", inline_fg: "#D8DEE9",
+            user_bg: "#434C5E", agent_bg: "#2E3440", inline_bg: "#333946", inline_fg: "#D8DEE9",
             code_bg: "#2E3440", code_fg: "#8FBCBB", heading_fg: "#88C0D0", link_fg: "#88C0D0", role_fg: "#7B88A1",
         },
         Theme::CatppuccinFrappe => ChatPalette {
-            user_bg: "#414559", agent_bg: "#303446", inline_bg: "#292C3C", inline_fg: "#C6D0F5",
+            user_bg: "#414559", agent_bg: "#303446", inline_bg: "#2E3142", inline_fg: "#C6D0F5",
             code_bg: "#292C3C", code_fg: "#8CAAEE", heading_fg: "#CA9EE6", link_fg: "#8CAAEE", role_fg: "#838BA7",
         },
         Theme::CobaltNeon => ChatPalette {
-            user_bg: "#1B3A47", agent_bg: "#142631", inline_bg: "#0D1D25", inline_fg: "#8FFF9F",
+            user_bg: "#1B3A47", agent_bg: "#142631", inline_bg: "#12232D", inline_fg: "#8FFF9F",
             code_bg: "#0D1D25", code_fg: "#3BA5FF", heading_fg: "#3BA5FF", link_fg: "#3BA5FF", role_fg: "#5F8A94",
         },
         Theme::Everblush => ChatPalette {
-            user_bg: "#2A3134", agent_bg: "#141B1E", inline_bg: "#1B2225", inline_fg: "#DADADA",
+            user_bg: "#2A3134", agent_bg: "#141B1E", inline_bg: "#161D20", inline_fg: "#DADADA",
             code_bg: "#1B2225", code_fg: "#67B0E8", heading_fg: "#8CCF7E", link_fg: "#67B0E8", role_fg: "#7A8487",
         },
         Theme::Horizon => ChatPalette {
-            user_bg: "#2E303E", agent_bg: "#1C1E26", inline_bg: "#16161C", inline_fg: "#D5D8DA",
+            user_bg: "#2E303E", agent_bg: "#1C1E26", inline_bg: "#1A1B22", inline_fg: "#D5D8DA",
             code_bg: "#16161C", code_fg: "#26BBD9", heading_fg: "#E95678", link_fg: "#26BBD9", role_fg: "#6C6F93",
         },
         Theme::IrBlack => ChatPalette {
@@ -313,15 +313,15 @@ fn chat_palette(theme: Theme) -> ChatPalette {
             code_bg: "#000000", code_fg: "#A8FF60", heading_fg: "#96CBFE", link_fg: "#96CBFE", role_fg: "#8A8A8A",
         },
         Theme::Sepia => ChatPalette {
-            user_bg: "#EFE2C8", agent_bg: "#FFFAF0", inline_bg: "#F3DFB7", inline_fg: "#3b2f2f",
+            user_bg: "#EFE2C8", agent_bg: "#FFFAF0", inline_bg: "#FBF3E4", inline_fg: "#3b2f2f",
             code_bg: "#FFFAF0", code_fg: "#8A5A00", heading_fg: "#3b2f2f", link_fg: "#8A5A00", role_fg: "#6b5a45",
         },
         Theme::Dark => ChatPalette {
-            user_bg: "#2B3036", agent_bg: "#1E1E1E", inline_bg: "#3B4148", inline_fg: "#F0F0F0",
+            user_bg: "#2B3036", agent_bg: "#1E1E1E", inline_bg: "#282A2D", inline_fg: "#F0F0F0",
             code_bg: "#141414", code_fg: "#9CDCFE", heading_fg: "#F5F5F5", link_fg: "#6EA8FE", role_fg: "#AAAAAA",
         },
         Theme::System | Theme::Light => ChatPalette {
-            user_bg: "#EEF2F7", agent_bg: "#FFFFFF", inline_bg: "#FFF1D6", inline_fg: "#1f1f1f",
+            user_bg: "#EEF2F7", agent_bg: "#FFFFFF", inline_bg: "#FFFAF1", inline_fg: "#1f1f1f",
             code_bg: "#FFFFFF", code_fg: "#005CC5", heading_fg: "#1f1f1f", link_fg: "#0969DA", role_fg: "#6B6B6B",
         },
     }
@@ -1106,7 +1106,7 @@ fn main() -> anyhow::Result<()> {
         text.set_left_margin(12);
         text.set_right_margin(12);
         let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(true).hexpand(true).build();
-        text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::External);
+        text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         text_scroll.set_overlay_scrolling(false);
         text_scroll.set_margin_start(12);
         chat_view.attach_scroll(&text_scroll);

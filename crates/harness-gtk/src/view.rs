@@ -77,12 +77,71 @@ pub struct ChatView {
     auto_scrolling: Rc<Cell<bool>>,
     scroll_pending: Rc<Cell<bool>>,
     tools_in_response: Rc<Cell<bool>>,
+    /// Buffer ranges that hold a file path, so a click can open it.
+    path_ranges: Rc<RefCell<Vec<(i32, i32, String)>>>,
 }
 
 pub struct ToolCard {
     pub args: gtk::Label,
     pub result: gtk::Label,
     file: Option<(gtk::Label, String)>,
+}
+
+/// Expand a leading `~/` to the home directory.
+fn expand_home(path: &str) -> std::path::PathBuf {
+    match path.strip_prefix("~/") {
+        Some(rest) => match std::env::var_os("HOME") {
+            Some(home) => std::path::PathBuf::from(home).join(rest),
+            None => std::path::PathBuf::from(path),
+        },
+        None => std::path::PathBuf::from(path),
+    }
+}
+
+/// Show a context menu for a path, anchored to `widget`.
+fn show_path_menu(widget: &impl IsA<gtk::Widget>, path: &str, x: f64, y: f64) {
+    let popover = gtk::Popover::new();
+    popover.set_parent(widget);
+    popover.set_has_arrow(false);
+    popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    list.set_margin_top(6); list.set_margin_bottom(6); list.set_margin_start(6); list.set_margin_end(6);
+
+    let open = gtk::Button::with_label("Open");
+    let open_path = path.to_string();
+    let popen = popover.clone();
+    open.connect_clicked(move |_| { open_with_desktop(&open_path); popen.popdown(); });
+
+    let reveal = gtk::Button::with_label("Show in file manager");
+    let reveal_path = path.to_string();
+    let preveal = popover.clone();
+    reveal.connect_clicked(move |_| {
+        if let Some(dir) = std::path::Path::new(&expand_home(&reveal_path)).parent() {
+            let _ = std::process::Command::new("gio").arg("open").arg(dir).spawn();
+        }
+        preveal.popdown();
+    });
+
+    let copy = gtk::Button::with_label("Copy path");
+    let copy_path = path.to_string();
+    let pcopy = popover.clone();
+    copy.connect_clicked(move |_| {
+        if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&copy_path); }
+        pcopy.popdown();
+    });
+
+    for button in [&open, &reveal, &copy] {
+        button.add_css_class("flat");
+        button.set_halign(gtk::Align::Fill);
+        list.append(button);
+    }
+    popover.set_child(Some(&list));
+    popover.popup();
+}
+
+/// Hand a path to the desktop's default application.
+fn open_with_desktop(path: &str) {
+    let _ = std::process::Command::new("gio").arg("open").arg(expand_home(path)).spawn();
 }
 
 /// Collapsed header for a reasoning row.
@@ -282,6 +341,7 @@ impl ChatView {
             auto_scrolling: Rc::new(Cell::new(false)),
             scroll_pending: Rc::new(Cell::new(false)),
             tools_in_response: Rc::new(Cell::new(false)),
+            path_ranges: Rc::new(RefCell::new(Vec::new())),
         };
         view.ensure_tags();
         view
@@ -421,7 +481,16 @@ impl ChatView {
         buffer.create_tag(Some("md-bold"), &[("weight", &700i32)]);
         buffer.create_tag(Some("md-code"), &[("family", &"monospace"), ("foreground", &p.code_fg.as_str()), ("background", &p.code_bg.as_str())]);
         buffer.create_tag(Some("md-inline-code"), &[("family", &"monospace"), ("foreground", &p.inline_fg.as_str()), ("background", &p.inline_bg.as_str())]);
-        buffer.create_tag(Some("md-link"), &[("foreground", &p.link_fg.as_str()), ("underline", &gtk::pango::Underline::Single)]);
+        // A path inside inline code inherits that tag's background, which makes
+        // it read as a code chip rather than a link. This tag clears the
+        // background and the monospace family so the path looks like a link.
+        buffer.create_tag(Some("md-link"), &[
+            ("foreground", &p.link_fg.as_str()),
+            ("underline", &gtk::pango::Underline::Single),
+            ("underline-rgba", &gtk::gdk::RGBA::new(0.0, 0.4, 0.8, 1.0)),
+            ("background-set", &false),
+            ("family-set", &false),
+        ]);
         buffer.create_tag(Some("md-quote"), &[("foreground", &p.role_fg.as_str()), ("style", &gtk::pango::Style::Italic)]);
         buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
     }
@@ -480,12 +549,141 @@ impl ChatView {
         self.text.buffer().create_mark(None, &self.text.buffer().end_iter(), true)
     }
 
+    /// Render the paths in a buffer range as clickable child widgets.
+    ///
+    /// Only whole-line plain text is handled this way: replacing text inside a
+    /// heading or list would lose that block's styling. Paths in styled blocks
+    /// keep the underline but are not widgets, so they have no hand cursor.
+    fn tag_paths(&self, start_offset: i32, end_offset: i32) {
+        if end_offset <= start_offset { return; }
+        let buffer = self.text.buffer();
+        let region = buffer.text(&buffer.iter_at_offset(start_offset), &buffer.iter_at_offset(end_offset), false).to_string();
+        for hit in crate::paths::find_paths(&region) {
+            let from = start_offset + hit.offset as i32;
+            let to = from + hit.length as i32;
+            if to <= from { continue; }
+            let (a, b) = (buffer.iter_at_offset(from), buffer.iter_at_offset(to));
+            if let Some(code) = buffer.tag_table().lookup("md-inline-code") {
+                buffer.remove_tag(&code, &a, &b);
+            }
+            buffer.apply_tag_by_name("md-link", &buffer.iter_at_offset(from), &buffer.iter_at_offset(to));
+            self.path_ranges.borrow_mut().push((from, to, hit.path));
+        }
+    }
+
+    /// Path under `offset`, if any.
+    pub fn path_at(&self, offset: i32) -> Option<String> {
+        let ranges = self.path_ranges.borrow();
+        ranges.iter().rev().find(|(from, to, _)| offset >= *from && offset < *to).map(|(_, _, path)| path.clone())
+    }
+
+    /// Number of path ranges recorded so far; for diagnostics.
+    pub fn path_ranges_len(&self) -> usize { self.path_ranges.borrow().len() }
+
+    /// Open the path under `offset`. Returns true when one was found.
+    pub fn open_path_at(&self, offset: i32) -> bool {
+        let Some(path) = self.path_at(offset) else { return false };
+        if let Some(display) = gtk::gdk::Display::default() {
+            let _ = display.clipboard().set_text(&path);
+        }
+        open_with_desktop(&path);
+        true
+    }
+
+    /// Show a context menu for the path under the pointer.
+    pub fn path_menu_at(&self, widget: &impl IsA<gtk::Widget>, offset: i32, x: f64, y: f64) -> bool {
+        let Some(path) = self.path_at(offset) else { return false };
+        let popover = gtk::Popover::new();
+        popover.set_parent(widget);
+        popover.set_has_arrow(false);
+        popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        list.set_margin_top(6); list.set_margin_bottom(6); list.set_margin_start(6); list.set_margin_end(6);
+        let open = gtk::Button::with_label("Open");
+        let open_path = path.clone();
+        let popover_open = popover.clone();
+        open.connect_clicked(move |_| { open_with_desktop(&open_path); popover_open.popdown(); });
+        let reveal = gtk::Button::with_label("Show in file manager");
+        let reveal_path = path.clone();
+        let popover_reveal = popover.clone();
+        reveal.connect_clicked(move |_| {
+            if let Some(dir) = std::path::Path::new(&expand_home(&reveal_path)).parent() {
+                let _ = std::process::Command::new("gio").arg("open").arg(dir).spawn();
+            }
+            popover_reveal.popdown();
+        });
+        let copy = gtk::Button::with_label("Copy path");
+        let copy_path = path.clone();
+        let popover_copy = popover.clone();
+        copy.connect_clicked(move |_| {
+            if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&copy_path); }
+            popover_copy.popdown();
+        });
+        for button in [&open, &reveal, &copy] {
+            button.add_css_class("flat");
+            button.set_halign(gtk::Align::Fill);
+            list.append(button);
+        }
+        popover.set_child(Some(&list));
+        popover.popup();
+        true
+    }
+
+    /// Install the link styling used by the path widgets.
+    ///
+    /// The colour comes from the palette rather than a fixed value, so a path
+    /// matches the theme's link colour instead of staying GitHub blue on every
+    /// theme.
+    pub fn attach_path_style(&self) {
+        let provider = gtk::CssProvider::new();
+        provider.load_from_data(&format!(
+            "label.path-link {{ color: {}; text-decoration-line: underline; }}",
+            self.palette.link_fg
+        ));
+        if let Some(display) = gtk::gdk::Display::default() {
+            gtk::style_context_add_provider_for_display(
+                &display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 2,
+            );
+        }
+    }
+
+    /// Render a path as a clickable child widget.
+    ///
+    /// A TextView paints its own I-beam cursor and ignores a cursor set on the
+    /// widget, but a child widget inside it keeps whatever cursor it is given.
+    /// That is the only reliable way to show a pointing hand over a link.
+    fn insert_path_widget(&self, path: &str) {
+        let label = gtk::Label::new(Some(path));
+        label.set_xalign(0.0);
+        label.add_css_class("path-link");
+
+        let click = gtk::GestureClick::new();
+        click.set_button(1);
+        let click_path = path.to_string();
+        click.connect_released(move |_, _, _, _| open_with_desktop(&click_path));
+        label.add_controller(click);
+
+        let menu = gtk::GestureClick::new();
+        menu.set_button(3);
+        let menu_path = path.to_string();
+        let menu_label = label.clone();
+        menu.connect_pressed(move |gesture, _, x, y| {
+            show_path_menu(&menu_label, &menu_path, x, y);
+            gesture.set_state(gtk::EventSequenceState::Claimed);
+        });
+        label.add_controller(menu);
+
+        self.insert_inline(&label);
+        self.path_ranges.borrow_mut().push((0, 0, path.to_string()));
+    }
+
     pub fn append_markdown(&self, text: &str) {
         // Models frequently begin with several blank lines; rendering them
         // after the role label creates a large empty gap above the answer.
         let text = text.trim_start_matches(|character| character == '\n' || character == '\r');
         let buffer = self.text.buffer();
         self.ensure_tags();
+        let start_offset = buffer.end_iter().offset();
         let mut in_code = false;
         for line in text.lines() {
             let trimmed = line.trim_start();
@@ -524,11 +722,38 @@ impl ChatView {
                 let mut end = buffer.end_iter();
                 buffer.insert(&mut end, "\n");
             } else {
-                self.append_inline(content);
-                let mut end = buffer.end_iter();
-                buffer.insert(&mut end, "\n");
+                // A plain line that names a file gets the path as a child
+                // widget, so it carries a pointing-hand cursor. Styled blocks
+                // keep the underline-only treatment, because replacing text
+                // inside them would drop the block's own styling.
+                let hits = crate::paths::find_paths(content);
+                if hits.is_empty() {
+                    self.append_inline(content);
+                    let mut end = buffer.end_iter();
+                    buffer.insert(&mut end, "\n");
+                } else {
+                    let mut cursor = 0usize;
+                    let chars: Vec<char> = content.chars().collect();
+                    for hit in &hits {
+                        if hit.offset > cursor {
+                            let before: String = chars[cursor..hit.offset].iter().collect();
+                            self.append_inline(&before);
+                        }
+                        self.insert_path_widget(&hit.path);
+                        cursor = hit.offset + hit.length;
+                    }
+                    if cursor < chars.len() {
+                        let rest: String = chars[cursor..].iter().collect();
+                        self.append_inline(&rest);
+                    }
+                    let mut end = buffer.end_iter();
+                    buffer.insert(&mut end, "\n");
+                }
             }
         }
+        // Styled blocks still get the underline treatment.
+        let end_offset = buffer.end_iter().offset();
+        self.tag_paths(start_offset, end_offset);
         self.scroll_to_bottom();
     }
 
@@ -723,8 +948,10 @@ impl ChatView {
                 }
             }
         }
+            // The live path styles in place and never goes through
+        // `append_markdown`, so paths must be tagged here too.
+        self.tag_paths(start_offset, end_offset);
     }
-
     fn insert_inline(&self, widget: &impl IsA<gtk::Widget>) -> gtk::TextChildAnchor {
         let buffer = self.text.buffer();
         let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
@@ -1029,5 +1256,27 @@ mod tests {
     fn hashes_without_space_are_plain_text() {
         let kinds = classify_markdown(&["#hashtag", "-dash", ">quote"]);
         assert_eq!(kinds, vec![MdLine::Plain, MdLine::Plain, MdLine::Plain]);
+    }
+}
+
+#[cfg(test)]
+mod path_widget_tests {
+    // The widget insertion is exercised by the app; these assert the pure
+    // helpers it relies on.
+    use crate::paths::{find_paths, is_file_path};
+
+    #[test]
+    fn plain_line_paths_are_found_for_widget_rendering() {
+        let hits = find_paths("Image saved to ~/Pictures/icon.png");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "~/Pictures/icon.png");
+        assert!(is_file_path(&hits[0].path));
+    }
+
+    #[test]
+    fn directory_paths_are_found_too() {
+        let hits = find_paths("look in ~/Documents");
+        assert_eq!(hits[0].path, "~/Documents");
+        assert!(!is_file_path(&hits[0].path));
     }
 }
