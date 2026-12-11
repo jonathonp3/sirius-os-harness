@@ -13,6 +13,7 @@ import { ModelSettings } from "./ModelSettings";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
+import { useFollowScroll } from "./useFollowScroll";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
@@ -113,39 +114,10 @@ export function App() {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const [items, setItems] = useState<Item[]>([]);
-  const conversationRef = useRef<HTMLElement | null>(null);
-  const followingRef = useRef(true);
-
-  const handleConversationScroll = () => {
-    const element = conversationRef.current;
-    if (!element) return;
-    const distanceFromBottom = element.scrollHeight - element.scrollTop - element.clientHeight;
-    followingRef.current = distanceFromBottom <= 48;
-  };
-
-  useEffect(() => {
-    const element = conversationRef.current;
-    if (!element || !followingRef.current) return;
-    // A single animation frame is not enough when a whole transcript is
-    // restored: markdown, images and code blocks change the height after the
-    // first paint, so the view lands part-way up. Keep pinning to the bottom
-    // until the height stops growing, then stop.
-    let frame = 0;
-    let lastHeight = -1;
-    let stable = 0;
-    let attempts = 0;
-    const pin = () => {
-      if (!followingRef.current) return;
-      element.scrollTop = element.scrollHeight;
-      const height = element.scrollHeight;
-      stable = height === lastHeight ? stable + 1 : 0;
-      lastHeight = height;
-      attempts += 1;
-      if (stable < 2 && attempts < 30) frame = requestAnimationFrame(pin);
-    };
-    frame = requestAnimationFrame(pin);
-    return () => cancelAnimationFrame(frame);
-  }, [items]);
+  // Follow the agent as it writes. The hook observes the content height, so
+  // it keeps up with markdown finishing, code highlighting, and images
+  // decoding — not just with a new item being appended.
+  const { containerRef: conversationRef, contentRef: conversationContentRef, onScroll: handleConversationScroll, scrollToBottom, following } = useFollowScroll();
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("");
@@ -799,6 +771,9 @@ export function App() {
         </div>
 
         <section className="conversation" ref={conversationRef} onScroll={handleConversationScroll}>
+          {/* The observer watches this wrapper, so any height change inside
+              the transcript is followed, not just a new item appearing. */}
+          <div className="conversation-content" ref={conversationContentRef}>
           {!items.length && (
             <div className="empty">
               <h1>Lyra</h1>
@@ -879,6 +854,14 @@ export function App() {
               )}
             </article>
           ))}
+          </div>
+          {/* Only offered once the user has scrolled away, so it never
+              covers the text while the view is following. */}
+          {!following && (
+            <button className="jump-to-latest" onClick={scrollToBottom} title="Jump to the latest message">
+              ↓ Latest
+            </button>
+          )}
         </section>
 
         {error && <div className="error">{error}</div>}

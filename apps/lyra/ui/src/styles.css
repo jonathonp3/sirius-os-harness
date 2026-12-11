@@ -38,7 +38,25 @@ button:disabled { opacity: .5; cursor: default; }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100vh; overflow: hidden; }
 .topbar { display: flex; justify-content: space-between; align-items: center; padding: .9rem 1.25rem; border-bottom: 1px solid #1d222a; }
 .muted { color: #7d8796; }
-.conversation { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 1.5rem; width: 100%; }
+.conversation { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 1.5rem; width: 100%; }
+
+/* The conversation is the scroll container; the wrapper inside it is what the
+ * ResizeObserver watches, so any height change in the transcript is followed. */
+.conversation-content { display: flex; flex-direction: column; }
+
+/* Jump to latest. Only rendered when the view has stopped following, so it
+ * never covers text during normal reading. */
+.jump-to-latest {
+  position: sticky;
+  bottom: .75rem;
+  align-self: center;
+  margin-top: -.5rem;
+  z-index: 5;
+  border-radius: 999px;
+  padding: .4rem .85rem;
+  font-size: .8rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+}
 .empty { margin-top: 18vh; text-align: center; color: #9aa3b2; }
 .empty h1 { color: #e8eaee; font-size: 2rem; margin: 0 0 .5rem; letter-spacing: -.03em; }
 .message { border-bottom: 1px solid #171b21; padding: 1.1rem 0; }
