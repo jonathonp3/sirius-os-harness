@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.75" date="2026-12-11">
+      <description>
+        <p>The image design skill now states that every shape needs a width and a height. A circle given only a position had zero area, so the tool rejected it as an empty layer and the agent retried the same request until the loop guard stopped it.</p>
+      </description>
+    </release>
     <release version="1.1.74" date="2026-12-11">
       <description>
         <p>A prompt is no longer refused when the local estimate says it is over budget but the model server's own token count says it fits. The estimate assumed three characters per token; code tokenizes nearer four, so chats carrying pasted code or logs were turned away with thousands of tokens to spare. The current input and the system prompt are now shortened only after the server confirms the prompt really does not fit.</p>
