@@ -2329,6 +2329,7 @@ fn main() -> anyhow::Result<()> {
                     let list_delete = list.clone();
                     let panel_delete = panel.clone();
                     let status_delete = model_status.clone();
+                    let refresh_delete = models_refresh.clone();
                     delete_button.connect_clicked(move |_| {
                         let dialog = adw::MessageDialog::new(
                             Some(&panel_delete),
@@ -2342,12 +2343,21 @@ fn main() -> anyhow::Result<()> {
                         let frame_after = frame_delete.clone();
                         let list_after = list_delete.clone();
                         let status_after = status_delete.clone();
+                        let refresh_after = refresh_delete.clone();
                         dialog.connect_response(None, move |_, response| {
                             if response != "delete" { return; }
                             match std::fs::remove_file(&path_after) {
                                 Ok(()) => {
-                                    list_after.remove(&frame_after);
                                     status_after.set_text("Model deleted");
+                                    // `ListBox::remove` only accepts a ListBoxRow.
+                                    // These rows are Frames appended directly, so it
+                                    // logs "Tried to remove non-child" and leaves the
+                                    // row on screen: the file was gone but the panel
+                                    // still listed it. Rebuild from disk instead,
+                                    // which drops the row and proves the panel
+                                    // matches what is actually there.
+                                    let _ = (&frame_after, &list_after);
+                                    refresh_after.emit_clicked();
                                 }
                                 Err(error) => {
                                     // Leave the row in place: the file is still there.
