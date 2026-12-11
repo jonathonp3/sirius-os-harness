@@ -229,6 +229,22 @@ impl Governor {
     /// then shorten the current input and finally the system prompt. Never
     /// breaks a tool_call/tool_result pair.
     pub fn fit(&self, messages: &mut Vec<Message>, tools: &[Value]) -> FitReport {
+        self.fit_stage(messages, tools, true)
+    }
+
+    /// As [`Governor::fit`], but `final_trim` gates the only two stages that
+    /// destroy content the user cannot get back: shortening the current input
+    /// and the system prompt.
+    ///
+    /// A caller that can ask the server for an exact token count runs with
+    /// `false` first. The estimator divides by a flat 3 chars/token and is wrong
+    /// in both directions - measured against the local tokenizer, Rust source is
+    /// 4.11 chars/token (a 1.37x overestimate) while dense log output is 2.25
+    /// (0.75x, an underestimate) - so an estimate a few percent over budget says
+    /// nothing about whether the prompt fits. Trimming on that basis rewrites the
+    /// prompt prefix as well, and prompt caching only pays off while that prefix
+    /// stays byte-identical between turns.
+    pub fn fit_stage(&self, messages: &mut Vec<Message>, tools: &[Value], final_trim: bool) -> FitReport {
         let budget = self.prompt_budget();
         let mut report = FitReport { budget, ..FitReport::default() };
 
@@ -284,7 +300,7 @@ impl Governor {
         // Last resort: the remaining prompt may be one oversized current user
         // message. Keep its beginning and end, preserve the full text in the
         // session, and make the truncation visible through FitReport.
-        if self.estimate(messages, tools) > budget {
+        if final_trim && self.estimate(messages, tools) > budget {
             if let Some(index) = messages.iter().rposition(|message| message.role == "user") {
                 if let Some(content) = messages[index].content.clone() {
                     let over = self.estimate(messages, tools).saturating_sub(budget);
@@ -311,7 +327,7 @@ impl Governor {
         // Final fallback: optional system detail (profile/skill/MCP inventory)
         // can be trimmed when the core rules and current request still fit.
         let system_over = self.estimate(messages, tools).saturating_sub(budget);
-        if system_over > 0 {
+        if final_trim && system_over > 0 {
             if let Some(system) = messages.first_mut().filter(|message| message.role == "system") {
                 if let Some(content) = system.content.clone() {
                     let over = system_over;

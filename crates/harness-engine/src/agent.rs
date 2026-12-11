@@ -423,29 +423,56 @@ pub async fn run_with_images(
         }
 
         stage_tool_results(&mut messages);
-        let report = config.governor.fit(&mut messages, &definitions);
+        let budget = config.governor.prompt_budget();
+        let mut report = config.governor.fit_stage(&mut messages, &definitions, false);
         if report.changed() {
             sink.notice(&format!("context: {}", report.summary()));
         }
-        if report.estimate > report.budget {
-            bail!(
-                "prompt (~{} tokens) exceeds the local budget ({}). {}",
-                report.estimate,
-                report.budget,
-                CONTEXT_HINT
-            );
-        }
-        if report.estimate * 10 >= report.budget * 8 {
-            if let Ok(exact) = client.count_tokens(&messages, &definitions).await {
-                if exact > report.budget {
-                    bail!(
-                        "exact prompt ({} tokens) exceeds the local budget ({}). {}",
-                        exact,
-                        report.budget,
+        // The estimator divides by a flat 3 chars/token, so it overstates code
+        // (4.11 measured) and understates dense log output (2.25). Near the limit
+        // that is neither grounds to refuse the turn nor grounds to start
+        // deleting the user's input or the system prompt - and shortening the
+        // prefix forfeits the provider cache, which only pays off while that
+        // prefix stays byte-identical. Ask the server for the real count and
+        // decide on that. Remote providers cannot count tokens, so the estimate
+        // remains their only gauge.
+        let measured = if report.estimate * 10 >= budget * 8 {
+            client.count_tokens(&messages, &definitions).await.ok()
+        } else {
+            None
+        };
+        let over = measured.map_or(report.estimate > budget, |exact| exact > budget);
+        if over {
+            // The server agrees the prompt does not fit, or there is no way to
+            // ask it. Only now shorten the current input, then the system prompt.
+            report = config.governor.fit_stage(&mut messages, &definitions, true);
+            if report.changed() {
+                sink.notice(&format!("context: {}", report.summary()));
+            }
+            let measured = client.count_tokens(&messages, &definitions).await.ok();
+            let still_over = measured.map_or(report.estimate > budget, |exact| exact > budget);
+            if still_over {
+                match measured {
+                    Some(exact) => bail!(
+                        "prompt ({exact} tokens) exceeds the local budget ({budget}). {}",
                         CONTEXT_HINT
-                    );
+                    ),
+                    None => bail!(
+                        "prompt (~{} tokens) exceeds the local budget ({budget}). {}",
+                        report.estimate,
+                        CONTEXT_HINT
+                    ),
                 }
             }
+        } else if report.estimate > budget {
+            // The estimate alone would have refused this turn; the server's own
+            // count says it fits, so say so rather than failing silently.
+            sink.notice(&format!(
+                "context: ~{} estimated, {} measured tokens / {} prompt budget",
+                report.estimate,
+                measured.unwrap_or(0),
+                budget
+            ));
         }
 
         {
