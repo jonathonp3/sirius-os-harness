@@ -5,6 +5,7 @@ import hljs from "highlight.js";
 import "highlight.js/styles/github-dark.css";
 import githubLightCss from "highlight.js/styles/github.css?inline";
 import { findPaths } from "./paths";
+import { openExternal } from "./desktop";
 
 marked.setOptions({ gfm: true, breaks: true });
 
@@ -67,6 +68,18 @@ export function Markdown({ text, onOpenPath, onPathMenu }: {
   }, [html, onOpenPath]);
 
   function handleClick(event: React.MouseEvent<HTMLDivElement>) {
+    // A link opens in the system browser. The Electron main process also
+    // guards navigation, but handling it here keeps a plain-browser build
+    // behaving the same way and never touches the app window.
+    const anchor = (event.target as HTMLElement).closest("a");
+    if (anchor) {
+      const href = anchor.getAttribute("href") ?? "";
+      if (/^https?:\/\//i.test(href)) {
+        event.preventDefault();
+        openExternal(href);
+        return;
+      }
+    }
     if (!onOpenPath) return;
     const target = (event.target as HTMLElement).closest("code.path-code");
     if (!target) return;

@@ -10,6 +10,7 @@ import { ToolPanel } from "./ToolPanel";
 import { ProviderManager } from "./ProviderManager";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/deneb-icon-512.png";
+import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
@@ -92,8 +93,12 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem("altair-theme") ?? "dark";
-    return ["dark", "light", "cobalt", "solarized", "kimi", "sweet", "xterm", "dracula", "nord", "catppuccin-frappe", "cobalt-neon", "everblush", "horizon", "ir-black"].includes(saved) ? saved : "dark";
+    // A `custom-<id>` value is resolved against the themes on disk by
+    // `useCustomThemes`; anything else must be a known built-in.
+    if (saved.startsWith(CUSTOM_PREFIX)) return saved;
+    return ["dark", "light", "cobalt", "solarized", "kimi", "sweet", "xterm", "dracula", "nord", "catppuccin-frappe", "everblush", "horizon", "ir-black"].includes(saved) ? saved : "dark";
   });
+  const { themes: customThemes } = useCustomThemes(theme);
   const [effort, setEffort] = useState(() => localStorage.getItem("altair-effort") ?? "high");
   const [spellEnabled, setSpellEnabled] = useState(() => localStorage.getItem("altair-spell") !== "off");
   const [screenSize, setScreenSize] = useState(() => localStorage.getItem("altair-screen-size") ?? "100");
@@ -1105,6 +1110,13 @@ export function App() {
                   <option value="everblush">Everblush</option>
                   <option value="horizon">Horizon</option>
                   <option value="ir-black">IR Black</option>
+                  {customThemes.length > 0 && (
+                    <optgroup label="Custom">
+                      {customThemes.map((entry) => (
+                        <option key={entry.id} value={`${CUSTOM_PREFIX}${entry.id}`}>{entry.name}</option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </label>
               <label className="setting-field">

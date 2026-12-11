@@ -4,6 +4,7 @@ import DOMPurify from "dompurify";
 import hljs from "highlight.js";
 import "highlight.js/styles/github-dark.css";
 import githubLightCss from "highlight.js/styles/github.css?inline";
+import { openExternal } from "./desktop";
 
 marked.setOptions({ gfm: true, breaks: true });
 
@@ -46,5 +47,24 @@ export function Markdown({ text }: { text: string }) {
       pre.appendChild(button);
     });
   }, [html]);
-  return <div ref={ref} className="markdown" dangerouslySetInnerHTML={{ __html: html }} />;
+  // A link in a reply must open in the system browser. The Electron main
+  // process also guards navigation, but handling it here means a plain-browser
+  // build behaves the same way and the app window is never touched.
+  function handleClick(event: React.MouseEvent<HTMLDivElement>) {
+    const anchor = (event.target as HTMLElement).closest("a");
+    if (!anchor) return;
+    const href = anchor.getAttribute("href") ?? "";
+    if (!/^https?:\/\//i.test(href)) return;
+    event.preventDefault();
+    openExternal(href);
+  }
+
+  return (
+    <div
+      ref={ref}
+      className="markdown"
+      onClick={handleClick}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
 }

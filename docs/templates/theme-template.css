@@ -1,0 +1,93 @@
+/*
+ * Ember — a custom theme for Deneb / Lyra.
+ *
+ * The selector must be html[data-theme="custom-<filename>"], where <filename>
+ * is this file's name without the .css extension.
+ */
+
+html[data-theme="custom-ember"] {
+  color-scheme: dark;
+
+  /* Scrollbar colours. */
+  --scroll-thumb: #4a3b33;
+  --scroll-track: #1a1614;
+}
+
+/* Page background and chat text. */
+html[data-theme="custom-ember"] body,
+html[data-theme="custom-ember"] .shell,
+html[data-theme="custom-ember"] .main,
+html[data-theme="custom-ember"] .conversation {
+  background: #1a1614;
+  color: #d6ccc2;
+}
+
+/* Side panels. */
+html[data-theme="custom-ember"] .sidebar,
+html[data-theme="custom-ember"] .settings-panel,
+html[data-theme="custom-ember"] .files-panel,
+html[data-theme="custom-ember"] .images-panel,
+html[data-theme="custom-ember"] .tools-panel {
+  background: #241e1b;
+  border-color: #3a2f29;
+}
+
+/* Bars, messages, and tool output. */
+html[data-theme="custom-ember"] .topbar,
+html[data-theme="custom-ember"] .composer,
+html[data-theme="custom-ember"] .message,
+html[data-theme="custom-ember"] .workspace-tabs,
+html[data-theme="custom-ember"] .tool-entry,
+html[data-theme="custom-ember"] .file-preview,
+html[data-theme="custom-ember"] .file-editor {
+  background: #241e1b;
+  border-color: #3a2f29;
+}
+
+/* Secondary text. */
+html[data-theme="custom-ember"] .muted,
+html[data-theme="custom-ember"] .session-meta,
+html[data-theme="custom-ember"] .role,
+html[data-theme="custom-ember"] .setting-note {
+  color: #8a7f76;
+}
+
+/* Buttons and inputs. */
+html[data-theme="custom-ember"] button {
+  background: #2e2622;
+  border-color: #4a3b33;
+  color: #d6ccc2;
+}
+html[data-theme="custom-ember"] button:hover {
+  background: #3a2f29;
+}
+html[data-theme="custom-ember"] textarea,
+html[data-theme="custom-ember"] select,
+html[data-theme="custom-ember"] .profile-select,
+html[data-theme="custom-ember"] .session-search {
+  background: #1a1614;
+  color: #d6ccc2;
+  border-color: #4a3b33;
+}
+
+/* Code blocks and diffs. */
+html[data-theme="custom-ember"] .markdown pre,
+html[data-theme="custom-ember"] .diff-view,
+html[data-theme="custom-ember"] pre {
+  background: #12100e;
+  border-color: #3a2f29;
+  color: #d6ccc2;
+}
+
+/* Links. */
+html[data-theme="custom-ember"] .markdown a {
+  color: #e8a87c;
+}
+
+/* Active and hovered rows. */
+html[data-theme="custom-ember"] .session-row:hover,
+html[data-theme="custom-ember"] .session-row.active,
+html[data-theme="custom-ember"] .provider.active {
+  background: #2e2622;
+  border-color: #4a3b33;
+}

@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "ele
 import { spawn, ChildProcess } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { spawn as spawnProcess } from "node:child_process";
@@ -161,6 +162,18 @@ async function createWindow(): Promise<void> {
         item.setSavePath(result.filePath);
       }
     });
+  });
+  // A link in a chat reply must never navigate this window: the app is a
+  // single-page shell, so following it would replace the UI and lose the
+  // session. Hand http(s) links to the system browser and refuse the rest.
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  window.webContents.on("will-navigate", (event, url) => {
+    if (url.startsWith(`http://127.0.0.1:${PORT}/`)) return;
+    event.preventDefault();
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
   });
   window.webContents.session.setSpellCheckerLanguages(["en-AU"]);
   window.webContents.session.setSpellCheckerEnabled(true);
@@ -338,6 +351,53 @@ async function checkForUpdates(): Promise<{ updated: boolean; message: string }>
 }
 
 ipcMain.handle("altair:update", checkForUpdates);
+
+/// Directory holding this app's custom CSS themes.
+function themesDir(): string {
+  return join(CONFIG, "themes");
+}
+
+/// List the custom themes on disk so the renderer can offer them in the
+/// Appearance dropdown without knowing the path.
+ipcMain.handle("altair:list-themes", async () => {
+  const dir = themesDir();
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".css"))
+      .map((entry) => ({
+        id: entry.name.replace(/\.css$/, ""),
+        name: entry.name.replace(/\.css$/, "").replace(/[-_]/g, " "),
+        path: join(dir, entry.name),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  } catch {
+    return [];
+  }
+});
+
+/// Read one theme's CSS. The renderer injects it into a <style> tag.
+ipcMain.handle("altair:read-theme", async (_event, id: unknown) => {
+  if (typeof id !== "string" || !/^[A-Za-z0-9._-]+$/.test(id)) {
+    return { ok: false, error: "invalid theme id" };
+  }
+  try {
+    const css = await readFile(join(themesDir(), `${id}.css`), "utf8");
+    return { ok: true, css };
+  } catch (error) {
+    return { ok: false, error: String(error) };
+  }
+});
+
+/// Open a URL in the system browser. Restricted to http(s) so a crafted link
+/// cannot launch an arbitrary handler.
+ipcMain.handle("altair:open-external", async (_event, url: unknown) => {
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url)) {
+    return { ok: false, error: "only http(s) links can be opened" };
+  }
+  await shell.openExternal(url);
+  return { ok: true };
+});
 
 /// Resolve a path the agent reported into something the desktop can open.
 ///
