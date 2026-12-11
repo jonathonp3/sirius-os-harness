@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.76" date="2026-12-12">
+      <description>
+        <p>Models that ship as more than one file can now be installed and run: the download fetches every shard, and a companion file such as an n-gram table is passed to the server explicitly. The model list no longer offers shards or companion tables as models of their own, and re-selecting a model keeps the settings it was tuned with.</p>
+      </description>
+    </release>
     <release version="1.1.75" date="2026-12-11">
       <description>
         <p>The image design skill now states that every shape needs a width and a height. A circle given only a position had zero area, so the tool rejected it as an empty layer and the agent retried the same request until the loop guard stopped it.</p>
