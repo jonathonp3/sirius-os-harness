@@ -57,6 +57,7 @@ Current repository skills:
 - `markdown-formatter` (inside its plugin)
 - `photocraft-design` (inside the PhotoCraft bundle)
 - `journal-check` (inside `linux-ops`)
+- `theme-builder` — builds and installs a custom colour theme for Altair, Vega, Deneb, or Lyra from a description
 
 ## Long documents
 
