@@ -34,7 +34,12 @@ export function Markdown({ text, onOpenPath, onPathMenu }: {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => { observer.disconnect(); document.getElementById(id)?.remove(); };
   }, []);
-  const html = useMemo(() => DOMPurify.sanitize(marked.parse(text) as string), [text]);
+  // DOMPurify's default URI allowlist drops `file:`, which would strip a local
+  // link before the click handler ever saw it. The main process validates the
+  // path, so allowing the scheme here is safe.
+  const html = useMemo(() => DOMPurify.sanitize(marked.parse(text) as string, {
+    ALLOWED_URI_REGEXP: /^(?:(?:https?|file|mailto|tel):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i,
+  }), [text]);
   useEffect(() => {
     ref.current?.querySelectorAll("pre").forEach((pre) => {
       pre.querySelectorAll("code").forEach((element) => hljs.highlightElement(element as HTMLElement));
@@ -74,7 +79,9 @@ export function Markdown({ text, onOpenPath, onPathMenu }: {
     const anchor = (event.target as HTMLElement).closest("a");
     if (anchor) {
       const href = anchor.getAttribute("href") ?? "";
-      if (/^https?:\/\//i.test(href)) {
+      // http(s) goes to the browser; file:// opens the local file. The main
+      // process validates the path before anything is launched.
+      if (/^(https?|file):\/\//i.test(href)) {
         event.preventDefault();
         openExternal(href);
         return;

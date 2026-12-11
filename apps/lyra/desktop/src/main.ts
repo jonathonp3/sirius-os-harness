@@ -3,6 +3,7 @@ import { spawn, ChildProcess } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { spawn as spawnProcess } from "node:child_process";
@@ -173,7 +174,11 @@ async function createWindow(): Promise<void> {
   window.webContents.on("will-navigate", (event, url) => {
     if (url.startsWith(`http://127.0.0.1:${PORT}/`)) return;
     event.preventDefault();
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    if (/^https?:\/\//i.test(url)) { void shell.openExternal(url); return; }
+    // A file:// link is a local path the agent handed the user; open it with
+    // the default application when it resolves inside the allowed roots.
+    const local = resolveFileUrl(url);
+    if (local) void shell.openPath(local);
   });
   window.webContents.session.setSpellCheckerLanguages(["en-AU"]);
   window.webContents.session.setSpellCheckerEnabled(true);
@@ -182,7 +187,12 @@ async function createWindow(): Promise<void> {
     // which opens the file menu. Electron also fires this event for the same
     // gesture, and its menu would replace the file menu, so skip it when the
     // click was not inside an editable field.
-    if (!params.isEditable && !params.misspelledWord) return;
+    //
+    // The exception is a selection: right-clicking selected chat text must
+    // offer Copy. The chat view is read-only, so `isEditable` is false there,
+    // which is why Copy used to be missing from every reply.
+    const hasSelection = (params.selectionText ?? "").trim().length > 0;
+    if (!params.isEditable && !params.misspelledWord && !hasSelection) return;
     const template: Electron.MenuItemConstructorOptions[] = [];
     if (params.misspelledWord) {
       for (const suggestion of params.dictionarySuggestions.slice(0, 6)) {
@@ -191,13 +201,17 @@ async function createWindow(): Promise<void> {
       if (params.dictionarySuggestions.length === 0) template.push({ label: "No spelling suggestions", enabled: false });
       template.push({ type: "separator" });
     }
-    template.push(
-      { role: "cut", enabled: params.editFlags.canCut },
-      { role: "copy", enabled: params.editFlags.canCopy },
-      { role: "paste", enabled: params.editFlags.canPaste },
-      { type: "separator" },
-      { role: "selectAll" },
-    );
+    if (params.isEditable) {
+      template.push(
+        { role: "cut", enabled: params.editFlags.canCut },
+        { role: "copy", enabled: params.editFlags.canCopy },
+        { role: "paste", enabled: params.editFlags.canPaste },
+      );
+    } else {
+      // Read-only text: copying the selection is the only useful action.
+      template.push({ role: "copy", enabled: hasSelection });
+    }
+    template.push({ type: "separator" }, { role: "selectAll" });
     Menu.buildFromTemplate(template).popup({ window });
   });
   mainWindow = window;
@@ -352,6 +366,35 @@ async function checkForUpdates(): Promise<{ updated: boolean; message: string }>
 
 ipcMain.handle("altair:update", checkForUpdates);
 
+/// Resolve a `file://` URL to a path the app is willing to open.
+///
+/// Only files under the home directory or the temp directory are allowed, the
+/// same rule the path chips use. A `file://` link is otherwise a way to hand
+/// an arbitrary local path to the OS handler, so this check is what keeps a
+/// crafted link in model output from launching something unexpected.
+function resolveFileUrl(url: string): string | null {
+  if (!/^file:\/\//i.test(url)) return null;
+  let path: string;
+  try {
+    path = fileURLToPath(url);
+  } catch {
+    return null;
+  }
+  const resolved = resolve(path);
+  const allowed = [resolve(HOME), resolve(tmpdir())];
+  const inside = allowed.some((root) => resolved === root || resolved.startsWith(root + sep));
+  if (!inside) return null;
+  // Being under $HOME is not enough: a traversal like ~/Pictures/../.ssh/id_rsa
+  // still lands inside home. Refuse any path through a hidden directory so a
+  // link cannot reach credentials or config.
+  const relative = resolved.startsWith(resolve(HOME) + sep)
+    ? resolved.slice(resolve(HOME).length + 1)
+    : "";
+  if (relative.split(sep).some((part) => part.startsWith("."))) return null;
+  return resolved;
+}
+
+
 /// Directory holding this app's custom CSS themes.
 function themesDir(): string {
   return join(CONFIG, "themes");
@@ -392,11 +435,17 @@ ipcMain.handle("altair:read-theme", async (_event, id: unknown) => {
 /// Open a URL in the system browser. Restricted to http(s) so a crafted link
 /// cannot launch an arbitrary handler.
 ipcMain.handle("altair:open-external", async (_event, url: unknown) => {
-  if (typeof url !== "string" || !/^https?:\/\//i.test(url)) {
-    return { ok: false, error: "only http(s) links can be opened" };
+  if (typeof url !== "string") return { ok: false, error: "invalid url" };
+  if (/^https?:\/\//i.test(url)) {
+    await shell.openExternal(url);
+    return { ok: true };
   }
-  await shell.openExternal(url);
-  return { ok: true };
+  // A local file opens with the default application. The path is validated
+  // first so a crafted link cannot reach outside the home or temp directory.
+  const local = resolveFileUrl(url);
+  if (!local) return { ok: false, error: "only http(s) and local file links can be opened" };
+  const failure = await shell.openPath(local);
+  return failure ? { ok: false, error: failure } : { ok: true };
 });
 
 /// Resolve a path the agent reported into something the desktop can open.
