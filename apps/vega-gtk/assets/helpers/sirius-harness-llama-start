@@ -50,6 +50,59 @@ if not model.is_file():
     print(f"llama model not found: {model}", file=sys.stderr)
     sys.exit(1)
 
+# The vision projector is optional; a model without one simply cannot see images.
+configured_mmproj = configured.get("mmproj")
+if not mmproj and configured_mmproj:
+    candidate_path = Path(str(configured_mmproj)).expanduser()
+    if candidate_path.is_file():
+        mmproj = candidate_path
+    else:
+        print(f"llama vision projector missing, ignoring: {candidate_path}", file=sys.stderr)
+
+
+def free_vram_mb(device):
+    """Free VRAM for the chosen card, or None when it cannot be determined."""
+    try:
+        cards = sorted(Path("/sys/class/drm").glob("card[0-9]*/device"))
+        cards = [card for card in cards if (card / "mem_info_vram_total").is_file()]
+    except OSError:
+        return None
+    if not cards:
+        return None
+    # Prefer the discrete card: the one with the most memory. --device names a
+    # llama.cpp backend, not a DRM node, so match on size rather than index.
+    best = max(
+        cards,
+        key=lambda card: int((card / "mem_info_vram_total").read_text().strip() or 0),
+    )
+    try:
+        total = int((best / "mem_info_vram_total").read_text().strip())
+        used = int((best / "mem_info_vram_used").read_text().strip())
+    except (OSError, ValueError):
+        return None
+    return (total - used) // (1024 * 1024)
+
+
+def mmproj_on_gpu():
+    """Whether to let llama.cpp place the projector in VRAM.
+
+    The projector is about 860 MiB for a 35B model. When the weights already fill
+    the card, letting llama.cpp try to fit it too makes the load fail outright,
+    so default to the CPU - vision encoding happens once per image, while losing
+    the load costs every turn. An explicit mmproj_offload always wins.
+    """
+    configured_value = configured.get("mmproj_offload")
+    if configured_value is not None:
+        return bool(configured_value)
+    if os.environ.get("HARNESS_LLAMA_MMPROJ_OFFLOAD") is not None:
+        return os.environ["HARNESS_LLAMA_MMPROJ_OFFLOAD"] not in ("", "0", "false", "no")
+    free = free_vram_mb(device)
+    if free is None:
+        return False
+    return free >= int(configured.get("mmproj_vram_mb") or 1200)
+
+
+
 name = model.name.lower()
 if configured.get("gpu_layers") is not None:
     gpu_layers = str(configured["gpu_layers"])
@@ -71,9 +124,15 @@ device = os.environ.get("HARNESS_LLAMA_DEVICE", "Vulkan0")
 parallel = os.environ.get("HARNESS_LLAMA_PARALLEL", "1")
 direct = os.environ.get("HARNESS_LLAMA_DIRECT", "0") == "1"
 
+mmproj_args = []
+if mmproj:
+    mmproj_args = ["--mmproj", str(mmproj)]
+    if not mmproj_on_gpu():
+        mmproj_args.append("--no-mmproj-offload")
+
 arguments = [
     "--model", str(model),
-    *(["--mmproj", str(mmproj)] if mmproj else []),
+    *mmproj_args,
     *(["--ple", str(ple)] if ple else []),
     "--alias", alias,
     "--n-gpu-layers", gpu_layers,

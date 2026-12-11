@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Local visual critique for PhotoCraft designs.
+
+Renders a PSD/PNG to an image and asks a vision model to critique it, on the
+CPU, through the same llama-dev distrobox the model service uses.
+
+The vision model is not hardcoded. It is resolved in this order:
+
+1. `--model` / `--mmproj` on the command line
+2. `vision_model` / `vision_mmproj` in selected-model.json
+3. `SIRIUS_VISION_MODEL` / `SIRIUS_VISION_MMPROJ` in the environment
+4. The projector of the model that is currently selected, if it has one
+5. The default Qwen3VL-8B pair
+
+Step 4 matters because it costs the user nothing: if the running model is
+already vision-capable, its own projector can do the critique, and no extra
+download is needed.
+
+Examples:
+  sirius-vision-critique icon.psd
+  sirius-vision-critique icon.png --prompt "Is the text readable?"
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HOME = Path.home()
+ROOT = HOME / ".local/share/llama.cpp"
+BUILD = ROOT / "build/bin"
+CONFIG_BASE = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
+CONFIG = CONFIG_BASE / "sirius-harness"
+SELECTED = CONFIG / "selected-model.json"
+LEGACY_CONFIG = CONFIG_BASE / "local-harness"
+
+DEFAULT_MODEL = ROOT / "vision/Qwen3VL-8B/Qwen3VL-8B-Instruct-Q4_K_M.gguf"
+DEFAULT_MMPROJ = ROOT / "vision/Qwen3VL-8B/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"
+DEFAULT_PROMPT = (
+    "You are a senior icon-design critic. Inspect this icon. "
+    "Return 5 concise bullets: composition, balance, text readability, "
+    "color contrast, and the single biggest improvement. Refer only to "
+    "visible elements; do not invent details."
+)
+
+
+def selected_config():
+    """Read selected-model.json, tolerating a legacy config directory."""
+    for candidate in (SELECTED, LEGACY_CONFIG / "selected-model.json"):
+        try:
+            return json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+    return {}
+
+
+def resolve_vision(cli_model, cli_mmproj):
+    """Return (model, mmproj) for the critique, or (None, None) if unavailable.
+
+    A critique needs both a vision model and its projector. The selected model
+    can supply either or both: a vision model plus the projector is the zero
+    download case, and a text-only model with a projector still gives a usable
+    critic because the projector carries the encoding.
+    """
+    configured = selected_config()
+
+    def first(*candidates):
+        for candidate in candidates:
+            if not candidate:
+                continue
+            path = Path(str(candidate)).expanduser()
+            if path.is_file():
+                return path
+        return None
+
+    model = first(
+        cli_model,
+        configured.get("vision_model"),
+        os.environ.get("SIRIUS_VISION_MODEL"),
+        # The running model can serve as its own critic when it can see.
+        configured.get("path") if configured.get("mmproj") else None,
+        DEFAULT_MODEL,
+    )
+    mmproj = first(
+        cli_mmproj,
+        configured.get("vision_mmproj"),
+        os.environ.get("SIRIUS_VISION_MMPROJ"),
+        configured.get("mmproj"),
+        DEFAULT_MMPROJ,
+    )
+    if model is None or mmproj is None:
+        return None, None
+    return model, mmproj
+
+
+def companion_for(model: Path):
+    """The extra shard this model is configured with, if any."""
+    configured = selected_config()
+    if configured.get("path") != str(model):
+        return None
+    candidate = configured.get("ple")
+    if not candidate:
+        return None
+    path = Path(str(candidate)).expanduser()
+    return path if path.is_file() else None
+
+
+def render_preview(path: Path, temp_dir: Path) -> Path:
+    if path.suffix.lower() not in {".psd", ".psb"}:
+        return path
+    if not shutil_which("magick"):
+        raise RuntimeError("ImageMagick 'magick' is needed to render a PSD preview")
+    output = temp_dir / "preview.png"
+    command = ["magick", f"{path}[0]", str(output)]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=120)
+    if result.returncode != 0 or not output.exists():
+        raise RuntimeError("PSD render failed: " + (result.stderr or result.stdout).strip())
+    return output
+
+
+def shutil_which(name: str) -> str | None:
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        candidate = Path(directory) / name
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def critique_command(image: Path, prompt: str, model: Path, mmproj: Path, layers: Path | None = None):
+    cli = BUILD / "llama-mtmd-cli"
+    if not cli.is_file():
+        raise RuntimeError(f"llama-mtmd-cli not found: {cli}")
+    if not model.is_file():
+        raise RuntimeError(f"vision model not found: {model}")
+    if not mmproj.is_file():
+        raise RuntimeError(f"vision projector not found: {mmproj}")
+    return [
+        "/usr/bin/distrobox", "enter", "--name", os.environ.get("HARNESS_LLAMA_DISTROBOX", "llama-dev"),
+        "--no-tty", "--",
+        "/usr/bin/env", f"LD_LIBRARY_PATH={BUILD}",
+        str(cli),
+        "-m", str(model),
+        # A split model needs its companions named explicitly: llama-mtmd-cli
+        # has no sidecar discovery and otherwise fails looking for a
+        # NAME-00002-of-000NN.gguf file that a companion table never has.
+        *(["--ple", str(layers)] if layers else []),
+        "--mmproj", str(mmproj),
+        "--image", str(image),
+        # CPU only: the critique must work while the model service already holds
+        # the graphics card, and it runs once per export, not per turn.
+        "-ngl", "0",
+        "--no-mmproj-offload",
+        "-c", "4096",
+        "-n", "400",
+        "-t", "16",
+        "--temp", "0.2",
+        "-p", prompt,
+    ]
+
+
+def run_critique(image: Path, prompt: str, model: Path, mmproj: Path, layers: Path | None = None) -> str:
+    command = critique_command(image, prompt, model, mmproj, layers)
+    result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+    text = (result.stdout or "").strip()
+    if result.returncode != 0 or not text:
+        detail = (result.stderr or result.stdout or "").strip()
+        raise RuntimeError("vision critique failed: " + detail[-1500:])
+    return text
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Run a local visual critique on an icon.")
+    parser.add_argument("image", help="PSD, PSB, PNG, JPEG, or WebP path")
+    parser.add_argument("--prompt", default=DEFAULT_PROMPT)
+    parser.add_argument("--model", default=None)
+    parser.add_argument("--mmproj", default=None)
+    args = parser.parse_args()
+
+    source = Path(args.image).expanduser()
+    if not source.is_file():
+        print(f"sirius-vision-critique: not found: {source}", file=sys.stderr)
+        return 1
+
+    model, mmproj = resolve_vision(args.model, args.mmproj)
+    if model is None or mmproj is None:
+        # Say exactly what is missing rather than reporting a path the user
+        # never chose - the old message named Qwen3VL even when a different
+        # model was selected.
+        selected = selected_config()
+        hint = (
+            "no vision model available: install a projector with\n"
+            "  sirius-harness-modelctl install <repo> <model.gguf> --mmproj <projector.gguf>\n"
+            "or point --model/--mmproj at one"
+        )
+        if selected.get("mmproj"):
+            hint += f"\nthe selected model's projector is set but missing: {selected['mmproj']}"
+        print(f"sirius-vision-critique: {hint}", file=sys.stderr)
+        return 1
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="sirius-vision-") as temp:
+            preview = render_preview(source, Path(temp))
+            print(run_critique(preview, args.prompt, model, mmproj, companion_for(model)))
+    except Exception as error:
+        print(f"sirius-vision-critique: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

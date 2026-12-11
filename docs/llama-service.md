@@ -215,6 +215,59 @@ and passed as `--mmproj`.
 A split model needs both files to load. If only shard 1 is present the start
 script exits with the path it expected, so check `ls` before blaming the card.
 
+## Giving the model sight
+
+A vision-capable model needs a projector beside it, passed as `--mmproj`. For
+Qwen4 the projector covers every quant build, so it is one file regardless of
+which build is installed:
+
+```bash
+~/.local/bin/sirius-harness-modelctl install \
+  ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF \
+  Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf \
+  --ple ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf \
+  --mmproj mmproj-Qwen4-35B-A3B-BF16.gguf
+```
+
+`select` copies the projector into `selected-model.json` as `mmproj`, and
+`list` reports the model as `"vision": true`.
+
+### Keeping the projector off the card
+
+With the weights already filling the card there is no room left for the 861 MiB
+projector, and llama.cpp fails the load rather than degrading. The start script
+therefore checks free VRAM and passes `--no-mmproj-offload` when it is tight,
+which runs the encoder on the CPU: a few seconds on image turns, and the prompt
+budget is untouched, because unlike lowering `ctx_size` it costs no context.
+
+Override the decision when you know better:
+
+```json
+{
+  "mmproj": "/path/to/mmproj.gguf",
+  "mmproj_offload": false
+}
+```
+
+`mmproj_offload: false` forces the CPU; `true` forces the card and will fail the
+load if it does not fit. `HARNESS_LLAMA_MMPROJ_OFFLOAD=0|1` does the same from
+the environment, and `mmproj_vram_mb` changes the free-memory threshold the
+automatic choice uses (default 1200).
+
+## Visual critique
+
+`sirius-vision-critique IMAGE` asks a vision model to critique an export. It
+works on PNG, JPEG, WebP, and renders a PSD/PSB preview first.
+
+The model is resolved rather than hardcoded: `--model`/`--mmproj`, then
+`vision_model`/`vision_mmproj` in `selected-model.json`, then
+`SIRIUS_VISION_MODEL`/`SIRIUS_VISION_MMPROJ`, then the projector of whichever
+model is selected, then the built-in Qwen3VL-8B default. The fourth step means a
+machine with a vision-capable model needs no second model for critique.
+
+It runs with `-ngl 0 --no-mmproj-offload`: entirely on the CPU, so it works
+while the model service holds the card.
+
 ## Switching models
 
 Use the same helper on every PC:

@@ -130,29 +130,38 @@ def split_parts(path):
     return int(match.group("index")), int(match.group("count")), match.group("stem")
 
 
-def model_layers(path):
-    """The companion GGUF a model needs passed as --ple.
+def companion(path, key):
+    """A GGUF recorded beside the model for a given key (`ple`, `mmproj`).
 
-    A companion may be recorded next to the model (a `.ple` sidecar written by
-    `install`) or already be live in selected-model.json. Reading both matters:
-    a model that is currently running with a table must keep it when it is
-    selected again, and a model whose table the user pointed at by hand must not
-    lose it either.
+    The path may live in a sidecar written by `install`, or already be live in
+    selected-model.json. Reading both matters: a model that is running with a
+    companion must keep it when it is selected again, and one whose companion
+    the user pointed at by hand must not lose it either.
     """
     candidates = []
-    sidecar = Path(str(path) + ".ple")
+    sidecar = Path(f"{path}.{key}")
     if sidecar.is_file():
         try:
             candidates.append(Path(sidecar.read_text(encoding="utf-8").strip()).expanduser())
         except OSError:
             pass
     selected = read_selected()
-    if selected.get("ple") and selected.get("path") == str(path):
-        candidates.append(Path(str(selected["ple"])).expanduser())
+    if selected.get(key) and selected.get("path") == str(path):
+        candidates.append(Path(str(selected[key])).expanduser())
     for candidate in candidates:
         if candidate.is_file():
             return candidate
     return None
+
+
+def model_layers(path):
+    """The extra shard a model needs passed as --ple."""
+    return companion(path, "ple")
+
+
+def model_vision(path):
+    """The vision projector a model can be given as --mmproj."""
+    return companion(path, "mmproj")
 
 
 def is_model(path):
@@ -253,6 +262,10 @@ def models():
         layers = model_layers(path)
         if layers is not None:
             entry["ple"] = str(layers)
+        projector = model_vision(path)
+        if projector is not None:
+            entry["mmproj"] = str(projector)
+            entry["vision"] = True
         result.append(entry)
     return result
 

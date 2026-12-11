@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.77" date="2026-12-12">
+      <description>
+        <p>The model can now see images: a vision projector is passed to the server automatically, and it runs on the processor when the graphics card has no room for it, so enabling sight never costs context. The visual critique helper is installed with the rest of the app instead of being assumed present, and it uses whichever vision model is selected rather than requiring a second one.</p>
+      </description>
+    </release>
     <release version="1.1.76" date="2026-12-12">
       <description>
         <p>Models that ship as more than one file can now be installed and run: the download fetches every shard, and a companion file such as an n-gram table is passed to the server explicitly. The model list no longer offers shards or companion tables as models of their own, and re-selecting a model keeps the settings it was tuned with.</p>
