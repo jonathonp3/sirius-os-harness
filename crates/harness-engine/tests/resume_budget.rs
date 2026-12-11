@@ -16,7 +16,7 @@
 //! real on-disk session log, so a regression in any of the three is caught.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use harness_engine::agent::{self, Config, EventSink};
 use harness_engine::governor::{Governor, ModelInfo};
@@ -28,6 +28,26 @@ use tokio::net::TcpListener;
 
 struct NullSink;
 impl EventSink for NullSink {}
+
+/// Points `config_root()` at an empty directory for the whole test binary.
+///
+/// The system prompt carries the collected profile and is charged against the
+/// prompt budget these tests exercise, so reading the developer's real
+/// `~/.config/sirius-harness` made the suite depend on whether they had ever
+/// run `plugin__system_profile`. A machine with a profile pushed the resumed
+/// prompt over the window, the agent had to compact a second time, and
+/// `resumed_chat_over_budget_replays_compaction_and_runs` saw two model calls
+/// where one is correct. CI has no profile, which is why it only failed here.
+static CONFIG_HOME: OnceLock<tempfile::TempDir> = OnceLock::new();
+
+fn isolate_config_root() {
+    CONFIG_HOME.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("sirius-harness")).unwrap();
+        std::env::set_var("XDG_CONFIG_HOME", dir.path());
+        dir
+    });
+}
 
 /// Serves one plain-text SSE turn and counts requests.
 async fn mock_server() -> (String, Arc<AtomicUsize>) {
@@ -160,6 +180,7 @@ async fn oversized_session_with_compaction(dir: &std::path::Path) -> Session {
 
 #[tokio::test]
 async fn resumed_chat_over_budget_replays_compaction_and_runs() {
+    isolate_config_root();
     let dir = tempfile::tempdir().unwrap();
     let data_dir = dir.path().join("data");
     let workspace = dir.path().join("ws");
@@ -191,6 +212,7 @@ async fn resumed_chat_over_budget_replays_compaction_and_runs() {
 /// history the user can still scroll in the chat pane.
 #[tokio::test]
 async fn display_view_keeps_every_message_after_compaction() {
+    isolate_config_root();
     let dir = tempfile::tempdir().unwrap();
     let data_dir = dir.path().join("data");
     std::fs::create_dir_all(&data_dir).unwrap();

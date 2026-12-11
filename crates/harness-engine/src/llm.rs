@@ -114,6 +114,48 @@ pub struct Usage {
     pub completion_tokens: u64,
     #[serde(default)]
     pub prompt_tokens_details: Option<PromptTokensDetails>,
+    /// DeepSeek reports the cache split at the top level of `usage`. Kept as an
+    /// Option so an absent field can be told apart from a genuine zero hit.
+    #[serde(default)]
+    pub prompt_cache_hit_tokens: Option<u64>,
+    #[serde(default)]
+    pub prompt_cache_miss_tokens: Option<u64>,
+}
+
+impl Usage {
+    /// Prompt tokens the provider served from its cache.
+    ///
+    /// DeepSeek reports `prompt_cache_hit_tokens`; OpenAI-compatible routes
+    /// report the same quantity as `prompt_tokens_details.cached_tokens`. Read
+    /// whichever is present so the hit rate is real on every route.
+    pub fn cache_hit_tokens(&self) -> u64 {
+        if let Some(hit) = self.prompt_cache_hit_tokens {
+            return hit;
+        }
+        self.prompt_tokens_details
+            .as_ref()
+            .map(|details| details.cached_tokens)
+            .unwrap_or(0)
+    }
+
+    /// Prompt tokens the provider billed uncached.
+    pub fn cache_miss_tokens(&self) -> u64 {
+        if let Some(miss) = self.prompt_cache_miss_tokens {
+            return miss;
+        }
+        self.prompt_tokens.saturating_sub(self.cache_hit_tokens())
+    }
+
+    /// Cache hit rate: hit / (hit + miss). Zero when the prompt is empty.
+    pub fn cache_hit_rate(&self) -> f64 {
+        let hit = self.cache_hit_tokens();
+        let total = hit + self.cache_miss_tokens();
+        if total == 0 {
+            0.0
+        } else {
+            hit as f64 / total as f64
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -433,4 +475,55 @@ fn truncate(text: &str, limit: usize) -> String {
     let mut out: String = text.chars().take(limit).collect();
     out.push_str("...");
     out
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    fn parse(body: &str) -> Usage {
+        serde_json::from_str(body).expect("usage should decode")
+    }
+
+    #[test]
+    fn reads_the_deepseek_cache_split() {
+        let usage = parse(
+            r#"{"prompt_tokens":1000,"completion_tokens":40,
+                "prompt_cache_hit_tokens":900,"prompt_cache_miss_tokens":100}"#,
+        );
+        assert_eq!(usage.cache_hit_tokens(), 900);
+        assert_eq!(usage.cache_miss_tokens(), 100);
+        assert!((usage.cache_hit_rate() - 0.9).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn falls_back_to_openai_details_when_the_deepseek_fields_are_absent() {
+        let usage = parse(
+            r#"{"prompt_tokens":1000,"completion_tokens":40,
+                "prompt_tokens_details":{"cached_tokens":250}}"#,
+        );
+        assert_eq!(usage.cache_hit_tokens(), 250);
+        // No explicit miss count, so derive it from the prompt total.
+        assert_eq!(usage.cache_miss_tokens(), 750);
+        assert!((usage.cache_hit_rate() - 0.25).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn reports_zero_rate_when_the_provider_says_nothing_about_caching() {
+        let usage = parse(r#"{"prompt_tokens":0,"completion_tokens":0}"#);
+        assert_eq!(usage.cache_hit_tokens(), 0);
+        assert_eq!(usage.cache_miss_tokens(), 0);
+        assert_eq!(usage.cache_hit_rate(), 0.0);
+    }
+
+    #[test]
+    fn a_reported_zero_hit_is_not_mistaken_for_a_missing_field() {
+        let usage = parse(
+            r#"{"prompt_tokens":500,"completion_tokens":10,
+                "prompt_cache_hit_tokens":0,"prompt_cache_miss_tokens":500}"#,
+        );
+        assert_eq!(usage.cache_hit_tokens(), 0);
+        assert_eq!(usage.cache_miss_tokens(), 500);
+        assert_eq!(usage.cache_hit_rate(), 0.0);
+    }
 }

@@ -2294,8 +2294,7 @@ async fn chat(
                 let usage = outcome.usage;
                 let cached_tokens = usage
                     .as_ref()
-                    .and_then(|usage| usage.prompt_tokens_details.as_ref())
-                    .map(|details| details.cached_tokens)
+                    .map(|usage| usage.cache_hit_tokens())
                     .unwrap_or(0);
                 let _ = tx.send(SseEvent::Done {
                     session: session.id.clone(),
@@ -2899,17 +2898,27 @@ fn to_event(event: SseEvent) -> Event {
         SseEvent::Approval { id, name, arguments, reason } => Event::default()
             .event("approval")
             .data(json!({ "id": id, "name": name, "arguments": arguments, "reason": reason }).to_string()),
-        SseEvent::Done { session, prompt_tokens, completion_tokens, cached_tokens } => Event::default()
-            .event("done")
-            .data(
-                json!({
-                    "session": session,
-                    "prompt_tokens": prompt_tokens,
-                    "completion_tokens": completion_tokens,
-                    "cached_tokens": cached_tokens,
-                })
-                .to_string(),
-            ),
+        SseEvent::Done { session, prompt_tokens, completion_tokens, cached_tokens } => {
+            let cache_miss_tokens = prompt_tokens.saturating_sub(cached_tokens);
+            let cache_hit_rate = if prompt_tokens == 0 {
+                0.0
+            } else {
+                cached_tokens as f64 / prompt_tokens as f64
+            };
+            Event::default()
+                .event("done")
+                .data(
+                    json!({
+                        "session": session,
+                        "prompt_tokens": prompt_tokens,
+                        "completion_tokens": completion_tokens,
+                        "cached_tokens": cached_tokens,
+                        "cache_miss_tokens": cache_miss_tokens,
+                        "cache_hit_rate": cache_hit_rate,
+                    })
+                    .to_string(),
+                )
+        }
         SseEvent::Error { message } => Event::default()
             .event("error")
             .data(json!({ "message": message }).to_string()),

@@ -845,7 +845,14 @@ impl EventSink for CliSink {
             println!();
             self.printed = false;
         }
-        eprintln!("[tokens] prompt={prompt} completion={completion} cached={cached}");
+        // Every route reports hit + miss inside `prompt`, so the rate follows
+        // straight from the two numbers the provider gave us.
+        let miss = prompt.saturating_sub(cached);
+        let rate = if prompt == 0 { 0.0 } else { cached as f64 / prompt as f64 };
+        eprintln!(
+            "[tokens] prompt={prompt} completion={completion} cached={cached} miss={miss} hit_rate={:.1}%",
+            rate * 100.0
+        );
     }
 
     fn finish(&mut self) {

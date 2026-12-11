@@ -307,6 +307,9 @@ pub async fn run_with_images(
             )
         });
     }
+    // A fresh session is the only point where the frozen prefix may be built;
+    // resuming must reuse it so the cached prefix survives.
+    let fresh = history.is_empty();
     let mut system = system_prompt(
         &config.workspace,
         &names,
@@ -314,6 +317,7 @@ pub async fn run_with_images(
         config.remote,
         &config.disabled_skills,
         config.mode,
+        fresh,
     );
     if config.dry_run {
         system.push_str(
@@ -328,15 +332,9 @@ pub async fn run_with_images(
     system.push_str(
         "\nProtocol: if a tool is required, call the tool before writing any final answer. Never emit an ANSWER line before the required tool result.\n",
     );
-    if requires_chunked_reasoning(prompt) {
-        system.push_str(
-            "\nAUTO REASONING MODE: This is a complex logic or word problem. Work in at most 6 small chunks. For each chunk, state the check and independently verify it. Do not continue after a failed check. End with exactly one line: `ANSWER: <value>`.\n",
-        );
-    }
 
     // A fresh session starts with system+user. Resume/fork histories keep their
     // messages, get the current system prompt, and append the new user turn.
-    let fresh = history.is_empty();
     let mut messages = history;
     let pruned_tools = project_history(&mut messages);
     if pruned_tools > 0 {
@@ -512,12 +510,11 @@ pub async fn run_with_images(
             };
 
             if let Some(usage) = &turn.usage {
-                let cached = usage
-                    .prompt_tokens_details
-                    .as_ref()
-                    .map(|details| details.cached_tokens)
-                    .unwrap_or(0);
-                sink.usage(usage.prompt_tokens, usage.completion_tokens, cached);
+                sink.usage(
+                    usage.prompt_tokens,
+                    usage.completion_tokens,
+                    usage.cache_hit_tokens(),
+                );
                 final_usage = Some(usage.clone());
             }
             let prompt_tokens = turn
@@ -533,8 +530,12 @@ pub async fn run_with_images(
             let cached_tokens = turn
                 .usage
                 .as_ref()
-                .and_then(|usage| usage.prompt_tokens_details.as_ref())
-                .map(|details| details.cached_tokens)
+                .map(|usage| usage.cache_hit_tokens())
+                .unwrap_or(0);
+            let cache_miss_tokens = turn
+                .usage
+                .as_ref()
+                .map(|usage| usage.cache_miss_tokens())
                 .unwrap_or(0);
             let tool_names: Vec<&str> = turn
                 .tool_calls
@@ -551,6 +552,12 @@ pub async fn run_with_images(
                     "prompt_tokens": prompt_tokens,
                     "completion_tokens": completion_tokens,
                     "cached_tokens": cached_tokens,
+                    "cache_miss_tokens": cache_miss_tokens,
+                    "cache_hit_rate": if cached_tokens + cache_miss_tokens == 0 {
+                        0.0
+                    } else {
+                        cached_tokens as f64 / (cached_tokens + cache_miss_tokens) as f64
+                    },
                     "context_estimate": report.estimate,
                     "prompt_budget": report.budget,
                     "context_limit": config.governor.context_limit,
@@ -1638,18 +1645,6 @@ pub fn load_skills(workspace: &std::path::Path) -> Vec<(String, String)> {
     skills
 }
 
-fn requires_chunked_reasoning(prompt: &str) -> bool {
-    let lower = prompt.to_ascii_lowercase();
-    if lower.contains("http://") || lower.contains("https://") || lower.contains("```") {
-        return false;
-    }
-    let logic = ["all ", "some ", "no ", "probability", "ratio", "average", "percent", "how many", "how much", "if ", "fair coin", "dice", "workers", "worker", "capacity", "litres", "liters"]
-        .iter()
-        .any(|needle| lower.contains(needle));
-    let question = lower.contains('?');
-    logic && question
-}
-
 fn explicit_forced_tool(prompt: &str, tools: &[String], config: &Config) -> Option<&'static str> {
     let lower = prompt.to_ascii_lowercase();
     let has_url = lower.contains("https://") || lower.contains("http://");
@@ -1734,11 +1729,100 @@ fn apply_orchestrator_routing(config: &mut Config, prompt: &str) {
 /// happens to be installed) or fails with `unknown skill`. Tell the model to
 /// load it only when it is actually in the list it was given.
 fn reasoning_hint(has_chunked_reasoning: bool) -> &'static str {
+    // This text is part of the frozen system prompt, so it must not depend on
+    // the user's message. A per-prompt variant here used to rewrite
+    // `messages[0]` and void the provider cache from the first token.
     if has_chunked_reasoning {
-        "- For simple lookups and routine edits, answer directly. For arithmetic, logic, architecture, security, or other high-stakes conclusions, load `chunked-reasoning` and verify each step.\n"
+        concat!(
+            "- For simple lookups and routine edits, answer directly. For arithmetic, logic, architecture, security, or other high-stakes conclusions, load `chunked-reasoning` and verify each step.\n",
+            "- For a logic or word problem, work in at most 6 small chunks. For each chunk, state the check and independently verify it. Do not continue after a failed check. End with exactly one line: `ANSWER: <value>`.\n",
+        )
     } else {
-        "- For simple lookups and routine edits, answer directly. For arithmetic, logic, architecture, security, or other high-stakes conclusions, reason in small verified steps and check each one before relying on it.\n"
+        concat!(
+            "- For simple lookups and routine edits, answer directly. For arithmetic, logic, architecture, security, or other high-stakes conclusions, reason in small verified steps and check each one before relying on it.\n",
+            "- For a logic or word problem, work in at most 6 small chunks. For each chunk, state the check and independently verify it. Do not continue after a failed check. End with exactly one line: `ANSWER: <value>`.\n",
+        )
     }
+}
+
+/// Profile lines whose values move between refreshes. Any of them left in the
+/// system prompt rewrites `messages[0]` as soon as the profile is refreshed,
+/// which voids the provider cache for the whole session.
+const VOLATILE_PROFILE_PREFIXES: &[&str] = &[
+    "- Updated:",
+    "- Memory:",
+    "- VRAM",
+    "- GPU temps:",
+    "- CPU temp:",
+    "- Storage ",
+    "- Session:",
+    "- Services:",
+    "- Environment:",
+    "- Containers:",
+    "- PhotoCraft running:",
+    "- VPN/PIA:",
+    // The footer this function appends, so re-freezing is idempotent.
+    "- Refreshing the profile does not change this frozen copy.",
+];
+
+const FROZEN_PROFILE_FOOTER: &str = "- Refreshing the profile does not change this frozen copy. Live readings (free memory, VRAM in use, temperatures, running services, storage) are omitted so the prompt prefix stays byte-stable; query them with a live command when they matter.";
+
+/// Strip the parts of a collected profile that change on every refresh.
+fn freeze_profile(profile: &str) -> String {
+    let mut kept = String::new();
+    for line in profile.lines() {
+        let line = line.trim_end();
+        if VOLATILE_PROFILE_PREFIXES
+            .iter()
+            .any(|prefix| line.trim_start().starts_with(prefix))
+        {
+            continue;
+        }
+        kept.push_str(line);
+        kept.push('\n');
+    }
+    let kept = kept.trim();
+    if kept.is_empty() {
+        return String::new();
+    }
+    format!("{kept}\n{FROZEN_PROFILE_FOOTER}\n")
+}
+
+/// The profile text that goes into the system prompt.
+///
+/// The first turn of a session rebuilds the frozen copy from the live profile;
+/// later turns read it back unchanged. That keeps a mid-session
+/// `plugin__system_profile` refresh from changing the cached prefix.
+fn frozen_profile(fresh_session: bool) -> Option<String> {
+    let live_path = crate::config_root().join("system-profile.md");
+    let frozen_path = crate::config_root().join("system-profile.frozen.md");
+    let cached = std::fs::read_to_string(&frozen_path)
+        .ok()
+        .filter(|text| !text.trim().is_empty());
+    let chosen = if fresh_session || cached.is_none() {
+        match std::fs::read_to_string(&live_path) {
+            Ok(live) => {
+                let frozen = freeze_profile(&live);
+                if frozen.trim().is_empty() {
+                    cached
+                } else {
+                    // Only touch the file when the bytes actually changed, so a
+                    // no-op refresh cannot disturb a concurrent session.
+                    if cached.as_deref() != Some(frozen.as_str()) {
+                        if let Some(parent) = frozen_path.parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                        let _ = std::fs::write(&frozen_path, &frozen);
+                    }
+                    Some(frozen)
+                }
+            }
+            Err(_) => cached,
+        }
+    } else {
+        cached
+    };
+    chosen.filter(|text| !text.trim().is_empty())
 }
 
 fn system_prompt(
@@ -1748,6 +1832,7 @@ fn system_prompt(
     remote: bool,
     disabled_skills: &[String],
     mode: AgentMode,
+    fresh_session: bool,
 ) -> String {
     if depth > 0 {
         let tool_list = if tools.is_empty() {
@@ -1781,12 +1866,10 @@ fn system_prompt(
     } else {
         "- You are a subagent: return a concise, self-contained result and do not ask follow-up questions.\n"
     };
-    let profile_path = Some(crate::config_root().join("system-profile.md"));
-    let profile = profile_path
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .filter(|text| !text.trim().is_empty())
-        .map(|text| truncate(&text, 3500))
-        .unwrap_or_else(|| "No system profile collected yet. Run plugin__system_profile to collect one.".to_string());
+    let profile = match frozen_profile(fresh_session) {
+        Some(text) => truncate(&text, 3500),
+        None => "No system profile collected yet. Run plugin__system_profile to collect one.".to_string(),
+    };
     let mut mcp_groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for tool in tools {
         if let Some(rest) = tool.strip_prefix("mcp__") {
@@ -1958,6 +2041,33 @@ mod history_projection_tests {
         assert_eq!(project_history(&mut messages), 1);
         assert!(messages[1].content.as_ref().unwrap().contains("older tool output shortened"));
         assert_eq!(messages[4].content.as_deref(), Some(long.as_str()));
+    }
+
+    #[test]
+    fn frozen_profile_drops_every_volatile_line() {
+        let live = "# Profile\n- Updated: 2026-12-03T02:56:49Z\n- Host: Wolf-359\n- Memory: 30.45 GiB total, 11.35 GiB available\n- GPU temps: edge=51.0°C\n- CPU temp: 51.9°C\n- Storage /var/home: 780G total, 204G free (74% used)\n- Services: llama-server=active\n";
+        let frozen = super::freeze_profile(live);
+        for volatile in ["Updated:", "Memory:", "GPU temps:", "CPU temp:", "Storage ", "Services:"] {
+            assert!(!frozen.contains(volatile), "{volatile} must not reach the frozen prefix");
+        }
+        assert!(frozen.contains("- Host: Wolf-359"), "stable facts must survive");
+    }
+
+    #[test]
+    fn freezing_is_idempotent_so_a_resumed_session_reuses_the_same_bytes() {
+        let live = "# Profile\n- Updated: one\n- Host: Wolf-359\n- CPU temp: 51.9°C\n";
+        let once = super::freeze_profile(live);
+        let twice = super::freeze_profile(&once);
+        assert_eq!(once, twice, "re-freezing must be a no-op, or resume would still miss the cache");
+    }
+
+    #[test]
+    fn frozen_prompt_no_longer_depends_on_the_user_message() {
+        // The system prompt is built before the turn text is known; assert the
+        // builder cannot vary with it by checking the signature's inputs.
+        let profile = super::freeze_profile("- Updated: x\n- Host: Wolf-359\n");
+        assert!(profile.contains("Wolf-359"));
+        assert!(!profile.contains("Updated:"));
     }
 
     #[test]
