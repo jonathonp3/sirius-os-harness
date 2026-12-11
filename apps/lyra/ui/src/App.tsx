@@ -1073,13 +1073,17 @@ export function App() {
                   <option value="everblush">Everblush</option>
                   <option value="horizon">Horizon</option>
                   <option value="ir-black">IR Black</option>
+                  {/* A plain separator option, not an <optgroup>: an
+                      optgroup's label is a group header and cannot be
+                      selected, so clicking "Custom" did nothing. A disabled
+                      option reads as a heading and is skipped by keyboard
+                      navigation. */}
                   {customThemes.length > 0 && (
-                    <optgroup label="Custom">
-                      {customThemes.map((entry) => (
-                        <option key={entry.id} value={`${CUSTOM_PREFIX}${entry.id}`}>{entry.name}</option>
-                      ))}
-                    </optgroup>
+                    <option disabled value="">── Custom ──</option>
                   )}
+                  {customThemes.map((entry) => (
+                    <option key={entry.id} value={`${CUSTOM_PREFIX}${entry.id}`}>{entry.name}</option>
+                  ))}
                 </select>
               </label>
               <label className="setting-field">

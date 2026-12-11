@@ -674,6 +674,11 @@ html[data-theme="light"] .image-preview {
   color: #111827;
 }
 html[data-theme="light"] .message.user { background: #eef4ff; }
+/* The base rule is `.message.user .content` (0,3,0), which outranks the
+   `html[data-theme="light"] .content` override above (0,2,1). Without this the
+   user's own messages kept the dark-theme grey on a near-white bubble, at
+   1.32:1 contrast. Matching the base selector's specificity fixes it. */
+html[data-theme="light"] .message.user .content { color: #111827; }
 html[data-theme="light"] .role,
 html[data-theme="light"] .content,
 html[data-theme="light"] .tool,
