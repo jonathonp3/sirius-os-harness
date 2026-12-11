@@ -65,7 +65,23 @@ struct ProfileEntry {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Theme { #[default] System, Light, Dark, GoldenSand, Dracula, Nord, CatppuccinFrappe, CobaltNeon, Everblush, Horizon, IrBlack, Xterm }
+enum Theme { #[default] System, Light, Dark, GoldenSand, Dracula, Nord, CatppuccinFrappe, CobaltNeon, Everblush, Horizon, IrBlack, Xterm, Custom }
+
+/// Prefix that marks a saved theme value as a custom scheme id.
+const CUSTOM_PREFIX: &str = "custom:";
+
+/// Split a saved theme value into the built-in theme and, when the value names
+/// a custom scheme, the scheme id. Keeping the id beside the enum rather than
+/// inside it means `Theme` stays `Copy` and every existing match still works.
+fn parse_theme_value(value: Option<&str>) -> (Theme, Option<String>) {
+    let raw = value.unwrap_or("system");
+    if let Some(id) = raw.strip_prefix(CUSTOM_PREFIX) {
+        if !id.is_empty() {
+            return (Theme::Custom, Some(id.to_string()));
+        }
+    }
+    (parse_theme(Some(raw)), None)
+}
 
 fn parse_theme(value: Option<&str>) -> Theme {
     match value.unwrap_or("system") {
@@ -73,6 +89,7 @@ fn parse_theme(value: Option<&str>) -> Theme {
         "nord" => Theme::Nord, "catppuccin-frappe" => Theme::CatppuccinFrappe,
         "cobalt-neon" => Theme::CobaltNeon, "everblush" => Theme::Everblush,
         "horizon" => Theme::Horizon, "ir-black" => Theme::IrBlack, "xterm" => Theme::Xterm,
+        "custom" => Theme::Custom,
         _ => Theme::System,
     }
 }
@@ -85,6 +102,7 @@ fn theme_key(theme: Theme) -> &'static str {
         Theme::CatppuccinFrappe => "catppuccin-frappe", Theme::CobaltNeon => "cobalt-neon",
         Theme::Everblush => "everblush", Theme::Horizon => "horizon",
         Theme::IrBlack => "ir-black", Theme::Xterm => "xterm",
+        Theme::Custom => "custom",
     }
 }
 
@@ -100,6 +118,8 @@ fn theme_css(theme: Theme) -> Option<&'static str> {
         Theme::Horizon => Some("window, .background { background-color:#1C1E26; color:#D5D8DA; } headerbar { background-color:#232530; color:#D5D8DA; } textview, text { background-color:#1C1E26; color:#D5D8DA; } entry { background-color:#16161C; color:#D5D8DA; border-color:#3B3E52; }"),
         Theme::IrBlack => Some("window, .background { background-color:#000000; color:#F1F1F1; } headerbar { background-color:#0A0A0A; color:#F1F1F1; } textview, text { background-color:#000000; color:#F1F1F1; } entry { background-color:#000000; color:#F1F1F1; border-color:#333333; }"),
         Theme::Xterm => Some("window, .background { background-color:#000000; color:#E5E5E5; } headerbar { background-color:#111111; color:#E5E5E5; } textview, text { background-color:#000000; color:#E5E5E5; } entry { background-color:#111111; color:#E5E5E5; border-color:#555555; }"),
+        // A custom scheme carries its own colours; see `custom_theme_css`.
+        Theme::Custom => None,
     }
 }
 
@@ -177,12 +197,66 @@ fn apply_scrollbar_style() {
     );
 }
 
-fn apply_theme(theme: Theme) {
-    apply_chat_palette(theme);
+/// Directory holding this app's custom colour schemes.
+fn custom_styles_dir(home: &Path) -> PathBuf {
+    harness_gtk::scheme::styles_dir(home, "altair")
+}
+
+/// Build the window CSS for a custom scheme.
+///
+/// Only the colours the scheme actually defines are emitted, so a partial
+/// scheme inherits Adwaita's defaults for everything else instead of being
+/// forced to specify the whole interface.
+fn custom_theme_css(home: &Path, id: &str) -> Option<String> {
+    let dir = custom_styles_dir(home);
+    let colors = harness_gtk::scheme::scheme_colors(&dir, id)?;
+    let bg = colors.text_bg.clone()?;
+    let fg = colors.text_fg.clone()?;
+    let selection = colors.selection_bg.clone().unwrap_or_else(|| fg.clone());
+    let mut css = format!(
+        "window, .background, headerbar {{ background-color:{bg}; color:{fg}; }} \
+         textview, text {{ background-color:{bg}; color:{fg}; }} \
+         entry {{ background-color:{bg}; color:{fg}; border-color:{selection}; }} \
+         selection {{ background-color:{selection}; }}"
+    );
+    if let Some(dim) = colors.role_fg.clone() {
+        css.push_str(&format!(" label.dim-label {{ color:{dim}; }}"));
+    }
+    Some(css)
+}
+
+/// Map a custom scheme onto the chat palette, falling back to `base` for any
+/// colour the scheme leaves out.
+fn custom_chat_palette(home: &Path, id: &str, base: SharedPalette) -> SharedPalette {
+    let dir = custom_styles_dir(home);
+    let Some(colors) = harness_gtk::scheme::scheme_colors(&dir, id) else { return base };
+    let pick = |value: Option<String>, fallback: String| value.unwrap_or(fallback);
+    SharedPalette {
+        role_fg: pick(colors.role_fg, base.role_fg),
+        user_bg: pick(colors.inline_bg.clone(), base.user_bg),
+        agent_bg: pick(colors.text_bg.clone(), base.agent_bg),
+        heading_fg: pick(colors.heading_fg, base.heading_fg),
+        bold_fg: pick(colors.bold_fg, base.bold_fg),
+        code_fg: pick(colors.code_fg, base.code_fg),
+        code_bg: pick(colors.code_bg, base.code_bg),
+        inline_fg: pick(colors.inline_fg, base.inline_fg),
+        inline_bg: pick(colors.inline_bg, base.inline_bg),
+        link_fg: pick(colors.link_fg, base.link_fg),
+    }
+}
+
+fn apply_theme(theme: Theme, home: &Path, custom_id: Option<&str>) {
+    apply_chat_palette(theme, home, custom_id);
     let manager = adw::StyleManager::default();
     manager.set_color_scheme(match theme {
         Theme::System => adw::ColorScheme::Default,
         Theme::Light | Theme::GoldenSand => adw::ColorScheme::ForceLight,
+        Theme::Custom => {
+            let dark = custom_id
+                .map(|id| harness_gtk::scheme::is_dark(&custom_styles_dir(home), id))
+                .unwrap_or(false);
+            if dark { adw::ColorScheme::ForceDark } else { adw::ColorScheme::ForceLight }
+        }
         _ => adw::ColorScheme::ForceDark,
     });
     if let Some(display) = gtk::gdk::Display::default() {
@@ -190,9 +264,13 @@ fn apply_theme(theme: Theme) {
             if let Some(old) = slot.borrow_mut().take() {
                 gtk::style_context_remove_provider_for_display(&display, &old);
             }
-            if let Some(css) = theme_css(theme) {
+            let css = match theme {
+                Theme::Custom => custom_id.and_then(|id| custom_theme_css(home, id)),
+                _ => theme_css(theme).map(str::to_string),
+            };
+            if let Some(css) = css {
                 let provider = gtk::CssProvider::new();
-                provider.load_from_data(css);
+                provider.load_from_data(&css);
                 gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
                 *slot.borrow_mut() = Some(provider);
             }
@@ -219,7 +297,9 @@ fn chat_palette(theme: Theme) -> SharedPalette {
         Theme::IrBlack => ("#1A1A1A", "#000000", "#0A0A0A", "#F1F1F1", "#000000", "#A8FF60", "#96CBFE", "#96CBFE", "#8A8A8A"),
         Theme::Xterm => ("#1A1A1A", "#000000", "#121200", "#FFFF00", "#050505", "#00FFFF", "#FFFF00", "#5C5CFF", "#B0B0B0"),
         Theme::Dark => ("#2B3036", "#1E1E1E", "#282A2D", "#F0F0F0", "#141414", "#9CDCFE", "#F5F5F5", "#6EA8FE", "#AAAAAA"),
-        Theme::System | Theme::Light => ("#EEF2F7", "#FFFFFF", "#FFFAF1", "#1F1F1F", "#FFFFFF", "#005CC5", "#1F1F1F", "#0969DA", "#6B6B6B"),
+        // A custom scheme overrides these in `custom_chat_palette`; the
+        // fallback keeps the view readable if the scheme omits a colour.
+        Theme::System | Theme::Light | Theme::Custom => ("#EEF2F7", "#FFFFFF", "#FFFAF1", "#1F1F1F", "#FFFFFF", "#005CC5", "#1F1F1F", "#0969DA", "#6B6B6B"),
     };
     // Bold follows the heading colour everywhere except Golden Sand, which
     // sets its own: the body text there is a mid-grey (#586E75), so weight
@@ -241,9 +321,14 @@ fn register_chat_view(view: &ChatView) {
     });
 }
 
-fn apply_chat_palette(theme: Theme) {
+fn apply_chat_palette(theme: Theme, home: &Path, custom_id: Option<&str>) {
+    let base = chat_palette(theme);
+    let palette = match (theme, custom_id) {
+        (Theme::Custom, Some(id)) => custom_chat_palette(home, id, base),
+        _ => base,
+    };
     ALT_CHAT_VIEWS.with(|views| {
-        for view in views.borrow().iter() { view.apply_palette(chat_palette(theme)); }
+        for view in views.borrow().iter() { view.apply_palette(palette.clone()); }
     });
 }
 
@@ -293,7 +378,10 @@ fn save_settings(state: &Rc<RefCell<AppState>>) {
     let settings = {
         let st = state.borrow();
         GtkSettings {
-            theme: Some(theme_key(st.theme).to_string()),
+            theme: Some(match (st.theme, st.custom_theme.as_deref()) {
+                (Theme::Custom, Some(id)) => format!("{CUSTOM_PREFIX}{id}"),
+                _ => theme_key(st.theme).to_string(),
+            }),
             profile: st.profiles.get(st.current).map(|entry| entry.name.clone()),
             workspace: Some(st.workspace_id.clone()),
             reasoning: st.reasoning_override.clone(),
@@ -330,6 +418,8 @@ struct AppState {
     task: Option<tokio::task::JoinHandle<()>>,
     tx: UnboundedSender<UiEvent>,
     rx: Option<UnboundedReceiver<UiEvent>>,
+    /// Id of the active custom scheme, when `theme` is `Theme::Custom`.
+    custom_theme: Option<String>,
     tool_rows: Vec<ToolCard>,
     tool_names: Vec<String>,
     reasoning_row: Option<(gtk::Expander, gtk::Label)>,
@@ -1137,27 +1227,103 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
 
     let appearance = adw::PreferencesGroup::new(); appearance.set_title("Appearance");
     {
-        let model = gtk::StringList::new(&["System", "Light", "Dark", "Golden Sand", "Xterm", "Dracula", "Nord", "Catppuccin Frappe", "Cobalt Neon", "Everblush", "Horizon", "IR Black"]);
+        // Built-in themes first, then whatever custom schemes are on disk.
+        // The two are kept in one list so the row stays a single control.
+        const BUILTINS: [(&str, Theme); 12] = [
+            ("System", Theme::System), ("Light", Theme::Light), ("Dark", Theme::Dark),
+            ("Golden Sand", Theme::GoldenSand), ("Xterm", Theme::Xterm), ("Dracula", Theme::Dracula),
+            ("Nord", Theme::Nord), ("Catppuccin Frappe", Theme::CatppuccinFrappe),
+            ("Cobalt Neon", Theme::CobaltNeon), ("Everblush", Theme::Everblush),
+            ("Horizon", Theme::Horizon), ("IR Black", Theme::IrBlack),
+        ];
+        let home = state.borrow().home.clone();
+        let custom = harness_gtk::scheme::list_schemes(&custom_styles_dir(&home));
+        let mut labels: Vec<&str> = BUILTINS.iter().map(|(name, _)| *name).collect();
+        let custom_names: Vec<String> = custom.iter().map(|scheme| scheme.name.clone()).collect();
+        labels.extend(custom_names.iter().map(String::as_str));
+        let model = gtk::StringList::new(&labels);
         let row = adw::ComboRow::new(); row.set_title("Theme"); row.set_model(Some(&model));
         let selected = match state.borrow().theme {
-            Theme::System => 0, Theme::Light => 1, Theme::Dark => 2, Theme::GoldenSand => 3,
-            Theme::Xterm => 4, Theme::Dracula => 5, Theme::Nord => 6, Theme::CatppuccinFrappe => 7,
-            Theme::CobaltNeon => 8, Theme::Everblush => 9, Theme::Horizon => 10, Theme::IrBlack => 11,
+            Theme::Custom => {
+                let active = state.borrow().custom_theme.clone();
+                custom.iter().position(|scheme| Some(&scheme.id) == active.as_ref())
+                    .map(|index| BUILTINS.len() + index)
+                    .unwrap_or(0)
+            }
+            other => BUILTINS.iter().position(|(_, theme)| *theme == other).unwrap_or(0),
         };
-        row.set_selected(selected);
+        row.set_selected(selected as u32);
         let state_theme = state.clone();
+        let custom_pick = custom.clone();
+        let home_pick = home.clone();
         row.connect_selected_notify(move |row| {
-            let theme = match row.selected() {
-                1 => Theme::Light, 2 => Theme::Dark, 3 => Theme::GoldenSand, 4 => Theme::Xterm,
-                5 => Theme::Dracula, 6 => Theme::Nord, 7 => Theme::CatppuccinFrappe,
-                8 => Theme::CobaltNeon, 9 => Theme::Everblush, 10 => Theme::Horizon,
-                11 => Theme::IrBlack, _ => Theme::System,
+            let index = row.selected() as usize;
+            let (theme, custom_id) = match BUILTINS.get(index) {
+                Some((_, theme)) => (*theme, None),
+                None => match custom_pick.get(index - BUILTINS.len()) {
+                    Some(scheme) => (Theme::Custom, Some(scheme.id.clone())),
+                    None => (Theme::System, None),
+                },
             };
-            state_theme.borrow_mut().theme = theme;
-            apply_theme(theme);
+            {
+                let mut st = state_theme.borrow_mut();
+                st.theme = theme;
+                st.custom_theme = custom_id.clone();
+            }
+            apply_theme(theme, &home_pick, custom_id.as_deref());
             save_settings(&state_theme);
         });
         appearance.add(&row);
+
+        // Custom themes: a row that creates a starter file, and one that opens
+        // the folder, so authoring does not require knowing the path.
+        let new_row = adw::ActionRow::new();
+        new_row.set_title("New custom theme");
+        new_row.set_subtitle("Create a starter scheme you can edit");
+        let new_button = gtk::Button::with_label("Create");
+        new_button.set_valign(gtk::Align::Center);
+        new_button.add_css_class("flat");
+        new_row.add_suffix(&new_button);
+        new_row.set_activatable_widget(Some(&new_button));
+        let home_new = home.clone();
+        let parent_new = parent.clone();
+        new_button.connect_clicked(move |_| {
+            let dir = custom_styles_dir(&home_new);
+            // A unique id keeps repeated clicks from colliding.
+            let id = format!("custom-{}", std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+            match harness_gtk::scheme::write_starter_scheme(&dir, &id, "My Theme") {
+                Ok(path) => {
+                    let dialog = adw::MessageDialog::new(Some(&parent_new), Some("Theme created"),
+                        Some(&format!("Edit {} and restart to see it in the list.\n\nSee docs/custom-themes.md for the format.", path.display())));
+                    dialog.add_response("close", "Close");
+                    dialog.present();
+                }
+                Err(error) => {
+                    let dialog = adw::MessageDialog::new(Some(&parent_new), Some("Could not create the theme"), Some(&error.to_string()));
+                    dialog.add_response("close", "Close");
+                    dialog.present();
+                }
+            }
+        });
+        appearance.add(&new_row);
+
+        let folder_row = adw::ActionRow::new();
+        folder_row.set_title("Theme folder");
+        folder_row.set_subtitle(&custom_styles_dir(&home).display().to_string());
+        let folder_button = gtk::Button::with_label("Open");
+        folder_button.set_valign(gtk::Align::Center);
+        folder_button.add_css_class("flat");
+        folder_row.add_suffix(&folder_button);
+        folder_row.set_activatable_widget(Some(&folder_button));
+        let home_folder = home.clone();
+        folder_button.connect_clicked(move |_| {
+            let dir = custom_styles_dir(&home_folder);
+            let _ = std::fs::create_dir_all(&dir);
+            let uri = format!("file://{}", dir.display());
+            let _ = gtk::gio::AppInfo::launch_default_for_uri(&uri, gtk::gio::AppLaunchContext::NONE);
+        });
+        appearance.add(&folder_row);
 
         // Font family and point size, matching Vega's Appearance group.
         let font_model = gtk::StringList::new(&["System", "Sans", "Serif", "Monospace"]);
@@ -1457,7 +1623,8 @@ fn main() -> anyhow::Result<()> {
         workspace_write: saved.policy.as_deref().map(|value| value == "write").unwrap_or(true),
         work_detail: saved.work_detail.as_deref().and_then(WorkDetail::parse).unwrap_or_default(),
         collapse_work: saved.collapse_work.unwrap_or_else(|| "completion".to_string()),
-        theme: parse_theme(saved.theme.as_deref()),
+        theme: parse_theme_value(saved.theme.as_deref()).0,
+        custom_theme: parse_theme_value(saved.theme.as_deref()).1,
         zoom: saved.zoom.unwrap_or(100).clamp(80, 120),
     }));
 
@@ -2317,7 +2484,10 @@ fn main() -> anyhow::Result<()> {
         });
         window.add_controller(key);
 
-        apply_theme(state.borrow().theme);
+        {
+            let st = state.borrow();
+            apply_theme(st.theme, &st.home, st.custom_theme.as_deref());
+        }
         let close_app = app.clone();
         window.connect_close_request(move |_| {
             close_app.quit();

@@ -17,6 +17,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Worker pool](worker-pool.md)
 - [Worker agent](worker-agent.md)
 - [Build and release process](build-and-release.md)
+- [Custom themes](custom-themes.md)
 - [Automatic updates](updates.md)
 - [Gearlever releases and updates](gearlever-releases.md)
 - [Vega task prompt templates](../prompt-templates/README.md)

@@ -2,6 +2,7 @@
 
 pub mod approval;
 pub mod paths;
+pub mod scheme;
 pub mod spell;
 pub mod view;
 
