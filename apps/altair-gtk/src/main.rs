@@ -221,10 +221,14 @@ fn chat_palette(theme: Theme) -> SharedPalette {
         Theme::Dark => ("#2B3036", "#1E1E1E", "#282A2D", "#F0F0F0", "#141414", "#9CDCFE", "#F5F5F5", "#6EA8FE", "#AAAAAA"),
         Theme::System | Theme::Light => ("#EEF2F7", "#FFFFFF", "#FFFAF1", "#1F1F1F", "#FFFFFF", "#005CC5", "#1F1F1F", "#0969DA", "#6B6B6B"),
     };
+    // Bold follows the heading colour everywhere except Golden Sand, which
+    // sets its own: the body text there is a mid-grey (#586E75), so weight
+    // alone left bold reading as light as the surrounding prose.
+    let bold = if matches!(theme, Theme::GoldenSand) { "#3A4A50" } else { heading };
     SharedPalette {
         user_bg: user.into(), agent_bg: agent.into(), inline_bg: inline.into(), inline_fg: fg.into(),
         code_bg: code_bg.into(), code_fg: code_fg.into(), heading_fg: heading.into(),
-        link_fg: link.into(), role_fg: role.into(),
+        bold_fg: bold.into(), link_fg: link.into(), role_fg: role.into(),
     }
 }
 

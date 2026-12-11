@@ -339,6 +339,9 @@ fn shared_palette(theme: Theme) -> SharedPalette {
         user_bg: palette.user_bg.into(),
         agent_bg: palette.agent_bg.into(),
         heading_fg: palette.heading_fg.into(),
+        // Vega's Solarized Light is the same palette as Altair's Golden Sand,
+        // so it takes the same darker bold.
+        bold_fg: if matches!(theme, Theme::SolarizedLight) { "#3A4A50" } else { palette.heading_fg }.into(),
         code_fg: palette.code_fg.into(),
         code_bg: palette.code_bg.into(),
         inline_fg: palette.inline_fg.into(),

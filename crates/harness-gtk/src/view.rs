@@ -18,6 +18,9 @@ pub struct ChatPalette {
     pub user_bg: String,
     pub agent_bg: String,
     pub heading_fg: String,
+    /// Colour for `**bold**`. Defaults to the heading colour so a bold span
+    /// reads as emphasis rather than as body text with extra weight.
+    pub bold_fg: String,
     pub code_fg: String,
     pub code_bg: String,
     pub inline_fg: String,
@@ -29,7 +32,7 @@ impl Default for ChatPalette {
     fn default() -> Self {
         Self {
             role_fg: "#6b6b6b".into(), user_bg: "#EEF2F7".into(), agent_bg: "#F7F4EF".into(),
-            heading_fg: "#1f1f1f".into(), code_fg: "#005cc5".into(), code_bg: "#f3f3f3".into(),
+            heading_fg: "#1f1f1f".into(), bold_fg: "#1f1f1f".into(), code_fg: "#005cc5".into(), code_bg: "#f3f3f3".into(),
             inline_fg: "#1f6f95".into(), inline_bg: "#e8eef8".into(), link_fg: "#0969da".into(),
         }
     }
@@ -454,6 +457,7 @@ impl ChatView {
         set("user-body", "paragraph-background", &palette.user_bg);
         set("assistant-body", "paragraph-background", &palette.agent_bg);
         for name in ["md-h1", "md-h2", "md-h3"] { set(name, "foreground", &palette.heading_fg); }
+        set("md-bold", "foreground", &palette.bold_fg);
         set("md-code", "foreground", &palette.code_fg); set("md-code", "background", &palette.code_bg);
         set("md-inline-code", "foreground", &palette.inline_fg); set("md-inline-code", "background", &palette.inline_bg);
         set("md-link", "foreground", &palette.link_fg);
@@ -475,10 +479,14 @@ impl ChatView {
         buffer.create_tag(Some("role"), &[("weight", &700i32), ("foreground", &p.role_fg.as_str()), ("pixels-above-lines", &8i32)]);
         buffer.create_tag(Some("user-body"), &[("paragraph-background", &p.user_bg.as_str()), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
         buffer.create_tag(Some("assistant-body"), &[("paragraph-background", &p.agent_bg.as_str()), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
+        // `md-bold` is created before the heading tags on purpose. GTK resolves
+        // a property conflict in favour of the tag that appears later in the
+        // table, so a bold span inside a heading keeps the heading colour
+        // instead of taking `bold_fg`.
+        buffer.create_tag(Some("md-bold"), &[("weight", &700i32), ("foreground", &p.bold_fg.as_str())]);
         buffer.create_tag(Some("md-h1"), &[("weight", &800i32), ("scale", &1.6f64), ("foreground", &p.heading_fg.as_str()), ("pixels-above-lines", &10i32)]);
         buffer.create_tag(Some("md-h2"), &[("weight", &700i32), ("scale", &1.35f64), ("foreground", &p.heading_fg.as_str()), ("pixels-above-lines", &8i32)]);
         buffer.create_tag(Some("md-h3"), &[("weight", &700i32), ("scale", &1.15f64), ("foreground", &p.heading_fg.as_str()), ("pixels-above-lines", &6i32)]);
-        buffer.create_tag(Some("md-bold"), &[("weight", &700i32)]);
         buffer.create_tag(Some("md-code"), &[("family", &"monospace"), ("foreground", &p.code_fg.as_str()), ("background", &p.code_bg.as_str())]);
         buffer.create_tag(Some("md-inline-code"), &[("family", &"monospace"), ("foreground", &p.inline_fg.as_str()), ("background", &p.inline_bg.as_str())]);
         // A path inside inline code inherits that tag's background, which makes
