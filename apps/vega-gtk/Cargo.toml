@@ -1,6 +1,6 @@
 [package]
 name = "vega-gtk"
-version = "1.1.67"
+version = "1.1.68"
 edition = "2021"
 
 [dependencies]
