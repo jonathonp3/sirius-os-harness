@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.67" date="2026-12-11">
+      <description>
+        <p>The app is now called Vega, in the window title and the desktop entry.</p>
+      </description>
+    </release>
     <release version="1.1.66" date="2026-12-11">
       <description>
         <p>Custom themes load from ~/.local/share/vega/styles; bold text is darker; Cobalt Neon removed.</p>

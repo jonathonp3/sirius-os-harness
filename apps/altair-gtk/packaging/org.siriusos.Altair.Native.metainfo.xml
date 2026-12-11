@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.46" date="2026-12-11">
+      <description>
+        <p>The app is now called Altair, in the window title and the desktop entry.</p>
+      </description>
+    </release>
     <release version="0.3.45" date="2026-12-11">
       <description>
         <p>Custom themes load from ~/.local/share/altair/styles; bold text is darker; Cobalt Neon removed.</p>
