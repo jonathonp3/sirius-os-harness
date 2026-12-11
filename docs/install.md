@@ -154,6 +154,30 @@ chmod +x ~/Downloads/VegaGtk-*.AppImage
 - **Lyra Electron:** the same local `llama-server`, GGUF models, and
   `sirius-harness-modelctl` helper as Vega GTK.
 
+Vega GTK and Lyra Electron each ship the same `setup-assets.sh`, because either
+one may be the first thing installed on a machine. Run the one that belongs to
+the app you installed; both install the identical shared service, so running
+both is harmless and neither overwrites a local edit.
+
+```bash
+# AppImage: extract, then run the script from inside it
+./VegaGtk-<version>.AppImage --appimage-extract
+./squashfs-root/usr/share/vega/setup-assets.sh
+
+./Lyra-<version>.AppImage --appimage-extract
+./squashfs-root/resources/setup-assets.sh
+
+# Flatpak, Lyra Electron
+flatpak run --command=setup-assets.sh org.siriusos.Lyra.Electron
+
+# Flatpak, Vega GTK: the script ships under /app/share/vega rather than on PATH
+flatpak run --command=sh org.siriusos.Vega.Gtk \
+  /app/share/vega/setup-assets.sh
+```
+
+Lyra bundles its helpers from Vega's source directory at build time rather than
+keeping a second copy, so the two apps cannot drift apart.
+
 Check the local model service:
 
 ```bash

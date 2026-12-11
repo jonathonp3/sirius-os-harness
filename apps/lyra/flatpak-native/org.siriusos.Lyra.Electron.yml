@@ -27,6 +27,10 @@ modules:
       - install -Dm644 org.siriusos.Lyra.Electron.desktop /app/share/applications/org.siriusos.Lyra.Electron.desktop
       - install -Dm644 org.siriusos.Lyra.Electron.metainfo.xml /app/share/metainfo/org.siriusos.Lyra.Electron.metainfo.xml
       - install -Dm644 org.siriusos.Lyra.Electron.png /app/share/icons/hicolor/512x512/apps/org.siriusos.Lyra.Electron.png
+      # Lyra is only a client: without this the Flatpak has no way to install
+      # the model service it talks to. The helpers arrive with the electron
+      # build (extraResources), so expose the installer on PATH as well.
+      - install -Dm755 setup-assets.sh /app/bin/setup-assets.sh
     sources:
       - type: dir
         path: ../desktop/release/linux-unpacked
@@ -40,3 +44,5 @@ modules:
         path: org.siriusos.Lyra.Electron.metainfo.xml
       - type: file
         path: org.siriusos.Lyra.Electron.png
+      - type: file
+        path: ../packaging/setup-assets.sh
