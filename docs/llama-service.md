@@ -535,6 +535,7 @@ Common causes:
 ## Related docs
 
 - [Install from scratch and update](setup-from-scratch.md)
+- [Rebuilding and testing llama.cpp safely](llama-upgrade.md)
 - [Models and providers](models.md)
 - [Prerequisites](prerequisites.md)
 - [Troubleshooting](troubleshooting.md)

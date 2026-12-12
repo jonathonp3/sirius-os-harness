@@ -239,6 +239,7 @@ smaller and watch for early compaction.
 
 ## Related
 
+- [Rebuilding and testing llama.cpp safely](llama-upgrade.md)
 - [Build and release process](build-and-release.md)
 - [Troubleshooting](troubleshooting.md)
 - [llama.cpp and systemd setup](llama-service.md)

@@ -239,6 +239,11 @@ inside the Lyra AppImage. See [Installation](install.md).
 
 ### llama.cpp
 
+Before switching to a newer llama.cpp, follow
+[Rebuilding and testing llama.cpp safely](llama-upgrade.md). A newer commit can
+be slower or fail to load; that procedure builds a candidate beside the running
+one and measures it before you commit to it.
+
 Rebuild inside the container, then restart the unit. Wiping `build/` is safe —
 it is generated — and avoids stale CMake state after a pull.
 

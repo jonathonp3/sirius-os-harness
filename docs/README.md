@@ -11,6 +11,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [llama.cpp and systemd setup](llama-service.md)
 - [Installation](install.md)
 - [Install from scratch and update](setup-from-scratch.md)
+- [Rebuilding and testing llama.cpp safely](llama-upgrade.md)
 - [Features](features.md)
 - [Provider manager and current app state](provider-manager.md)
 - [Models and providers](models.md)
