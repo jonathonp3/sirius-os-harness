@@ -22,6 +22,11 @@
     <binary>lyra-electron</binary>
   </provides>
   <releases>
+    <release version="0.2.45" date="2026-12-12">
+      <description>
+        <p>Orchestrator mode is shared with Vega and Deneb through one setting, so the same chat is not orchestrator in one app and plain chat in another. Guidance for running two or three subagents concurrently is included; the limit is the model server's slot count, not the app.</p>
+      </description>
+    </release>
     <release version="0.2.44" date="2026-12-12">
       <description>
         <p>Lyra now starts the model service when it opens and stops it when it closes, so the model does not hold the graphics card while no app is running. Malformed tool-call JSON is repaired or reported instead of being discarded, the completion cap is no longer 512 tokens, and the same fixes as Vega because both use the shared engine.</p>

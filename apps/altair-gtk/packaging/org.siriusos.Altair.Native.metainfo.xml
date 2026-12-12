@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.53" date="2026-12-12">
+      <description>
+        <p>Orchestrator mode is shared with the other apps through the engine setting rather than a per-app copy, and the concurrency guidance for running several subagents at once is documented.</p>
+      </description>
+    </release>
     <release version="0.3.52" date="2026-12-12">
       <description>
         <p>API keys are read from the shared ~/.config/sirius-harness/secrets.env, with the older per-app file still accepted as a fallback, so rotating a key is one edit. Provider temperature, completion cap and context window now resolve from the shared provider table, and malformed tool-call JSON is repaired or reported instead of being discarded.</p>

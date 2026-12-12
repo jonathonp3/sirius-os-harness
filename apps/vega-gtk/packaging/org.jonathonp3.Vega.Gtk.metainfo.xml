@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.79" date="2026-12-12">
+      <description>
+        <p>Orchestrator mode is one setting shared with the other apps instead of a file only Vega read. Running several subagents at once now has documented tuning: the engine already dispatches them in parallel, but the model server needs more than one slot, and each slot divides the context window.</p>
+      </description>
+    </release>
     <release version="1.1.78" date="2026-12-12">
       <description>
         <p>The model service now starts when Vega opens and stops when Vega closes, so the model no longer holds the graphics card while no app is running. Tool calls whose JSON arrives malformed are repaired where possible and otherwise reported with their original text instead of being replaced by an empty object, the completion cap no longer truncates ordinary answers at 512 tokens, and interrupted sessions no longer fail every later request.</p>
