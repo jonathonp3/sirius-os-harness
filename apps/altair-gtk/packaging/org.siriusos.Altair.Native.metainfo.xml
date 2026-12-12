@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.52" date="2026-12-12">
+      <description>
+        <p>API keys are read from the shared ~/.config/sirius-harness/secrets.env, with the older per-app file still accepted as a fallback, so rotating a key is one edit. Provider temperature, completion cap and context window now resolve from the shared provider table, and malformed tool-call JSON is repaired or reported instead of being discarded.</p>
+      </description>
+    </release>
     <release version="0.3.51" date="2026-12-11">
       <description>
         <p>A prompt is no longer refused when the local estimate says it is over budget but the model server's own token count says it fits. The estimate assumed three characters per token; code tokenizes nearer four, so chats carrying pasted code or logs were turned away with thousands of tokens to spare. The current input and the system prompt are now shortened only after the server confirms the prompt really does not fit.</p>
