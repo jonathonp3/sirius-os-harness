@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.54" date="2026-12-12">
+      <description>
+        <p>Delegation depth and concurrency are tunable from the environment, and the shipped context drop-in documents the model-server slot setting needed to run several subagents at once.</p>
+      </description>
+    </release>
     <release version="0.3.53" date="2026-12-12">
       <description>
         <p>Orchestrator mode is shared with the other apps through the engine setting rather than a per-app copy, and the concurrency guidance for running several subagents at once is documented.</p>

@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.80" date="2026-12-12">
+      <description>
+        <p>The number of subagents an orchestration may run is now tunable from the environment, so it can be matched to the number of model slots without a code change. The shipped service drop-in documents the matching model-server setting and the context trade-off it carries.</p>
+      </description>
+    </release>
     <release version="1.1.79" date="2026-12-12">
       <description>
         <p>Orchestrator mode is one setting shared with the other apps instead of a file only Vega read. Running several subagents at once now has documented tuning: the engine already dispatches them in parallel, but the model server needs more than one slot, and each slot divides the context window.</p>
