@@ -44,6 +44,14 @@ which returns only the newest non-prerelease release. Publishing to an
 app-specific tag such as `latest-<product>` makes the build invisible to
 Gearlever.
 
+## Changing tunables
+
+Budgets, sampling and timeouts live in `crates/harness-engine` and reach every
+app from there. The procedure — where each value lives, how to change it, how to
+verify it, and which `HARNESS_*` variables override it without a rebuild — is in
+[docs/tunables.md](docs/tunables.md). Do not hardcode a shared value in an app's
+config; add it to `SessionTunables` instead.
+
 ## Version sources
 
 | App | Bump this | Workflow |

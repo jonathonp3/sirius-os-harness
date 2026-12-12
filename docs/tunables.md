@@ -1,0 +1,128 @@
+# Tunables: budgets, sampling and timeouts
+
+These are the values that get changed when a session truncates, loops, or feels
+slow. They live in the engine so one edit reaches every app. This page is the
+exact procedure for changing them, whether you are an agent or the maintainer.
+
+## Where the values live
+
+All of them are in `crates/harness-engine`:
+
+| Knob | Where | Default | What it changes |
+| --- | --- | --- | --- |
+| `DEFAULT_MAX_STEPS` | `src/agent.rs` | 32 | model/tool steps per turn |
+| `DEFAULT_MAX_TOKENS` | `src/agent.rs` | 4096 | completion cap per model call |
+| `DEFAULT_TEMPERATURE` | `src/agent.rs` | 0.0 | sampling temperature |
+| `SessionTunables::chat()` | `src/agent.rs` | depth 0, children 0 | no delegation |
+| `SessionTunables::orchestrator()` | `src/agent.rs` | depth 2, children 4 | delegation |
+| `providers::LOCAL.max_tokens` | `src/providers.rs` | `DEFAULT_MAX_TOKENS` | local provider default |
+| `providers::LOCAL.context_limit` | `src/providers.rs` | 32768 | prompt window for local |
+| remote provider caps | `src/providers.rs` | 4096–8192 | per-API ceiling |
+
+`SessionTunables::resolve` applies overrides in one order for every app: an
+explicit flag or profile value, then the `HARNESS_*` environment, then the
+provider's own cap, then these defaults.
+
+## Who reads them
+
+| Front end | Path into the engine |
+| --- | --- |
+| Vega GTK | `apps/vega-gtk/src/main.rs`, via `SessionTunables::for_mode(mode).resolve(None, None, None)` |
+| Lyra Electron | `altair serve` → `crates/harness-cli/src/lib.rs` → `SessionTunables::chat().resolve(..)` |
+| Deneb Electron | the same backend Lyra uses |
+| Altair Native | `apps/altair-gtk/src/main.rs`; remote only, caps from the provider table |
+
+An engine change therefore reaches Vega, Lyra and Deneb at once. What the app
+configs still differ on — approver, plugins, MCP servers,
+`hide_tool_result_get`, UI state — is deliberately app-specific; see the parity
+rule in [Build and release process](build-and-release.md).
+
+## Change a default
+
+1. Edit the constant or the `SessionTunables` constructor in
+   `crates/harness-engine/src/agent.rs`. Provider ceilings live in
+   `src/providers.rs`; `LOCAL` inherits `DEFAULT_MAX_TOKENS`.
+2. If the value must stay overridable at runtime, add it to
+   `SessionTunables::resolve` rather than to one app's config.
+3. Run the tests:
+
+   ```bash
+   cargo test --workspace
+   ```
+
+   `agent::tunables_tests` asserts the chat and orchestrator defaults, the
+   override precedence, and that the governor is built from the same token
+   budget.
+4. Build both app binaries to be sure each configuration still compiles:
+
+   ```bash
+   cargo build --release --locked -p vega-gtk -p altair
+   ```
+
+5. Bump the version only if you intend to ship, then commit and push. CI builds
+   the AppImages from source.
+6. Verify from the published artifact, never from the build log.
+
+Do not build an AppImage locally; step 4 is verification only.
+
+## Try a value without rebuilding
+
+Both app paths honour the environment, so an experiment needs no code change:
+
+```bash
+HARNESS_MAX_TOKENS=8192 ./target/release/vega-gtk
+HARNESS_MAX_TOKENS=8192 ./target/release/altair serve --port 8797 --token dev
+```
+
+| Variable | Read by | Default | Effect |
+| --- | --- | --- | --- |
+| `HARNESS_MAX_TOKENS` | engine tunables (Vega, Lyra, Deneb) | 4096 | completion cap |
+| `HARNESS_MAX_STEPS` | Vega, CLI, Altair Native | 32 | steps per turn |
+| `HARNESS_TEMPERATURE` | CLI, Vega via tunables | 0.0 | sampling |
+| `HARNESS_CONTEXT_LIMIT` | Vega, Altair Native, CLI | model's `n_ctx` | prompt window |
+| `HARNESS_MAX_OUTPUT` | engine tool layer | 100000 | characters of tool output kept |
+| `HARNESS_BASH_TIMEOUT` | engine tool layer | 300 | bash timeout, seconds |
+| `HARNESS_SUBAGENT_MAX_STEPS` | engine | 24 | child step ceiling |
+| `HARNESS_WORKFLOW_MAX_STEPS` | engine workflow | 16 | workflow step ceiling |
+| `HARNESS_AUTO_WAIT_SECONDS` | engine | 120 (max 900) | wait for child tasks |
+
+## Verify the change
+
+Sessions record per-turn metrics, which is the quickest way to confirm a budget
+took effect:
+
+```bash
+jq -r 'select(.type=="turn_metrics" and .finish_reason != null)
+  | "\(.step) \(.finish_reason) \(.completion_tokens)/\(.prompt_tokens) cache=\(.cache_hit_rate)"' \
+  ~/.local/share/sirius-harness/vega/sessions/*.jsonl | tail -5
+```
+
+- `finish_reason length` means the completion hit the cap. The chat also prints
+  a notice naming the limit.
+- `cache_hit_rate` shows llama.cpp prompt-cache reuse: 0 on the first turn, then
+  normally above 0.8 and often near 0.99. If it stays near 0 after the first
+  turn, the prompt prefix is changing every turn — fix that before raising
+  token limits.
+
+## Performance notes
+
+- `max_tokens` is a cap, not a target. Raising it costs nothing until a model
+  actually writes that much, and it fixes truncated answers and half-written
+  `write_file` calls.
+- Lowering it does not make a model faster; it just stops it earlier, possibly
+  mid-sentence or mid-JSON.
+- `max_steps` bounds tool loops. Too low ends long debugging runs with "step
+  limit reached"; every step is a full model call, so raising it multiplies
+  wall-clock on slow local models.
+- `temperature` above 0 increases malformed tool JSON. The engine repairs code
+  fences, surrounding prose, trailing commas and raw newlines, and reports the
+  rejected text when it cannot, but 0.0 stays the sane default for tool use.
+- `max_children` and `max_depth` only matter in orchestrator mode. A local
+  llama.cpp server advertises `slots` (often 1), so parallel children serialize
+  and the engine falls back to running them in sequence.
+
+## Related
+
+- [Build and release process](build-and-release.md)
+- [Troubleshooting](troubleshooting.md)
+- [llama.cpp and systemd setup](llama-service.md)

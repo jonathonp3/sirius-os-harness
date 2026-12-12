@@ -171,12 +171,98 @@ fn preflight_task_paths(task: &str) -> Result<Option<String>, String> {
     Ok(Some(lines.join("\n")))
 }
 
+/// Default model/tool steps before a turn gives up.
+pub const DEFAULT_MAX_STEPS: usize = 32;
+
 /// Completion cap used when neither the caller nor the profile sets one.
 ///
 /// The old 512 fallback truncated ordinary answers and multi-line `write_file`
 /// calls mid-JSON. It is a cap, not a target, so a larger default costs nothing
 /// until a model genuinely writes that much.
 pub const DEFAULT_MAX_TOKENS: u32 = 4096;
+
+/// Sampling temperature used when nothing else is configured.
+pub const DEFAULT_TEMPERATURE: f32 = 0.0;
+
+/// Budgets and sampling shared by every Sirius front end.
+///
+/// Vega GTK assembles its config in-process while Lyra and Deneb reach this
+/// same engine through `altair serve`. Keeping these values here means a fix
+/// reaches every app at once instead of being re-derived in each config.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SessionTunables {
+    pub max_steps: usize,
+    pub max_tokens: u32,
+    pub temperature: f32,
+    pub max_depth: usize,
+    pub max_children: usize,
+}
+
+impl Default for SessionTunables {
+    fn default() -> Self {
+        Self {
+            max_steps: DEFAULT_MAX_STEPS,
+            max_tokens: DEFAULT_MAX_TOKENS,
+            temperature: DEFAULT_TEMPERATURE,
+            max_depth: 0,
+            max_children: 0,
+        }
+    }
+}
+
+impl SessionTunables {
+    /// A chat session: no delegation.
+    pub fn chat() -> Self {
+        Self::default()
+    }
+
+    /// An orchestrator: children may delegate one level further.
+    pub fn orchestrator() -> Self {
+        Self { max_depth: 2, max_children: 4, ..Self::default() }
+    }
+
+    pub fn for_mode(mode: AgentMode) -> Self {
+        match mode {
+            AgentMode::Orchestrator => Self::orchestrator(),
+            AgentMode::Chat => Self::chat(),
+        }
+    }
+
+    /// Apply overrides in one order for every app: an explicit flag or profile
+    /// wins, then the `HARNESS_*` environment, then the provider's own cap, then
+    /// these defaults.
+    pub fn resolve(
+        self,
+        max_steps: Option<usize>,
+        max_tokens: Option<u32>,
+        provider_tokens: Option<u32>,
+    ) -> Self {
+        Self {
+            max_steps: max_steps
+                .or_else(|| env_usize("HARNESS_MAX_STEPS").filter(|value| *value > 0))
+                .unwrap_or(self.max_steps),
+            max_tokens: max_tokens
+                .or_else(|| env_usize("HARNESS_MAX_TOKENS").and_then(|value| u32::try_from(value).ok()))
+                .or(provider_tokens)
+                .unwrap_or(self.max_tokens),
+            temperature: env_f32("HARNESS_TEMPERATURE").unwrap_or(self.temperature),
+            ..self
+        }
+    }
+
+    /// Build the governor from the same token budget, so the two cannot drift.
+    pub fn governor(&self, info: crate::governor::ModelInfo, context_limit: usize) -> crate::governor::Governor {
+        crate::governor::Governor::new(info, context_limit, self.max_tokens)
+    }
+}
+
+fn env_usize(name: &str) -> Option<usize> {
+    std::env::var(name).ok().and_then(|value| value.parse().ok())
+}
+
+fn env_f32(name: &str) -> Option<f32> {
+    std::env::var(name).ok().and_then(|value| value.parse().ok())
+}
 
 #[derive(Clone)]
 pub struct Config {
@@ -2118,5 +2204,55 @@ mod history_projection_tests {
         // The advice still has to land: a hidden skill means reason carefully
         // inline, not that high-stakes questions get a pass.
         assert!(without.contains("verified steps"), "should still ask for verified reasoning");
+    }
+}
+
+#[cfg(test)]
+mod tunables_tests {
+    use super::*;
+
+    #[test]
+    fn chat_shares_the_engine_defaults() {
+        let tunables = SessionTunables::chat();
+        assert_eq!(tunables.max_steps, DEFAULT_MAX_STEPS);
+        assert_eq!(tunables.max_tokens, DEFAULT_MAX_TOKENS);
+        assert_eq!(tunables.temperature, DEFAULT_TEMPERATURE);
+        assert_eq!(tunables.max_depth, 0);
+        assert_eq!(tunables.max_children, 0);
+    }
+
+    #[test]
+    fn orchestrator_keeps_the_same_budgets_and_allows_delegation() {
+        let tunables = SessionTunables::orchestrator();
+        assert_eq!(tunables.max_tokens, DEFAULT_MAX_TOKENS);
+        assert_eq!(tunables.max_depth, 2);
+        assert_eq!(tunables.max_children, 4);
+        assert_eq!(SessionTunables::for_mode(AgentMode::Orchestrator), tunables);
+        assert_eq!(SessionTunables::for_mode(AgentMode::Chat), SessionTunables::chat());
+    }
+
+    #[test]
+    fn explicit_budgets_win_over_defaults() {
+        let tunables = SessionTunables::chat().resolve(Some(7), Some(1234), Some(999));
+        assert_eq!(tunables.max_steps, 7);
+        assert_eq!(tunables.max_tokens, 1234);
+    }
+
+    #[test]
+    fn provider_cap_beats_the_engine_default() {
+        if std::env::var_os("HARNESS_MAX_TOKENS").is_none() {
+            let tunables = SessionTunables::chat().resolve(None, None, Some(777));
+            assert_eq!(tunables.max_tokens, 777);
+        }
+    }
+
+    #[test]
+    fn governor_uses_the_shared_token_budget() {
+        let tunables = SessionTunables::chat().resolve(None, Some(2048), None);
+        let governor = tunables.governor(
+            crate::governor::ModelInfo { model: "test".into(), n_ctx: 32_768, slots: 1 },
+            32_768,
+        );
+        assert_eq!(governor.max_tokens, 2048);
     }
 }

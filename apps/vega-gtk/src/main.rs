@@ -13,7 +13,7 @@ use harness_engine::agent::{self, Config, EventSink};
 use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::plugins::{self, Plugin};
 use harness_engine::approval::{ApprovalRequest, Approver};
-use harness_engine::governor::{Governor, ModelInfo};
+use harness_engine::governor::ModelInfo;
 use harness_engine::session::{self, Session, SessionSummary};
 use harness_engine::mcp::{self, McpFailure, McpServer};
 use harness_engine::automations::{self, AutomationTask};
@@ -1581,27 +1581,25 @@ fn main() -> anyhow::Result<()> {
                     .ok()
                     .and_then(|value| value.parse::<usize>().ok())
                     .unwrap_or(model_ctx);
-                let max_tokens = std::env::var("HARNESS_MAX_TOKENS")
-                    .ok()
-                    .and_then(|value| value.parse().ok())
-                    .unwrap_or(harness_engine::agent::DEFAULT_MAX_TOKENS);
+                let mode = if orchestrator {
+                    harness_engine::agent::AgentMode::Orchestrator
+                } else {
+                    harness_engine::agent::AgentMode::Chat
+                };
+                let tunables = harness_engine::agent::SessionTunables::for_mode(mode).resolve(None, None, None);
                 let config = Config {
                     endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
-                    max_steps: std::env::var("HARNESS_MAX_STEPS").ok().and_then(|value| value.parse().ok()).filter(|value| *value > 0).unwrap_or(32),
-                    max_tokens, temperature: 0.0, policy: ToolPolicy::Full,
+                    max_steps: tunables.max_steps,
+                    max_tokens: tunables.max_tokens, temperature: tunables.temperature, policy: ToolPolicy::Full,
                     plugins: plugins, mcp: mcp_servers, scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
                     approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort: None,
                     disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
-                    governor: Governor::new(ModelInfo { model, n_ctx: model_ctx, slots: model_slots }, local_context, max_tokens),
+                    governor: tunables.governor(ModelInfo { model, n_ctx: model_ctx, slots: model_slots }, local_context),
                     cancel: Some(cancel), depth: 0,
-                    max_depth: if orchestrator { 2 } else { 0 },
-                    max_children: if orchestrator { 4 } else { 0 },
+                    max_depth: tunables.max_depth,
+                    max_children: tunables.max_children,
                     web: false, allow_downloads: false,
-                    mode: if orchestrator {
-                        harness_engine::agent::AgentMode::Orchestrator
-                    } else {
-                        harness_engine::agent::AgentMode::Chat
-                    },
+                    mode,
                     hide_tool_result_get: true, automation_mode: false,
                 };
                 let mut sink = Sink(tx.clone());

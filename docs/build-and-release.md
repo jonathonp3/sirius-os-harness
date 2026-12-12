@@ -49,7 +49,9 @@ Hard rules. These are not preferences.
   shared. Anything that lives in an app — sampling and token defaults, prompts,
   config paths, update behaviour, UI state — needs the same change in its
   sibling. A fix described as "for Vega" is not finished until Lyra has it, and
-  the reverse.
+  the reverse. Shared budgets and sampling belong in
+  `harness_engine::agent::SessionTunables`; add a shared knob there instead of
+  hardcoding it in an app's config literal.
 
 If a build fails, fix the cause and push again. Do not route around CI.
 
@@ -285,6 +287,7 @@ print(d[i:i+80].decode('ascii','replace'))
 
 ## Related
 
+- [Tunables and rebuilds](tunables.md)
 - [Gearlever releases and updates](gearlever-releases.md)
 - [Automatic updates](updates.md)
 - [Installation](install.md)
