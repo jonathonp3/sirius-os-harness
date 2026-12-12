@@ -41,6 +41,19 @@ to leave it alone and to base the worktree on `origin/<default>` instead.
 
 ## 2. Create the isolated workspace
 
+Prefer the enforced tools when the `repo-guard` plugin is installed:
+
+```text
+plugin__repo_preflight   {repo}          inspect first, never edits
+plugin__worktree_create  {repo, task}    worktree + agent/* branch
+plugin__worktree_status  {worktree}      branch, dirty files, commits, diffstat
+plugin__worktree_finish  {worktree}      remove a clean, reviewed worktree
+```
+
+They refuse unfinished merges/rebases, non-`agent/*` branches and dirty
+removals, and they never push, merge or delete branches. If the plugin is not
+available, run the equivalent commands below.
+
 ```bash
 repo="$(git rev-parse --show-toplevel)"
 base="$(basename "$repo")"
@@ -141,9 +154,10 @@ git branch -D agent/<slug>   # only when the user asks, and only if unpushed
 
 Delegation does not relax any rule above. The coordinator owns integration.
 
-1. Create one worktree and one `agent/*` branch per child that writes code.
-   Pass the absolute worktree path in the child's task. Different children must
-   never share a worktree or a branch.
+1. Create one worktree and one `agent/*` branch per child that writes code,
+   using `plugin__worktree_create` when available. Pass the absolute worktree
+   path in the child's task. Different children must never share a worktree or
+   a branch.
 2. Children that only read, search, plan, or review do not need a worktree; give
    them the path read-only.
 3. Never let two children edit the same file at once. If separate worktrees are

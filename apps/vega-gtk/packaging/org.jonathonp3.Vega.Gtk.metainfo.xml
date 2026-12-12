@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.85" date="2026-12-13">
+      <description>
+        <p>Adds the repo-guard plugin: agents create, inspect and remove isolated git worktrees through tools that refuse unfinished merges, non-agent branches and dirty removals, and never push, merge or delete branches. Existing installs now merge new bundled plugin entries into their registry instead of ignoring them.</p>
+      </description>
+    </release>
     <release version="1.1.84" date="2026-12-13">
       <description>
         <p>Adds the github-safe-work skill: code changes are isolated in a git worktree and an agent branch, tested before handoff, and never pushed to main or merged without approval. Orchestrator runs get one worktree per writing child and a single integrating coordinator.</p>

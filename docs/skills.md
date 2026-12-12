@@ -111,6 +111,12 @@ GitHub project. It does not depend on the model or mode:
 The full stop conditions and handoff format live in
 `apps/vega-gtk/assets/skills/github-safe-work/SKILL.md`.
 
+The `repo-guard` plugin enforces the mechanical parts: `plugin__repo_preflight`,
+`plugin__worktree_create`, `plugin__worktree_status` and
+`plugin__worktree_finish` create and inspect worktrees directly, refusing
+unfinished merges, non-`agent/*` branches and dirty removals. They never push,
+merge or delete branches. Use them instead of raw `git worktree` when present.
+
 ## Related
 
 - [Plugins](plugins.md)

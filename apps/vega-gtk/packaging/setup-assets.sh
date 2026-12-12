@@ -29,6 +29,37 @@ for plugin in "$ASSETS"/plugins/*; do
 done
 if [ ! -f "$CONFIG/plugins/registry.json" ]; then
   install -Dm644 "$ASSETS/plugins-registry.json" "$CONFIG/plugins/registry.json"
+else
+  # An existing registry must gain new bundled plugins without overwriting the
+  # user's own entries, versions or enabled flags.
+  python3 - "$ASSETS/plugins-registry.json" "$CONFIG/plugins/registry.json" <<'PY'
+import json
+import sys
+
+bundled_path, current_path = sys.argv[1], sys.argv[2]
+try:
+    bundled = json.load(open(bundled_path, encoding="utf-8"))
+    current = json.load(open(current_path, encoding="utf-8"))
+except Exception:
+    raise SystemExit(0)
+
+entries = {
+    plugin.get("name"): plugin
+    for plugin in current.get("plugins", [])
+    if isinstance(plugin, dict) and plugin.get("name")
+}
+added = 0
+for plugin in bundled.get("plugins", []):
+    name = plugin.get("name")
+    if name and name not in entries:
+        entries[name] = plugin
+        added += 1
+if added:
+    current["plugins"] = list(entries.values())
+    with open(current_path, "w", encoding="utf-8") as handle:
+        json.dump(current, handle, indent=2)
+        handle.write("\n")
+PY
 fi
 
 for skill in "$ASSETS"/skills/*; do

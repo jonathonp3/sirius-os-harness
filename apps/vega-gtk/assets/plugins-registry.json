@@ -8,7 +8,15 @@
       "min_harness": "0.1.0",
       "enabled": true,
       "path": "linux-ops",
-      "tools": ["log_check", "man_page", "model_status", "model_load", "model_unload", "model_check", "system_profile"],
+      "tools": [
+        "log_check",
+        "man_page",
+        "model_status",
+        "model_load",
+        "model_unload",
+        "model_check",
+        "system_profile"
+      ],
       "previous": "1.0.0"
     },
     {
@@ -19,7 +27,9 @@
       "min_harness": "0.1.0",
       "enabled": true,
       "path": "markdown-formatter",
-      "tools": ["markdown_style_guide"],
+      "tools": [
+        "markdown_style_guide"
+      ],
       "previous": "1.0.0"
     },
     {
@@ -31,6 +41,22 @@
       "enabled": true,
       "path": "photocraft",
       "tools": [],
+      "previous": null
+    },
+    {
+      "name": "repo-guard",
+      "version": "1.0.0",
+      "revision": 1,
+      "api": "1",
+      "min_harness": "0.1.0",
+      "enabled": true,
+      "path": "repo-guard",
+      "tools": [
+        "repo_preflight",
+        "worktree_create",
+        "worktree_status",
+        "worktree_finish"
+      ],
       "previous": null
     }
   ]

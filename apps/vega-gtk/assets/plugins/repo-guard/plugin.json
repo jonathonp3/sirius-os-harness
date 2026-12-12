@@ -1,0 +1,90 @@
+{
+  "name": "repo-guard",
+  "version": "1.0.0",
+  "revision": 1,
+  "api": "1",
+  "min_harness": "0.1.0",
+  "description": "Isolated git worktrees and branches for safe repository work",
+  "tools": [
+    {
+      "name": "repo_preflight",
+      "description": "Inspect a repository before editing: default branch, dirty state, in-progress merge/rebase, existing agent worktrees. Read-only.",
+      "command": "python3 bin/repo_guard.py preflight '{repo}'",
+      "parameters": {
+        "repo": {
+          "type": "string",
+          "description": "path inside the repository to inspect"
+        }
+      },
+      "required": ["repo"],
+      "sandbox": false,
+      "permissions": {
+        "network": false,
+        "write": "none",
+        "host": true,
+        "shell": true
+      }
+    },
+    {
+      "name": "worktree_create",
+      "description": "Create an isolated git worktree on a new agent/<slug> branch based on origin's default branch. Never touches the user's checkout.",
+      "command": "python3 bin/repo_guard.py create '{repo}' '{task}'",
+      "parameters": {
+        "repo": {
+          "type": "string",
+          "description": "path inside the repository"
+        },
+        "task": {
+          "type": "string",
+          "description": "short task slug, lowercase letters, digits and hyphens"
+        }
+      },
+      "required": ["repo", "task"],
+      "sandbox": false,
+      "permissions": {
+        "network": false,
+        "write": "workspace",
+        "host": true,
+        "shell": true
+      }
+    },
+    {
+      "name": "worktree_status",
+      "description": "Report a worktree's branch, dirty files, commits ahead of the base branch and diffstat. Read-only.",
+      "command": "python3 bin/repo_guard.py status '{path}'",
+      "parameters": {
+        "path": {
+          "type": "string",
+          "description": "worktree path created by worktree_create or git worktree add"
+        }
+      },
+      "required": ["path"],
+      "sandbox": false,
+      "permissions": {
+        "network": false,
+        "write": "none",
+        "host": true,
+        "shell": true
+      }
+    },
+    {
+      "name": "worktree_finish",
+      "description": "Remove a clean agent worktree after review. Leaves the agent branch in place so the work can still be merged or deleted deliberately.",
+      "command": "python3 bin/repo_guard.py finish '{path}'",
+      "parameters": {
+        "path": {
+          "type": "string",
+          "description": "worktree path under ~/agent-worktrees"
+        }
+      },
+      "required": ["path"],
+      "sandbox": false,
+      "permissions": {
+        "network": false,
+        "write": "workspace",
+        "host": true,
+        "shell": true
+      }
+    }
+  ]
+}
