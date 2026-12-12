@@ -105,6 +105,47 @@ jq -r 'select(.type=="turn_metrics" and .finish_reason != null)
   turn, the prompt prefix is changing every turn — fix that before raising
   token limits.
 
+## Measure before and after tuning
+
+Changing a tunable without a measurement is guessing. `sirius-harness-health`
+carries a llama.cpp benchmark that both Vega and Lyra use through the same
+helper:
+
+```bash
+~/.local/bin/sirius-harness-health --bench
+```
+
+It sends one fixed passage twice — once with a unique prefix (cold) and once
+reusing it (warm) — and reads llama.cpp's own timings:
+
+| field | meaning |
+| --- | --- |
+| prefill tok/s | prompt processing speed; what long contexts and cache misses cost |
+| decode tok/s | generation speed; what you feel while reading |
+| prompt tokens | tokens actually processed — the warm run is smaller when the cache is reused |
+| wall | end-to-end time including the client round trip |
+
+The run also records one JSON line to
+`~/.local/share/sirius-harness/llama-health.jsonl` with model, quant, `n_ctx`,
+slots, `ctx_size`, `gpu_layers` and both runs, so a tuning change can be
+compared against the previous reading instead of remembered. Use
+`--json` for machine output and `--no-record`/`--tokens N` to keep an
+experiment out of the history or change its length.
+
+Sample output on a 35B IQ3_XXS model at 32k context, 99 GPU layers:
+
+```text
+cold       prefill  551.4 tok/s  (382 tok)
+           decode    57.9 tok/s  (64 tok)
+warm       prefill  786.6 tok/s  (336 tok)
+           decode    68.9 tok/s  (64 tok)
+```
+
+A benchmark occupies llama.cpp's only slot, so run it when no chat is
+streaming. Compare decode between runs to judge GPU layers or batch settings;
+compare prefill and warm-vs-cold `prompt tokens` to judge context size, KV-cache
+quantisation, or anything that disturbs the prompt prefix.
+
 ## Provider prompt caching
 
 Remote APIs (DeepSeek and OpenAI-compatible routes) cache the prompt prefix and

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Read-only host and llama.cpp health snapshot.
+#
+# Deliberately fast: no package-manager metadata refresh and no model
+# benchmarks, so it is safe to run while a chat is open.
+set +e
+
+if [ "${1:-}" = "--bench" ]; then
+  shift
+  exec "${HOME}/.local/bin/sirius-harness-modelctl" bench "$@"
+fi
+
+echo "== services =="
+systemctl --user is-active llama-server 2>&1
+systemctl --user show llama-server -p NRestarts --value 2>&1
+
+echo "== llama =="
+curl -fsS --max-time 3 http://127.0.0.1:8080/health 2>&1
+echo
+curl -fsS --max-time 3 http://127.0.0.1:8080/props 2>/dev/null | head -c 2000
+echo
+
+echo "== podman =="
+podman ps --format '{{.Names}} {{.Status}}' 2>&1
+
+echo "== distrobox =="
+distrobox list 2>&1
+
+echo "== disk =="
+df -h /var/home 2>&1
+
+echo "== rpm-ostree =="
+rpm-ostree status 2>&1 | head -20
+
+echo "== recent journal errors =="
+journalctl --user -p err --since "1 hour ago" --no-pager -n 40 2>&1

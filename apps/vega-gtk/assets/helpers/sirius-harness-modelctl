@@ -21,9 +21,6 @@ HOME = Path.home()
 MODELS = (HOME / ".local" / "share" / "llama.cpp" / "models").resolve()
 CONFIG_BASE = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
 CONFIG = CONFIG_BASE / "sirius-harness"
-LEGACY_CONFIG = CONFIG_BASE / "local-harness"
-if not CONFIG.exists() and LEGACY_CONFIG.is_dir():
-    shutil.copytree(LEGACY_CONFIG, CONFIG)
 SELECTED = CONFIG / "selected-model.json"
 DEFAULT = MODELS / "Qwen3.5-9B-Q4_K_M.gguf"
 SERVICE = "llama-server.service"
@@ -187,6 +184,17 @@ def listable(path):
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 HEALTH = "http://127.0.0.1:8080/health"
 MODELS_API = "http://127.0.0.1:8080/v1/models"
+PROPS = "http://127.0.0.1:8080/props"
+CHAT_API = "http://127.0.0.1:8080/v1/chat/completions"
+DATA_BASE = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local" / "share"))
+HEALTH_LOG = DATA_BASE / "sirius-harness" / "llama-health.jsonl"
+
+# Fixed text so two runs measure the same work. Repeating one paragraph keeps it
+# deterministic and long enough for prefill to dominate at least once.
+BENCH_PASSAGE = ("The harness routes each request through a governor that estimates the prompt, "
+                 "trims the oldest tool output when it must, and keeps the prefix stable so the "
+                 "llama.cpp server can reuse its prompt cache. ") * 8
+BENCH_PROMPT = "Summarize the passage above in one sentence."
 
 
 def env():
@@ -699,6 +707,96 @@ def cmd_download_worker(args):
         write_download(status)
 
 
+def server_props():
+    try:
+        with urllib.request.urlopen(PROPS, timeout=3) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except Exception:
+        return {}
+
+
+def _rate(tokens, ms):
+    if not ms:
+        return None
+    return round(tokens / (ms / 1000.0), 1)
+
+
+def bench_once(cold, max_tokens):
+    """One measured completion. `cold` prepends a unique token to defeat the cache."""
+    prefix = f"Benchmark run {uuid.uuid4()}.\n" if cold else "Benchmark run.\n"
+    body = {
+        "messages": [{"role": "user", "content": f"{prefix}{BENCH_PASSAGE}\n\n{BENCH_PROMPT}"}],
+        "temperature": 0,
+        "max_tokens": max_tokens,
+        "stream": False,
+    }
+    request = urllib.request.Request(
+        CHAT_API,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+    )
+    started = time.time()
+    with urllib.request.urlopen(request, timeout=900) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    wall = time.time() - started
+    timings = payload.get("timings") or {}
+    usage = payload.get("usage") or {}
+    prompt_n = int(timings.get("prompt_n") or usage.get("prompt_tokens") or 0)
+    prompt_ms = float(timings.get("prompt_ms") or 0.0)
+    pred_n = int(timings.get("predicted_n") or usage.get("completion_tokens") or 0)
+    pred_ms = float(timings.get("predicted_ms") or 0.0)
+    measured = bool(prompt_ms or pred_ms)
+    return {
+        "cold": cold,
+        "prompt_tokens": prompt_n,
+        "prompt_ms": round(prompt_ms, 1),
+        "prefill_tps": _rate(prompt_n, prompt_ms),
+        "completion_tokens": pred_n,
+        "completion_ms": round(pred_ms, 1),
+        "decode_tps": _rate(pred_n, pred_ms),
+        "wall_s": round(wall, 2),
+        "source": "timings" if measured else "wall",
+    }
+
+
+def cmd_bench(args):
+    if not healthy():
+        fail("llama-server is not healthy; start it before benchmarking")
+    tokens = max(16, min(1024, args.tokens))
+    props = server_props()
+    generation = props.get("default_generation_settings") or {}
+    record = {
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "model": props.get("model_alias") or active_alias() or read_selected().get("alias"),
+        "quant": props.get("model_ftype"),
+        "n_ctx": generation.get("n_ctx"),
+        "slots": props.get("total_slots"),
+        "max_tokens": tokens,
+        "ctx_size": read_selected().get("ctx_size"),
+        "gpu_layers": read_selected().get("gpu_layers"),
+        "cold": bench_once(True, tokens),
+        "warm": bench_once(False, tokens),
+    }
+    if not args.no_record:
+        HEALTH_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with HEALTH_LOG.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+    if args.json:
+        print(json.dumps(record, indent=2))
+        return
+    cold, warm = record["cold"], record["warm"]
+    print(f"model      {record['model']}  {record['quant'] or ''}".rstrip())
+    print(f"context    n_ctx={record['n_ctx']} slots={record['slots']} ctx_size={record['ctx_size']} gpu_layers={record['gpu_layers']}")
+    for label, run in (("cold", cold), ("warm", warm)):
+        prefill = f"{run['prefill_tps']} tok/s" if run["prefill_tps"] else "n/a"
+        decode = f"{run['decode_tps']} tok/s" if run["decode_tps"] else "n/a"
+        print(f"{label:4s}       prefill {prefill:>12s}  ({run['prompt_tokens']} tok)")
+        print(f"           decode  {decode:>12s}  ({run['completion_tokens']} tok)")
+        print(f"           wall    {run['wall_s']:>10.2f}s")
+    if not args.no_record:
+        print(f"recorded   {HEALTH_LOG}")
+
+
 def cmd_list(_args):
     selected = read_selected()
     print(json.dumps({
@@ -783,6 +881,10 @@ def main():
     install.add_argument("file")
     install.add_argument("--mmproj", default=None)
     install.add_argument("--ple", default=None)
+    bench = sub.add_parser("bench", help="measure llama-server prefill and decode speed")
+    bench.add_argument("--tokens", type=int, default=128)
+    bench.add_argument("--json", action="store_true")
+    bench.add_argument("--no-record", action="store_true")
     sub.add_parser("download-status")
     sub.add_parser("download-cancel")
     worker = sub.add_parser("_download")
@@ -807,6 +909,8 @@ def main():
         cmd_files(args)
     elif args.command == "install":
         cmd_install(args)
+    elif args.command == "bench":
+        cmd_bench(args)
     elif args.command == "download-status":
         cmd_download_status(args)
     elif args.command == "download-cancel":
