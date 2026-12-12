@@ -43,6 +43,13 @@ Hard rules. These are not preferences.
   reaches `main` leaves `package.json` disagreeing with the shipped artifact.
 - **Verify from the published artifact, not from the build log.** Extract the
   downloaded AppImage and confirm the change is inside it.
+- **Fix Vega and Lyra together.** They are separate front ends — Vega GTK in
+  `apps/vega-gtk`, Lyra Electron in `apps/lyra` — so a change to one does not
+  reach the other. Only what both call through `crates/harness-engine` is
+  shared. Anything that lives in an app — sampling and token defaults, prompts,
+  config paths, update behaviour, UI state — needs the same change in its
+  sibling. A fix described as "for Vega" is not finished until Lyra has it, and
+  the reverse.
 
 If a build fails, fix the cause and push again. Do not route around CI.
 

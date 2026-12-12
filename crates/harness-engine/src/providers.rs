@@ -23,7 +23,7 @@ pub const LOCAL: Spec = Spec {
     endpoint: "",
     model: "",
     context_limit: 32_768,
-    max_tokens: 512,
+    max_tokens: crate::agent::DEFAULT_MAX_TOKENS,
     key_env: None,
 };
 

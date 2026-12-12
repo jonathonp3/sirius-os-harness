@@ -372,7 +372,9 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
         Command::Run { prompt, resume, fork, max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children } => {
             let max_tokens = max_tokens
                 .or_else(|| profile.as_ref().and_then(|profile| profile.max_tokens))
-                .unwrap_or_else(|| provider_max_tokens.unwrap_or(512));
+                .or_else(|| provider_max_tokens)
+                .or_else(env_max_tokens)
+                .unwrap_or(harness_engine::agent::DEFAULT_MAX_TOKENS);
             let think = think || profile.as_ref().and_then(|profile| profile.think).unwrap_or(false);
             let policy = if allow_shell {
                 tools::ToolPolicy::Full
@@ -443,7 +445,9 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
         Command::Serve { port, token, open, concurrency, max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children } => {
             let max_tokens = max_tokens
                 .or_else(|| profile.as_ref().and_then(|profile| profile.max_tokens))
-                .unwrap_or_else(|| provider_max_tokens.unwrap_or(512));
+                .or_else(|| provider_max_tokens)
+                .or_else(env_max_tokens)
+                .unwrap_or(harness_engine::agent::DEFAULT_MAX_TOKENS);
             let think = think || profile.as_ref().and_then(|profile| profile.think).unwrap_or(false);
             let policy = if allow_shell {
                 tools::ToolPolicy::Full
@@ -492,7 +496,9 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
         Command::Workflow { file, max_steps, max_tokens, allow_write, allow_shell, think, max_depth } => {
             let max_tokens = max_tokens
                 .or_else(|| profile.as_ref().and_then(|profile| profile.max_tokens))
-                .unwrap_or_else(|| provider_max_tokens.unwrap_or(512));
+                .or_else(|| provider_max_tokens)
+                .or_else(env_max_tokens)
+                .unwrap_or(harness_engine::agent::DEFAULT_MAX_TOKENS);
             let think = think || profile.as_ref().and_then(|profile| profile.think).unwrap_or(false);
             let policy = if allow_shell {
                 tools::ToolPolicy::Full
@@ -676,7 +682,9 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             let max_tokens = profile
                 .as_ref()
                 .and_then(|profile| profile.max_tokens)
-                .unwrap_or_else(|| provider_max_tokens.unwrap_or(512));
+                .or_else(|| provider_max_tokens)
+                .or_else(env_max_tokens)
+                .unwrap_or(harness_engine::agent::DEFAULT_MAX_TOKENS);
             doctor(
                 &endpoint,
                 &model,
@@ -696,6 +704,12 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             .await
         }
     }
+}
+
+fn env_max_tokens() -> Option<u32> {
+    std::env::var("HARNESS_MAX_TOKENS")
+        .ok()
+        .and_then(|value| value.parse().ok())
 }
 
 async fn load_governor(endpoint: &str, model: &str, context_limit: usize, max_tokens: u32, remote: bool) -> governor::Governor {

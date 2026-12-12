@@ -456,10 +456,179 @@ impl Client {
     }
 }
 
+/// Maximum characters of unusable argument text kept for the error message.
+const MAX_INVALID_ARGUMENT_CHARS: usize = 2000;
+
+/// Key used to carry argument text that could not be turned into an object.
+/// `tools::execute` reports it instead of a misleading missing-argument error.
+pub const INVALID_ARGUMENTS_KEY: &str = "__invalid_arguments";
+
+/// Return the model's argument text as a JSON object string.
+///
+/// Small local models routinely wrap the object in a code fence, add prose, or
+/// leave a trailing comma. Discarding that text turns "the JSON was malformed"
+/// into "you forgot `command`" and invites a blind retry, so repair what is
+/// recoverable and carry the rest in `INVALID_ARGUMENTS_KEY`.
 fn normalize_tool_arguments(arguments: &str) -> String {
     let arguments = arguments.trim();
-    if arguments.is_empty() { return "{}".to_string(); }
-    if serde_json::from_str::<serde_json::Value>(arguments).is_ok() { arguments.to_string() } else { "{}".to_string() }
+    if arguments.is_empty() {
+        return "{}".to_string();
+    }
+    if let Some(object) = parse_object(arguments) {
+        return object;
+    }
+    if let Some(object) = repair_tool_arguments(arguments) {
+        return object;
+    }
+    let kept: String = arguments.chars().take(MAX_INVALID_ARGUMENT_CHARS).collect();
+    serde_json::json!({ INVALID_ARGUMENTS_KEY: kept }).to_string()
+}
+
+fn parse_object(text: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    value.is_object().then(|| text.to_string())
+}
+
+fn repair_tool_arguments(arguments: &str) -> Option<String> {
+    let stripped = strip_code_fence(arguments);
+    let mut candidates = vec![stripped.clone()];
+    candidates.extend(balanced_objects(&stripped));
+    for candidate in candidates {
+        let variants = [
+            candidate.clone(),
+            remove_trailing_commas(&candidate),
+            escape_controls_in_strings(&candidate),
+            remove_trailing_commas(&escape_controls_in_strings(&candidate)),
+        ];
+        for variant in variants {
+            if let Some(object) = parse_object(&variant) {
+                return Some(object);
+            }
+        }
+    }
+    None
+}
+
+/// Escape raw control characters that a model left inside a string literal,
+/// which is how multi-line `write_file` content usually arrives.
+fn escape_controls_in_strings(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if in_string {
+            if escaped {
+                escaped = false;
+                out.push(ch);
+                continue;
+            }
+            match ch {
+                '\\' => {
+                    escaped = true;
+                    out.push(ch);
+                }
+                '"' => {
+                    in_string = false;
+                    out.push(ch);
+                }
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                other => out.push(other),
+            }
+            continue;
+        }
+        if ch == '"' {
+            in_string = true;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn strip_code_fence(text: &str) -> String {
+    let Some(rest) = text.strip_prefix("```") else {
+        return text.to_string();
+    };
+    let body = rest.split_once('\n').map(|(_, tail)| tail).unwrap_or(rest);
+    body.trim_end()
+        .strip_suffix("```")
+        .unwrap_or(body)
+        .trim()
+        .to_string()
+}
+
+/// Collect every balanced `{...}` run, ignoring braces inside string literals.
+fn balanced_objects(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut objects = Vec::new();
+    let mut start = None;
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for (index, ch) in chars.iter().enumerate() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if *ch == '\\' {
+                escaped = true;
+            } else if *ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '{' => {
+                if depth == 0 {
+                    start = Some(index);
+                }
+                depth += 1;
+            }
+            '}' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 {
+                    if let Some(from) = start.take() {
+                        objects.push(chars[from..=index].iter().collect());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    objects
+}
+
+/// Drop commas that directly precede `}` or `]`, ignoring string literals.
+fn remove_trailing_commas(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for (index, ch) in chars.iter().enumerate() {
+        out.push(*ch);
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if *ch == '\\' {
+                escaped = true;
+            } else if *ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            ',' => {
+                let next = chars[index + 1..].iter().find(|c| !c.is_whitespace());
+                if matches!(next, Some('}') | Some(']')) {
+                    out.pop();
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 fn is_cancelled(cancel: Option<&Arc<AtomicBool>>) -> bool {
@@ -525,5 +694,85 @@ mod usage_tests {
         assert_eq!(usage.cache_hit_tokens(), 0);
         assert_eq!(usage.cache_miss_tokens(), 500);
         assert_eq!(usage.cache_hit_rate(), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod argument_tests {
+    use super::*;
+
+    fn invalid_text(repaired: &str) -> String {
+        let value: serde_json::Value =
+            serde_json::from_str(repaired).expect("normalized arguments must stay valid JSON");
+        value
+            .get(INVALID_ARGUMENTS_KEY)
+            .and_then(serde_json::Value::as_str)
+            .expect("unusable text should be carried in the reserved key")
+            .to_string()
+    }
+
+    #[test]
+    fn keeps_a_valid_object_as_is() {
+        assert_eq!(
+            normalize_tool_arguments(r#"{"command":"ls -la"}"#),
+            r#"{"command":"ls -la"}"#
+        );
+    }
+
+    #[test]
+    fn empty_arguments_stay_an_empty_object() {
+        assert_eq!(normalize_tool_arguments("   "), "{}");
+    }
+
+    #[test]
+    fn strips_a_markdown_code_fence() {
+        assert_eq!(
+            normalize_tool_arguments("```json\n{\"command\": \"ls\"}\n```"),
+            r#"{"command": "ls"}"#
+        );
+    }
+
+    #[test]
+    fn recovers_an_object_surrounded_by_prose() {
+        assert_eq!(
+            normalize_tool_arguments("Running this:\n{\"command\": \"df -h\"}\nDone."),
+            r#"{"command": "df -h"}"#
+        );
+    }
+
+    #[test]
+    fn drops_a_trailing_comma() {
+        assert_eq!(
+            normalize_tool_arguments(r#"{"command": "ls",}"#),
+            r#"{"command": "ls"}"#
+        );
+    }
+
+    #[test]
+    fn carries_unparseable_text_instead_of_dropping_it() {
+        let repaired = normalize_tool_arguments(r#"{"command": "ls -la"#);
+        assert!(invalid_text(&repaired).contains("ls -la"));
+    }
+
+    #[test]
+    fn rejects_json_that_is_not_an_object() {
+        assert!(invalid_text(&normalize_tool_arguments("[1,2,3]")).contains("[1,2,3]"));
+    }
+
+    #[test]
+    fn escapes_raw_newlines_inside_strings() {
+        let repaired = normalize_tool_arguments("{\"path\": \"a.txt\", \"content\": \"line one\nline two\"}");
+        assert_eq!(
+            repaired,
+            r#"{"path": "a.txt", "content": "line one\nline two"}"#
+        );
+    }
+
+    #[test]
+    fn keeps_braces_inside_strings_balanced() {
+        assert_eq!(
+            normalize_tool_arguments("{\"command\": \"echo '}'\"}"),
+            "{\"command\": \"echo '}'\"}"
+        );
     }
 }

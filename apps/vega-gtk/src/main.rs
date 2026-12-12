@@ -1581,14 +1581,18 @@ fn main() -> anyhow::Result<()> {
                     .ok()
                     .and_then(|value| value.parse::<usize>().ok())
                     .unwrap_or(model_ctx);
+                let max_tokens = std::env::var("HARNESS_MAX_TOKENS")
+                    .ok()
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(harness_engine::agent::DEFAULT_MAX_TOKENS);
                 let config = Config {
                     endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
                     max_steps: std::env::var("HARNESS_MAX_STEPS").ok().and_then(|value| value.parse().ok()).filter(|value| *value > 0).unwrap_or(32),
-                    max_tokens: 512, temperature: 0.0, policy: ToolPolicy::Full,
+                    max_tokens, temperature: 0.0, policy: ToolPolicy::Full,
                     plugins: plugins, mcp: mcp_servers, scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
                     approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort: None,
                     disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
-                    governor: Governor::new(ModelInfo { model, n_ctx: model_ctx, slots: model_slots }, local_context, 512),
+                    governor: Governor::new(ModelInfo { model, n_ctx: model_ctx, slots: model_slots }, local_context, max_tokens),
                     cancel: Some(cancel), depth: 0,
                     max_depth: if orchestrator { 2 } else { 0 },
                     max_children: if orchestrator { 4 } else { 0 },

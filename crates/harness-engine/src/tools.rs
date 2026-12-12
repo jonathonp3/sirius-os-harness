@@ -495,6 +495,14 @@ impl ToolSet {
     pub async fn execute(&self, name: &str, arguments: &str) -> Result<String> {
         let arguments: Value =
             serde_json::from_str(arguments).context("tool arguments are not valid JSON")?;
+        if let Some(raw) = arguments
+            .get(crate::llm::INVALID_ARGUMENTS_KEY)
+            .and_then(Value::as_str)
+        {
+            bail!(
+                "tool `{name}` received arguments that are not valid JSON, so nothing was run. Send one valid JSON object for this call. The rejected text was: {raw}"
+            );
+        }
 
         if !self.scopes.permits(name) {
             bail!("tool `{name}` is not permitted by the session scopes");
@@ -754,7 +762,9 @@ impl ToolSet {
                         ));
                     }
                 }
-                bail!("no stored tool result with handle `{handle}`");
+                bail!(
+                    "no stored tool result with handle `{handle}`; this session stores {ordinal} tool result(s), and results removed by compaction cannot be retrieved — re-run the tool instead"
+                );
             }
             "read_file" => {
                 let path = self.existing(&string_arg(&arguments, "path")?)?;

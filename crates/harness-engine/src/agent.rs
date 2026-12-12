@@ -171,6 +171,13 @@ fn preflight_task_paths(task: &str) -> Result<Option<String>, String> {
     Ok(Some(lines.join("\n")))
 }
 
+/// Completion cap used when neither the caller nor the profile sets one.
+///
+/// The old 512 fallback truncated ordinary answers and multi-line `write_file`
+/// calls mid-JSON. It is a cap, not a target, so a larger default costs nothing
+/// until a model genuinely writes that much.
+pub const DEFAULT_MAX_TOKENS: u32 = 4096;
+
 #[derive(Clone)]
 pub struct Config {
     pub endpoint: String,
@@ -602,7 +609,10 @@ pub async fn run_with_images(
 
             if turn.tool_calls.is_empty() {
                 if turn.finish_reason.as_deref() == Some("length") {
-                    sink.notice("output truncated at max_tokens");
+                    sink.notice(&format!(
+                        "output truncated at the {} token limit; raise --max-tokens (or HARNESS_MAX_TOKENS) and ask to continue",
+                        config.max_tokens
+                    ));
                 }
                 let auto_wait = std::env::var("HARNESS_AUTO_WAIT_SECONDS")
                     .ok()
