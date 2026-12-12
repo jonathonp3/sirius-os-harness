@@ -246,6 +246,8 @@ impl SessionTunables {
                 .or(provider_tokens)
                 .unwrap_or(self.max_tokens),
             temperature: env_f32("HARNESS_TEMPERATURE").unwrap_or(self.temperature),
+            max_children: env_usize("HARNESS_MAX_CHILDREN").unwrap_or(self.max_children),
+            max_depth: env_usize("HARNESS_MAX_DEPTH").unwrap_or(self.max_depth),
             ..self
         }
     }

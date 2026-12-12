@@ -80,6 +80,8 @@ HARNESS_MAX_TOKENS=8192 ./target/release/altair serve --port 8797 --token dev
 | `HARNESS_MAX_TOKENS` | engine tunables (Vega, Lyra, Deneb) | 4096 | completion cap |
 | `HARNESS_MAX_STEPS` | Vega, CLI, Altair Native | 32 | steps per turn |
 | `HARNESS_TEMPERATURE` | CLI, Vega via tunables | 0.0 | sampling |
+| `HARNESS_MAX_CHILDREN` | engine tunables | 4 in orchestrator, 0 in chat | concurrent subagents |
+| `HARNESS_MAX_DEPTH` | engine tunables | 2 in orchestrator, 0 in chat | nested delegation |
 | `HARNESS_CONTEXT_LIMIT` | Vega, Altair Native, CLI | model's `n_ctx` | prompt window |
 | `HARNESS_MAX_OUTPUT` | engine tool layer | 100000 | characters of tool output kept |
 | `HARNESS_BASH_TIMEOUT` | engine tool layer | 300 | bash timeout, seconds |
@@ -201,10 +203,22 @@ systemctl --user restart llama-server
 ```
 
 llama.cpp divides the context window across slots, so 3 slots at `n_ctx 32768`
-leave roughly 10.9k per child, and every slot costs KV-cache VRAM. Check
-`/props` (`n_ctx`, `total_slots`) and `sirius-harness-health --bench` after the
-change; if children start compacting immediately, raise `ctx_size` or lower
-`max_children`.
+leave about 11k per child (measured: `total_slots 3`, `n_ctx 11008`), and every
+slot costs KV-cache VRAM. Check `/props` (`n_ctx`, `total_slots`) and
+`sirius-harness-health --bench` after the change; if children start compacting
+immediately, raise `ctx_size` or lower `max_children`.
+
+The number of children the engine will dispatch is `HARNESS_MAX_CHILDREN`
+(4 in orchestrator mode by default); lowering it to the slot count avoids
+queueing work that cannot run yet.
+
+Slots buy progress, not throughput. Measured with three concurrent requests:
+all three overlapped (1.56 s total, 1.55 s each) versus 1.18 s run serially,
+because the graphics card is still the ceiling and per-request latency rises
+under contention. Subagents spend most of their time waiting on tools, file
+reads and other children, so three slots let an orchestration advance while
+one child is blocked — that is the gain. Expect each child's context to be
+smaller and watch for early compaction.
 
 ## Performance notes
 
