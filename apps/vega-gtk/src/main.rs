@@ -47,6 +47,8 @@ enum UiEvent {
     ToolCall { name: String, arguments: String },
     ToolResult(String),
     Approval { request: ApprovalRequest, responder: oneshot::Sender<bool> },
+    ModelReady(String),
+    ModelFailed(String),
     Done,
     Error(String),
 }
@@ -83,6 +85,7 @@ struct AppState {
     custom_theme: Option<String>,
     endpoint: String,
     model: String,
+    model_pending: bool,
     session: Option<String>,
     sessions: Vec<SessionSummary>,
     rx: Option<UnboundedReceiver<UiEvent>>,
@@ -1054,20 +1057,34 @@ fn main() -> anyhow::Result<()> {
     let (tx, rx) = unbounded_channel();
     let endpoint = std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into());
     let configured_model = std::env::var("HARNESS_MODEL").unwrap_or_default();
-    let model = runtime
+    // The model service starts on demand, so on a cold start it is not up yet
+    // when the window is built. Probe, and when that fails fall back to the
+    // selected model's alias so Send waits for the service instead of claiming
+    // no model exists. The acquire thread below reports readiness.
+    let probed = runtime
         .block_on(harness_engine::governor::probe_model(&endpoint, &configured_model))
-        .map(|info| info.model)
-        .unwrap_or(configured_model);
+        .ok()
+        .map(|info| info.model);
+    let selected_alias = std::fs::read_to_string(config_home.join("sirius-harness/selected-model.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| value.get("alias").and_then(|alias| alias.as_str()).map(str::to_string));
+    let (model, model_pending) = match probed {
+        Some(name) => (name, false),
+        None => (selected_alias.unwrap_or_else(|| configured_model.clone()), true),
+    };
     let work_file = config_home.join("sirius-harness/gtk-work.json");
     let (initial_work, initial_collapse) = load_work_settings(&work_file);
     let state = Rc::new(RefCell::new(AppState {
         runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, theme: Theme::System, custom_theme: None,
         endpoint,
         model,
+        model_pending,
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator,
     }));
+    let tx_ready = state.borrow().tx.clone();
     {
         let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
         if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
@@ -1274,7 +1291,7 @@ fn main() -> anyhow::Result<()> {
         send.set_size_request(-1, 34);
         stop.set_size_request(-1, 34);
         spell.set_size_request(-1, 34);
-        let status = gtk::Label::new(Some("ready"));
+        let status = gtk::Label::new(Some(if model_pending { "starting the local model…" } else { "ready" }));
         status.set_xalign(0.0);
         status.set_margin_start(12);
         status.add_css_class("dim-label");
@@ -1523,6 +1540,10 @@ fn main() -> anyhow::Result<()> {
                 status_send.set_text("model not detected; start the local model server");
                 return;
             }
+            if st.model_pending {
+                status_send.set_text("starting the local model…");
+                return;
+            }
             input_clear(&entry_send);
             if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(60).collect::<String>()); }
             st.busy = true;
@@ -1763,6 +1784,16 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
                     UiEvent::Error(error) => { st.busy = false; st.task = None; st.approval_session = false; st.response_text.clear(); status_poll.set_text(&error); chat_view_poll.append_text(&format!("\nError: {error}\n")); }
+                    UiEvent::ModelReady(name) => {
+                        if !name.trim().is_empty() { st.model = name; }
+                        st.model_pending = false;
+                        if !st.busy { status_poll.set_text("model ready"); }
+                    }
+                    UiEvent::ModelFailed(message) => {
+                        st.model_pending = false;
+                        st.model.clear();
+                        status_poll.set_text(&format!("local model failed to start: {message}"));
+                    }
                 }
             }
             drop(st);
@@ -2807,12 +2838,25 @@ fn main() -> anyhow::Result<()> {
     {
         let modelctl = modelctl.clone();
         let pid = lease_pid.clone();
+        let tx_lease = tx_ready.clone();
         std::thread::spawn(move || {
-            let _ = std::process::Command::new(&modelctl)
+            let outcome = std::process::Command::new(&modelctl)
                 .args(["acquire", "--pid", &pid])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status();
+                .output();
+            match outcome {
+                Ok(output) if output.status.success() => {
+                    let name = serde_json::from_slice::<serde_json::Value>(&output.stdout)
+                        .ok()
+                        .and_then(|value| value.get("model").and_then(|model| model.as_str()).map(str::to_string))
+                        .unwrap_or_default();
+                    let _ = tx_lease.send(UiEvent::ModelReady(name));
+                }
+                Ok(output) => {
+                    let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    let _ = tx_lease.send(UiEvent::ModelFailed(if message.is_empty() { "llama-server did not start".to_string() } else { message }));
+                }
+                Err(error) => { let _ = tx_lease.send(UiEvent::ModelFailed(error.to_string())); }
+            }
         });
     }
     {

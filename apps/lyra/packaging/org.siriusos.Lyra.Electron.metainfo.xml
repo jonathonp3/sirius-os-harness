@@ -22,6 +22,11 @@
     <binary>lyra-electron</binary>
   </provides>
   <releases>
+    <release version="0.2.47" date="2026-12-12">
+      <description>
+        <p>Lyra refreshes provider status until the on-demand model server reports a model, so a cold start shows the model that loaded instead of a dash until a manual refresh.</p>
+      </description>
+    </release>
     <release version="0.2.46" date="2026-12-12">
       <description>
         <p>Subagent concurrency can be tuned from the environment, matching the engine's delegation ceiling to the model server's slot count. The context drop-in documents the slot setting and that each slot divides the context window.</p>

@@ -158,6 +158,27 @@ export function App() {
     void refresh();
   }, []);
 
+  // The local model server starts on demand, so the first providers() call can
+  // return an empty current_model while it loads. Poll until it appears rather
+  // than leaving the header and Settings on "—" until a manual refresh.
+  useEffect(() => {
+    if (providers?.current_model) return;
+    let cancelled = false;
+    const interval = window.setInterval(() => {
+      void client().providers().then((next) => {
+        if (cancelled) return;
+        setProviders(next);
+        if (next.current_model) window.clearInterval(interval);
+      }).catch(() => {});
+    }, 2000);
+    const stop = window.setTimeout(() => window.clearInterval(interval), 120_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      window.clearTimeout(stop);
+    };
+  }, [providers?.current_model]);
+
   useEffect(() => {
     if (restoredSession.current || !sessions.length) return;
     restoredSession.current = true;

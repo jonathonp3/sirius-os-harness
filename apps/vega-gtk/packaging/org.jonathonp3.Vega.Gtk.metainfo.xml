@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.81" date="2026-12-12">
+      <description>
+        <p>Opening Vega now waits for the on-demand model service instead of reporting that no model exists. On a cold start the app probed before the service had started, fell back to an empty model name and refused to send with "model not detected"; it now shows start progress, detects the model once it loads, and reports a start failure instead of staying silent.</p>
+      </description>
+    </release>
     <release version="1.1.80" date="2026-12-12">
       <description>
         <p>The number of subagents an orchestration may run is now tunable from the environment, so it can be matched to the number of model slots without a code change. The shipped service drop-in documents the matching model-server setting and the context trade-off it carries.</p>
