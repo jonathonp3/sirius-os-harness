@@ -141,7 +141,7 @@ https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
 
 Gearlever requests GitHub's `/releases/latest` endpoint, which returns exactly
 one release: the newest published, non-prerelease one. Publishing to an
-app-specific tag such as `latest-deneb-electron` therefore makes a build
+app-specific tag such as `latest-<product>` therefore makes a build
 invisible to Gearlever, which reports:
 
 ```text

@@ -41,7 +41,7 @@ edit source -> bump version -> push to main -> CI builds -> publish to `latest`
 Every AppImage publishes to one consolidated release,
 `releases/tag/latest`. Gearlever reads GitHub's `/releases/latest` endpoint,
 which returns only the newest non-prerelease release. Publishing to an
-app-specific tag such as `latest-deneb-electron` makes the build invisible to
+app-specific tag such as `latest-<product>` makes the build invisible to
 Gearlever.
 
 ## Version sources
