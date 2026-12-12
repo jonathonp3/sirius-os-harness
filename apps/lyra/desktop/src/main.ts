@@ -17,15 +17,33 @@ app.disableHardwareAcceleration();
 const HOME = homedir();
 const CONFIG = process.env.XDG_CONFIG_HOME ? join(process.env.XDG_CONFIG_HOME, "lyra") : join(HOME, ".config", "lyra");
 const LYRA_MCP = join(CONFIG, "mcp.json");
-const MODELCTL = join(HOME, ".local/bin/sirius-harness-modelctl");
 app.setPath("userData", CONFIG);
 const USER_MODELS = join(CONFIG, "models.json");
 const RESOURCES = process.resourcesPath;
 const BUNDLED_BACKEND = join(RESOURCES, "backend", "altair");
 const BUNDLED_UI = join(RESOURCES, "ui");
 const BUNDLED_MODELS = join(RESOURCES, "models.json");
+const INSTALLED_MODELCTL = join(HOME, ".local/bin/sirius-harness-modelctl");
+const BUNDLED_MODELCTL = join(RESOURCES, "helpers", "sirius-harness-modelctl");
 let server: ChildProcess | null = null;
 let mainWindow: BrowserWindow | null = null;
+
+/**
+ * Hold or drop the model-service lease. A fresh install may have no helpers in
+ * ~/.local/bin, and spawning a missing binary emits an unhandled "error" event,
+ * which Electron reports as a main-process JavaScript error. Fall back to the
+ * bundled helper, and swallow spawn errors: the backend still serves without a
+ * lease, it just cannot stop a model service it never started.
+ */
+function lease(action: "acquire" | "release"): void {
+  const helper = existsSync(INSTALLED_MODELCTL) ? INSTALLED_MODELCTL
+    : existsSync(BUNDLED_MODELCTL) ? BUNDLED_MODELCTL
+    : null;
+  if (!helper) return;
+  const child = spawn(helper, [action, "--pid", String(process.pid)], { stdio: "ignore", detached: true });
+  child.on("error", () => {});
+  child.unref();
+}
 
 function health(): Promise<boolean> {
   return fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(300) })
@@ -480,7 +498,7 @@ if (!gotLock) {
   app.whenReady().then(() => {
     // Hold a lease for as long as Lyra is open; the helper starts the model
     // service on the first lease and stops it when the last one goes.
-    spawn(MODELCTL, ["acquire", "--pid", String(process.pid)], { stdio: "ignore", detached: true }).unref();
+    lease("acquire");
     createWindow().catch((error) => {
       dialog.showErrorBox("Altair failed to start", String(error));
       app.quit();
@@ -500,5 +518,5 @@ app.on("window-all-closed", () => {
 app.on("before-quit", () => {
   server?.kill("SIGTERM");
   server = null;
-  spawn(MODELCTL, ["release", "--pid", String(process.pid)], { stdio: "ignore", detached: true }).unref();
+  lease("release");
 });
