@@ -183,9 +183,9 @@ GTK, Lyra Electron and Deneb all read and write it. Vega's older
 `HARNESS_MODE` overrides the file for a single run.
 
 In that mode the agent delegates instead of editing: `subagent` is the only
-implementation path, children get `max_depth 2` and up to `max_children 4`
-(`SessionTunables::orchestrator`), and the parent's final report is checked
-against failed child tasks.
+implementation path, children get `max_depth 2`, up to `max_children 4` and a
+lower 2048-token reply budget (`SessionTunables::orchestrator`), and the
+parent's final report is checked against failed child tasks.
 
 Running two or three children *concurrently* needs the model server to have
 slots for them. `sirius-harness-llama-start` passes `--parallel` from
@@ -219,6 +219,34 @@ under contention. Subagents spend most of their time waiting on tools, file
 reads and other children, so three slots let an orchestration advance while
 one child is blocked — that is the gain. Expect each child's context to be
 smaller and watch for early compaction.
+
+### Output and tool-result budget
+
+Orchestrator turns spend most of their context on plans and tool logs, not on
+replies, so they reserve less output than chat:
+
+| setting | chat | orchestrator |
+|---|---|---|
+| default `max_tokens` | 4096 | **2048** |
+| per tool result sent to the model | 4000 chars, head + tail | same |
+| budget warning | — | notice at 80% of prompt budget |
+
+The prompt budget is per slot: `n_ctx / slots − max_tokens − reserve`. On
+`32768 / 3` that is `11008 − 2048 − ~688 = ~8272` tokens (with a 4096
+reservation it was only ~6224). `--max-tokens` and `HARNESS_MAX_TOKENS` still
+override the default; a single-agent run that must paste a large file should
+raise it, an orchestration usually should not.
+
+Tool results are capped at 4000 characters in the model prompt, keeping the
+head and tail. The full text remains available: older results are replaced by
+a handle retrievable with `tool_result_get`, and the session log keeps the
+original.
+
+Measured on the `merge_intervals` coding task (Host orchestrator, `32768/3`):
+with the old 4096 default the run finished the work but failed its final
+summary at 6530/6224 tokens; with the 2048 default the same task exited 0,
+finished at 6824–7659/8272 tokens and kept a 97–99% prompt-cache hit.
+
 
 ## Performance notes
 

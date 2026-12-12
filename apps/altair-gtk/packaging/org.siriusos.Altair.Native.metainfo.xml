@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.56" date="2026-12-13">
+      <description>
+        <p>Orchestrator runs reserve 2048 output tokens and cap each tool result sent to the model at 4000 characters, keeping the head and tail with a handle to the full text. The same coding task that previously failed its final summary now finishes, and a notice at 80% of the prompt budget gives earlier warning.</p>
+      </description>
+    </release>
     <release version="0.3.55" date="2026-12-12">
       <description>
         <p>Reasoning effort is normalised for the local model, so an effort level turns thinking on and unsupported levels are mapped instead of failing the request.</p>

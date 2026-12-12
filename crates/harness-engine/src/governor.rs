@@ -250,11 +250,13 @@ impl Governor {
 
         // A single tool result can be larger than the whole useful context.
         // Keep the full result in the UI/session, but always cap what is sent
-        // back to the model, even when the history is otherwise small.
+        // back to the model, even when the history is otherwise small. Keep the
+        // start and end: build/compiler errors live at the end of log output,
+        // and the invocation that produced them at the start.
         for message in messages.iter_mut().filter(|message| message.role == "tool") {
             if let Some(content) = &message.content {
-                if content.chars().count() > 12_000 {
-                    message.content = Some(truncate_chars(content, 12_000));
+                if content.chars().count() > TOOL_RESULT_CHARS {
+                    message.content = Some(truncate_tool_result(content, TOOL_RESULT_CHARS));
                     report.truncated_tools += 1;
                 }
             }
@@ -362,6 +364,21 @@ fn truncate_chars(text: &str, limit: usize) -> String {
     out
 }
 
+/// Cap for one tool result sent back to the model.
+const TOOL_RESULT_CHARS: usize = 4_000;
+
+fn truncate_tool_result(text: &str, limit: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= limit {
+        return text.to_string();
+    }
+    let head_len = limit * 3 / 5;
+    let tail_len = limit - head_len;
+    let head: String = chars.iter().take(head_len).collect();
+    let tail: String = chars.iter().skip(chars.len() - tail_len).collect();
+    format!("{head}\n...[middle of tool output omitted; full output remains in the session]...\n{tail}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,7 +397,11 @@ mod tests {
         );
         let report = governor.fit(&mut messages, &[]);
         assert!(report.truncated_tools >= 1);
-        assert!(messages[2].content.as_ref().unwrap().chars().count() < 20_000);
+        let capped = messages[2].content.as_ref().unwrap();
+        assert!(capped.chars().count() < 20_000);
+        assert!(capped.contains("middle of tool output omitted"));
+        // The tail survives, where compiler/build errors usually are.
+        assert!(capped.ends_with('x'));
     }
 
     /// A resumed history is [system, user, ...]. The old drop loop bailed at

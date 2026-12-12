@@ -181,6 +181,14 @@ pub const DEFAULT_MAX_STEPS: usize = 32;
 /// until a model genuinely writes that much.
 pub const DEFAULT_MAX_TOKENS: u32 = 4096;
 
+/// Completion cap for orchestrator turns and their children.
+///
+/// Delegated work writes files through tools, so a child rarely needs a long
+/// reply; reserving half of chat's cap leaves that much more room for the plan
+/// and tool results inside the same per-slot context. `--max-tokens` and
+/// `HARNESS_MAX_TOKENS` still override it.
+pub const ORCHESTRATOR_MAX_TOKENS: u32 = 2048;
+
 /// Sampling temperature used when nothing else is configured.
 pub const DEFAULT_TEMPERATURE: f32 = 0.0;
 
@@ -218,7 +226,12 @@ impl SessionTunables {
 
     /// An orchestrator: children may delegate one level further.
     pub fn orchestrator() -> Self {
-        Self { max_depth: 2, max_children: 4, ..Self::default() }
+        Self {
+            max_depth: 2,
+            max_children: 4,
+            max_tokens: ORCHESTRATOR_MAX_TOKENS,
+            ..Self::default()
+        }
     }
 
     pub fn for_mode(mode: AgentMode) -> Self {
@@ -519,6 +532,7 @@ pub async fn run_with_images(
     let mut repeat_count = 0usize;
     let mut loop_guarded = false;
     let mut last_compaction_step: Option<usize> = None;
+    let mut warned_near_budget = false;
     let mut dispatched: BTreeMap<String, String> = BTreeMap::new();
     let mut recent_dispatches: Vec<String> = Vec::new();
     for step in 1..=config.max_steps {
@@ -557,6 +571,18 @@ pub async fn run_with_images(
         let mut report = config.governor.fit_stage(&mut messages, &definitions, false);
         if report.changed() {
             sink.notice(&format!("context: {}", report.summary()));
+        }
+        if budget > 0 {
+            let near_budget = report.estimate * 10 >= budget * 8;
+            if near_budget && !report.changed() && !warned_near_budget {
+                sink.notice(&format!(
+                    "context: ~{} / {} prompt tokens (80% of budget); later steps may shorten tool output",
+                    report.estimate, budget
+                ));
+                warned_near_budget = true;
+            } else if !near_budget && report.estimate * 10 < budget * 7 {
+                warned_near_budget = false;
+            }
         }
         // The estimator divides by a flat 3 chars/token, so it overstates code
         // (4.11 measured) and understates dense log output (2.25). Near the limit
@@ -1098,6 +1124,20 @@ const CONTEXT_HINT: &str = "Reduce pasted content or old logs, start a new chat,
 
 const HISTORY_OLD_TOOL_CHARS: usize = 1_500;
 
+/// Keep the start and end of a long result; the middle is rarely what the model
+/// needs, and the full text stays available through the session handle.
+fn truncate_head_tail(text: &str, limit: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= limit {
+        return text.to_string();
+    }
+    let head_len = limit * 3 / 5;
+    let tail_len = limit - head_len;
+    let head: String = chars.iter().take(head_len).collect();
+    let tail: String = chars.iter().skip(chars.len() - tail_len).collect();
+    format!("{head}\n...[middle of tool output omitted]...\n{tail}")
+}
+
 /// Keep the latest user turn intact, but shorten older tool output before it
 /// reaches the model. The full session log is not modified.
 fn project_history(messages: &mut [Message]) -> usize {
@@ -1112,7 +1152,7 @@ fn project_history(messages: &mut [Message]) -> usize {
         if message.role != "tool" || seen_turns >= total_turns { continue; }
         let Some(content) = message.content.as_mut() else { continue };
         if content.chars().count() <= HISTORY_OLD_TOOL_CHARS { continue; }
-        let mut shortened: String = content.chars().take(HISTORY_OLD_TOOL_CHARS).collect();
+        let mut shortened = truncate_head_tail(content, HISTORY_OLD_TOOL_CHARS);
         shortened.push_str("\n...[older tool output shortened to save context; full output remains in the session]");
         *content = shortened;
         pruned += 1;
@@ -1130,15 +1170,15 @@ fn stage_tool_results(messages: &mut [Message]) {
     let Some(&last) = indices.last() else { return };
     for (ordinal, index) in indices.into_iter().enumerate() {
         let Some(content_len) = messages[index].content.as_ref().map(|content| content.chars().count()) else { continue };
-        if content_len <= 8_000 {
+        if content_len <= 4_000 {
             continue;
         }
         let handle = format!("tool-{}", ordinal + 1);
         if index == last {
             let content = messages[index].content.take().unwrap_or_default();
-            let mut trimmed: String = content.chars().take(12_000).collect();
+            let mut trimmed = truncate_head_tail(&content, 4_000);
             trimmed.push_str(&format!(
-                "\n...[truncated; full output available with tool_result_get handle \"{handle}\"]"
+                "\n...[full output available with tool_result_get handle \"{handle}\"]"
             ));
             messages[index].content = Some(trimmed);
         } else {
@@ -2266,13 +2306,21 @@ mod tunables_tests {
     }
 
     #[test]
-    fn orchestrator_keeps_the_same_budgets_and_allows_delegation() {
+    fn orchestrator_reserves_less_output_and_allows_delegation() {
         let tunables = SessionTunables::orchestrator();
-        assert_eq!(tunables.max_tokens, DEFAULT_MAX_TOKENS);
+        assert_eq!(tunables.max_tokens, ORCHESTRATOR_MAX_TOKENS);
+        assert!(tunables.max_tokens < DEFAULT_MAX_TOKENS);
         assert_eq!(tunables.max_depth, 2);
         assert_eq!(tunables.max_children, 4);
         assert_eq!(SessionTunables::for_mode(AgentMode::Orchestrator), tunables);
         assert_eq!(SessionTunables::for_mode(AgentMode::Chat), SessionTunables::chat());
+        // An explicit request still wins: a long code answer can raise it.
+        assert_eq!(
+            SessionTunables::for_mode(AgentMode::Orchestrator)
+                .resolve(None, Some(DEFAULT_MAX_TOKENS), None)
+                .max_tokens,
+            DEFAULT_MAX_TOKENS
+        );
     }
 
     #[test]

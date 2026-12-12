@@ -373,7 +373,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
 
     match cli.command {
         Command::Run { prompt, resume, fork, max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children } => {
-            let max_tokens = harness_engine::agent::SessionTunables::chat()
+            let max_tokens = harness_engine::agent::SessionTunables::for_mode(mode)
                 .resolve(
                     None,
                     max_tokens.or_else(|| profile.as_ref().and_then(|profile| profile.max_tokens)),
