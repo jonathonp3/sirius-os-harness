@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.84" date="2026-12-13">
+      <description>
+        <p>Adds the github-safe-work skill: code changes are isolated in a git worktree and an agent branch, tested before handoff, and never pushed to main or merged without approval. Orchestrator runs get one worktree per writing child and a single integrating coordinator.</p>
+      </description>
+    </release>
     <release version="1.1.83" date="2026-12-13">
       <description>
         <p>Orchestrator runs reserve 2048 output tokens and cap each tool result sent to the model at 4000 characters, keeping the head and tail with a handle to the full text. The same coding task that previously failed its final summary now finishes, and a notice at 80% of the prompt budget gives earlier warning.</p>

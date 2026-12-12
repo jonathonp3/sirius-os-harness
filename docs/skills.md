@@ -58,6 +58,7 @@ Current repository skills:
 - `photocraft-design` (inside the PhotoCraft bundle)
 - `journal-check` (inside `linux-ops`)
 - `theme-builder` — builds and installs a custom colour theme for Altair, Vega, Deneb, or Lyra from a description
+- `github-safe-work` — isolates code changes in a worktree and `agent/*` branch, keeps commits tested, and never pushes to `main` or merges without approval; applies to chat, orchestrator and remote-model runs alike
 
 ## Long documents
 
@@ -93,6 +94,22 @@ vision_critique
 ```
 
 The deterministic validator is authoritative; the vision critic only observes.
+
+## Safe repository work
+
+`github-safe-work` is the procedure to load before touching a git repository or
+GitHub project. It does not depend on the model or mode:
+
+- every task gets a `git worktree` and an `agent/<slug>` branch based on
+  `origin/<default>`; the user's checkout is never edited, cleaned or reset;
+- commits are small and tested, and the branch is the only thing pushed — never
+  `main`, never a force-push, never a merge or tag;
+- in orchestrator mode the coordinator creates one worktree per writing child,
+  forbids shared files, reviews each diff and integrates on one branch;
+- pushing, opening a draft PR and merging are separate approval gates.
+
+The full stop conditions and handoff format live in
+`apps/vega-gtk/assets/skills/github-safe-work/SKILL.md`.
 
 ## Related
 
