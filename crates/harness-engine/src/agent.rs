@@ -319,6 +319,41 @@ impl AgentMode {
             Self::Orchestrator => "orchestrator",
         }
     }
+
+    /// Shared mode setting. Vega GTK used to keep this in `gtk-orchestrator`
+    /// and the Electron UIs in localStorage, so the two apps could disagree;
+    /// one file is now the source of truth for every front end.
+    pub fn path() -> std::path::PathBuf {
+        crate::config_root().join("agent-mode")
+    }
+
+    /// Resolve the starting mode: the shared file first, then `HARNESS_MODE`,
+    /// then the old Vega setting, then chat.
+    pub fn load() -> Self {
+        if let Ok(text) = std::fs::read_to_string(Self::path()) {
+            if let Some(mode) = Self::parse(&text) {
+                return mode;
+            }
+        }
+        if let Ok(value) = std::env::var("HARNESS_MODE") {
+            if let Some(mode) = Self::parse(&value) {
+                return mode;
+            }
+        }
+        let legacy = crate::config_root().join("gtk-orchestrator");
+        if let Ok(text) = std::fs::read_to_string(legacy) {
+            return if text.trim() == "on" { Self::Orchestrator } else { Self::Chat };
+        }
+        Self::Chat
+    }
+
+    pub fn save(self) -> std::io::Result<()> {
+        let path = Self::path();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, format!("{}\n", self.as_str()))
+    }
 }
 
 pub struct Outcome {

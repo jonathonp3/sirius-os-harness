@@ -1050,8 +1050,7 @@ fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|| serde_json::json!({}));
     let disabled_skills: HashSet<String> = disabled_value.get("skills").and_then(|value| value.as_array()).into_iter().flatten().filter_map(|value| value.as_str().map(str::to_string)).collect();
     let disabled_plugins: HashSet<String> = disabled_value.get("plugins").and_then(|value| value.as_array()).into_iter().flatten().filter_map(|value| value.as_str().map(str::to_string)).collect();
-    let orchestrator_file = config_home.join("sirius-harness/gtk-orchestrator");
-    let orchestrator = std::fs::read_to_string(&orchestrator_file).map(|value| value.trim() == "on").unwrap_or(false);
+    let orchestrator = harness_engine::agent::AgentMode::load() == harness_engine::agent::AgentMode::Orchestrator;
     let (tx, rx) = unbounded_channel();
     let endpoint = std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into());
     let configured_model = std::env::var("HARNESS_MODEL").unwrap_or_default();
@@ -2610,9 +2609,12 @@ fn main() -> anyhow::Result<()> {
             orchestrator_row.connect_active_notify(move |row| {
                 let enabled = row.is_active();
                 state_orchestrator.borrow_mut().orchestrator = enabled;
-                let path = harness_engine::config_home().join("sirius-harness/gtk-orchestrator");
-                if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
-                let _ = std::fs::write(path, if enabled { "on\n" } else { "off\n" });
+                let mode = if enabled {
+                    harness_engine::agent::AgentMode::Orchestrator
+                } else {
+                    harness_engine::agent::AgentMode::Chat
+                };
+                let _ = mode.save();
             });
             agent_group.add(&orchestrator_row);
             page.add(&agent_group);

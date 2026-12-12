@@ -172,6 +172,40 @@ jq -r 'select(.type=="turn_metrics" and .cached_tokens != null)
 means the prefix is changing — fix that before raising limits, because a broken
 cache costs full price for the whole conversation every time.
 
+## Orchestrator mode and concurrent subagents
+
+Orchestrator mode is one shared setting, not a per-app toggle:
+`~/.config/sirius-harness/agent-mode` holds `chat` or `orchestrator`, and Vega
+GTK, Lyra Electron and Deneb all read and write it. Vega's older
+`gtk-orchestrator` file is still read when the shared file is absent, and
+`HARNESS_MODE` overrides the file for a single run.
+
+In that mode the agent delegates instead of editing: `subagent` is the only
+implementation path, children get `max_depth 2` and up to `max_children 4`
+(`SessionTunables::orchestrator`), and the parent's final report is checked
+against failed child tasks.
+
+Running two or three children *concurrently* needs the model server to have
+slots for them. `sirius-harness-llama-start` passes `--parallel` from
+`HARNESS_LLAMA_PARALLEL` (default `1`), so at the default the children queue:
+they all complete, but one at a time. To run them in parallel:
+
+```bash
+# ~/.config/systemd/user/llama-server.service.d/20-ctx.conf
+Environment=HARNESS_LLAMA_PARALLEL=3
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user restart llama-server
+```
+
+llama.cpp divides the context window across slots, so 3 slots at `n_ctx 32768`
+leave roughly 10.9k per child, and every slot costs KV-cache VRAM. Check
+`/props` (`n_ctx`, `total_slots`) and `sirius-harness-health --bench` after the
+change; if children start compacting immediately, raise `ctx_size` or lower
+`max_children`.
+
 ## Performance notes
 
 - `max_tokens` is a cap, not a target. Raising it costs nothing until a model

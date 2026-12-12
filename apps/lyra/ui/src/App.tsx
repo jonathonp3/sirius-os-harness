@@ -202,6 +202,19 @@ export function App() {
     document.body.style.height = `calc(100vh / ${scale})`;
   }, [effort, teamwork, orchestrator, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
 
+  // Orchestrator mode is shared with Vega and Deneb: the server holds it, the
+  // local value is only a cache for the first paint.
+  useEffect(() => {
+    client().mode()
+      .then(({ mode }) => setOrchestrator(mode === "orchestrator" ? "on" : "off"))
+      .catch(() => { /* older backend, keep the cached value */ });
+  }, []);
+
+  function changeOrchestrator(value: string) {
+    setOrchestrator(value);
+    void client().setMode(value === "on" ? "orchestrator" : "chat").catch(() => { /* keep local */ });
+  }
+
   function startSidebarResize(event: React.PointerEvent) {
     event.preventDefault();
     const startX = event.clientX;
@@ -1173,7 +1186,7 @@ export function App() {
               </label>
               <label className="setting-field">
                 <span>Orchestrator</span>
-                <select className="profile-select" value={orchestrator} onChange={(event) => setOrchestrator(event.target.value)}>
+                <select className="profile-select" value={orchestrator} onChange={(event) => changeOrchestrator(event.target.value)}>
                   <option value="off">Off</option>
                   <option value="on">On</option>
                 </select>

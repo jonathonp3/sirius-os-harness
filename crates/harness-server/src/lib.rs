@@ -177,6 +177,7 @@ pub async fn run(
             get(get_session).patch(patch_session).delete(delete_session),
         )
         .route("/api/chat", post(chat).layer(DefaultBodyLimit::max(40 * 1024 * 1024)))
+        .route("/api/mode", get(mode_get).post(mode_set))
         .route("/api/orchestrator/plans", get(orchestrator_plans))
         .route("/api/orchestrator/tasks", get(orchestrator_tasks))
         .route("/api/orchestrator/tasks/{id}/terminate", post(orchestrator_terminate))
@@ -2312,6 +2313,40 @@ async fn chat(
     );
     response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     response
+}
+
+async fn mode_get(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    Json(json!({ "mode": harness_engine::agent::AgentMode::load().as_str() })).into_response()
+}
+
+#[derive(Deserialize)]
+struct ModeBody {
+    mode: String,
+}
+
+async fn mode_set(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<ModeBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let Some(mode) = harness_engine::agent::AgentMode::parse(&body.mode) else {
+        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid mode; use chat or orchestrator" }))).into_response();
+    };
+    if let Err(error) = mode.save() {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("saving mode: {error}") }))).into_response();
+    }
+    Json(json!({ "mode": mode.as_str() })).into_response()
 }
 
 async fn orchestrator_tasks(

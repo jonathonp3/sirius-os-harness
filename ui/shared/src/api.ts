@@ -417,6 +417,23 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await response.text());
   }
 
+  /** The shared agent mode: one setting for Vega, Lyra and Deneb. */
+  async mode(): Promise<{ mode: "chat" | "orchestrator" }> {
+    const response = await fetch(this.url("/api/mode"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json() as Promise<{ mode: "chat" | "orchestrator" }>;
+  }
+
+  async setMode(mode: "chat" | "orchestrator"): Promise<{ mode: string }> {
+    const response = await fetch(this.url("/api/mode"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ mode }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json() as Promise<{ mode: string }>;
+  }
+
   async terminateSubagent(taskId: string): Promise<void> {
     const response = await fetch(this.url(`/api/orchestrator/tasks/${encodeURIComponent(taskId)}/terminate`), {
       method: "POST",
