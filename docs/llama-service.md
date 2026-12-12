@@ -309,6 +309,32 @@ the same model id in /v1/models
 On PC2, the worker endpoint is `http://<worker-lan-ip>:8080`, so the bind must
 be `0.0.0.0`, not `127.0.0.1`.
 
+## On-demand lifecycle
+
+The apps own the service lifetime. Vega GTK and Lyra Electron each take a lease
+at startup and release it on quit:
+
+```bash
+sirius-harness-modelctl acquire --pid <app-pid>   # starts the service if needed
+sirius-harness-modelctl release --pid <app-pid>   # stops it when no lease remains
+```
+
+Leases live in `~/.local/share/sirius-harness/llama-leases/`; a lease whose
+process is gone is pruned on the next acquire or release. Two apps open means
+two leases, and the model stays loaded until both close.
+
+Because of this the unit is installed **disabled**: it starts with the first
+app and stops with the last. Installers run `systemctl --user disable
+llama-server.service` rather than `enable`. For a machine that should serve the
+model permanently (a worker host, for example), override that:
+
+```bash
+systemctl --user enable --now llama-server
+```
+
+`modelctl start` and `modelctl stop` remain available for scripts, and
+`modelctl leases` prints the current holders.
+
 ## Health check
 
 `sirius-harness-health` is a read-only snapshot of the host and the model

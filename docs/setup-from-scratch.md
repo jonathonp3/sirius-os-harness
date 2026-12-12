@@ -129,7 +129,7 @@ the guide in a VM.
 
 One script installs everything user-level, in this order: helpers → MCP
 examples → plugins and skills (only where absent) → unit and context drop-in
-(only where absent) → `daemon-reload` → `enable`.
+(only where absent) → `daemon-reload` → `disable`.
 
 ```bash
 apps/vega-gtk/packaging/setup-assets.sh
@@ -149,7 +149,14 @@ systemctl --user is-enabled llama-server.service
 ls -l ~/.local/bin/sirius-harness-modelctl ~/.local/bin/sirius-harness-llama-start ~/.local/bin/sirius-harness-health
 ```
 
-It enables the unit but does **not** start it: there is no model yet.
+The unit is registered but deliberately **not enabled at boot**: Vega and Lyra
+take a lease while they are open, which starts the service, and release it when
+they close, which stops it — so the model does not hold VRAM while no app is
+running. To keep it always-on instead:
+
+```bash
+systemctl --user enable --now llama-server
+```
 
 ## 5. Install a model and start the service
 
@@ -221,9 +228,9 @@ inside the Lyra AppImage. See [Installation](install.md).
 | 3 | GPU visible in container | `distrobox enter llama-dev -- vulkaninfo --summary` | your GPU listed |
 | 4 | server built | `~/.local/share/llama.cpp/build/bin/llama-server --version` | version line |
 | 5 | helpers installed | `ls ~/.local/bin/sirius-harness-*` | modelctl, llama-start, health |
-| 6 | unit enabled | `systemctl --user is-enabled llama-server` | `enabled` |
+| 6 | unit registered | `systemctl --user is-enabled llama-server` | `disabled` (apps start it) |
 | 7 | model selected | `cat ~/.config/sirius-harness/selected-model.json` | a `path` that exists |
-| 8 | service up | `systemctl --user is-active llama-server` | `active` |
+| 8 | service up | open the app, then `systemctl --user is-active llama-server` | `active` while an app is open |
 | 9 | API answers | `curl -fsS 127.0.0.1:8080/health` | `{"status":"ok"}` |
 | 10 | health helper | `~/.local/bin/sirius-harness-health` | sections filled, no errors |
 | 11 | benchmark | `~/.local/bin/sirius-harness-health --bench` | two runs, non-zero tok/s |

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """List and switch installed llama.cpp models for the user service."""
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -188,6 +189,9 @@ PROPS = "http://127.0.0.1:8080/props"
 CHAT_API = "http://127.0.0.1:8080/v1/chat/completions"
 DATA_BASE = Path(os.environ.get("XDG_DATA_HOME", HOME / ".local" / "share"))
 HEALTH_LOG = DATA_BASE / "sirius-harness" / "llama-health.jsonl"
+# One lease file per open app. The service runs while any lease is live, so the
+# model is resident only while a front end that needs it is open.
+LEASES = DATA_BASE / "sirius-harness" / "llama-leases"
 
 # Fixed text so two runs measure the same work. Repeating one paragraph keeps it
 # deterministic and long enough for prefill to dominate at least once.
@@ -797,6 +801,112 @@ def cmd_bench(args):
         print(f"recorded   {HEALTH_LOG}")
 
 
+def lease_dir():
+    LEASES.mkdir(parents=True, exist_ok=True)
+    return LEASES
+
+
+def pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # Another user's process; treat as alive rather than freeing its lease.
+        return True
+
+
+def live_leases(prune=True):
+    alive = []
+    for entry in lease_dir().iterdir():
+        if entry.name.startswith("."):
+            continue
+        try:
+            pid = int(entry.name)
+        except ValueError:
+            entry.unlink(missing_ok=True)
+            continue
+        if pid_alive(pid):
+            alive.append(pid)
+        elif prune:
+            entry.unlink(missing_ok=True)
+    return alive
+
+
+class LeaseLock:
+    """Serialise acquire/release so two apps cannot start and stop each other."""
+
+    def __enter__(self):
+        LEASES.parent.mkdir(parents=True, exist_ok=True)
+        self.handle = open(LEASES.parent / "llama-leases.lock", "w", encoding="utf-8")
+        fcntl.flock(self.handle, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *_exc):
+        fcntl.flock(self.handle, fcntl.LOCK_UN)
+        self.handle.close()
+
+
+def drop_lease(pid):
+    for path in lease_dir().glob(str(pid)):
+        path.unlink(missing_ok=True)
+
+
+def cmd_start(_args):
+    if not healthy():
+        result = run_systemctl("start")
+        if result.returncode != 0:
+            fail((result.stderr or "systemctl start failed").strip())
+        if not wait_healthy(240):
+            fail("llama-server did not become healthy")
+    print(json.dumps({"ok": True, "healthy": True, "model": active_alias()}))
+
+
+def cmd_stop(_args):
+    result = run_systemctl("stop")
+    if result.returncode != 0:
+        fail((result.stderr or "systemctl stop failed").strip())
+    print(json.dumps({"ok": True, "healthy": healthy()}))
+
+
+def cmd_acquire(args):
+    pid = args.pid or os.getppid()
+    with LeaseLock():
+        (lease_dir() / str(pid)).write_text(str(int(time.time())), encoding="utf-8")
+    if not healthy():
+        result = run_systemctl("start")
+        if result.returncode != 0:
+            with LeaseLock():
+                drop_lease(pid)
+            fail((result.stderr or "systemctl start failed").strip())
+        if not wait_healthy(240):
+            with LeaseLock():
+                drop_lease(pid)
+            fail("llama-server did not become healthy")
+    with LeaseLock():
+        count = len(live_leases())
+    print(json.dumps({"ok": True, "pid": pid, "leases": count, "model": active_alias()}))
+
+
+def cmd_release(args):
+    pid = args.pid or os.getppid()
+    with LeaseLock():
+        drop_lease(pid)
+        remaining = live_leases()
+        stopped = False
+        if not remaining:
+            result = run_systemctl("stop")
+            stopped = result.returncode == 0
+    print(json.dumps({"ok": True, "pid": pid, "leases": len(remaining), "stopped": stopped}))
+
+
+def cmd_leases(_args):
+    with LeaseLock():
+        alive = live_leases()
+    print(json.dumps({"leases": alive, "healthy": healthy()}))
+
+
 def cmd_list(_args):
     selected = read_selected()
     print(json.dumps({
@@ -881,6 +991,13 @@ def main():
     install.add_argument("file")
     install.add_argument("--mmproj", default=None)
     install.add_argument("--ple", default=None)
+    sub.add_parser("start", help="start llama-server and wait for /health")
+    sub.add_parser("stop", help="stop llama-server")
+    acquire = sub.add_parser("acquire", help="hold a lease; starts the service if needed")
+    acquire.add_argument("--pid", type=int, default=None)
+    release = sub.add_parser("release", help="drop a lease; stops the service when none remain")
+    release.add_argument("--pid", type=int, default=None)
+    sub.add_parser("leases", help="list live leases")
     bench = sub.add_parser("bench", help="measure llama-server prefill and decode speed")
     bench.add_argument("--tokens", type=int, default=128)
     bench.add_argument("--json", action="store_true")
@@ -909,6 +1026,16 @@ def main():
         cmd_files(args)
     elif args.command == "install":
         cmd_install(args)
+    elif args.command == "start":
+        cmd_start(args)
+    elif args.command == "stop":
+        cmd_stop(args)
+    elif args.command == "acquire":
+        cmd_acquire(args)
+    elif args.command == "release":
+        cmd_release(args)
+    elif args.command == "leases":
+        cmd_leases(args)
     elif args.command == "bench":
         cmd_bench(args)
     elif args.command == "download-status":

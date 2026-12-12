@@ -17,6 +17,7 @@ app.disableHardwareAcceleration();
 const HOME = homedir();
 const CONFIG = process.env.XDG_CONFIG_HOME ? join(process.env.XDG_CONFIG_HOME, "lyra") : join(HOME, ".config", "lyra");
 const LYRA_MCP = join(CONFIG, "mcp.json");
+const MODELCTL = join(HOME, ".local/bin/sirius-harness-modelctl");
 app.setPath("userData", CONFIG);
 const USER_MODELS = join(CONFIG, "models.json");
 const RESOURCES = process.resourcesPath;
@@ -477,6 +478,9 @@ if (!gotLock) {
     }
   });
   app.whenReady().then(() => {
+    // Hold a lease for as long as Lyra is open; the helper starts the model
+    // service on the first lease and stops it when the last one goes.
+    spawn(MODELCTL, ["acquire", "--pid", String(process.pid)], { stdio: "ignore", detached: true }).unref();
     createWindow().catch((error) => {
       dialog.showErrorBox("Altair failed to start", String(error));
       app.quit();
@@ -496,4 +500,5 @@ app.on("window-all-closed", () => {
 app.on("before-quit", () => {
   server?.kill("SIGTERM");
   server = null;
+  spawn(MODELCTL, ["release", "--pid", String(process.pid)], { stdio: "ignore", detached: true }).unref();
 });

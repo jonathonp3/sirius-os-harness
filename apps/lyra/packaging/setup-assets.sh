@@ -58,7 +58,10 @@ if [ ! -f "$UNIT/llama-server.service.d/20-ctx.conf" ]; then
   install -Dm644 "$HELPERS/llama-server.service.d/20-ctx.conf" "$UNIT/llama-server.service.d/20-ctx.conf"
 fi
 systemctl --user daemon-reload 2>/dev/null || true
-systemctl --user enable llama-server.service 2>/dev/null || true
+# The apps start the service when they open and stop it when they close, so it
+# is registered but not enabled at boot. For an always-on service:
+#   systemctl --user enable --now llama-server.service
+systemctl --user disable llama-server.service 2>/dev/null || true
 
 echo "Lyra model service installed"
 echo "  modelctl:  $BIN/sirius-harness-modelctl"

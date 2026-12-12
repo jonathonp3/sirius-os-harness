@@ -2796,6 +2796,34 @@ fn main() -> anyhow::Result<()> {
             gtk::glib::ControlFlow::Continue
         });
     });
+    // On-demand model service. Vega holds a lease while its window is open, so
+    // the model is resident only when a front end that uses it is running.
+    let lease_pid = std::process::id().to_string();
+    let modelctl = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join(".local/bin/sirius-harness-modelctl"))
+        .unwrap_or_else(|| PathBuf::from("sirius-harness-modelctl"));
+    {
+        let modelctl = modelctl.clone();
+        let pid = lease_pid.clone();
+        std::thread::spawn(move || {
+            let _ = std::process::Command::new(&modelctl)
+                .args(["acquire", "--pid", &pid])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        });
+    }
+    {
+        let modelctl = modelctl.clone();
+        let pid = lease_pid;
+        app.connect_shutdown(move |_| {
+            let _ = std::process::Command::new(&modelctl)
+                .args(["release", "--pid", &pid])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn();
+        });
+    }
     app.run();
     Ok(())
 }
