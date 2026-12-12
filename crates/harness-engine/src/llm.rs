@@ -233,6 +233,26 @@ fn shared_http() -> Result<reqwest::Client> {
     Ok(client)
 }
 
+/// Levels the local llama.cpp chat templates accept. OpenAI spells the "no
+/// effort" level `none`, llama.cpp templates spell it `off`, and the Qwen
+/// templates accept only `low`, `high` and `xhigh`.
+fn local_reasoning_effort(effort: &str) -> &str {
+    match effort {
+        "off" | "none" => "off",
+        "minimal" => "low",
+        "medium" => "high",
+        "max" => "xhigh",
+        other => other,
+    }
+}
+
+/// Reasoning is on when the caller asked for thinking or named a real effort
+/// level. A local template rejects a real effort while thinking is disabled,
+/// so the effort wins: asking for `high` means think.
+fn local_thinking(think: bool, effort: Option<&str>) -> bool {
+    think || matches!(effort, Some(level) if !matches!(level, "off" | "none"))
+}
+
 impl Client {
     pub fn new(endpoint: &str, model: &str, api_key: Option<&str>, remote: bool) -> Result<Self> {
         let http = shared_http()?;
@@ -307,12 +327,13 @@ impl Client {
             "stream_options": { "include_usage": true },
         });
         if !self.remote {
-            body["chat_template_kwargs"] = json!({ "enable_thinking": think });
+            body["chat_template_kwargs"] = json!({ "enable_thinking": local_thinking(think, effort) });
         }
         if let Some(effort) = effort {
-            let effort = match effort {
-                "off" => "none",
-                other => other,
+            let effort = if self.remote {
+                if effort == "off" { "none" } else { effort }
+            } else {
+                local_reasoning_effort(effort)
             };
             body["reasoning_effort"] = json!(effort);
         }
@@ -697,6 +718,33 @@ fn truncate(text: &str, limit: usize) -> String {
     let mut out: String = text.chars().take(limit).collect();
     out.push_str("...");
     out
+}
+
+#[cfg(test)]
+mod effort_tests {
+    use super::*;
+
+    #[test]
+    fn maps_effort_levels_to_what_the_local_template_accepts() {
+        assert_eq!(local_reasoning_effort("off"), "off");
+        assert_eq!(local_reasoning_effort("none"), "off");
+        assert_eq!(local_reasoning_effort("minimal"), "low");
+        assert_eq!(local_reasoning_effort("medium"), "high");
+        assert_eq!(local_reasoning_effort("max"), "xhigh");
+        assert_eq!(local_reasoning_effort("high"), "high");
+        assert_eq!(local_reasoning_effort("xhigh"), "xhigh");
+    }
+
+    #[test]
+    fn a_real_effort_turns_thinking_on() {
+        assert!(local_thinking(false, Some("high")));
+        assert!(local_thinking(false, Some("max")));
+        assert!(local_thinking(false, Some("low")));
+        assert!(!local_thinking(false, Some("off")));
+        assert!(!local_thinking(false, Some("none")));
+        assert!(!local_thinking(false, None));
+        assert!(local_thinking(true, None));
+    }
 }
 
 #[cfg(test)]

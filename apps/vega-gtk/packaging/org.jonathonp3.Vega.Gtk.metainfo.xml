@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.82" date="2026-12-12">
+      <description>
+        <p>Reasoning effort is normalised for the local model: choosing an effort level turns thinking on, and levels the local chat template does not accept (max becomes xhigh) are mapped instead of failing the request with a template error.</p>
+      </description>
+    </release>
     <release version="1.1.81" date="2026-12-12">
       <description>
         <p>Opening Vega now waits for the on-demand model service instead of reporting that no model exists. On a cold start the app probed before the service had started, fell back to an empty model name and refused to send with "model not detected"; it now shows start progress, detects the model once it loads, and reports a start failure instead of staying silent.</p>

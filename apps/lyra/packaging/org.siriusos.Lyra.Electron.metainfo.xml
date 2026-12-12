@@ -22,6 +22,11 @@
     <binary>lyra-electron</binary>
   </provides>
   <releases>
+    <release version="0.2.48" date="2026-12-12">
+      <description>
+        <p>Sending with the Effort setting set to High or Max no longer fails with a template error: the engine turns thinking on for a real effort level and maps Max to the level the local template accepts.</p>
+      </description>
+    </release>
     <release version="0.2.47" date="2026-12-12">
       <description>
         <p>Lyra refreshes provider status until the on-demand model server reports a model, so a cold start shows the model that loaded instead of a dash until a manual refresh.</p>
