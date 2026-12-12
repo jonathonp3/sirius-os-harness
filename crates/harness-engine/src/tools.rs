@@ -424,7 +424,7 @@ impl ToolSet {
                 "type": "function",
                 "function": {
                     "name": "host_bash",
-                    "description": "Run a non-interactive bash command on the host, outside the Flatpak sandbox. Use for systemctl, journalctl, podman, flatpak, rpm-ostree, and host hardware or network inspection. For llama-server and sirius-harness use systemctl --user and journalctl --user.",
+                    "description": "Run a non-interactive bash command on the host. Use for systemctl, journalctl, podman, rpm-ostree, and host hardware or network inspection. For llama-server and sirius-harness use systemctl --user and journalctl --user.",
                     "parameters": {
                         "type": "object",
                         "properties": { "command": { "type": "string", "description": "Command to run with host bash -lc" } },
@@ -881,7 +881,7 @@ impl ToolSet {
                     bail!("bare journalctl queries can return huge history. Use plugin__log_check with the unit and a since window; if raw output is required, add --since and -n.");
                 }
                 if let Some(word) = first_command_word(&command) {
-                    if !command_available(&word, host).await? {
+                    if !command_available(&word).await? {
                         bail!(
                             "command `{word}` is not available on the {}. Do not retry it blindly; use the system profile or {}.",
                             if host { "host" } else { "sandbox" },
@@ -890,7 +890,7 @@ impl ToolSet {
                     }
                 }
                 let timeout = bash_timeout();
-                let output = tokio::time::timeout(timeout, run_bash(&command, host, &self.root))
+                let output = tokio::time::timeout(timeout, run_bash(&command, &self.root))
                     .await
                     .with_context(|| format!("bash timed out after {} s", timeout.as_secs()))??;
                 Ok(render_output(&output))
@@ -927,9 +927,7 @@ impl ToolSet {
                 command = command.replace(&format!("{{{key}}}"), &shell_quote(&text));
             }
         }
-        // Nested bwrap is denied inside the Flatpak sandbox; the Flatpak
-        // itself is the isolation boundary there.
-        let use_bwrap = plugin.sandbox && std::env::var_os("FLATPAK_ID").is_none();
+        let use_bwrap = plugin.sandbox;
         let mut process = if use_bwrap {
             let mut sandbox = tokio::process::Command::new("bwrap");
             sandbox
@@ -1038,31 +1036,17 @@ fn first_command_word(command: &str) -> Option<String> {
     Some(first.to_string())
 }
 
-async fn command_available(word: &str, host: bool) -> Result<bool> {
-    let mut command = if host && std::env::var_os("FLATPAK_ID").is_some() {
-        let mut command = tokio::process::Command::new("flatpak-spawn");
-        command.arg("--host").arg("bash").arg("-lc");
-        command
-    } else {
-        let mut command = tokio::process::Command::new("bash");
-        command.arg("-lc");
-        command
-    };
+async fn command_available(word: &str) -> Result<bool> {
+    let mut command = tokio::process::Command::new("bash");
+    command.arg("-lc");
     command.arg("command -v -- \"$1\" >/dev/null 2>&1").arg("_").arg(word);
     let status = command.kill_on_drop(true).status().await?;
     Ok(status.success())
 }
 
-async fn run_bash(command_text: &str, host: bool, root: &Path) -> Result<std::process::Output> {
-    let mut command = if host && std::env::var_os("FLATPAK_ID").is_some() {
-        let mut command = tokio::process::Command::new("flatpak-spawn");
-        command.arg("--host").arg("bash").arg("-lc").arg(command_text);
-        command
-    } else {
-        let mut command = tokio::process::Command::new("bash");
-        command.arg("-lc").arg(command_text).current_dir(root);
-        command
-    };
+async fn run_bash(command_text: &str, root: &Path) -> Result<std::process::Output> {
+    let mut command = tokio::process::Command::new("bash");
+    command.arg("-lc").arg(command_text).current_dir(root);
     command.kill_on_drop(true).output().await.context("running bash")
 }
 
@@ -1192,10 +1176,6 @@ pub fn destructive_reason(name: &str, arguments: &str) -> Option<String> {
                 }
                 Some("checkout") if words.contains(&"--") => Some("git checkout --".to_string()),
                 Some("restore") => Some("git restore".to_string()),
-                _ => None,
-            },
-            "flatpak" => match words.get(1).copied() {
-                Some("uninstall") | Some("remove") => Some("flatpak uninstall".to_string()),
                 _ => None,
             },
             "find" if words.contains(&"-delete") => Some("find -delete".to_string()),

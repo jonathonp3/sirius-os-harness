@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Linux operations for SiriusHarness; runs host commands from the Flatpak."""
+"""Linux operations for SiriusHarness; runs host commands."""
 import json, os, subprocess, sys, urllib.request
 from pathlib import Path
 
 def host(cmd, timeout=20):
-    if os.environ.get("FLATPAK_ID"):
-        cmd = ["flatpak-spawn", "--host", *cmd]
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
 def log_check(unit):

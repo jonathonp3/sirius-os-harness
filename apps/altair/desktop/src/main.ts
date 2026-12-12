@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
 import { spawn, ChildProcess } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { homedir, tmpdir } from "node:os";
@@ -81,27 +81,16 @@ async function startServer(): Promise<void> {
     writeFileSync(SECRETS, "", { mode: 0o600 });
   }
 
-  let mcpPath = join(CONFIG, "mcp.json");
+  const mcpPath = join(CONFIG, "mcp.json");
   if (!existsSync(mcpPath)) {
     writeFileSync(mcpPath, "{\"servers\":[]}\n", { mode: 0o600 });
-  }
-  if (process.env.FLATPAK_ID) {
-    try {
-      const raw = JSON.parse(readFileSync(mcpPath, "utf8")) as { servers?: { command?: string; args?: string[] }[] };
-      const servers = (raw.servers ?? []).map((server) => {
-        if (!server.command || server.command === "/usr/bin/flatpak-spawn") return server;
-        return { ...server, command: "/usr/bin/flatpak-spawn", args: ["--host", server.command, ...(server.args ?? [])] };
-      });
-      mcpPath = join(CONFIG, "mcp-flatpak.json");
-      writeFileSync(mcpPath, JSON.stringify({ servers }, null, 2) + "\n", { mode: 0o600 });
-    } catch {}
   }
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.DEEPSEEK_API_KEY;
   delete env.MOONSHOT_API_KEY;
   delete env.OPENAI_API_KEY;
   Object.assign(env, {
-    ALTAIR_UI_DIR: existsSync(BUNDLED_UI) ? BUNDLED_UI : "/app/deneb/resources/ui",
+    ALTAIR_UI_DIR: BUNDLED_UI,
     HARNESS_REGISTRY: REGISTRY,
     HARNESS_PROVIDER_DIR: CONFIG,
     HARNESS_SECRETS: join(CONFIG, "secrets.env"),
@@ -112,32 +101,13 @@ async function startServer(): Promise<void> {
     HARNESS_HIDE_REMOTE_PROVIDERS: "0",
   });
 
-  if (existsSync(BUNDLED_BACKEND)) {
-    server = spawn(BUNDLED_BACKEND, [
-      "--workspace", HOME,
-      "serve", "--port", String(PORT), "--token", TOKEN,
-    ], { env, stdio: ["ignore", "pipe", "pipe"] });
-  } else {
-    const args = [
-      "run", "--command=altair",
-      "--env=ALTAIR_UI_DIR=/app/deneb/resources/ui",
-      `--env=HARNESS_REGISTRY=${REGISTRY}`,
-      `--env=HARNESS_PROVIDER_DIR=${CONFIG}`,
-      `--env=HARNESS_SECRETS=${CONFIG}/secrets.env`,
-      `--env=HARNESS_PROFILE_FILE=${CONFIG}/profile`,
-      `--env=HARNESS_MCP=${CONFIG}/mcp.json`,
-      "--env=HARNESS_HIDE_LOCAL_PROVIDER=1",
-      // Forward the step limit into the sandbox; flatpak run does not inherit
-      // the caller's environment.
-      ...(process.env.HARNESS_MAX_STEPS
-        ? [`--env=HARNESS_MAX_STEPS=${process.env.HARNESS_MAX_STEPS}`]
-        : []),
-      "org.siriusos.Altair",
-      "--workspace", HOME,
-      "serve", "--port", String(PORT), "--token", TOKEN,
-    ];
-    server = spawn("flatpak", args, { stdio: ["ignore", "pipe", "pipe"] });
+  if (!existsSync(BUNDLED_BACKEND)) {
+    throw new Error(`The bundled Harness backend is missing: ${BUNDLED_BACKEND}`);
   }
+  server = spawn(BUNDLED_BACKEND, [
+    "--workspace", HOME,
+    "serve", "--port", String(PORT), "--token", TOKEN,
+  ], { env, stdio: ["ignore", "pipe", "pipe"] });
   server.stderr?.on("data", (chunk) => process.stderr.write(chunk));
   server.on("exit", (code) => {
     if (code && code !== 0) process.stderr.write(`altair backend exited: ${code}\n`);
@@ -159,8 +129,8 @@ async function createWindow(): Promise<void> {
     webPreferences: { preload: join(__dirname, "preload.js"), sandbox: true, contextIsolation: true },
   });
   if (!ready) {
-    await window.loadURL("data:text/html,<h1>Deneb backend did not start</h1><p>Install the org.siriusos.Altair Flatpak backend first.</p>");
-    dialog.showErrorBox("Deneb backend failed", "The Altair Flatpak backend did not become healthy.");
+    await window.loadURL("data:text/html,<h1>Deneb backend did not start</h1><p>The bundled Harness backend did not become healthy.</p>");
+    dialog.showErrorBox("Deneb backend failed", "The bundled Harness backend did not become healthy.");
     return;
   }
   window.webContents.session.on("will-download", (event, item) => {

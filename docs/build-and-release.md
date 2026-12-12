@@ -34,9 +34,9 @@ Hard rules. These are not preferences.
 - **Do not copy anything into `~/.local/appimages/`.** Not a build, not a
   release artifact, not a "quick fix". This is the single most damaging thing
   you can do to the update mechanism.
-- **Do not run `flatpak run it.mijorus.gearlever --update` with `--force` on a
-  running app.** It fails with `Text file busy`, and closing the app to work
-  around it can destroy an unsaved session. Ask the user to quit it.
+- **Do not force an update on a running AppImage.** It fails with
+  `Text file busy`, and closing the app to work around it can destroy an
+  unsaved session. Ask the user to quit it.
 - **Do not edit the `latest` release by hand** unless the user explicitly asks.
   The workflows publish and prune it.
 - **Do not bump a version without pushing it.** A version bump that never
@@ -123,19 +123,11 @@ build or the workflow did not trigger.
 
 ### 6. Update with Gearlever
 
-Quit the app first, then:
+Quit the app first, then in Gearlever pick the app and choose Update.
 
-```bash
-flatpak run it.mijorus.gearlever --update ~/.local/appimages/<name>.appimage --yes
-```
-
-Or in the GUI: Gearlever → the app → Update.
-
-Confirm the new version afterwards:
-
-```bash
-flatpak run it.mijorus.gearlever --list-installed
-```
+Gearlever lists every installed AppImage with its version, so confirm the
+new version there afterwards. Never force an update against a running app:
+closing it to work around `Text file busy` can destroy an unsaved session.
 
 ## How the release works
 

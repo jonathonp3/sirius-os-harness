@@ -4,7 +4,7 @@ import { createServer as createNetServer } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { homedir, tmpdir, userInfo } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { spawn as spawnProcess } from "node:child_process";
 
@@ -15,7 +15,6 @@ const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))]
 app.disableHardwareAcceleration();
 
 const HOME = homedir();
-const HOST_HOME = process.env.FLATPAK_ID ? join("/home", userInfo().username) : HOME;
 const CONFIG = process.env.XDG_CONFIG_HOME ? join(process.env.XDG_CONFIG_HOME, "lyra") : join(HOME, ".config", "lyra");
 const LYRA_MCP = join(CONFIG, "mcp.json");
 app.setPath("userData", CONFIG);
@@ -69,67 +68,33 @@ async function startServer(): Promise<void> {
     writeFileSync(profilePath, "local-qwen\n", { mode: 0o600 });
   }
 
-  let mcpPath = LYRA_MCP;
+  const mcpPath = LYRA_MCP;
   if (!existsSync(mcpPath)) {
     writeFileSync(mcpPath, "{\"servers\":[]}\n", { mode: 0o600 });
-  }
-  if (process.env.FLATPAK_ID) {
-    try {
-      const raw = JSON.parse(readFileSync(mcpPath, "utf8")) as { servers?: { command?: string; args?: string[] }[] };
-      const servers = (raw.servers ?? []).map((server) => {
-        if (!server.command || server.command === "/usr/bin/flatpak-spawn") return server;
-        return { ...server, command: "/usr/bin/flatpak-spawn", args: ["--host", server.command, ...(server.args ?? [])] };
-      });
-      mcpPath = join(CONFIG, "mcp-flatpak.json");
-      writeFileSync(mcpPath, JSON.stringify({ servers }, null, 2) + "\n", { mode: 0o600 });
-    } catch {}
   }
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.DEEPSEEK_API_KEY;
   delete env.MOONSHOT_API_KEY;
   delete env.OPENAI_API_KEY;
   Object.assign(env, {
-    ALTAIR_UI_DIR: existsSync(BUNDLED_UI) ? BUNDLED_UI : "/app/lyra/resources/ui",
-    HARNESS_REGISTRY: existsSync(USER_MODELS) ? USER_MODELS : existsSync(BUNDLED_MODELS) ? BUNDLED_MODELS : "/app/lyra/resources/models.json",
+    ALTAIR_UI_DIR: BUNDLED_UI,
+    HARNESS_REGISTRY: existsSync(USER_MODELS) ? USER_MODELS : BUNDLED_MODELS,
     HARNESS_PROVIDER_DIR: CONFIG,
     HARNESS_PROFILE_FILE: profilePath,
     HARNESS_MCP: mcpPath,
     HARNESS_MCP_CONFIG: LYRA_MCP,
-    HARNESS_HOST_HOME: HOST_HOME,
     HARNESS_APP_PROFILE: "vega",
     HARNESS_HIDE_LOCAL_PROVIDER: "0",
     HARNESS_HIDE_REMOTE_PROVIDERS: "1",
   });
 
-  if (existsSync(BUNDLED_BACKEND)) {
-    server = spawn(BUNDLED_BACKEND, [
-      "--workspace", HOME,
-      "serve", "--port", String(PORT), "--token", TOKEN,
-    ], { env, stdio: ["ignore", "pipe", "pipe"] });
-  } else {
-    const args = [
-      "run", "--command=altair",
-      "--env=ALTAIR_UI_DIR=/app/lyra/resources/ui",
-      `--env=HARNESS_REGISTRY=${USER_MODELS}`,
-      `--env=HARNESS_PROVIDER_DIR=${CONFIG}`,
-      `--env=HARNESS_PROFILE_FILE=${CONFIG}/profile`,
-      `--env=HARNESS_MCP=${mcpPath}`,
-      `--env=HARNESS_MCP_CONFIG=${LYRA_MCP}`,
-      `--env=HARNESS_HOST_HOME=${HOST_HOME}`,
-      "--env=HARNESS_APP_PROFILE=vega",
-      "--env=HARNESS_HIDE_LOCAL_PROVIDER=0",
-      "--env=HARNESS_HIDE_REMOTE_PROVIDERS=1",
-      // Forward the step limit into the sandbox; flatpak run does not inherit
-      // the caller's environment.
-      ...(process.env.HARNESS_MAX_STEPS
-        ? [`--env=HARNESS_MAX_STEPS=${process.env.HARNESS_MAX_STEPS}`]
-        : []),
-      "org.siriusos.Altair",
-      "--workspace", HOME,
-      "serve", "--port", String(PORT), "--token", TOKEN,
-    ];
-    server = spawn("flatpak", args, { stdio: ["ignore", "pipe", "pipe"] });
+  if (!existsSync(BUNDLED_BACKEND)) {
+    throw new Error(`The bundled Harness backend is missing: ${BUNDLED_BACKEND}`);
   }
+  server = spawn(BUNDLED_BACKEND, [
+    "--workspace", HOME,
+    "serve", "--port", String(PORT), "--token", TOKEN,
+  ], { env, stdio: ["ignore", "pipe", "pipe"] });
   server.stderr?.on("data", (chunk) => process.stderr.write(chunk));
   server.on("exit", (code) => {
     if (code && code !== 0) process.stderr.write(`altair backend exited: ${code}\n`);
@@ -250,7 +215,7 @@ function checkSkillUpdates(): Promise<SkillUpdate | null> {
   if (!existsSync(BUNDLED_BACKEND)) return Promise.resolve(null);
   return new Promise((resolve) => {
     const child = spawn(BUNDLED_BACKEND, ["--update"], {
-      env: { ...process.env, HARNESS_MCP_CONFIG: LYRA_MCP, HARNESS_HOST_HOME: HOST_HOME },
+      env: { ...process.env, HARNESS_MCP_CONFIG: LYRA_MCP },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -337,9 +302,6 @@ ipcMain.handle("altair:save-model", (_event, model: unknown) => {
 });
 
 async function checkForUpdates(): Promise<{ updated: boolean; message: string }> {
-  if (process.env.FLATPAK_ID) {
-    return { updated: false, message: "Flatpak updates are managed by `flatpak update org.siriusos.Lyra.Electron`." };
-  }
   if (!process.env.APPIMAGE) return { updated: false, message: "Self-update is available in the AppImage build." };
   const response = await fetch("https://api.github.com/repos/jonathonp3/sirius-os-harness/releases/latest", {
     headers: { "User-Agent": "Lyra-Electron" },

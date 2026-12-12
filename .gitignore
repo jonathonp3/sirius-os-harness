@@ -6,11 +6,6 @@
 node_modules/
 .pnpm-store/
 **/dist/
-.flatpak-builder/
-.flatpak-build/
-.flatpak-repo/
-.flatpak-*/
-apps/altair/flatpak/altair
 .signing-key
 apps/altair/desktop/release/
 apps/lyra/desktop/release/

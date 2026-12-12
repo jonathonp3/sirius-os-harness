@@ -719,15 +719,7 @@ fn merge_mcp_config(bundle: &McpBundle) -> Result<PathBuf> {
         .context("mcp.json has no servers array")?;
     servers.retain(|server| server.get("name").and_then(serde_json::Value::as_str) != Some(&bundle.name));
     let home = std::env::var("HOME").context("HOME is not set")?;
-    let host_home = std::env::var("HARNESS_HOST_HOME").unwrap_or_else(|_| {
-        if std::env::var_os("FLATPAK_ID").is_some() {
-            std::env::var("USER")
-                .map(|user| format!("/home/{user}"))
-                .unwrap_or_else(|_| home.clone())
-        } else {
-            home.clone()
-        }
-    });
+    let host_home = std::env::var("HARNESS_HOST_HOME").unwrap_or_else(|_| home.clone());
     let expand = |value: &str| value.replace("%h", &host_home);
     let args: Vec<String> = bundle.args.iter().map(|arg| expand(arg)).collect();
     let env: std::collections::HashMap<String, String> = bundle
@@ -1097,7 +1089,6 @@ fn remove_mcp_entry(name: &str) -> Result<()> {
     let mut paths = vec![
         home.join(".harness/mcp.json"),
         crate::config_home().join("lyra/mcp.json"),
-        crate::config_home().join("lyra/mcp-flatpak.json"),
     ];
     if let Some(path) = std::env::var_os("HARNESS_MCP_CONFIG") {
         let path = PathBuf::from(path);

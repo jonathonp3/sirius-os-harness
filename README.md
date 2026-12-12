@@ -6,10 +6,10 @@ Four harness apps built on one shared Rust engine:
 
 | App | Best for | Runtime | Distribution |
 | --- | --- | --- | --- |
-| **Altair Native** | GNOME-first API client — DeepSeek, Kimi, and OpenAI ChatGPT | GTK4 + libadwaita | Flatpak, AppImage |
-| **Vega GTK** | GNOME-first local client — GGUF models through llama.cpp | GTK4 + libadwaita | Flatpak, AppImage |
-| **Deneb Electron** | Cross-desktop API client — the same providers outside GNOME | Electron shell | Flatpak, AppImage |
-| **Lyra Electron** | Cross-desktop local client — GGUF models through llama.cpp | Electron shell | Flatpak, AppImage |
+| **Altair Native** | GNOME-first API client — DeepSeek, Kimi, and OpenAI ChatGPT | GTK4 + libadwaita | AppImage |
+| **Vega GTK** | GNOME-first local client — GGUF models through llama.cpp | GTK4 + libadwaita | AppImage |
+| **Deneb Electron** | Cross-desktop API client — the same providers outside GNOME | Electron shell | AppImage |
+| **Lyra Electron** | Cross-desktop local client — GGUF models through llama.cpp | Electron shell | AppImage |
 
 The shared engine lives in `crates/harness-engine`. Apps own their UI, provider
 selection, branding, and packaging.
@@ -23,8 +23,8 @@ Complete [Prerequisites and host setup](docs/prerequisites.md) first.
 ## Which app should I use?
 
 - **On GNOME:** use **Altair Native** for API chats and **Vega GTK** for local
-  models. Both use GTK4 and libadwaita, native header bars, GNOME file pickers,
-  and Flatpak portals.
+  models. Both use GTK4 and libadwaita, native header bars, and GNOME file
+  pickers.
 - **Outside GNOME, or on Windows/macOS:** use **Deneb Electron**. It runs the
   same engine and providers but is intentionally desktop-agnostic rather than
   trying to imitate a native GNOME app.
@@ -138,120 +138,12 @@ key. The API protocol is currently limited to OpenAI Chat Completions.
 For the complete behavior, storage paths, known limitations, and the
 `openrouter/auto` setup, see [Provider manager and current app state](docs/provider-manager.md).
 
-## Install Altair Native
+## Install
 
-Altair Native is the GNOME-first API client: GTK4, libadwaita, native header
-bars, GNOME file pickers, and Flatpak integration.
-
-```bash
-sudo flatpak remote-add --system --if-not-exists \
-  --gpg-import=/tmp/sirius-os-harness.gpg \
-  altair-native https://jonathonp3.github.io/sirius-os-harness/altair-native/altair-native.flatpakrepo
-flatpak install --system -y altair-native org.siriusos.Altair.Native
-```
-
----
-
-## Install Deneb Electron
-
-Deneb Electron is the cross-desktop API client built on the shared Harness
-engine. It targets Windows, macOS, and Linux rather than a single desktop, so it
-does not use GTK or libadwaita.
-
-### 1. Add the remote and import the key
-
-```bash
-sudo flatpak remote-add --system --if-not-exists \
-  --gpg-import=/tmp/sirius-os-harness.gpg \
-  deneb-electron https://jonathonp3.github.io/sirius-os-harness/deneb-electron/deneb-electron.flatpakrepo
-```
-
-### 2. Install the Electron base
-
-Deneb's Flatpak uses the Electron base runtime. Install it from Flathub before
-installing Deneb:
-
-```bash
-flatpak install flathub org.electronjs.Electron2.BaseApp/x86_64/25.08
-```
-
-### 3. Install Deneb Electron
-
-```bash
-flatpak install --system -y deneb-electron org.siriusos.Deneb.Electron
-```
-
----
-
-## Install Lyra Electron
-
-Lyra Electron is the local-model Electron client. A Flatpak bundle and AppImage
-are produced from the same release.
-
-### 1. Set up the prerequisites
-
-Complete [Prerequisites and host setup](docs/prerequisites.md) first, including
-the `llama-server` user service and model store.
-
-### 2. Install from the signed house repository
-
-```bash
-flatpak install --user house-lyra org.siriusos.Lyra.Electron
-flatpak run org.siriusos.Lyra.Electron
-```
-
-The bundled runtime expects a `llama-server` on `127.0.0.1:8080`. Use Vega's
-model helpers or start the user service before the first chat.
-
----
-
-## Install Vega GTK
-
-Vega GTK is the GNOME-first local client: GTK4, libadwaita, llama.cpp models,
-and the Golden Sand theme alongside the terminal themes.
-
-### 1. Set up the prerequisites
-
-Complete [Prerequisites and host setup](docs/prerequisites.md) first. Vega
-requires the `llama-server` user service at `127.0.0.1:8080` and
-`~/.local/bin/sirius-harness-modelctl`.
-
-### 2. Add the Flathub remote
-
-```bash
-sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-```
-
-### 3. Download the public GPG key
-
-Skip this if you already added the Sirius signing key for another app.
-
-```bash
-wget2 -q -O /tmp/sirius-os-harness.gpg https://raw.githubusercontent.com/jonathonp3/sirius-os-harness/main/sirius-os-harness.gpg
-```
-
-### 4. Add the remote and import the key
-
-```bash
-sudo flatpak remote-add --system --if-not-exists \
-  --gpg-import=/tmp/sirius-os-harness.gpg \
-  vega-gtk https://jonathonp3.github.io/sirius-os-harness/vega-gtk/vega-gtk.flatpakrepo
-```
-
-### 5. Install Vega GTK
-
-```bash
-flatpak install --system -y vega-gtk org.jonathonp3.Vega.Gtk
-```
-
-### 6. Clean up
-
-```bash
-rm /tmp/sirius-os-harness.gpg
-```
-
-GNOME Software can install and update both apps from these remotes. AppStream
-metadata is included in each Flatpak.
+Each product ships as a single AppImage from one consolidated release; see
+[AppImage downloads](#appimage-downloads). Vega GTK and Lyra Electron also
+need the `llama-server` prerequisites from
+[Prerequisites and host setup](docs/prerequisites.md) before the first chat.
 
 ---
 
@@ -262,14 +154,14 @@ metadata is included in each Flatpak.
 - Native GTK4 and libadwaita API client for DeepSeek, Kimi, and OpenAI ChatGPT.
 - Profiles, workspaces, searchable sessions, attachments, and exports.
 - Streaming Markdown, inline tool cards, approvals, and MCP panels.
-- Flatpak and AppImage builds.
+- AppImage builds.
 
 ### Deneb Electron
 
 - Electron shell over the bundled Harness backend and API providers.
 - DeepSeek, Kimi, and OpenAI ChatGPT profiles, sessions, workspaces, and attachments.
 - Markdown chat, tool cards, approvals, MCP panels, and exports.
-- Flatpak and AppImage builds, kept separate from the native GTK clients.
+- AppImage builds, kept separate from the native GTK clients.
 
 ### Vega GTK
 
@@ -287,7 +179,7 @@ metadata is included in each Flatpak.
 - Spell checking with libspelling.
 - Themes: System, Light, Dark, Sepia, Golden Sand, and Xterm.
 - Font, text-size, screen-size, Help, diagnostics, and copyable settings.
-- Flatpak and AppImage builds.
+- AppImage builds.
 
 ### Lyra Electron
 
@@ -295,7 +187,7 @@ metadata is included in each Flatpak.
 - Settings model picker with an 8-second confirmation and save/restart.
 - Hugging Face GGUF search, file listing, install, and download progress.
 - No API-key, secrets, or billing UI; the local provider is the only provider.
-- Flatpak and AppImage builds.
+- AppImage builds.
 
 ---
 
@@ -339,8 +231,6 @@ They do not self-update without one of those external tools.
   GGUF models under `~/.local/share/llama.cpp/models`.
 - **Lyra Electron:** a configured `llama-server` on `127.0.0.1:8080` with
   GGUF models under `~/.local/share/llama.cpp/models`.
-- All Flatpaks use the shared signing key above. The GTK apps target the
-  `org.gnome.Platform`/`org.gnome.Sdk` Flatpak runtime version `51`.
 
 Model switching in Vega GTK uses
 `~/.local/bin/sirius-harness-modelctl`, which restarts the user
@@ -428,7 +318,7 @@ The folder names do not always match the product names:
 | Directory | Product |
 | --- | --- |
 | `apps/altair-gtk/` | Altair Native (GTK API client) |
-| `apps/altair/` | Deneb Electron shell, UI, backend, and Flatpak |
+| `apps/altair/` | Deneb Electron shell, UI, backend, and AppImage packaging |
 | `apps/vega-gtk/` | Vega GTK (GTK local-model client) |
 | `apps/lyra/` | Lyra Electron (Electron local-model client) |
 | `content/` | managed plugin and skill content |

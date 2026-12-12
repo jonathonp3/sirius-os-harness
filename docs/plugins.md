@@ -138,8 +138,8 @@ A package without tools may declare an MCP server:
   "skills": ["skills/photocraft-design/SKILL.md"],
   "mcp": {
     "name": "photocraft",
-    "command": "/usr/bin/flatpak-spawn",
-    "args": ["--host", "%h/.local/bin/photocraft-design-mcp"]
+    "command": "%h/.local/bin/photocraft-design-mcp",
+    "args": []
   }
 }
 ```

@@ -1031,9 +1031,6 @@ fn main() -> anyhow::Result<()> {
         .map(|item| (item.id.clone(), PathBuf::from(&item.path)))
         .unwrap_or((home_ws.id, PathBuf::from(&home_ws.path)));
     let config_home = harness_engine::config_home();
-    if std::env::var_os("FLATPAK_ID").is_some() {
-        std::env::set_var("HARNESS_MCP_CONFIG", config_home.join("harness/mcp.json"));
-    }
     let _ = plugins::bootstrap_bundled();
     let update_report = match runtime.block_on(plugins::auto_update()) {
         Ok(report) => Some(report),
@@ -1048,30 +1045,6 @@ fn main() -> anyhow::Result<()> {
         }
         let _ = std::fs::write(&mcp_path, "{\"servers\":[]}\n");
     }
-    let native_mcp = mcp_path.with_file_name("mcp-native.json");
-    if let Ok(text) = std::fs::read_to_string(&mcp_path) {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
-            if let Some(servers) = value.get("servers").and_then(|value| value.as_array()) {
-                let converted: Vec<serde_json::Value> = servers.iter().map(|server| {
-                    if server.get("command").and_then(|value| value.as_str()) == Some("/usr/bin/flatpak-spawn") {
-                        if let Some(args) = server.get("args").and_then(|value| value.as_array()) {
-                            if let Some(host) = args.iter().position(|value| value.as_str() == Some("--host")) {
-                                if let Some(binary) = args.get(host + 1).and_then(|value| value.as_str()) {
-                                    let mut copy = server.clone();
-                                    copy["command"] = serde_json::Value::String(binary.to_string());
-                                    copy["args"] = serde_json::Value::Array(args.iter().skip(host + 2).cloned().collect());
-                                    return copy;
-                                }
-                            }
-                        }
-                    }
-                    server.clone()
-                }).collect();
-                let _ = std::fs::write(&native_mcp, serde_json::to_string_pretty(&serde_json::json!({"servers": converted})).unwrap_or_default());
-            }
-        }
-    }
-    let mcp_path = if native_mcp.is_file() { native_mcp } else { mcp_path };
     let loaded_mcp = if mcp_path.is_file() { runtime.block_on(mcp::load(&mcp_path)).ok() } else { None };
     let (mcp_servers, mcp_failures) = match loaded_mcp { Some(load) => (Arc::new(load.servers), load.failures), None => (Arc::new(Vec::new()), Vec::new()) };
     let tasks = runtime.block_on(automations::load(&data.join("automations.json"))).unwrap_or_default();
@@ -2071,7 +2044,7 @@ fn main() -> anyhow::Result<()> {
             view.set_left_margin(16); view.set_right_margin(16); view.set_top_margin(12);
             let failures = st.mcp_failures.iter().map(|failure| format!("{}: {}", failure.name, failure.error)).collect::<Vec<_>>().join("\n");
             let text = format!(
-                "Vega\n\nVersion {}\nData: {}\nWorkspace: {}\nModel: {}\nEndpoint: {}\nMCP servers: {}\nTasks: {}\n\nTroubleshooting\n\n• Local model not responding: check that the llama.cpp server is running at the endpoint above.\n• MCP tool errors: open MCP and use Reload; verify host binaries exist.\n• Flatpak file access: the app needs home filesystem access.\n• Theme looks wrong: switch Theme → System, then choose a theme.\n\nMCP failures:\n{}\n",
+                "Vega\n\nVersion {}\nData: {}\nWorkspace: {}\nModel: {}\nEndpoint: {}\nMCP servers: {}\nTasks: {}\n\nTroubleshooting\n\n• Local model not responding: check that the llama.cpp server is running at the endpoint above.\n• MCP tool errors: open MCP and use Reload; verify host binaries exist.\n• Theme looks wrong: switch Theme → System, then choose a theme.\n\nMCP failures:\n{}\n",
                 env!("CARGO_PKG_VERSION"),
                 st.data.display(), st.workspace.display(), if st.model.trim().is_empty() { "not connected" } else { st.model.as_str() }, st.endpoint, st.mcp_servers.len(), st.tasks.len(), if failures.is_empty() { "none".to_string() } else { failures }
             );

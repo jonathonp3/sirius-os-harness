@@ -22,7 +22,7 @@ pub mod workspaces;
 pub mod paths;
 pub mod worker_pool;
 
-/// XDG config root. Flatpak maps this into the app sandbox.
+/// XDG config root.
 pub fn config_home() -> std::path::PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)

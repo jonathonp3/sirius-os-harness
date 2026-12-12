@@ -55,7 +55,6 @@ distrobox --version
 fusermount3 --version
 python3 --version
 openssl version
-gpg --version
 ```
 
 `podman`, `distrobox`, `fuse`, `fuse-libs`, and `fusermount3` are installed. Do
@@ -472,15 +471,14 @@ The bundled plugin manifest already uses:
 {
   "mcp": {
     "name": "photocraft",
-    "command": "/usr/bin/flatpak-spawn",
-    "args": ["--host", "%h/.local/bin/photocraft-design-mcp"]
+    "command": "%h/.local/bin/photocraft-design-mcp",
+    "args": []
   }
 }
 ```
 
-`%h` expands to the user's home. The `flatpak-spawn --host` wrapper is only
-needed when the app itself runs inside a sandbox; the AppImage launches the
-command directly, and the app strips the wrapper when it is not sandboxed.
+`%h` expands to the user's home. The AppImage launches the command directly,
+so the manifest names the binary rather than a sandbox wrapper.
 
 MCP configuration locations:
 
@@ -503,9 +501,9 @@ The last verified successful PhotoCraft call used a fixed spec file:
 
 ```text
 tool:   mcp__photocraft__run_spec
-spec:   /var/home/jonathon/Documents/flatpak-build/flatpak-mcp-simple.spec.json
+spec:   /var/home/jonathon/Documents/mcp-specs/photocraft.spec.json
 result: design_check.valid=true, score=100
-output: /var/home/jonathon/Documents/flatpak-build/flatpak-mcp-test.png
+output: /var/home/jonathon/Documents/mcp-specs/photocraft.png
 ```
 
 ## 8. Signed content updates

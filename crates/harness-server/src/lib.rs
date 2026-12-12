@@ -191,14 +191,7 @@ pub async fn run(
     println!("harness serve listening on http://{address}/?token={token}");
     if open {
         let url = format!("http://{address}/?token={token}");
-        // Inside a Flatpak sandbox, ask the host to open the browser.
-        if std::env::var_os("FLATPAK_ID").is_some() {
-            let _ = std::process::Command::new("flatpak-spawn")
-                .args(["--host", "xdg-open", &url])
-                .spawn();
-        } else {
-            let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
-        }
+        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
     }
     axum::serve(listener, app).await.context("serving HTTP")?;
     Ok(())
@@ -444,13 +437,7 @@ async fn modelctl(args: &[&str]) -> Result<String> {
     let helper_new = format!("{home}/.local/bin/sirius-harness-modelctl");
     let helper_old = format!("{home}/.local/bin/local-harness-modelctl");
     let helper = if std::path::Path::new(&helper_new).exists() { helper_new } else { helper_old };
-    let mut command = if std::env::var_os("FLATPAK_ID").is_some() {
-        let mut command = tokio::process::Command::new("flatpak-spawn");
-        command.arg("--host").arg(&helper);
-        command
-    } else {
-        tokio::process::Command::new(&helper)
-    };
+    let mut command = tokio::process::Command::new(&helper);
     command.args(args);
     let output = tokio::time::timeout(Duration::from_secs(180), command.output())
         .await
@@ -848,15 +835,8 @@ async fn restart_provider(
             Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("starting self restart: {error}") }))).into_response(),
         };
     }
-    let mut command = if std::env::var_os("FLATPAK_ID").is_some() {
-        let mut command = tokio::process::Command::new("flatpak-spawn");
-        command.args(["--host", "sh", "-c", &format!("sleep 1; systemctl --user restart {unit}")]);
-        command
-    } else {
-        let mut command = tokio::process::Command::new("systemctl");
-        command.args(["--user", "restart", &unit]);
-        command
-    };
+    let mut command = tokio::process::Command::new("systemctl");
+    command.args(["--user", "restart", &unit]);
     match command.spawn() {
         Ok(_) => Json(json!({
             "restarting": true,
@@ -2687,16 +2667,8 @@ async fn run_health_snapshot(workspace: &std::path::Path) -> String {
     let script_new = "/var/home/jonathon/.local/bin/sirius-harness-health";
     let script_old = "/var/home/jonathon/.local/bin/local-harness-health";
     let script = if std::path::Path::new(script_new).exists() { script_new } else { script_old };
-    let use_host_spawn = std::path::Path::new("/usr/bin/flatpak-spawn").exists();
-    let mut command = if use_host_spawn {
-        let mut command = tokio::process::Command::new("/usr/bin/flatpak-spawn");
-        command.args(["--host", script]);
-        command
-    } else {
-        let mut command = tokio::process::Command::new("/bin/sh");
-        command.arg(script);
-        command
-    };
+    let mut command = tokio::process::Command::new("/bin/sh");
+    command.arg(script);
     command.current_dir(workspace);
     command.kill_on_drop(true);
     match tokio::time::timeout(Duration::from_secs(150), command.output()).await {

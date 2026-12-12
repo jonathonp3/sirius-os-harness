@@ -140,7 +140,7 @@ It must print `latest` and include the app's AppImage and `.zsync` names.
 Check the Gearlever log:
 
 ```bash
-tail -100 ~/.var/app/it.mijorus.gearlever/.local/state/gearlever/gearlever.log
+tail -100 ${XDG_STATE_HOME:-$HOME/.local/state}/gearlever/gearlever.log
 ```
 
 `found 0 possible file targets` means the latest release does not contain a

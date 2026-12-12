@@ -14,19 +14,12 @@ set -euo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Locate the helpers in each context this script runs from: inside the AppImage
-# (resources/helpers), beside the script, a source checkout, or one of the
-# Flatpak layouts, where the payload sits under /app rather than next to it.
-# SIRIUS_APP_ROOT prefixes the /app locations so the Flatpak layout can be
-# exercised outside a sandbox; it is empty in every real install.
-APP_ROOT="${SIRIUS_APP_ROOT:-}"
+# (resources/helpers), beside the script, or a source checkout.
 HELPERS=""
 for candidate in \
   "$SELF_DIR/../resources/helpers" \
   "$SELF_DIR/helpers" \
-  "$SELF_DIR/../../vega-gtk/assets/helpers" \
-  "$APP_ROOT/app/lyra/resources/helpers" \
-  "$APP_ROOT/app/share/lyra/helpers" \
-  "$APP_ROOT/app/share/vega/assets/helpers"
+  "$SELF_DIR/../../vega-gtk/assets/helpers"
 do
   if [ -d "$candidate" ]; then
     HELPERS="$(cd "$candidate" && pwd)"
@@ -35,7 +28,7 @@ do
 done
 if [ -z "$HELPERS" ]; then
   echo "setup-assets: cannot find the helper scripts." >&2
-  echo "  looked beside $SELF_DIR and under /app" >&2
+  echo "  looked beside $SELF_DIR" >&2
   exit 1
 fi
 

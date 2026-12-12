@@ -172,7 +172,7 @@ def services() -> dict[str, str]:
 
 def tools() -> dict[str, str]:
     names = (
-        "flatpak", "podman", "distrobox", "magick", "tesseract",
+        "podman", "distrobox", "magick", "tesseract",
         "llama-server", "photocraft-cli", "python3", "node",
     )
     return {name: shutil.which(name) or "" for name in names}
@@ -195,16 +195,6 @@ def ostree_status() -> dict[str, object]:
         }
     except Exception as error:
         return {"available": True, "error": str(error)}
-
-
-def flatpak_apps() -> list[dict[str, str]]:
-    output = run(["flatpak", "list", "--app", "--columns=application,name,version,origin"], timeout=12)
-    apps = []
-    for line in output.splitlines():
-        parts = line.split("\t")
-        if len(parts) >= 4:
-            apps.append({"id": parts[0], "name": parts[1], "version": parts[2], "origin": parts[3]})
-    return apps[:40]
 
 
 def virtualization() -> dict[str, object]:
@@ -320,7 +310,6 @@ def main() -> int:
         "services": services(),
         "tools": tools(),
         "ostree": ostree_status(),
-        "flatpaks": flatpak_apps(),
         "virtualization": virtualization(),
         "photocraft": photocraft_state(),
         "vpn": vpn_state(),
@@ -372,8 +361,6 @@ def main() -> int:
         lines.append(f"- rpm-ostree: {'available' if shutil.which('rpm-ostree') else 'missing'}; dnf: {'available' if shutil.which('dnf') else 'missing'}")
     else:
         lines.append(f"- Package manager: dnf: {'available' if shutil.which('dnf') else 'missing'}; rpm-ostree: {'available' if shutil.which('rpm-ostree') else 'missing'}")
-    if profile["flatpaks"]:
-        lines.append("- Flatpaks: " + ", ".join(f"{app['name']} {app['version']}" for app in profile["flatpaks"][:10]))
     virt = profile["virtualization"]
     lines.append(
         f"- Environment: virt={virt['systemd_detect_virt']}, container={virt['inside_container']}; "
