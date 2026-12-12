@@ -109,18 +109,17 @@ To make both ready, store both names with the same key in the app's secrets
 file:
 
 ```text
-~/.config/altair/secrets.env    # Altair Native
-~/.config/deneb/secrets.env     # Deneb Electron
+~/.config/sirius-harness/secrets.env
 ```
 
 ```bash
 OPENROUTER_API_KEY=sk-or-v1-...
 CUSTOM_OPENROUTER_KEY=sk-or-v1-...
-chmod 600 ~/.config/deneb/secrets.env
+chmod 600 ~/.config/sirius-harness/secrets.env
 ```
 
-Deneb passes its own secrets file explicitly (`HARNESS_SECRETS`), so it does
-not need Altair installed. Never commit keys to the repository or place them in
+Every app reads that one file; the older per-app files are still read as
+fallbacks. `HARNESS_SECRETS` remains available to pin a different file. Never commit keys to the repository or place them in
 `models.json`.
 
 The provider **OpenRouter** status row checks `OPENROUTER_API_KEY`; the custom

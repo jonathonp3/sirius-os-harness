@@ -228,10 +228,7 @@ fn switch_model(
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     let alias = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
     status.set_text(&format!("Switching to {alias}… waiting for llama-server"));
-    let modelctl = [home.join(".local/bin/sirius-harness-modelctl"), home.join(".local/bin/local-harness-modelctl")]
-        .into_iter()
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| home.join(".local/bin/sirius-harness-modelctl"));
+    let modelctl = home.join(".local/bin/sirius-harness-modelctl");
     let path_string = path.to_string_lossy().to_string();
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -854,10 +851,10 @@ fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &std:
 
 fn modelctl_json(args: &[&str]) -> Result<serde_json::Value, String> {
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
-    let modelctl = [home.join(".local/bin/sirius-harness-modelctl"), home.join(".local/bin/local-harness-modelctl")]
-        .into_iter()
-        .find(|path| path.is_file())
-        .ok_or_else(|| "sirius-harness-modelctl is not installed".to_string())?;
+    let modelctl = home.join(".local/bin/sirius-harness-modelctl");
+    if !modelctl.is_file() {
+        return Err("sirius-harness-modelctl is not installed".to_string());
+    }
     let output = std::process::Command::new(modelctl).args(args).output().map_err(|error| error.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
@@ -1017,9 +1014,6 @@ fn show_hf_search(parent: &impl IsA<gtk::Window>, data: &serde_json::Value) {
 fn main() -> anyhow::Result<()> {
     // Keep Vega's sessions and workspaces out of Altair's shared data tree.
     std::env::set_var("HARNESS_DATA_NAMESPACE", "sirius-harness/vega");
-    if let Err(error) = harness_engine::migrate_legacy_state() {
-        eprintln!("state migration failed: {error:#}");
-    }
     std::env::set_var("HARNESS_APP_PROFILE", "vega");
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
@@ -2245,10 +2239,7 @@ fn main() -> anyhow::Result<()> {
                             let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
                             let alias = path_use.file_stem().unwrap_or_default().to_string_lossy().to_string();
                             status_use.set_text(&format!("Switching to {alias}… waiting for llama-server"));
-                            let modelctl = [home.join(".local/bin/sirius-harness-modelctl"), home.join(".local/bin/local-harness-modelctl")]
-                                .into_iter()
-                                .find(|path| path.is_file())
-                                .unwrap_or_else(|| home.join(".local/bin/sirius-harness-modelctl"));
+                            let modelctl = home.join(".local/bin/sirius-harness-modelctl");
                             let path_string = path_use.to_string_lossy().to_string();
                             let (sender, receiver) = std::sync::mpsc::channel();
                             std::thread::spawn(move || {

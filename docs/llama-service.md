@@ -40,10 +40,9 @@ user service.
 | llama-server binary | `~/.local/share/llama.cpp/build/bin/llama-server` | `~/llama.cpp-distrobox/build/bin/llama-server` | `~/.local/share/llama.cpp/bin/llama-server-qwen4` |
 | Bind address | `127.0.0.1` | `0.0.0.0` | `0.0.0.0` |
 
-The canonical names are `sirius-harness-*`. For one migration cycle,
-`local-harness-*` remain as symlinks in `~/.local/bin`, and
-`~/.config/local-harness` is read only when the canonical config is absent.
-New units, docs, and desktop entries must use `sirius-harness-*`.
+Every helper, unit, and config path uses the `sirius-harness-*` name. The old
+`local-harness-*` symlinks and the `~/.config/local-harness` tree are gone; the
+apps no longer read or write them.
 
 ## Unit
 
@@ -320,8 +319,6 @@ install -m755 sirius-harness-llama-start ~/.local/bin/sirius-harness-llama-start
 install -m755 sirius-harness-modelctl ~/.local/bin/sirius-harness-modelctl
 install -m644 llama-server.service ~/.config/systemd/user/llama-server.service
 cp selected-model.json ~/.config/sirius-harness/selected-model.json
-ln -sfn ~/.local/bin/sirius-harness-llama-start ~/.local/bin/local-harness-llama-start
-ln -sfn ~/.local/bin/sirius-harness-modelctl ~/.local/bin/local-harness-modelctl
 systemctl --user daemon-reload
 systemctl --user disable --now qwen38-fallback.service
 podman stop --time 10 --ignore llama-build
@@ -412,7 +409,6 @@ Slots:        4
 Bind:         0.0.0.0:8080
 Unit:         llama-server.service
 Helpers:      sirius-harness-llama-start / sirius-harness-modelctl
-Legacy:       local-harness-* symlinks
 ```
 
 Their units preserve the original `MemoryMax=12G`, `MemoryHigh=10G`,

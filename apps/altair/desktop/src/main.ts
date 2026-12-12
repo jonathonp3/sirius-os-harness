@@ -93,7 +93,6 @@ async function startServer(): Promise<void> {
     ALTAIR_UI_DIR: BUNDLED_UI,
     HARNESS_REGISTRY: REGISTRY,
     HARNESS_PROVIDER_DIR: CONFIG,
-    HARNESS_SECRETS: join(CONFIG, "secrets.env"),
     HARNESS_PROFILE_FILE: join(CONFIG, "profile"),
     HARNESS_MCP: mcpPath,
     HARNESS_APP_PROFILE: "deneb",

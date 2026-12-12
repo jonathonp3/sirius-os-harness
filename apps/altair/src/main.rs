@@ -67,9 +67,6 @@ fn merge_bundled_models(path: &PathBuf, bundled_text: &str) {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    if let Err(error) = harness_engine::migrate_legacy_state() {
-        eprintln!("state migration failed: {error:#}");
-    }
     if std::env::args().any(|arg| arg == "--update") {
         let report = harness_engine::plugins::auto_update().await?;
         println!("{}", serde_json::to_string(&report)?);
@@ -91,9 +88,14 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|| root.join("profile"));
     std::env::set_var("HARNESS_PROFILE_FILE", &profile_file);
 
-    // The profile path makes the CLI's key resolver use the environment. Load
-    // Altair's own secrets file here so a valid key is always available.
-    if let Ok(text) = std::fs::read_to_string(root.join("secrets.env")) {
+    // Load the family's secret files into the environment so the server's key
+    // lookup sees them. `providers::secrets_paths` puts the canonical
+    // ~/.config/sirius-harness/secrets.env first and keeps per-app files as
+    // fallbacks; the first file to define a name wins, and a file value still
+    // beats an inherited shell variable.
+    let mut loaded: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    for path in harness_engine::providers::secrets_paths().unwrap_or_default() {
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -109,10 +111,14 @@ async fn main() -> anyhow::Result<()> {
                 continue;
             }
             let value = value.trim().trim_matches('"').trim_matches('\'');
-            if !value.is_empty() {
-                std::env::set_var(name, value);
+            if value.is_empty() {
+                continue;
             }
+            loaded.entry(name.to_string()).or_insert_with(|| value.to_string());
         }
+    }
+    for (name, value) in loaded {
+        std::env::set_var(name, value);
     }
 
     if std::env::var_os("HARNESS_PROFILE").is_none() {

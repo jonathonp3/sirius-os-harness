@@ -190,8 +190,7 @@ So a user's edit to an installed skill is never overwritten.
 **2. The signed update archive.** `plugins::auto_update()` fetches
 `updates.json` from the `latest-updates` release, verifies a SHA-256 against a
 pinned public key, and `install_skill_tree` copies
-`apps/vega-gtk/assets/skills`, `content/skills`, and `apps/local-harness/skills`
-from the archive. This is how an existing install picks up a new skill without
+`apps/vega-gtk/assets/skills` and `content/skills` from the archive. This is how an existing install picks up a new skill without
 reinstalling the app.
 
 **3. Plugins.** A plugin package lists skill paths; `install_skill_files`

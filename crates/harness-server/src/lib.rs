@@ -434,9 +434,7 @@ async fn mcp_verify(
 
 async fn modelctl(args: &[&str]) -> Result<String> {
     let home = std::env::var("HOME").context("HOME is not set")?;
-    let helper_new = format!("{home}/.local/bin/sirius-harness-modelctl");
-    let helper_old = format!("{home}/.local/bin/local-harness-modelctl");
-    let helper = if std::path::Path::new(&helper_new).exists() { helper_new } else { helper_old };
+    let helper = format!("{home}/.local/bin/sirius-harness-modelctl");
     let mut command = tokio::process::Command::new(&helper);
     command.args(args);
     let output = tokio::time::timeout(Duration::from_secs(180), command.output())
@@ -2664,9 +2662,9 @@ struct AutomationSink;
 impl EventSink for AutomationSink {}
 
 async fn run_health_snapshot(workspace: &std::path::Path) -> String {
-    let script_new = "/var/home/jonathon/.local/bin/sirius-harness-health";
-    let script_old = "/var/home/jonathon/.local/bin/local-harness-health";
-    let script = if std::path::Path::new(script_new).exists() { script_new } else { script_old };
+    let script = std::env::var("HOME")
+        .map(|home| format!("{home}/.local/bin/sirius-harness-health"))
+        .unwrap_or_else(|_| "sirius-harness-health".to_string());
     let mut command = tokio::process::Command::new("/bin/sh");
     command.arg(script);
     command.current_dir(workspace);

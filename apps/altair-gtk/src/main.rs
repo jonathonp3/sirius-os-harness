@@ -460,48 +460,28 @@ struct AppState {
     zoom: u32,
 }
 
-fn read_secret(home: &Path, name: &str) -> Option<String> {
-    let path = home.join(".config/altair/secrets.env");
-    let text = std::fs::read_to_string(path).ok()?;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') { continue; }
-        let line = line.strip_prefix("export ").unwrap_or(line);
-        let (key, value) = line.split_once('=')?;
-        if key.trim() == name {
-            let value = value.trim().trim_matches('"').trim_matches('\'');
-            if !value.is_empty() { return Some(value.to_string()); }
-        }
-    }
-    None
-}
-
 fn profile_provider(profile: &Profile) -> providers::Spec {
     profile.provider.as_deref().and_then(providers::spec)
         .or_else(|| providers::PROVIDERS.iter().copied().find(|spec| spec.id != "local" && profile.endpoint.as_deref() == Some(spec.endpoint)))
         .unwrap_or(providers::PROVIDERS[1])
 }
 
-fn profile_key(home: &Path, profile: &Profile) -> Option<String> {
+/// Keys resolve in the engine, like every other app.
+fn profile_key(profile: &Profile) -> Option<String> {
     let spec = profile_provider(profile);
-    let name = profile.api_key_env.as_deref().or(spec.key_env)?;
-    read_secret(home, name)
-        .or_else(|| profile.provider.as_deref().and_then(harness_engine::provider_manager::keychain_get))
-        .or_else(|| match spec.id {
-            "openai" => read_secret(home, "CHATGPT_KEY"),
-            "gemini" => read_secret(home, "GOOGLE_API_KEY"),
-            "grok" => read_secret(home, "GROK_API_KEY"),
-            _ => None,
-        })
+    providers::api_key_with(&spec, profile.api_key_env.as_deref()).ok().flatten()
 }
 
-fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Arc<AtomicBool>, approver: Arc<dyn Approver>, mcp: Arc<Vec<Arc<harness_engine::mcp::McpServer>>>, plugins: Arc<Vec<Plugin>>, disabled_skills: &[String], disabled_plugins: &[String], policy_override: Option<ToolPolicy>, workspace_write: bool, reasoning_override: Option<&str>) -> anyhow::Result<Config> {
+fn build_config(workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Arc<AtomicBool>, approver: Arc<dyn Approver>, mcp: Arc<Vec<Arc<harness_engine::mcp::McpServer>>>, plugins: Arc<Vec<Plugin>>, disabled_skills: &[String], disabled_plugins: &[String], policy_override: Option<ToolPolicy>, workspace_write: bool, reasoning_override: Option<&str>) -> anyhow::Result<Config> {
     let spec = profile_provider(profile);
     let endpoint = profile.endpoint.clone().unwrap_or_else(|| spec.endpoint.to_string());
     if endpoint.is_empty() { anyhow::bail!("profile has no endpoint"); }
-    let api_key = profile_key(home, profile);
+    let api_key = profile_key(profile);
     if spec.key_env.is_some() && api_key.is_none() {
-        anyhow::bail!("missing {} in ~/.config/altair/secrets.env", profile.api_key_env.as_deref().or(spec.key_env).unwrap_or("API key"));
+        anyhow::bail!(
+            "missing {} — add it to ~/.config/sirius-harness/secrets.env (mode 600)",
+            profile.api_key_env.as_deref().or(spec.key_env).unwrap_or("API key")
+        );
     }
     // Caps, sampling and the context window come from the provider table in the
     // engine, so this app and the Deneb/Lyra backend cannot disagree.
@@ -1411,10 +1391,10 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         let key_required = entry.profile.api_key_env.is_some() || spec.key_env.is_some();
         key.set_subtitle(if !key_required {
             "not required"
-        } else if profile_key(&st.home, &entry.profile).is_some() {
+        } else if profile_key(&entry.profile).is_some() {
             "ready"
         } else {
-            "missing — add it to ~/.config/altair/secrets.env"
+            "missing — add it to ~/.config/sirius-harness/secrets.env"
         });
         account.add(&key);
     }
@@ -1607,9 +1587,6 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
 }
 
 fn main() -> anyhow::Result<()> {
-    if let Err(error) = harness_engine::migrate_legacy_state() {
-        eprintln!("state migration failed: {error:#}");
-    }
     std::env::set_var("HARNESS_APP_PROFILE", "altair");
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     let home_start = home.clone();
@@ -2057,7 +2034,7 @@ fn main() -> anyhow::Result<()> {
                 let entry = &st.profiles[st.current.min(st.profiles.len() - 1)];
                 let spec = profile_provider(&entry.profile);
                 provider_label.set_text(&format!("{} · {}", spec.label, entry.profile.model));
-                key_label.set_text(if profile_key(&st.home, &entry.profile).is_some() { "key ready" } else { "key missing" });
+                key_label.set_text(if profile_key(&entry.profile).is_some() { "key ready" } else { "key missing" });
             })
         };
         refresh_labels();
@@ -2351,7 +2328,7 @@ fn main() -> anyhow::Result<()> {
             let disabled_plugins: Vec<String> = st.disabled_plugins.iter().cloned().collect();
             let policy_override = st.policy_override;
             let reasoning_override = st.reasoning_override.clone();
-            let config = match build_config(&st.home, &st.workspace, &st.data_dir, &entry.profile, cancel.clone(), approver, st.mcp_servers.clone(), st.plugins.clone(), &disabled_skills, &disabled_plugins, policy_override, st.workspace_write, reasoning_override.as_deref()) {
+            let config = match build_config(&st.workspace, &st.data_dir, &entry.profile, cancel.clone(), approver, st.mcp_servers.clone(), st.plugins.clone(), &disabled_skills, &disabled_plugins, policy_override, st.workspace_write, reasoning_override.as_deref()) {
                 Ok(config) => config, Err(error) => { status_send.set_text(&format!("{error}")); return; }
             };
             let mut request = prompt.clone();
@@ -2628,12 +2605,20 @@ mod tests {
     fn missing_key_reports_instead_of_sending() {
         let home = temp_dir("missing-key");
         std::fs::create_dir_all(home.join(".config/altair")).unwrap();
+        // Pin the secrets file so the test cannot see the machine's real keys.
+        let pinned = home.join("empty-secrets.env");
+        std::fs::write(&pinned, "").unwrap();
+        std::env::set_var("HARNESS_SECRETS", &pinned);
+        let exported = std::env::var("DEEPSEEK_API_KEY").ok();
+        std::env::remove_var("DEEPSEEK_API_KEY");
         let result = build_config(
-            &home, &home, &home.join("data"), &profile("deepseek", "deepseek-chat", "DEEPSEEK_API_KEY"),
+            &home, &home.join("data"), &profile("deepseek", "deepseek-chat", "DEEPSEEK_API_KEY"),
             Arc::new(AtomicBool::new(false)), harness_engine::approval::deny(), Arc::new(Vec::new()), Arc::new(Vec::new()),
             &[], &[], None, false, None,
         );
         let error = match result { Ok(_) => panic!("missing key unexpectedly built a config"), Err(error) => error };
+        std::env::remove_var("HARNESS_SECRETS");
+        if let Some(value) = exported { std::env::set_var("DEEPSEEK_API_KEY", value); }
         assert!(error.to_string().contains("missing DEEPSEEK_API_KEY"), "{error}");
     }
 

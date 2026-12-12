@@ -42,13 +42,6 @@ Canonical helpers:
 ~/.local/bin/sirius-harness-modelctl
 ```
 
-Legacy compatibility symlinks:
-
-```text
-~/.local/bin/local-harness-llama-start
-~/.local/bin/local-harness-modelctl
-```
-
 See [llama.cpp and systemd setup](llama-service.md) for host, Distrobox, and
 direct-binary variants.
 

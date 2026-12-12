@@ -1,7 +1,7 @@
 //! Built-in local and OpenAI-compatible provider profiles.
 //! Secrets are read from the environment or a 0600 secrets file; never from provider.json.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -158,17 +158,31 @@ pub fn selection_path() -> Result<PathBuf> {
     Ok(config_dir()?.join("provider.json"))
 }
 
+/// Secret files, in priority order.
+///
+/// One canonical file holds the family's API keys: they are account-level, not
+/// per-app, so a rotation happens once instead of in every app's directory. The
+/// per-app files predate that and stay readable as fallbacks, which keeps an
+/// existing install working; `HARNESS_SECRETS` still pins a single file.
 pub fn secrets_paths() -> Result<Vec<PathBuf>> {
     if let Some(path) = std::env::var_os("HARNESS_SECRETS") {
-        let path = PathBuf::from(path);
-        if path.exists() { return Ok(vec![path]); }
+        // Explicit override: this file and nothing else. Tests rely on it, and
+        // an install whose keys live elsewhere can pin them.
+        return Ok(vec![PathBuf::from(path)]);
     }
-    let primary = config_dir()?.join("secrets.env");
-    let host = crate::config_root().join("secrets.env");
-    if primary == host {
-        Ok(vec![primary])
-    } else {
-        Ok(vec![primary, host])
+    let mut paths: Vec<PathBuf> = Vec::new();
+    push_secret_path(&mut paths, crate::config_root().join("secrets.env"));
+    push_secret_path(&mut paths, config_dir()?.join("secrets.env"));
+    let config_home = crate::config_home();
+    for app in ["altair", "deneb"] {
+        push_secret_path(&mut paths, config_home.join(app).join("secrets.env"));
+    }
+    Ok(paths)
+}
+
+fn push_secret_path(paths: &mut Vec<PathBuf>, path: PathBuf) {
+    if !paths.iter().any(|existing| existing == &path) {
+        paths.push(path);
     }
 }
 
@@ -216,33 +230,31 @@ pub fn select(id: &str) -> Result<()> {
     Ok(())
 }
 
-fn read_secret_file(key: &str) -> Result<Option<String>> {
-    for path in secrets_paths()? {
-        if !path.exists() {
+fn read_secret_path(path: &Path, key: &str) -> Result<Option<String>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(path)?.permissions().mode();
+        if mode & 0o077 != 0 {
+            bail!("{} must not be readable by group or others; use chmod 600", path.display());
+        }
+    }
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("reading {}", path.display()))?;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path)?.permissions().mode();
-            if mode & 0o077 != 0 {
-                bail!("{} must not be readable by group or others; use chmod 600", path.display());
-            }
-        }
-        let text = std::fs::read_to_string(&path)
-            .with_context(|| format!("reading {}", path.display()))?;
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let line = line.strip_prefix("export ").unwrap_or(line);
-            if let Some((name, value)) = line.split_once('=') {
-                if name.trim() == key {
-                    let value = value.trim().trim_matches('"').trim_matches('\'');
-                    if !value.is_empty() {
-                        return Ok(Some(value.to_string()));
-                    }
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        if let Some((name, value)) = line.split_once('=') {
+            if name.trim() == key {
+                let value = value.trim().trim_matches('"').trim_matches('\'');
+                if !value.is_empty() {
+                    return Ok(Some(value.to_string()));
                 }
             }
         }
@@ -250,23 +262,62 @@ fn read_secret_file(key: &str) -> Result<Option<String>> {
     Ok(None)
 }
 
+fn read_secret_file(key: &str) -> Result<Option<String>> {
+    for path in secrets_paths()? {
+        if let Some(value) = read_secret_path(&path, key)? {
+            return Ok(Some(value));
+        }
+    }
+    Ok(None)
+}
+
 pub fn api_key(provider: &Spec) -> Result<Option<String>> {
-    let Some(key) = provider.key_env else {
+    api_key_with(provider, None)
+}
+
+/// Look a provider's key up, optionally under an explicit variable name first.
+///
+/// Every app resolves keys through here so they read the same files: the
+/// canonical `secrets.env`, then the per-app fallbacks, then the keychain.
+/// `HARNESS_SECRETS` pins one file and disables the keychain, which is what the
+/// tests use to stay independent of the machine's real credentials.
+pub fn api_key_with(provider: &Spec, explicit_env: Option<&str>) -> Result<Option<String>> {
+    let mut names: Vec<&str> = Vec::new();
+    if let Some(name) = explicit_env {
+        names.push(name);
+    }
+    if let Some(key) = provider.key_env {
+        let aliases: &[&str] = match provider.id {
+            "openai" => &["OPENAI_API_KEY", "CHATGPT_KEY"],
+            "gemini" => &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+            "grok" => &["XAI_API_KEY", "GROK_API_KEY"],
+            _ => &[key],
+        };
+        for alias in aliases {
+            if !names.contains(alias) {
+                names.push(alias);
+            }
+        }
+    }
+    if names.is_empty() {
         return Ok(None);
-    };
-    let aliases: &[&str] = match provider.id {
-        "openai" => &["OPENAI_API_KEY", "CHATGPT_KEY"],
-        "gemini" => &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-        "grok" => &["XAI_API_KEY", "GROK_API_KEY"],
-        _ => &[key],
-    };
-    for key in aliases {
+    }
+    // Files win over inherited environment variables: a stale shell export
+    // must not silently override the key the user manages in the secrets file.
+    for key in &names {
+        if let Some(value) = read_secret_file(key)? {
+            return Ok(Some(value));
+        }
+    }
+    for key in &names {
         if let Ok(value) = std::env::var(key) {
             if !value.trim().is_empty() {
                 return Ok(Some(value.trim().to_string()));
             }
         }
-        if let Some(value) = read_secret_file(key)? {
+    }
+    if std::env::var_os("HARNESS_SECRETS").is_none() {
+        if let Some(value) = crate::provider_manager::keychain_get(provider.id) {
             return Ok(Some(value));
         }
     }

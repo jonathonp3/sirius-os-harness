@@ -29,5 +29,5 @@ pub fn config_home() -> std::path::PathBuf {
         .or_else(|| std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config")))
         .unwrap_or_else(|| std::path::PathBuf::from(".config"))
 }
-pub use paths::{config_root, data_root, migrate_legacy_state};
+pub use paths::{config_root, data_root};
 pub mod workflow;

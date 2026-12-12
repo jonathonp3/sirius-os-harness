@@ -1282,7 +1282,7 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
             }
         }
     }
-    for relative in ["apps/vega-gtk/assets/skills", "content/skills", "apps/local-harness/skills"] {
+    for relative in ["apps/vega-gtk/assets/skills", "content/skills"] {
         let path = root.join(relative);
         if !path.is_dir() {
             continue;
@@ -1291,7 +1291,7 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
             report.errors.push(format!("{relative}: {error:#}"));
         }
     }
-    let plugins_root = ["content/plugins", "apps/local-harness/plugins"]
+    let plugins_root = ["content/plugins"]
         .into_iter()
         .map(|relative| root.join(relative))
         .find(|path| path.is_dir())

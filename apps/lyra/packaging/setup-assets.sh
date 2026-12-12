@@ -37,22 +37,17 @@ BIN="$HOME/.local/bin"
 # The model service keeps its own config. Lyra's app config lives in
 # ~/.config/lyra, but the selected model is shared with every other client.
 CONFIG="$HOME/.config/sirius-harness"
-LEGACY_CONFIG="$HOME/.config/local-harness"
 UNIT="$HOME/.config/systemd/user"
-
-if [ ! -e "$CONFIG" ] && [ -d "$LEGACY_CONFIG" ]; then
-  cp -a "$LEGACY_CONFIG" "$CONFIG"
-fi
 mkdir -p "$BIN" "$CONFIG" "$UNIT"
 
 install -Dm755 "$HELPERS/sirius-harness-modelctl" "$BIN/sirius-harness-modelctl"
 install -Dm755 "$HELPERS/sirius-harness-llama-start" "$BIN/sirius-harness-llama-start"
 if [ -f "$HELPERS/sirius-vision-critique" ]; then
   install -Dm755 "$HELPERS/sirius-vision-critique" "$BIN/sirius-vision-critique"
-  ln -sfn "$BIN/sirius-vision-critique" "$BIN/local-harness-vision-critique"
 fi
-ln -sfn "$BIN/sirius-harness-modelctl" "$BIN/local-harness-modelctl"
-ln -sfn "$BIN/sirius-harness-llama-start" "$BIN/local-harness-llama-start"
+if [ -f "$HELPERS/sirius-harness-health" ]; then
+  install -Dm755 "$HELPERS/sirius-harness-health" "$BIN/sirius-harness-health"
+fi
 
 if [ ! -f "$UNIT/llama-server.service" ]; then
   install -Dm644 "$HELPERS/llama-server.service" "$UNIT/llama-server.service"

@@ -7,22 +7,12 @@ HOME="${HOME:?HOME is not set}"
 BIN="$HOME/.local/bin"
 HARNESS="$HOME/.harness"
 CONFIG="$HOME/.config/sirius-harness"
-LEGACY_CONFIG="$HOME/.config/local-harness"
 UNIT="$HOME/.config/systemd/user"
-
-if [ ! -e "$CONFIG" ] && [ -d "$LEGACY_CONFIG" ]; then
-  cp -a "$LEGACY_CONFIG" "$CONFIG"
-fi
 
 install -Dm755 "$ASSETS/helpers/sirius-harness-modelctl" "$BIN/sirius-harness-modelctl"
 install -Dm755 "$ASSETS/helpers/sirius-harness-llama-start" "$BIN/sirius-harness-llama-start"
 install -Dm755 "$ASSETS/helpers/sirius-vision-critique" "$BIN/sirius-vision-critique"
-ln -sfn "$BIN/sirius-harness-modelctl" "$BIN/local-harness-modelctl"
-ln -sfn "$BIN/sirius-harness-llama-start" "$BIN/local-harness-llama-start"
-ln -sfn "$BIN/sirius-vision-critique" "$BIN/local-harness-vision-critique"
-if [ -x "$BIN/local-harness-health" ]; then
-  ln -sfn "$BIN/local-harness-health" "$BIN/sirius-harness-health"
-fi
+install -Dm755 "$ASSETS/helpers/sirius-harness-health" "$BIN/sirius-harness-health"
 
 mkdir -p "$HARNESS/examples" "$CONFIG/plugins" "$CONFIG/skills" "$UNIT"
 for file in mcp.json mcp-http.json mcp_echo.py mcp_http.py; do

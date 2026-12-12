@@ -620,39 +620,23 @@ Expected current content version:
 2026-12-06.3
 ```
 
-## 12. Migration from `local-harness`
+## 12. Namespace
 
-The current namespace is `sirius-harness`:
+Every path uses the `sirius-harness` name:
 
 ```text
 ~/.config/sirius-harness
 ~/.local/share/sirius-harness
+~/.local/bin/sirius-harness-modelctl
+~/.local/bin/sirius-harness-llama-start
+~/.local/bin/sirius-harness-health
 content/plugins
 content/skills
 ```
 
-On first start, the app copies the old tree once:
-
-```text
-~/.config/local-harness      → ~/.config/sirius-harness
-~/.local/share/local-harness → ~/.local/share/sirius-harness
-```
-
-The old tree is intentionally left in place for rollback. Existing installs
-continue to work during the transition because:
-
-- the model helpers accept the old helper names;
-- the updater accepts both `content/` and `apps/local-harness/` archives;
-- `setup-assets.sh` installs new helper names and creates old-name symlinks.
-
-New installs should use only:
-
-```text
-~/.local/bin/sirius-harness-modelctl
-~/.local/bin/sirius-harness-llama-start
-~/.local/bin/sirius-harness-health
-~/.config/sirius-harness/
-```
+The old `local-harness` tree and helper names are gone; there is no migration
+step and no compatibility symlink. The only legacy name still accepted is
+`HARNESS_SECRETS`-style environment overrides, which are current.
 
 ## 13. Current host deviations
 

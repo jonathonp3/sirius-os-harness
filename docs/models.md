@@ -102,18 +102,23 @@ DeepSeek
 Kimi
 ```
 
-Provider and model selection live in the Deneb Electron desktop UI. API keys are read
-from the Deneb Electron secrets file:
+Provider and model selection live in the Deneb Electron desktop UI. API keys are
+read from one canonical file shared by every app:
 
 ```text
-~/.config/deneb/secrets.env
+~/.config/sirius-harness/secrets.env
 ```
 
 Keep it mode `600`:
 
 ```bash
-chmod 600 ~/.config/deneb/secrets.env
+chmod 600 ~/.config/sirius-harness/secrets.env
 ```
+
+The older per-app files (`~/.config/altair/secrets.env`,
+`~/.config/deneb/secrets.env`) are still read as fallbacks, but a key in the
+canonical file wins, so rotating a key is one edit instead of three. A file value
+still beats an inherited shell variable.
 
 Keys:
 
@@ -132,7 +137,7 @@ Deneb Electron ignores inherited shell API key variables so the secrets file win
 curl -H "Authorization: Bearer $DEEPSEEK_API_KEY" https://api.deepseek.com/models
 ```
 
-Fix the key in `~/.config/deneb/secrets.env`, then restart Deneb Electron.
+Fix the key in `~/.config/sirius-harness/secrets.env`, then restart Deneb Electron.
 
 ## Related
 
