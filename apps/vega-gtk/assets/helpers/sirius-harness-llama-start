@@ -6,7 +6,6 @@ environment variables so the same helper works on the host and PC2.
 """
 import json
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -15,9 +14,6 @@ ROOT = HOME / ".local" / "share" / "llama.cpp"
 DEFAULT = ROOT / "models" / "Qwen3.5-9B-Q4_K_M.gguf"
 CONFIG_BASE = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
 CONFIG = CONFIG_BASE / "sirius-harness"
-LEGACY_CONFIG = CONFIG_BASE / "local-harness"
-if not CONFIG.exists() and LEGACY_CONFIG.is_dir():
-    shutil.copytree(LEGACY_CONFIG, CONFIG)
 SELECTED = CONFIG / "selected-model.json"
 
 configured = {}

@@ -37,8 +37,6 @@ BUILD = ROOT / "build/bin"
 CONFIG_BASE = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config"))
 CONFIG = CONFIG_BASE / "sirius-harness"
 SELECTED = CONFIG / "selected-model.json"
-LEGACY_CONFIG = CONFIG_BASE / "local-harness"
-
 DEFAULT_MODEL = ROOT / "vision/Qwen3VL-8B/Qwen3VL-8B-Instruct-Q4_K_M.gguf"
 DEFAULT_MMPROJ = ROOT / "vision/Qwen3VL-8B/mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"
 DEFAULT_PROMPT = (
@@ -50,13 +48,11 @@ DEFAULT_PROMPT = (
 
 
 def selected_config():
-    """Read selected-model.json, tolerating a legacy config directory."""
-    for candidate in (SELECTED, LEGACY_CONFIG / "selected-model.json"):
-        try:
-            return json.loads(candidate.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-    return {}
+    """Read selected-model.json."""
+    try:
+        return json.loads(SELECTED.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def resolve_vision(cli_model, cli_mmproj):
