@@ -263,10 +263,9 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
         .context_limit
         .or_else(|| profile.as_ref().and_then(|profile| profile.context_limit))
         .unwrap_or(32_768);
-    let temperature = cli
+    let temperature_override = cli
         .temperature
-        .or_else(|| profile.as_ref().and_then(|profile| profile.temperature))
-        .unwrap_or(harness_engine::agent::DEFAULT_TEMPERATURE);
+        .or_else(|| profile.as_ref().and_then(|profile| profile.temperature));
     let api_key_env = cli
         .api_key_env
         .clone()
@@ -305,6 +304,10 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
         None => api_key,
     };
     let provider_max_tokens = selected_spec.map(|provider| provider.max_tokens);
+    // The provider's own rule, not an app default: Kimi needs a non-zero
+    // temperature while every other provider stays deterministic.
+    let temperature = temperature_override
+        .unwrap_or_else(|| selected_spec.map(|provider| provider.temperature()).unwrap_or(providers::LOCAL.temperature()));
     let remote = remote || selected_spec.is_some();
     let profile_label = selected_spec
         .map(|provider| provider.label.to_string())

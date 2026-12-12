@@ -631,6 +631,59 @@ fn remove_trailing_commas(text: &str) -> String {
     out
 }
 
+/// Placeholder tool result used when a run stopped before a call finished.
+pub const MISSING_TOOL_RESULT: &str = "tool result missing: the run stopped before this call finished (the app was closed, the run was cancelled, or it crashed). Re-run the tool if you still need the result.";
+
+/// Make `messages` valid for an OpenAI-compatible chat API.
+///
+/// The API requires one tool message per `tool_call_id` after every assistant
+/// `tool_calls` message, and rejects tool messages that match no call. A run
+/// interrupted mid-tool — app closed, process killed, cancelled — writes exactly
+/// that shape, and from then on every request fails with `400 ... insufficient
+/// tool messages following tool_calls`, including the first one after resuming.
+/// Repairing here fixes such a session on load instead of forcing a new chat.
+pub fn repair_tool_pairs(messages: &mut Vec<Message>) -> usize {
+    let mut repairs = 0usize;
+    let mut out: Vec<Message> = Vec::with_capacity(messages.len() + 4);
+    let mut index = 0usize;
+    while index < messages.len() {
+        let message = messages[index].clone();
+        if message.role == "tool" {
+            // Its call is gone: truncated, compacted away, or never written.
+            repairs += 1;
+            index += 1;
+            continue;
+        }
+        let calls = message.tool_calls.clone().unwrap_or_default();
+        out.push(message);
+        index += 1;
+        if calls.is_empty() {
+            continue;
+        }
+        let mut pending: Vec<String> = calls.iter().map(|call| call.id.clone()).collect();
+        while index < messages.len() && messages[index].role == "tool" {
+            let tool = messages[index].clone();
+            let id = tool.tool_call_id.clone().unwrap_or_default();
+            if let Some(position) = pending.iter().position(|call| *call == id) {
+                pending.remove(position);
+                out.push(tool);
+            } else {
+                // Duplicate or unattached result.
+                repairs += 1;
+            }
+            index += 1;
+        }
+        for id in pending {
+            out.push(Message::tool(id, MISSING_TOOL_RESULT.to_string()));
+            repairs += 1;
+        }
+    }
+    if repairs > 0 {
+        *messages = out;
+    }
+    repairs
+}
+
 fn is_cancelled(cancel: Option<&Arc<AtomicBool>>) -> bool {
     cancel
         .map(|flag| flag.load(Ordering::SeqCst))
@@ -774,5 +827,68 @@ mod argument_tests {
             normalize_tool_arguments("{\"command\": \"echo '}'\"}"),
             "{\"command\": \"echo '}'\"}"
         );
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    fn call(id: &str) -> ToolCall {
+        ToolCall {
+            id: id.into(),
+            kind: "function".into(),
+            function: FunctionCall { name: "bash".into(), arguments: "{}".into() },
+        }
+    }
+
+    fn assistant_with(ids: &[&str]) -> Message {
+        Message::assistant("working".into(), ids.iter().map(|id| call(id)).collect())
+    }
+
+    #[test]
+    fn leaves_a_complete_exchange_alone() {
+        let mut messages = vec![
+            Message::system("s"),
+            assistant_with(&["a"]),
+            Message::tool("a".into(), "result".into()),
+            Message::user("next"),
+        ];
+        let before = messages.len();
+        assert_eq!(repair_tool_pairs(&mut messages), 0);
+        assert_eq!(messages.len(), before);
+        assert_eq!(messages[2].content.as_deref(), Some("result"));
+    }
+
+    #[test]
+    fn fills_in_a_missing_result() {
+        let mut messages = vec![assistant_with(&["a"]), Message::tool("a".into(), "ok".into()), Message::user("hi")];
+        assert_eq!(repair_tool_pairs(&mut messages), 0);
+
+        let mut broken = vec![assistant_with(&["a"]), Message::user("hi")];
+        assert_eq!(repair_tool_pairs(&mut broken), 1);
+        assert_eq!(broken[1].role, "tool");
+        assert_eq!(broken[1].tool_call_id.as_deref(), Some("a"));
+        assert!(broken[1].content.as_deref().unwrap().contains("tool result missing"));
+    }
+
+    #[test]
+    fn drops_results_whose_call_is_gone() {
+        let mut messages = vec![Message::tool("ghost".into(), "orphan".into()), Message::user("hi")];
+        assert_eq!(repair_tool_pairs(&mut messages), 1);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].role, "user");
+    }
+
+    #[test]
+    fn orders_multiple_results_and_keeps_them_attached() {
+        let mut messages = vec![
+            assistant_with(&["a", "b"]),
+            Message::tool("b".into(), "second".into()),
+        ];
+        assert_eq!(repair_tool_pairs(&mut messages), 1);
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[1].tool_call_id.as_deref(), Some("b"));
+        assert_eq!(messages[2].tool_call_id.as_deref(), Some("a"));
     }
 }

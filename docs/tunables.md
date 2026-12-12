@@ -16,6 +16,7 @@ All of them are in `crates/harness-engine`:
 | `SessionTunables::chat()` | `src/agent.rs` | depth 0, children 0 | no delegation |
 | `SessionTunables::orchestrator()` | `src/agent.rs` | depth 2, children 4 | delegation |
 | `providers::LOCAL.max_tokens` | `src/providers.rs` | `DEFAULT_MAX_TOKENS` | local provider default |
+| `Spec::temperature()` | `src/providers.rs` | 0.0, Kimi 1.0 | per-provider sampling rule |
 | `providers::LOCAL.context_limit` | `src/providers.rs` | 32768 | prompt window for local |
 | remote provider caps | `src/providers.rs` | 4096–8192 | per-API ceiling |
 
@@ -103,6 +104,28 @@ jq -r 'select(.type=="turn_metrics" and .finish_reason != null)
   normally above 0.8 and often near 0.99. If it stays near 0 after the first
   turn, the prompt prefix is changing every turn — fix that before raising
   token limits.
+
+## Provider prompt caching
+
+Remote APIs (DeepSeek and OpenAI-compatible routes) cache the prompt prefix and
+bill cache-hit tokens at a lower rate. That only pays off while the prefix is
+byte-identical from turn to turn: the system prompt, the tool list, and every
+earlier message. `crates/harness-engine/tests/prompt_stability.rs` guards this
+by comparing the wire bodies of consecutive turns, and the history repair keeps
+interrupted exchanges stable instead of rewriting them.
+
+Measured on this machine: 4,576 remote turns, 835.8M cached of 851.9M prompt
+tokens (98.1%). Confirm it still holds:
+
+```bash
+jq -r 'select(.type=="turn_metrics" and .cached_tokens != null)
+  | "\(.step) cached=\(.cached_tokens) prompt=\(.prompt_tokens)"' \
+  ~/.local/share/sirius-harness/sessions/*.jsonl | tail -5
+```
+
+`cached=0` on the first turn of a session is expected. `cached=0` on every turn
+means the prefix is changing — fix that before raising limits, because a broken
+cache costs full price for the whole conversation every time.
 
 ## Performance notes
 

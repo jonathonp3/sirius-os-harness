@@ -568,6 +568,13 @@ pub async fn run_with_images(
             ));
         }
 
+        let repaired = crate::llm::repair_tool_pairs(&mut messages);
+        if repaired > 0 {
+            sink.notice(&format!(
+                "history repaired: filled in {repaired} missing tool result(s) so the request stays valid"
+            ));
+        }
+
         {
             let mut context_retry = false;
             let mut model_ms = 0u64;

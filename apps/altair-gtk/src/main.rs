@@ -503,16 +503,11 @@ fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profil
     if spec.key_env.is_some() && api_key.is_none() {
         anyhow::bail!("missing {} in ~/.config/altair/secrets.env", profile.api_key_env.as_deref().or(spec.key_env).unwrap_or("API key"));
     }
-    let max_tokens = profile.max_tokens.unwrap_or(spec.max_tokens);
-    // HARNESS_CONTEXT_LIMIT is the escape hatch every other app already
-    // honours. Altair Native ignored it, so the budget error it printed told
-    // users to raise a limit they had no way to raise. The override may not
-    // exceed the model's advertised window; the governor clamps again anyway.
-    let context_limit = std::env::var("HARNESS_CONTEXT_LIMIT")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| *value >= 512)
-        .unwrap_or_else(|| profile.context_limit.unwrap_or(spec.context_limit));
+    // Caps, sampling and the context window come from the provider table in the
+    // engine, so this app and the Deneb/Lyra backend cannot disagree.
+    let defaults = spec.defaults_with(Some(profile));
+    let max_tokens = defaults.max_tokens;
+    let context_limit = defaults.context_limit;
     let policy = policy_override.or_else(|| profile.tool_policy.as_deref().and_then(ToolPolicy::parse)).unwrap_or(ToolPolicy::ReadOnly);
     Ok(Config {
         endpoint,
@@ -523,7 +518,7 @@ fn build_config(home: &Path, workspace: &Path, data_dir: &Path, profile: &Profil
         data_dir: data_dir.to_path_buf(),
         max_steps: std::env::var("HARNESS_MAX_STEPS").ok().and_then(|value| value.parse().ok()).filter(|value| *value > 0).unwrap_or(128),
         max_tokens,
-        temperature: if spec.id == "kimi" { 1.0 } else { profile.temperature.unwrap_or(0.0) },
+        temperature: defaults.temperature,
         policy,
         plugins,
         mcp,
