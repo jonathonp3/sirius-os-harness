@@ -115,6 +115,10 @@ helper:
 ~/.local/bin/sirius-harness-health --bench
 ```
 
+Each app's `setup-assets.sh` installs the helper; to install it alone, copy
+`apps/vega-gtk/assets/helpers/sirius-harness-health` into `~/.local/bin` with
+mode 755.
+
 It sends one fixed passage twice — once with a unique prefix (cold) and once
 reusing it (warm) — and reads llama.cpp's own timings:
 

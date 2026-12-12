@@ -34,6 +34,7 @@ user service.
 | User unit | `~/.config/systemd/user/llama-server.service` | same | same |
 | Start script | `~/.local/bin/sirius-harness-llama-start` | same | same |
 | Model control | `~/.local/bin/sirius-harness-modelctl` | same | same |
+| Health check | `~/.local/bin/sirius-harness-health` | same | same |
 | Selected model | `~/.config/sirius-harness/selected-model.json` | same | same |
 | Models | `~/.local/share/llama.cpp/models/` | same | same |
 | Runtime | Distrobox `llama-dev` | Distrobox `llama-build` | native binary |
@@ -308,6 +309,41 @@ the same model id in /v1/models
 On PC2, the worker endpoint is `http://<worker-lan-ip>:8080`, so the bind must
 be `0.0.0.0`, not `127.0.0.1`.
 
+## Health check
+
+`sirius-harness-health` is a read-only snapshot of the host and the model
+service. Both Vega GTK and Lyra Electron use the same helper.
+
+Install it either way:
+
+```bash
+# From a source checkout, alongside the other helpers
+install -m755 apps/vega-gtk/assets/helpers/sirius-harness-health ~/.local/bin/sirius-harness-health
+
+# Or run the app's installer, which installs every helper at once
+apps/vega-gtk/packaging/setup-assets.sh
+```
+
+An installed app carries the same script: Vega GTK at
+`/usr/share/vega/setup-assets.sh`, Lyra Electron at `resources/setup-assets.sh`
+inside the AppImage. Either installs every helper, so running one is enough —
+see [Installation](install.md).
+
+Run it:
+
+```bash
+~/.local/bin/sirius-harness-health          # service, /health, /props, host state
+~/.local/bin/sirius-harness-health --bench  # prefill and decode throughput
+```
+
+The status run needs `curl` and `systemctl --user`; the podman, distrobox and
+`rpm-ostree` sections degrade quietly where those tools are absent. It does
+**not** refresh package metadata, so it is safe to run while a chat is open.
+`--bench` needs `sirius-harness-modelctl` and a healthy `llama-server`, and
+because it occupies the model's only slot, run it when nothing is streaming.
+See [Tunables and rebuilds](tunables.md#measure-before-and-after-tuning) for
+the fields it reports and where results are recorded.
+
 ## PC2 standardization procedure
 
 This is the exact procedure used to replace the transient
@@ -317,6 +353,7 @@ This is the exact procedure used to replace the transient
 # On PC2
 install -m755 sirius-harness-llama-start ~/.local/bin/sirius-harness-llama-start
 install -m755 sirius-harness-modelctl ~/.local/bin/sirius-harness-modelctl
+install -m755 sirius-harness-health ~/.local/bin/sirius-harness-health
 install -m644 llama-server.service ~/.config/systemd/user/llama-server.service
 cp selected-model.json ~/.config/sirius-harness/selected-model.json
 systemctl --user daemon-reload
@@ -471,6 +508,7 @@ Common causes:
 
 ## Related docs
 
+- [Install from scratch and update](setup-from-scratch.md)
 - [Models and providers](models.md)
 - [Prerequisites](prerequisites.md)
 - [Troubleshooting](troubleshooting.md)

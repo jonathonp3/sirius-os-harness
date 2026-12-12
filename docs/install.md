@@ -21,6 +21,8 @@ Both local-model apps require the host-side llama.cpp service, model store, and
 model helper. Complete [Prerequisites and host setup](prerequisites.md) first.
 The AppImages do not contain llama.cpp or the model files.
 
+Setting up the machine from nothing — llama.cpp, helpers, systemd unit, model — is covered step by step in [Install from scratch and update](setup-from-scratch.md).
+
 ## AppImage
 
 Every app is published as an AppImage, all from one consolidated release:
