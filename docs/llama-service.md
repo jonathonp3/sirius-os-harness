@@ -335,6 +335,46 @@ systemctl --user enable --now llama-server
 `modelctl start` and `modelctl stop` remain available for scripts, and
 `modelctl leases` prints the current holders.
 
+### Starting it without a front end
+
+The apps start the service for their own use. To use the model from a worker
+pool, a script, or a CLI without opening a front end, start it yourself:
+
+```bash
+~/.local/bin/sirius-harness-modelctl start   # prints the model once healthy
+~/.local/bin/sirius-harness-modelctl stop    # frees the card again
+```
+
+`systemctl --user start llama-server` is equivalent; `start` just waits for
+health (up to 240 s) and reports the model. A cold load takes about 7 s on the
+16 GB card — that is weights and projector upload, not a hang.
+
+A manually started server holds no lease, so the next app that opens **and
+closes** stops it: its release finds no leases left. If the model must stay up
+while a front end is also used, hold a lease for as long as you need it:
+
+```bash
+~/.local/bin/sirius-harness-modelctl acquire --pid $$   # this shell's PID
+~/.local/bin/sirius-harness-modelctl release --pid $$   # give it back
+```
+
+The lease disappears when that shell exits, so release it or keep the shell
+open for the duration of the pool job.
+
+For a host whose whole job is serving the model (a worker PC), make it start at
+boot instead of relying on leases:
+
+```bash
+systemctl --user enable --now llama-server
+```
+
+Check what is running and who holds it:
+
+```bash
+~/.local/bin/sirius-harness-modelctl status
+~/.local/bin/sirius-harness-modelctl leases
+```
+
 ## Health check
 
 `sirius-harness-health` is a read-only snapshot of the host and the model
@@ -502,6 +542,12 @@ Standardize it by stopping the transient unit and starting
 model-switch restarts will operate on the wrong process.
 
 ### Vega says “No active model detected”
+
+Vega 1.1.82+ starts the on-demand service itself and falls back to the
+selected model while it loads, so this message should only appear when the
+service really cannot start (the status bar then says why). On older versions
+the probe ran before `acquire` had started the server, so a cold start always
+looked like a missing model — update Vega.
 
 Vega detects the model from `/props`. The server may return a **full path** in
 `model_alias` or `model_path`. Vega 1.1.43+ matches full path, filename, and
