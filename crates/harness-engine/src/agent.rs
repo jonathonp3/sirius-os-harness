@@ -181,16 +181,17 @@ pub const DEFAULT_MAX_STEPS: usize = 32;
 
 /// Completion cap used when neither the caller nor the profile sets one.
 ///
-/// The old 512 fallback truncated ordinary answers and multi-line `write_file`
-/// calls mid-JSON. It is a cap, not a target, so a larger default costs nothing
-/// until a model genuinely writes that much.
-pub const DEFAULT_MAX_TOKENS: u32 = 4096;
+/// This is a reservation out of the per-slot context, not a target. A 4096
+/// reservation on a 32768/3 host leaves only ~6224 prompt tokens, which a
+/// normal system prompt and tool set can exhaust before the task starts. 2048
+/// leaves ~8272 while still allowing multi-line answers and tool arguments.
+/// `--max-tokens` and `HARNESS_MAX_TOKENS` still override it.
+pub const DEFAULT_MAX_TOKENS: u32 = 2048;
 
 /// Completion cap for orchestrator turns and their children.
 ///
-/// Delegated work writes files through tools, so a child rarely needs a long
-/// reply; reserving half of chat's cap leaves that much more room for the plan
-/// and tool results inside the same per-slot context. `--max-tokens` and
+/// Orchestrator turns spend most of the slot on plans and tool results, so they
+/// reserve the same modest 2048 as chat. `--max-tokens` and
 /// `HARNESS_MAX_TOKENS` still override it.
 pub const ORCHESTRATOR_MAX_TOKENS: u32 = 2048;
 
@@ -3021,7 +3022,7 @@ mod tunables_tests {
     fn orchestrator_reserves_less_output_and_allows_delegation() {
         let tunables = SessionTunables::orchestrator();
         assert_eq!(tunables.max_tokens, ORCHESTRATOR_MAX_TOKENS);
-        assert!(tunables.max_tokens < DEFAULT_MAX_TOKENS);
+        assert!(tunables.max_tokens <= DEFAULT_MAX_TOKENS);
         assert_eq!(tunables.max_depth, 2);
         assert_eq!(tunables.max_children, 4);
         assert_eq!(SessionTunables::for_mode(AgentMode::Orchestrator), tunables);
