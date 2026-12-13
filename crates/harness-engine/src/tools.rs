@@ -1082,7 +1082,7 @@ async fn command_available(word: &str) -> Result<bool> {
 }
 
 /// Repo runners set this so shell commands cannot escape their worktree.
-fn bash_sandbox_requested() -> bool {
+pub(crate) fn bash_sandbox_requested() -> bool {
     matches!(
         std::env::var("HARNESS_BASH_SANDBOX").as_deref(),
         Ok("1") | Ok("true") | Ok("required")

@@ -394,6 +394,13 @@ pub async fn run_with_images(
     images: Vec<String>,
     sink: &mut dyn EventSink,
 ) -> Result<Outcome> {
+    // A sandboxed repository run has one writable workspace. Parallel children
+    // would race for the same files, so serialize them until each child can be
+    // given its own workspace.
+    if config.mode == AgentMode::Orchestrator && crate::tools::bash_sandbox_requested() && config.max_children > 1 {
+        config.max_children = 1;
+        sink.notice("sandboxed repository run: subagents run one at a time");
+    }
     apply_orchestrator_routing(&mut config, prompt);
     let client = Client::new(&config.endpoint, &config.model, config.api_key.as_deref(), config.remote)?;
     let active_plugins: Vec<Plugin> = config
@@ -1540,6 +1547,9 @@ async fn handle_subagents_parallel(
         .as_ref()
         .map(|worker| config.max_children.min(worker.total_slots.max(1)))
         .unwrap_or(config.max_children);
+    // Belt and braces: even if a caller raised max_children, a sandboxed run
+    // must not start two writers in the same workspace.
+    let limit = if crate::tools::bash_sandbox_requested() { limit.min(1) } else { limit };
     let available = limit.saturating_sub(*children).min(calls.len());
     if available == 0 {
         return calls

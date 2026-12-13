@@ -84,8 +84,10 @@ rebound writable so builds can use and update the cargo cache. `host_bash`,
   worktree keeps its admin files in the original `.git`, which the sandbox makes
   read-only, so the agent could not commit. The clone keeps every git write
   inside the writable workspace; merge back with the printed `fetch` command.
-- Concurrent orchestrator children still share the one runner workspace. Use
-  `--max-children 1` until the engine gives each child its own worktree.
+- Orchestrator children still share the one runner workspace, so sandboxed
+  runs **serialize** them: the engine clamps `max_children` to 1 and runs one
+  child at a time. Per-child workspaces are the next structural step; until
+  then this is enforced rather than left to `--max-children` discipline.
 - The runner validates a branch; it does not review code. A human or the
   coordinator still reads the diff.
 - It starts from `origin/<default>`, so uncommitted work is excluded even with
