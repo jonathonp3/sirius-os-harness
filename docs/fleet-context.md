@@ -154,3 +154,14 @@ uses the smaller of the profile limit and the server's reported context.
 All machines that run llama.cpp were restarted and reported the intended
 `n_ctx_slot`: host/Kyle 12288 with 2 slots, Lucas/Cygnus/Nicholas 12288 with 1
 slot, Yoga 16384 with 1 slot. Taurus runs Strata at 16384/1.
+
+## Host worker agent
+
+The host now runs `sirius-worker-agent.service` as user `host-35b` on
+`0.0.0.0:8765` with two slots, model `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS`, and
+`model_service=llama-server.service`. It is enabled at login.
+
+Its admission policy is the same as the other workers: it reports
+`accepting: false` while the desktop user is active (`idle_seconds: 120`) and
+turns accepting after the idle window. That is not a broken agent. The
+`host-35b` pool entry follows the same state.
