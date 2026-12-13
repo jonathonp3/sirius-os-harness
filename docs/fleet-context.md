@@ -32,10 +32,10 @@ An 8k slot is too small for the agent system prompt plus a task. Use at least
 | 8 GB Taurus (llama fallback) | Qwen3.8-9B Q4 | 12288 / 1 | 12288 | f16 | applied, service disabled |
 | Yoga Arc 140T | Qwen3.5-9B Q4 | 16384 / 1 | 16384 | f16 | applied, service disabled |
 
-The pool slots for host-35b, pc2-9b and pc6-9b are now 2, 1 and 1
-respectively. The Linux users differ per machine (`kyle`, `lucas`, `james`,
-`nicholas`, `jonathon`), which is why a single `jonathon@` inventory reported
-false permission errors.
+Worker IDs and pool slots are now: `host-35b` 2, `pc2-9b` 1, `pc3-35b` 2,
+`pc4-9b` 1, `pc5-9b` 1, `pc6-9b` 1. The Linux users differ per machine
+(`kyle`, `lucas`, `james`, `nicholas`, `jonathon`), which is why a single
+`jonathon@` inventory reported false permission errors.
 
 ## Measured after the change
 
@@ -51,10 +51,16 @@ false permission errors.
 | Yoga | 16384 / 1, f16 | 88 | 11.5 |
 | Taurus | Strata 16384 / 1 | — | ~42.6 (earlier) |
 
-The worker agents report their own loaded model and accepting state. Kyle,
-Lucas and Cygnus currently report different model names (`pc3-14b`, `pc4-4b`,
-`pc5-4b`) and `accepting: false`; their slot counts were updated, but check
-those agent configs before relying on them for pool work.
+The worker agents were updated to match the served models:
+
+```text
+pc3-35b  Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS  2 slots  accepting true
+pc4-9b   Qwen3.8-9B-Q4_K_M              1 slot   accepting true
+pc5-9b   Qwen3.8-9B-Q4_K_M              1 slot   accepting true
+```
+
+All three were added to the host pool and each returned `READY` to a forced
+dispatch test.
 
 ## KV quantization caveat
 
