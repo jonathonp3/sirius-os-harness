@@ -38,6 +38,15 @@ struct Cli {
     #[arg(long)]
     allow_dirty: bool,
 
+    /// Refuse to start unless this file exists in the source checkout.
+    /// Repeat for multiple required files.
+    #[arg(long = "require-file", value_name = "PATH")]
+    require_files: Vec<PathBuf>,
+
+    /// Refuse to start unless README.md contains this text (wrong-repo guard).
+    #[arg(long)]
+    require_text: Option<String>,
+
     /// Push the validated branch to origin after validation. Never pushes main.
     #[arg(long)]
     push: bool,
@@ -73,6 +82,28 @@ fn git_ok(args: &[String], cwd: &Path) -> Result<String> {
         );
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+
+fn require_project(root: &Path, files: &[PathBuf], text: Option<&str>) -> Result<()> {
+    for path in files {
+        let target = root.join(path);
+        if !target.is_file() {
+            bail!(
+                "required project file is missing: {} (is --repo pointing at the right checkout?)",
+                target.display()
+            );
+        }
+    }
+    if let Some(text) = text {
+        let readme = std::fs::read_to_string(root.join("README.md")).unwrap_or_default();
+        if !readme.contains(text) {
+            bail!(
+                "README.md does not contain `{text}`; refusing to run in the wrong repository"
+            );
+        }
+    }
+    Ok(())
 }
 
 fn toplevel(path: &Path) -> Result<PathBuf> {
@@ -296,7 +327,21 @@ fn artifact_path(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::complete_marker;
+    use super::{complete_marker, require_project};
+    use std::path::PathBuf;
+
+    #[test]
+    fn project_preflight_rejects_the_wrong_repo() {
+        let root = std::env::temp_dir().join(format!("runner-project-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("README.md"), "Sober Shader Manager\n").unwrap();
+        assert!(require_project(&root, &[PathBuf::from("docs/SPEC.md")], Some("Sirius OS Audio")).is_err());
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/SPEC.md"), "spec").unwrap();
+        assert!(require_project(&root, &[PathBuf::from("docs/SPEC.md")], Some("Sober Shader")).is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn only_complete_child_markers_are_integrated() {
@@ -527,6 +572,7 @@ fn main() -> Result<()> {
     }
     let start = cli.repo.clone().unwrap_or(std::env::current_dir()?);
     let root = toplevel(&start)?;
+    require_project(&root, &cli.require_files, cli.require_text.as_deref())?;
 
     let blocked = in_progress(&root)?;
     if !blocked.is_empty() {

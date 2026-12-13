@@ -109,6 +109,19 @@ installs it to `~/.local/bin/sirius-runner` next to the other helpers. From a
 source checkout, `cargo build --release -p harness-runner` produces the same
 binary.
 
+## Wrong-repo preflight
+
+Pass one or more required files and a README marker before the agent starts:
+
+```bash
+sirius-runner --repo "$HOME/sirius-os-audio"   --require-file docs/SPEC.md   --require-file docs/PROTOCOL.md   --require-text "Sirius OS Audio"   ...
+```
+
+A missing file or a README that does not contain the marker aborts before the
+clone or the agent. This catches a mistyped `--repo` or an app session still
+pointing at another project. Do not disable it to "make the run start"; fix the
+path instead.
+
 ## Limits
 
 - The workspace is a local shared clone, not a linked git worktree: a linked

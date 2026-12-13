@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.95" date="2026-12-13">
+      <description>
+        <p>sirius-runner can require project files and a README marker before starting. A wrong --repo or stale app workspace now aborts before cloning or launching the agent.</p>
+      </description>
+    </release>
     <release version="1.1.94" date="2026-12-13">
       <description>
         <p>The CLI now pauses ask_user for a free-text answer and resumes the same run. The orchestrator can run the configured test command with run_tests, and merge_child runs it after each successful merge by default, recording a failed test in the journal and returning it to the orchestrator.</p>
