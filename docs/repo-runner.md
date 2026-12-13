@@ -15,6 +15,8 @@ instead of "done".
 | Shell escape | The agent runs with `HARNESS_BASH_SANDBOX=1`: bash is wrapped in `bwrap` with the workspace writable and the rest of `$HOME` read-only; `host_bash`, plugin and MCP tools are hidden |
 | Commit hygiene | Must commit on the agent branch; committed `target/`, `node_modules/`, `.venv`, `__pycache__` etc. fail validation |
 | Tests | Optional `--test` command runs in the worktree and must exit 0 |
+| Child workspaces | Each writing subagent gets its own shared clone under `<workspace>/.agent-children/<session>` on `agent/child-<session>`; the coordinator is read-only |
+| Integration | The runner merges every child branch into the runner branch sequentially, aborts on conflict and keeps both branches |
 | Remote | The runner never pushes, merges, tags or deletes branches |
 
 ## Usage
@@ -61,7 +63,13 @@ RUNNER: OK
 ```
 
 A failed run prints `RUNNER: FAILED` with the reason and keeps the workspace
-for inspection. The runner never deletes it automatically.
+and child workspaces for inspection. The runner never deletes them
+automatically.
+
+When orchestrator children run, the report also lists the integrated child
+branches. Integration is sequential and deterministic; a merge conflict aborts
+the merge, reports the conflicting files, leaves the child branches and
+workspaces intact, and exits non-zero.
 
 ## Sandbox details
 
@@ -84,10 +92,12 @@ rebound writable so builds can use and update the cargo cache. `host_bash`,
   worktree keeps its admin files in the original `.git`, which the sandbox makes
   read-only, so the agent could not commit. The clone keeps every git write
   inside the writable workspace; merge back with the printed `fetch` command.
-- Orchestrator children still share the one runner workspace, so sandboxed
-  runs **serialize** them: the engine clamps `max_children` to 1 and runs one
-  child at a time. Per-child workspaces are the next structural step; until
-  then this is enforced rather than left to `--max-children` discipline.
+- Child workspaces are clones of the runner workspace at spawn time, so they
+  see its committed state only. Commit coordinator work before delegating.
+- A child that produces no commit fails integration; an empty branch is not
+  silently merged.
+- If `HARNESS_CHILD_WORKSPACES` is unset (a sandboxed run without the runner),
+  the engine keeps the safe fallback: one child at a time.
 - The runner validates a branch; it does not review code. A human or the
   coordinator still reads the diff.
 - It starts from `origin/<default>`, so uncommitted work is excluded even with

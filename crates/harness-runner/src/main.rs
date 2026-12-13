@@ -148,7 +148,13 @@ fn artifact_path(path: &str) -> bool {
     path.split('/').any(|segment| {
         matches!(
             segment,
-            "target" | "node_modules" | ".venv" | "__pycache__" | ".pytest_cache" | "site-packages"
+            "target"
+                | "node_modules"
+                | ".venv"
+                | "__pycache__"
+                | ".pytest_cache"
+                | "site-packages"
+                | ".agent-children"
         )
     })
 }
@@ -186,6 +192,117 @@ fn run_tests(root: &Path, command: &str) -> Result<bool> {
         .status()
         .context("running the test command")?;
     Ok(status.success())
+}
+
+
+/// Merge every `agent/child-*` branch produced by engine child workspaces into
+/// the runner branch. Conflicts abort integration and leave everything in
+/// place for a human.
+fn integrate_children(workspace: &Path, child_root: &Path) -> Result<Vec<String>> {
+    let mut integrated = Vec::new();
+    if !child_root.is_dir() {
+        return Ok(integrated);
+    }
+    let mut children: Vec<PathBuf> = std::fs::read_dir(child_root)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.is_dir())
+        .collect();
+    children.sort();
+    for child in children {
+        if git(&["rev-parse".into(), "--git-dir".into()], &child)
+            .map(|output| !output.status.success())
+            .unwrap_or(true)
+        {
+            continue;
+        }
+        let branch = git_ok(&["branch".into(), "--show-current".into()], &child)?;
+        if branch.is_empty() || branch == "main" || branch == "master" {
+            bail!(
+                "child workspace {} is on `{branch}`; a child must commit on a task branch",
+                child.display()
+            );
+        }
+        let tree = git_ok(&["ls-tree".into(), "-r".into(), "--name-only".into(), "HEAD".into()], &child)?;
+        let artifacts: Vec<&str> = tree
+            .lines()
+            .filter(|path| artifact_path(path.trim()))
+            .collect();
+        if !artifacts.is_empty() {
+            bail!(
+                "child {branch} committed build artifacts: {}",
+                artifacts.join(", ")
+            );
+        }
+        let parent_head = git_ok(&["rev-parse".into(), "HEAD".into()], workspace)?;
+        let ahead = git_ok(
+            &[
+                "rev-list".into(),
+                "--count".into(),
+                "HEAD".into(),
+                "--not".into(),
+                parent_head.clone(),
+            ],
+            &child,
+        )?;
+        if ahead.trim() == "0" {
+            bail!("child {branch} produced no commits; its work is missing");
+        }
+        let dirty = git_ok(&["status".into(), "--porcelain".into()], &child)?;
+        let modified = dirty
+            .lines()
+            .filter(|line| !line.trim().is_empty() && !line.starts_with("??"))
+            .count();
+        if modified > 0 {
+            bail!("child {branch} still has {modified} uncommitted tracked change(s)");
+        }
+        let fetch = git(
+            &[
+                "fetch".into(),
+                child.to_string_lossy().to_string(),
+                format!("+refs/heads/{branch}:refs/heads/{branch}"),
+            ],
+            workspace,
+        )?;
+        if !fetch.status.success() {
+            bail!(
+                "fetching {branch} failed: {}",
+                String::from_utf8_lossy(&fetch.stderr).trim()
+            );
+        }
+        let merge = git(
+            &[
+                "merge".into(),
+                "--no-ff".into(),
+                "--no-edit".into(),
+                "-m".into(),
+                format!("integrate {branch}"),
+                branch.clone(),
+            ],
+            workspace,
+        )?;
+        if !merge.status.success() {
+            let conflicts = git_ok(
+                &[
+                    "diff".into(),
+                    "--name-only".into(),
+                    "--diff-filter=U".into(),
+                ],
+                workspace,
+            )
+            .unwrap_or_default();
+            let _ = git(&["merge".into(), "--abort".into()], workspace);
+            bail!(
+                "merging {branch} conflicted in: {} (both branches kept)",
+                if conflicts.trim().is_empty() {
+                    "unknown files".to_string()
+                } else {
+                    conflicts.replace('\n', ", ")
+                }
+            );
+        }
+        integrated.push(branch);
+    }
+    Ok(integrated)
 }
 
 fn main() -> Result<()> {
@@ -284,6 +401,10 @@ fn main() -> Result<()> {
         .current_dir(&worktree)
         .env("HARNESS_WORKSPACE", &worktree)
         .env("HARNESS_BASH_SANDBOX", "1")
+        .env(
+            "HARNESS_CHILD_WORKSPACES",
+            worktree.join(".agent-children").to_string_lossy().to_string(),
+        )
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
@@ -291,6 +412,12 @@ fn main() -> Result<()> {
         .context("spawning the agent command")?;
     if !status.success() {
         println!("RUNNER: WARNING: agent exited with {status}; validating what it left behind");
+    }
+
+    let child_root = worktree.join(".agent-children");
+    let integrated = integrate_children(&worktree, &child_root)?;
+    if !integrated.is_empty() {
+        println!("RUNNER: integrated {} child branch(es): {}", integrated.len(), integrated.join(", "));
     }
 
     let mut failures: Vec<String> = Vec::new();
@@ -376,6 +503,9 @@ fn main() -> Result<()> {
         bail!("validation failed with {} issue(s)", failures.len());
     }
 
+    if !integrated.is_empty() {
+        let _ = std::fs::remove_dir_all(&child_root);
+    }
     println!();
     println!("RUNNER: OK");
     println!("  branch   {branch}");

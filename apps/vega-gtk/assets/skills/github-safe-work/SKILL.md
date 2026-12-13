@@ -162,9 +162,12 @@ Delegation does not relax any rule above. The coordinator owns integration.
 1. Create one worktree and one `agent/*` branch per child that writes code,
    using `plugin__worktree_create` when available. Pass the absolute worktree
    path in the child's task. Different children must never share a worktree or
-   a branch. In a `sirius-runner` sandboxed run there is one workspace, so the
-   engine serializes children automatically; do not try to run writers in
-   parallel there.
+   a branch.
+
+   In a `sirius-runner` sandboxed run the engine already creates a separate
+   workspace for every child. The coordinator is read-only there: delegate,
+   read the results, and let the runner integrate the child branches. Do not
+   create branches or worktrees in the runner workspace yourself.
 2. Children that only read, search, plan, or review do not need a worktree; give
    them the path read-only.
 3. Never let two children edit the same file at once. If separate worktrees are

@@ -1,12 +1,12 @@
 //! One agent loop: assemble prompt, call the model, run tools, repeat.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::{Value, json};
 
 use crate::approval::{ApprovalRequest, Approver};
@@ -397,9 +397,37 @@ pub async fn run_with_images(
     // A sandboxed repository run has one writable workspace. Parallel children
     // would race for the same files, so serialize them until each child can be
     // given its own workspace.
-    if config.mode == AgentMode::Orchestrator && crate::tools::bash_sandbox_requested() && config.max_children > 1 {
+    if config.mode == AgentMode::Orchestrator
+        && crate::tools::bash_sandbox_requested()
+        && child_workspace_root().is_none()
+        && config.max_children > 1
+    {
         config.max_children = 1;
         sink.notice("sandboxed repository run: subagents run one at a time");
+    }
+    // With per-child workspaces the coordinator must not edit the shared
+    // workspace itself; it plans, delegates and reports, and the runner
+    // integrates the child branches. Otherwise a coordinator can simply
+    // switch branches in the workspace and bypass the child isolation.
+    if config.mode == AgentMode::Orchestrator
+        && crate::tools::bash_sandbox_requested()
+        && child_workspace_root().is_some()
+    {
+        config.scopes = ToolScopes {
+            allow: vec![
+                "read_file".into(),
+                "list_files".into(),
+                "file_info".into(),
+                "search_files".into(),
+                "subagent".into(),
+                "subagent_status".into(),
+                "terminate_subagent".into(),
+                "create_plan".into(),
+                "tool_result_get".into(),
+            ],
+            deny: Vec::new(),
+        };
+        sink.notice("sandboxed orchestrator: coordinator is read-only; children write in separate workspaces");
     }
     apply_orchestrator_routing(&mut config, prompt);
     let client = Client::new(&config.endpoint, &config.model, config.api_key.as_deref(), config.remote)?;
@@ -1295,6 +1323,162 @@ fn web_approval_reason(name: &str, arguments: &str) -> Option<String> {
     }
 }
 
+
+/// Root for per-child workspaces, set by `sirius-runner` for sandboxed runs.
+fn child_workspace_root() -> Option<PathBuf> {
+    std::env::var("HARNESS_CHILD_WORKSPACES")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .map(PathBuf::from)
+}
+
+async fn git_async(args: &[String], cwd: &Path) -> Result<std::process::Output> {
+    tokio::process::Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .await
+        .with_context(|| format!("running git {}", args.join(" ")))
+}
+
+fn is_artifact_path(path: &str) -> bool {
+    path.split('/').any(|segment| {
+        matches!(
+            segment,
+            "target"
+                | "node_modules"
+                | ".venv"
+                | "__pycache__"
+                | ".pytest_cache"
+                | "site-packages"
+                | ".agent-children"
+        )
+    })
+}
+
+/// Give a child its own shared clone inside the runner workspace, on an
+/// `agent/child-*` branch, so parallel children cannot collide.
+async fn prepare_child_workspace(
+    parent: &Path,
+    root: &Path,
+    session_id: &str,
+) -> Result<(PathBuf, String)> {
+    std::fs::create_dir_all(root)
+        .with_context(|| format!("creating {}", root.display()))?;
+    let child = root.join(session_id);
+    if child.exists() {
+        std::fs::remove_dir_all(&child)
+            .with_context(|| format!("replacing {}", child.display()))?;
+    }
+    let clone = git_async(
+        &[
+            "clone".into(),
+            "--shared".into(),
+            "--quiet".into(),
+            parent.to_string_lossy().to_string(),
+            child.to_string_lossy().to_string(),
+        ],
+        parent,
+    )
+    .await?;
+    if !clone.status.success() {
+        bail!(
+            "cloning the parent workspace failed: {}",
+            String::from_utf8_lossy(&clone.stderr).trim()
+        );
+    }
+    let branch = format!("agent/child-{session_id}");
+    let checkout = git_async(
+        &[
+            "checkout".into(),
+            "-B".into(),
+            branch.clone(),
+        ],
+        &child,
+    )
+    .await?;
+    if !checkout.status.success() {
+        bail!(
+            "creating {branch} failed: {}",
+            String::from_utf8_lossy(&checkout.stderr).trim()
+        );
+    }
+    for key in ["user.name", "user.email"] {
+        let configured = git_async(&["config".into(), key.into()], parent).await?;
+        let value = String::from_utf8_lossy(&configured.stdout).trim().to_string();
+        if configured.status.success() && !value.is_empty() {
+            let _ = git_async(&["config".into(), key.into(), value], &child).await?;
+        }
+    }
+    Ok((child, branch))
+}
+
+/// Commit anything the child left behind, excluding build output, so the
+/// runner can always integrate a branch.
+async fn auto_commit_child(workspace: &Path, label: &str) -> Result<bool> {
+    let status = git_async(&["status".into(), "--porcelain".into()], workspace).await?;
+    if String::from_utf8_lossy(&status.stdout).trim().is_empty() {
+        return Ok(false);
+    }
+    let add = git_async(&["add".into(), "-A".into()], workspace).await?;
+    if !add.status.success() {
+        bail!(
+            "git add failed: {}",
+            String::from_utf8_lossy(&add.stderr).trim()
+        );
+    }
+    let staged = git_async(
+        &["diff".into(), "--cached".into(), "--name-only".into()],
+        workspace,
+    )
+    .await?;
+    for path in String::from_utf8_lossy(&staged.stdout).lines() {
+        if is_artifact_path(path.trim()) {
+            let _ = git_async(
+                &[
+                    "restore".into(),
+                    "--staged".into(),
+                    "--".into(),
+                    path.trim().to_string(),
+                ],
+                workspace,
+            )
+            .await?;
+        }
+    }
+    let staged = git_async(
+        &["diff".into(), "--cached".into(), "--name-only".into()],
+        workspace,
+    )
+    .await?;
+    if String::from_utf8_lossy(&staged.stdout).trim().is_empty() {
+        let _ = git_async(&["reset".into(), "-q".into()], workspace).await?;
+        return Ok(false);
+    }
+    let message = format!("subagent {label}: task result");
+    let commit = git_async(
+        &[
+            "-c".into(),
+            "user.name=Harness".into(),
+            "-c".into(),
+            "user.email=harness@localhost".into(),
+            "commit".into(),
+            "-q".into(),
+            "-m".into(),
+            message,
+        ],
+        workspace,
+    )
+    .await?;
+    if !commit.status.success() {
+        bail!(
+            "child commit failed: {}",
+            String::from_utf8_lossy(&commit.stderr).trim()
+        );
+    }
+    Ok(true)
+}
+
 async fn handle_subagent(
     config: &Config,
     arguments: &str,
@@ -1429,6 +1613,17 @@ async fn handle_subagent(
         }))
         .await;
 
+    let child_workspace = match child_workspace_root() {
+        Some(root) => match prepare_child_workspace(&config.workspace, &root, &child_session.id).await {
+            Ok(prepared) => Some(prepared),
+            Err(error) => {
+                *children = children.saturating_sub(1);
+                return format!("subagent error: child workspace failed: {error:#}");
+            }
+        },
+        None => None,
+    };
+
     let mut child_config = Config {
         depth: config.depth + 1,
         // Subagents do focused work, but discovery and implementation rarely fit
@@ -1477,6 +1672,9 @@ async fn handle_subagent(
         deny: Vec::new(),
     };
     child_config.governor.max_tokens = child_config.max_tokens as usize;
+    if let Some((path, _)) = &child_workspace {
+        child_config.workspace = path.clone();
+    }
     let mut child_sink = NullSink;
     let result = match Box::pin(run(
         child_config,
@@ -1495,8 +1693,25 @@ async fn handle_subagent(
             } else {
                 content
             };
+            let note = match &child_workspace {
+                Some((path, branch)) => match auto_commit_child(path, &child_session.id).await {
+                    Ok(true) => format!(
+                        " [branch {branch}, workspace {}, committed leftover changes]",
+                        path.display()
+                    ),
+                    Ok(false) => format!(
+                        " [branch {branch}, workspace {}, no changes]",
+                        path.display()
+                    ),
+                    Err(error) => format!(
+                        " [branch {branch}, workspace {}; auto-commit failed: {error:#}]",
+                        path.display()
+                    ),
+                },
+                None => String::new(),
+            };
             format!(
-                "subagent {} [{}] result:\n{}",
+                "subagent {} [{}] result{note}:\n{}",
                 child_session.id,
                 spawn_record.as_ref().map(|record| record.task_id.as_str()).unwrap_or("unrecorded"),
                 truncate(content, 8_000)
@@ -1504,7 +1719,13 @@ async fn handle_subagent(
         }
         Err(error) => {
             sink.notice(&format!("subagent {} failed", child_session.id));
-            format!("subagent error: {error:#}")
+            match &child_workspace {
+                Some((path, branch)) => format!(
+                    "subagent error [branch {branch}, workspace {}]: {error:#}",
+                    path.display()
+                ),
+                None => format!("subagent error: {error:#}"),
+            }
         }
     };
     // The lease is released after the child has finished; tools and
@@ -1549,7 +1770,11 @@ async fn handle_subagents_parallel(
         .unwrap_or(config.max_children);
     // Belt and braces: even if a caller raised max_children, a sandboxed run
     // must not start two writers in the same workspace.
-    let limit = if crate::tools::bash_sandbox_requested() { limit.min(1) } else { limit };
+    let limit = if crate::tools::bash_sandbox_requested() && child_workspace_root().is_none() {
+        limit.min(1)
+    } else {
+        limit
+    };
     let available = limit.saturating_sub(*children).min(calls.len());
     if available == 0 {
         return calls
