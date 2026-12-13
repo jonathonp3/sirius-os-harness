@@ -611,7 +611,8 @@ fn main() -> Result<()> {
         }
     }
 
-    let status = Command::new(&cli.command[0])
+    let mut agent = Command::new(&cli.command[0]);
+    agent
         .args(&cli.command[1..])
         .current_dir(&worktree)
         .env("HARNESS_WORKSPACE", &worktree)
@@ -622,9 +623,11 @@ fn main() -> Result<()> {
         )
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .status()
-        .context("spawning the agent command")?;
+        .stderr(Stdio::inherit());
+    if let Some(test) = &cli.test {
+        agent.env("HARNESS_TEST_COMMAND", test);
+    }
+    let status = agent.status().context("spawning the agent command")?;
     if !status.success() {
         println!("RUNNER: WARNING: agent exited with {status}; validating what it left behind");
     }

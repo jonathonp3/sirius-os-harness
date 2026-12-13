@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use serde_json::{Value, json};
@@ -64,6 +64,11 @@ pub trait EventSink: Send {
     fn tool_result(&mut self, _result: &str) {}
     fn subagent(&mut self, _task_id: &str, _state: &str, _detail: &str) {}
     fn usage(&mut self, _prompt: u64, _completion: u64, _cached: u64) {}
+    /// Ask the human a free-text question. Return `None` when the client cannot
+    /// answer interactively; the engine then writes a question file and stops.
+    fn question(&mut self, _question: &str, _details: &str) -> Option<String> {
+        None
+    }
     fn finish(&mut self) {}
 }
 
@@ -477,6 +482,8 @@ pub async fn run_with_images(
         names.push("merge_child".to_string());
         definitions.push(ask_user_definition());
         names.push("ask_user".to_string());
+        definitions.push(run_tests_definition());
+        names.push("run_tests".to_string());
         // The orchestrator may read a single file directly. Keep every
         // workspace-writing, shell, MCP, plugin, and web tool out of its set.
         definitions.retain(|definition| {
@@ -486,13 +493,13 @@ pub async fn run_with_images(
                 .and_then(serde_json::Value::as_str);
             matches!(
                 name,
-                Some("subagent" | "create_plan" | "read_file" | "merge_child" | "ask_user")
+                Some("subagent" | "create_plan" | "read_file" | "merge_child" | "ask_user" | "run_tests")
             )
         });
         names.retain(|name| {
             matches!(
                 name.as_str(),
-                "subagent" | "create_plan" | "read_file" | "merge_child" | "ask_user"
+                "subagent" | "create_plan" | "read_file" | "merge_child" | "ask_user" | "run_tests"
             )
         });
     }
@@ -975,10 +982,19 @@ pub async fn run_with_images(
                         "ask_user requires a non-empty `question`".to_string()
                     } else {
                         let details = value.get("details").and_then(Value::as_str).unwrap_or("");
-                        let path = write_question(&config.workspace, "orchestrator", &session.id, &question, details)
-                            .map(|path| path.display().to_string())
-                            .unwrap_or_else(|error| format!("(question file failed: {error})"));
-                        bail!("NEEDS_INPUT: {question} (question file: {path})");
+                        match sink.question(&question, details) {
+                            Some(answer) => {
+                                let answer = truncate(answer.trim(), 4_000);
+                                sink.notice(&format!("human answered: {answer}"));
+                                format!("The human answered: {answer}")
+                            }
+                            None => {
+                                let path = write_question(&config.workspace, "orchestrator", &session.id, &question, details)
+                                    .map(|path| path.display().to_string())
+                                    .unwrap_or_else(|error| format!("(question file failed: {error})"));
+                                bail!("NEEDS_INPUT: {question} (question file: {path})");
+                            }
+                        }
                     }
                 } else if config.depth > 0 && call.function.name == "needs_input" {
                     let value: Value = serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
@@ -992,6 +1008,8 @@ pub async fn run_with_images(
                             .unwrap_or_else(|error| format!("(question file failed: {error})"));
                         bail!("NEEDS_INPUT: {question} (question file: {path})");
                     }
+                } else if orchestrator && call.function.name == "run_tests" {
+                    run_configured_tests(&config.workspace).await
                 } else if orchestrator && call.function.name == "merge_child" {
                     handle_merge_child(&config, &call.function.arguments, &session.id, sink).await
                 } else if orchestrator && call.function.name == "create_plan" {
@@ -2049,11 +2067,12 @@ fn merge_child_definition() -> Value {
         "type": "function",
         "function": {
             "name": "merge_child",
-            "description": "Orchestrator only. Merge a completed child branch into the current agent branch. Refuses main/master, aborts on conflict, and returns a compact diffstat. It does not run tests; the runner validates the final branch.",
+            "description": "Orchestrator only. Merge a completed child branch into the current agent branch. Refuses main/master, aborts on conflict, and returns a compact diffstat. Runs the configured --test command after merging unless run_tests is false; the runner still validates the final branch.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "child": { "type": "string", "description": "Child branch name or child workspace/session id from a subagent result" }
+                    "child": { "type": "string", "description": "Child branch name or child workspace/session id from a subagent result" },
+                    "run_tests": { "type": "boolean", "description": "Run the configured --test command after merging (default true)" }
                 },
                 "required": ["child"]
             }
@@ -2075,6 +2094,17 @@ fn ask_user_definition() -> Value {
                 },
                 "required": ["question"]
             }
+        }
+    })
+}
+
+fn run_tests_definition() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "run_tests",
+            "description": "Orchestrator only. Run the configured test command (the runner's --test) in the current agent workspace and return pass/fail with a short output tail. Use after merges or before declaring the task done.",
+            "parameters": { "type": "object", "properties": {} }
         }
     })
 }
@@ -2221,6 +2251,40 @@ fn scoped_tasks(
 }
 
 
+async fn run_configured_tests(workspace: &Path) -> String {
+    let command_text = match std::env::var("HARNESS_TEST_COMMAND") {
+        Ok(value) if !value.trim().is_empty() => value,
+        _ => return "tests not run: no --test command was configured by the runner".to_string(),
+    };
+    let mut command = tokio::process::Command::new("bash");
+    command
+        .arg("-lc")
+        .arg(&command_text)
+        .current_dir(workspace)
+        .kill_on_drop(true);
+    let output = match tokio::time::timeout(Duration::from_secs(900), command.output()).await {
+        Ok(Ok(output)) => output,
+        Ok(Err(error)) => return format!("tests failed to start: {error}"),
+        Err(_) => return "tests timed out after 900s".to_string(),
+    };
+    let passed = output.status.success();
+    let mut text = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !stderr.trim().is_empty() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&stderr);
+    }
+    let tail = truncate(text.trim(), 2_000);
+    format!(
+        "tests {} (`{}`):\n{}",
+        if passed { "passed" } else { "failed" },
+        command_text,
+        if tail.trim().is_empty() { "(no output)" } else { tail.as_str() }
+    )
+}
+
 async fn handle_merge_child(
     config: &Config,
     arguments: &str,
@@ -2237,6 +2301,10 @@ async fn handle_merge_child(
     if requested.is_empty() {
         return "merge_child requires a child branch name or workspace id".to_string();
     }
+    let run_tests = value
+        .get("run_tests")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     let Some(root) = child_workspace_root() else {
         return "merge_child is only available for a runner-managed workspace".to_string();
     };
@@ -2402,11 +2470,25 @@ async fn handle_merge_child(
     .ok()
     .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
     .unwrap_or_default();
-    crate::journal::merged(session_id, &branch, "merged", &stat);
+    let test_result = if run_tests {
+        Some(run_configured_tests(parent).await)
+    } else {
+        None
+    };
+    let tests_failed = test_result
+        .as_deref()
+        .is_some_and(|result| result.starts_with("tests failed"));
+    let state = if tests_failed { "tests_failed" } else { "merged" };
+    let detail = match &test_result {
+        Some(result) => format!("{stat} | {result}"),
+        None => stat.clone(),
+    };
+    crate::journal::merged(session_id, &branch, state, &detail);
     sink.notice(&format!("merged child {branch}"));
     format!(
-        "merged `{branch}` into `{parent_branch}`: {}. Tests and final validation run in the runner.",
-        if stat.is_empty() { "no diffstat" } else { stat.as_str() }
+        "merged `{branch}` into `{parent_branch}`: {}. {}",
+        if stat.is_empty() { "no diffstat" } else { stat.as_str() },
+        test_result.unwrap_or_else(|| "Tests skipped for this merge.".to_string())
     )
 }
 

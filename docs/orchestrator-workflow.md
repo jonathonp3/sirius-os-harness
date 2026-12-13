@@ -37,10 +37,17 @@ id. The engine:
 6. aborts on conflict, lists the files and tells the orchestrator to ask the
    user. It never resolves conflicts itself.
 
-`merge_child` does **not** run tests. The runner runs the configured test
-command on the final integrated branch. A child that was already merged is
-reported as already integrated; the runner skips it with
+`merge_child` runs the configured test command after a successful merge by
+default (the runner's `--test`, passed to the engine as
+`HARNESS_TEST_COMMAND`). Pass `"run_tests": false` to skip it. A failed test
+leaves the merge in place, records `state: "tests_failed"` in the journal, and
+returns the failure to the orchestrator; the runner's final test gate still
+fails the run. A child that was already merged is reported as already
+integrated; the runner skips it with
 `RUNNER: skipping already integrated child`.
+
+The orchestrator can also call `run_tests` at any point. It runs the same
+command and returns pass/fail plus a 2k output tail.
 
 ## Questions
 
@@ -55,9 +62,19 @@ This stops the child immediately. The engine writes
 `NEEDS_INPUT` to the orchestrator. The orchestrator can then call `ask_user`
 with the aggregated question.
 
-`ask_user` stops the **whole run** and writes
-`.agent-questions/<timestamp>-orchestrator.json` in the runner workspace. The
-runner detects question files, prints:
+`ask_user` pauses the run and asks in the CLI:
+
+```text
+[question] Which export format should the playlist use?
+[details] M3U8 is proposed; CSV would add a second exporter.
+answer> _
+```
+
+The answer is returned to the orchestrator as a tool result and the **same run
+continues**. If stdin is not a terminal (CI, background job, or a client that
+does not support questions), `ask_user` falls back to writing
+`.agent-questions/<timestamp>-orchestrator.json` in the runner workspace and
+stopping. The runner detects question files, prints:
 
 ```text
 RUNNER: NEEDS INPUT
@@ -65,9 +82,10 @@ RUNNER: NEEDS INPUT
   answer the question, then rerun or resume; workspace kept: ...
 ```
 
-and exits non-zero without validating, merging or pushing. There is no
-automatic answer path: a human must answer, then rerun (or resume the session
-with the answer in the prompt). The workspace and branches are kept.
+and exits non-zero without validating, merging or pushing. The unanswered
+fallback still requires a human to answer, then rerun or resume. The workspace
+and branches are kept. GUI clients that do not implement `EventSink::question`
+use this fallback; the CLI uses the interactive prompt.
 
 ## Child restrictions
 
@@ -100,9 +118,10 @@ spec / open questions
 ## Limitations
 
 - Conflict resolution is deliberately human.
-- A question stops the run; answering is a new prompt/resume, not an inline
-  chat UI.
-- The orchestrator cannot run tests itself. It relies on child evidence and the
-  runner's final gate.
+- Interactive answers are implemented for the CLI; GUI clients still fall back
+  to a question file until their sinks implement `EventSink::question`.
+- A failed post-merge test does not roll back the merge; it stops the
+  integration flow and the runner still fails validation. The branches are kept
+  for inspection.
 - Merge order still matters; the orchestrator should merge the most
   foundational child first.

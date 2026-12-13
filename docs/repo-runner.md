@@ -120,9 +120,13 @@ binary.
   groundwork must be committed before the run, or delegated as a child task.
 - A child that produces no commit fails integration; an empty branch is not
   silently merged.
-- `ask_user` and child `needs_input` stop the run and leave a
-  `.agent-questions/*.json` file. The runner prints `NEEDS INPUT` and keeps the
-  workspace; a human answers, then the run is repeated or resumed.
+- `ask_user` pauses for an answer in an interactive CLI and continues the same
+  run. When stdin is not a terminal, it writes `.agent-questions/*.json` and
+  stops; the runner prints `NEEDS INPUT` and keeps the workspace. Child
+  `needs_input` always stops the child and is surfaced by the runner.
+- `merge_child` runs the configured `--test` command after each successful
+  merge unless `run_tests: false` is passed. A failing test records
+  `tests_failed` and is also caught by the runner's final gate.
 - If `HARNESS_CHILD_WORKSPACES` is unset (a sandboxed run without the runner),
   the engine keeps the safe fallback: one child at a time.
 - The runner validates a branch; it does not review code. A human or the

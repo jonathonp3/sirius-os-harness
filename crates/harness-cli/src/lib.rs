@@ -1,7 +1,7 @@
 //! `harness` — a local-first agent harness for a llama.cpp OpenAI-compatible server.
 
 
-use std::io::Write as _;
+use std::io::{IsTerminal, Write as _};
 use std::sync::Arc;
 use std::path::PathBuf;
 
@@ -856,6 +856,28 @@ impl EventSink for CliSink {
 
     fn tool_result(&mut self, result: &str) {
         eprintln!("[tool] result: {} chars", result.chars().count());
+    }
+
+    fn question(&mut self, question: &str, details: &str) -> Option<String> {
+        if !std::io::stdin().is_terminal() {
+            return None;
+        }
+        if self.printed {
+            println!();
+            self.printed = false;
+        }
+        eprintln!("\n[question] {question}");
+        if !details.trim().is_empty() {
+            eprintln!("[details] {details}");
+        }
+        eprint!("answer> ");
+        let _ = std::io::stderr().flush();
+        let mut answer = String::new();
+        if std::io::stdin().read_line(&mut answer).is_err() {
+            return None;
+        }
+        let answer = answer.trim().to_string();
+        if answer.is_empty() { None } else { Some(answer) }
     }
 
     fn usage(&mut self, prompt: u64, completion: u64, cached: u64) {
