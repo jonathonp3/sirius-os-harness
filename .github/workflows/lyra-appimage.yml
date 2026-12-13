@@ -33,7 +33,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build Altair backend
-        run: cargo build --release --locked -p altair
+        run: |
+          cargo build --release --locked -p altair -p harness-runner
+          install -Dm755 target/release/sirius-runner apps/vega-gtk/assets/helpers/sirius-runner
 
       - uses: pnpm/action-setup@v4
         with:

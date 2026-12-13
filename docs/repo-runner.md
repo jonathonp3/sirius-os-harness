@@ -86,6 +86,23 @@ rebound writable so builds can use and update the cargo cache. `host_bash`,
 `plugin__*` and `mcp__*` tools are removed from the tool list in this mode;
 `HARNESS_BASH_SANDBOX=0` disables the sandbox for a deliberate host run.
 
+## Enforcement
+
+- When the agent command contains `--mode orchestrator`, the runner **requires**
+  at least one child workspace. An orchestration that never delegates fails
+  validation; the coordinator cannot quietly do everything in the parent.
+- The coordinator is read-only inside the engine; groundwork must be committed
+  before the run or delegated as a child task. That is deliberate: a coordinator
+  that can edit is a coordinator that can bypass the child isolation.
+- Conflict resolution stays human. The runner never picks a side.
+
+## Distribution
+
+The packaged apps bundle `sirius-runner` in their helpers; `setup-assets.sh`
+installs it to `~/.local/bin/sirius-runner` next to the other helpers. From a
+source checkout, `cargo build --release -p harness-runner` produces the same
+binary.
+
 ## Limits
 
 - The workspace is a local shared clone, not a linked git worktree: a linked
@@ -93,7 +110,8 @@ rebound writable so builds can use and update the cargo cache. `host_bash`,
   read-only, so the agent could not commit. The clone keeps every git write
   inside the writable workspace; merge back with the printed `fetch` command.
 - Child workspaces are clones of the runner workspace at spawn time, so they
-  see its committed state only. Commit coordinator work before delegating.
+  see its committed state only. The coordinator cannot edit that state; any
+  groundwork must be committed before the run, or delegated as a child task.
 - A child that produces no commit fails integration; an empty branch is not
   silently merged.
 - If `HARNESS_CHILD_WORKSPACES` is unset (a sandboxed run without the runner),

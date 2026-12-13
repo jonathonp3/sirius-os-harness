@@ -38,7 +38,7 @@ jobs:
             libspelling-1-dev pkg-config zsync
 
       - name: Build GTK binary
-        run: cargo build --release --locked -p vega-gtk
+        run: cargo build --release --locked -p vega-gtk -p harness-runner
 
       - name: Build update-enabled AppImage
         env:

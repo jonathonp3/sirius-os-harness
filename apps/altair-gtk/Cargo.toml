@@ -1,6 +1,6 @@
 [package]
 name = "altair-gtk"
-version = "0.3.61"
+version = "0.3.62"
 edition.workspace = true
 license.workspace = true
 

@@ -34,6 +34,10 @@ ln -sf org.jonathonp3.Vega.Gtk.png "$APPDIR/.DirIcon"
 cp "$APPDIR/usr/share/metainfo/org.jonathonp3.Vega.Gtk.appdata.xml" "$APPDIR/"
 install -d "$APPDIR/usr/share/vega"
 cp -a "$PWD/assets" "$APPDIR/usr/share/vega/assets"
+for helper in "$PWD/../../target/release/sirius-runner"; do
+  [ -x "$helper" ] || continue
+  install -Dm755 "$helper" "$APPDIR/usr/share/vega/assets/helpers/$(basename "$helper")"
+done
 install -Dm755 "$PWD/packaging/setup-assets.sh" "$APPDIR/usr/share/vega/setup-assets.sh"
 
 mkdir -p "$APPDIR/usr/lib"

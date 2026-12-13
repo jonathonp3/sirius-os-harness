@@ -13,6 +13,9 @@ install -Dm755 "$ASSETS/helpers/sirius-harness-modelctl" "$BIN/sirius-harness-mo
 install -Dm755 "$ASSETS/helpers/sirius-harness-llama-start" "$BIN/sirius-harness-llama-start"
 install -Dm755 "$ASSETS/helpers/sirius-vision-critique" "$BIN/sirius-vision-critique"
 install -Dm755 "$ASSETS/helpers/sirius-harness-health" "$BIN/sirius-harness-health"
+if [ -x "$ASSETS/helpers/sirius-runner" ]; then
+  install -Dm755 "$ASSETS/helpers/sirius-runner" "$BIN/sirius-runner"
+fi
 
 mkdir -p "$HARNESS/examples" "$CONFIG/plugins" "$CONFIG/skills" "$UNIT"
 for file in mcp.json mcp-http.json mcp_echo.py mcp_http.py; do

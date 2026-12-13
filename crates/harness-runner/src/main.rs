@@ -415,6 +415,16 @@ fn main() -> Result<()> {
     }
 
     let child_root = worktree.join(".agent-children");
+    let orchestrator = cli.command.iter().any(|arg| arg == "--mode=orchestrator")
+        || cli.command.windows(2).any(|pair| pair[0] == "--mode" && pair[1] == "orchestrator");
+    let child_count = std::fs::read_dir(&child_root)
+        .map(|entries| entries.filter_map(|entry| entry.ok()).filter(|entry| entry.path().is_dir()).count())
+        .unwrap_or(0);
+    if orchestrator && child_count == 0 {
+        bail!(
+            "orchestrator run produced no child workspaces; delegation is required. The coordinator must call the subagent tool"
+        );
+    }
     let integrated = integrate_children(&worktree, &child_root)?;
     if !integrated.is_empty() {
         println!("RUNNER: integrated {} child branch(es): {}", integrated.len(), integrated.join(", "));
