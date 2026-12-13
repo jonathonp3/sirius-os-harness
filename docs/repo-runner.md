@@ -16,7 +16,7 @@ instead of "done".
 | Commit hygiene | Must commit on the agent branch; committed `target/`, `node_modules/`, `.venv`, `__pycache__` etc. fail validation |
 | Tests | Optional `--test` command runs in the worktree and must exit 0 |
 | Child workspaces | Each writing subagent gets its own shared clone under `<workspace>/.agent-children/<session>` on `agent/child-<session>`; the coordinator is read-only |
-| Integration | The runner merges every child branch into the runner branch sequentially, aborts on conflict and keeps both branches |
+| Integration | The orchestrator can merge child branches with `merge_child`; the runner merges anything still unmerged, skips already-integrated branches, aborts on conflict and keeps both branches |
 | Remote | By default nothing is pushed. `--push` publishes the validated agent branch; `--pr` also opens a draft PR. It never pushes main, force-pushes, merges, tags or deletes branches |
 
 ## Usage
@@ -120,6 +120,9 @@ binary.
   groundwork must be committed before the run, or delegated as a child task.
 - A child that produces no commit fails integration; an empty branch is not
   silently merged.
+- `ask_user` and child `needs_input` stop the run and leave a
+  `.agent-questions/*.json` file. The runner prints `NEEDS INPUT` and keeps the
+  workspace; a human answers, then the run is repeated or resumed.
 - If `HARNESS_CHILD_WORKSPACES` is unset (a sandboxed run without the runner),
   the engine keeps the safe fallback: one child at a time.
 - The runner validates a branch; it does not review code. A human or the

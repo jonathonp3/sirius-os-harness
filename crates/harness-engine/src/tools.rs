@@ -1089,11 +1089,87 @@ pub(crate) fn bash_sandbox_requested() -> bool {
     )
 }
 
+
+fn child_root() -> Option<std::path::PathBuf> {
+    std::env::var_os("HARNESS_CHILD_WORKSPACES")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+fn is_child_workspace(root: &Path) -> bool {
+    child_root().is_some_and(|child_root| root.starts_with(child_root))
+}
+
+/// Best-effort command guard for child agents. Children may add, commit and
+/// inspect, but may not merge, publish or rewrite shared state; integration is
+/// the orchestrator's `merge_child` job. This is not a security boundary
+/// against a hostile shell, but it stops the model from taking the wrong path.
+pub(crate) fn denied_child_git(command_text: &str) -> Option<&'static str> {
+    // Inspect command segments, not every token: a commit message containing
+    // "git merge" must not be mistaken for an actual merge.
+    for segment in command_text.split([';', '\n', '|', '&']) {
+        let tokens: Vec<&str> = segment.split_whitespace().collect();
+        let mut index = 0;
+        while index < tokens.len() {
+            let token = tokens[index].trim_matches(|c: char| {
+                matches!(c, '\'' | '"' | '(' | ')' | '`')
+            });
+            if matches!(token, "sudo" | "env" | "command" | "nohup" | "time" | "then" | "do" | "!")
+                || (token.contains('=') && !token.starts_with('-'))
+            {
+                index += 1;
+                continue;
+            }
+            if token != "git" && !token.ends_with("/git") {
+                break;
+            }
+            let mut cursor = index + 1;
+            while cursor < tokens.len() {
+                let raw = tokens[cursor];
+                let value = raw.trim_matches(|c: char| {
+                    matches!(c, '\'' | '"' | '(' | ')' | '`')
+                });
+                if matches!(value, "-C" | "-c" | "--git-dir" | "--work-tree") {
+                    cursor += 2;
+                    continue;
+                }
+                if value.starts_with('-') || value.contains('=') {
+                    cursor += 1;
+                    continue;
+                }
+                return match value {
+                    "push" => Some("push"),
+                    "merge" => Some("merge"),
+                    "rebase" => Some("rebase"),
+                    "fetch" => Some("fetch"),
+                    "pull" => Some("pull"),
+                    "remote" => Some("remote"),
+                    "update-ref" => Some("update-ref"),
+                    "tag" => Some("tag"),
+                    "cherry-pick" => Some("cherry-pick"),
+                    "reset" => Some("reset"),
+                    "clean" => Some("clean"),
+                    _ => None,
+                };
+            }
+            break;
+        }
+    }
+    None
+}
+
 async fn run_bash(command_text: &str, root: &Path, sandboxed: bool) -> Result<std::process::Output> {
     if !sandboxed {
         let mut command = tokio::process::Command::new("bash");
         command.arg("-lc").arg(command_text).current_dir(root);
         return command.kill_on_drop(true).output().await.context("running bash");
+    }
+    if is_child_workspace(root) {
+        if let Some(subcommand) = denied_child_git(command_text) {
+            bail!(
+                "child sandbox: `git {subcommand}` is not allowed. Commit your own work;                  only the orchestrator may integrate child branches."
+            );
+        }
     }
 
     // Only the workspace is writable. The home directory is readable so the
@@ -1313,5 +1389,17 @@ mod tests {
         for command in ["ls -l .local", "git status", "cat README.md", "rg TODO src"] {
             assert!(destructive_reason("bash", &format!("{{\"command\":\"{command}\"}}")).is_none(), "{command}");
         }
+    }
+
+    #[test]
+    fn child_guard_blocks_merge_and_push_but_allows_commit() {
+        assert_eq!(super::denied_child_git("git push origin HEAD"), Some("push"));
+        assert_eq!(super::denied_child_git("git -C . merge child-a"), Some("merge"));
+        assert_eq!(super::denied_child_git("git -c user.name=x fetch origin"), Some("fetch"));
+        assert_eq!(super::denied_child_git("git reset --hard HEAD~1"), Some("reset"));
+        assert!(super::denied_child_git("git add . && git commit -m work").is_none());
+        assert!(super::denied_child_git("git commit -m 'mention git merge in the body'").is_none());
+        assert_eq!(super::denied_child_git("cd repo && git merge child-a"), Some("merge"));
+        assert!(super::denied_child_git("cargo test").is_none());
     }
 }

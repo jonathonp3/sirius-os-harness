@@ -466,9 +466,17 @@ pub async fn run_with_images(
         definitions.push(subagent_definition());
         names.push("subagent".to_string());
     }
+    if config.depth > 0 && !config.automation_mode {
+        definitions.push(needs_input_definition());
+        names.push("needs_input".to_string());
+    }
     if orchestrator {
         definitions.push(plan_definition());
         names.push("create_plan".to_string());
+        definitions.push(merge_child_definition());
+        names.push("merge_child".to_string());
+        definitions.push(ask_user_definition());
+        names.push("ask_user".to_string());
         // The orchestrator may read a single file directly. Keep every
         // workspace-writing, shell, MCP, plugin, and web tool out of its set.
         definitions.retain(|definition| {
@@ -478,13 +486,13 @@ pub async fn run_with_images(
                 .and_then(serde_json::Value::as_str);
             matches!(
                 name,
-                Some("subagent" | "create_plan" | "read_file")
+                Some("subagent" | "create_plan" | "read_file" | "merge_child" | "ask_user")
             )
         });
         names.retain(|name| {
             matches!(
                 name.as_str(),
-                "subagent" | "create_plan" | "read_file"
+                "subagent" | "create_plan" | "read_file" | "merge_child" | "ask_user"
             )
         });
     }
@@ -519,6 +527,9 @@ pub async fn run_with_images(
             system.push_str(&journal);
             system.push('\n');
         }
+        system.push_str(
+            "\nIntegration: merge completed child branches with `merge_child`, one at a time, into the current agent branch. Never merge main/master, never force, and never resolve a conflict by editing. If a merge conflicts, stop and ask the user.\n\nAmbiguity: if a requirement is unclear or a decision is irreversible, call `ask_user` with one concrete question and stop. Do not guess and continue.\n",
+        );
     }
 
     // A fresh session starts with system+user. Resume/fork histories keep their
@@ -957,7 +968,33 @@ pub async fn run_with_images(
                     );
                 }
                 sink.tool_call(&call.function.name, &call.function.arguments);
-                let result = if orchestrator && call.function.name == "create_plan" {
+                let result = if orchestrator && call.function.name == "ask_user" {
+                    let value: Value = serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
+                    let question = value.get("question").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                    if question.is_empty() {
+                        "ask_user requires a non-empty `question`".to_string()
+                    } else {
+                        let details = value.get("details").and_then(Value::as_str).unwrap_or("");
+                        let path = write_question(&config.workspace, "orchestrator", &session.id, &question, details)
+                            .map(|path| path.display().to_string())
+                            .unwrap_or_else(|error| format!("(question file failed: {error})"));
+                        bail!("NEEDS_INPUT: {question} (question file: {path})");
+                    }
+                } else if config.depth > 0 && call.function.name == "needs_input" {
+                    let value: Value = serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
+                    let question = value.get("question").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                    if question.is_empty() {
+                        "needs_input requires a non-empty `question`".to_string()
+                    } else {
+                        let details = value.get("details").and_then(Value::as_str).unwrap_or("");
+                        let path = write_question(&config.workspace, "child", &session.id, &question, details)
+                            .map(|path| path.display().to_string())
+                            .unwrap_or_else(|error| format!("(question file failed: {error})"));
+                        bail!("NEEDS_INPUT: {question} (question file: {path})");
+                    }
+                } else if orchestrator && call.function.name == "merge_child" {
+                    handle_merge_child(&config, &call.function.arguments, &session.id, sink).await
+                } else if orchestrator && call.function.name == "create_plan" {
                     match handle_create_plan(ledger.as_ref(), &call.function.arguments, &session.id, sink) {
                         Some(id) => {
                             plan_id = Some(id.clone());
@@ -1351,6 +1388,35 @@ async fn git_async(args: &[String], cwd: &Path) -> Result<std::process::Output> 
         .with_context(|| format!("running git {}", args.join(" ")))
 }
 
+
+fn write_question(
+    workspace: &Path,
+    kind: &str,
+    session: &str,
+    question: &str,
+    details: &str,
+) -> Result<PathBuf> {
+    let directory = workspace.join(".agent-questions");
+    std::fs::create_dir_all(&directory)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let path = directory.join(format!("{stamp}-{kind}.json"));
+    std::fs::write(
+        &path,
+        serde_json::json!({
+            "session": session,
+            "kind": kind,
+            "question": question,
+            "details": details,
+            "workspace": workspace.display().to_string(),
+        })
+        .to_string(),
+    )?;
+    Ok(path)
+}
+
 fn write_child_result(workspace: &Path, state: &str, task_id: &str, branch: &str) {
     let _ = std::fs::write(
         workspace.join(".agent-result.json"),
@@ -1375,6 +1441,7 @@ fn is_artifact_path(path: &str) -> bool {
                 | ".pytest_cache"
                 | "site-packages"
                 | ".agent-children"
+                | ".agent-questions"
         )
     })
 }
@@ -1719,10 +1786,13 @@ async fn handle_subagent(
         child_config.workspace = path.clone();
     }
     let mut child_sink = NullSink;
+    let child_task = format!(
+        "{task}\n\nIf a requirement is ambiguous or a decision would be a guess, call `needs_input` with one concrete question and stop. Do not guess and commit."
+    );
     let result = match Box::pin(run(
         child_config,
         &child_session,
-        &task,
+        &child_task,
         Vec::new(),
         &mut child_sink,
     ))
@@ -1973,6 +2043,60 @@ fn plan_definition() -> Value {
     })
 }
 
+
+fn merge_child_definition() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "merge_child",
+            "description": "Orchestrator only. Merge a completed child branch into the current agent branch. Refuses main/master, aborts on conflict, and returns a compact diffstat. It does not run tests; the runner validates the final branch.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "child": { "type": "string", "description": "Child branch name or child workspace/session id from a subagent result" }
+                },
+                "required": ["child"]
+            }
+        }
+    })
+}
+
+fn ask_user_definition() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "ask_user",
+            "description": "Stop the run and ask the human one concrete question when requirements are ambiguous, a decision is irreversible, or a child reported NEEDS_INPUT. The question is written to .agent-questions and the run stops; do not guess and continue.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": { "type": "string", "description": "One concrete question with the options or tradeoff" },
+                    "details": { "type": "string", "description": "What was tried and why it cannot be decided safely" }
+                },
+                "required": ["question"]
+            }
+        }
+    })
+}
+
+fn needs_input_definition() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "needs_input",
+            "description": "Stop this child and report a blocking question to the orchestrator. Use when the task is ambiguous or a decision would be a guess. Do not commit a guess.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": { "type": "string", "description": "One concrete question" },
+                    "details": { "type": "string", "description": "What was tried and what is blocked" }
+                },
+                "required": ["question"]
+            }
+        }
+    })
+}
+
 fn spawn_async_subagent(
     config: &Config,
     arguments: &str,
@@ -2094,6 +2218,196 @@ fn scoped_tasks(
     // previously hid a freshly spawned task when plan state was stale or empty,
     // leaving the orchestrator waiting on an old discovery task.
     registry.snapshot_for_session(session)
+}
+
+
+async fn handle_merge_child(
+    config: &Config,
+    arguments: &str,
+    session_id: &str,
+    sink: &mut dyn EventSink,
+) -> String {
+    let value: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
+    let requested = value
+        .get("child")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if requested.is_empty() {
+        return "merge_child requires a child branch name or workspace id".to_string();
+    }
+    let Some(root) = child_workspace_root() else {
+        return "merge_child is only available for a runner-managed workspace".to_string();
+    };
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return format!("merge_child: no child workspaces under {}", root.display());
+    };
+    let mut available: Vec<String> = Vec::new();
+    let mut found: Option<(PathBuf, String)> = None;
+    for entry in entries.flatten() {
+        let child = entry.path();
+        if !child.is_dir() {
+            continue;
+        }
+        let output = git_async(&["branch".into(), "--show-current".into()], &child).await;
+        let branch = output
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+            .unwrap_or_default();
+        if branch.is_empty() {
+            continue;
+        }
+        available.push(branch.clone());
+        let directory = child
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
+        if branch == requested || directory == requested {
+            found = Some((child, branch));
+            break;
+        }
+    }
+    let Some((child, branch)) = found else {
+        available.sort();
+        available.dedup();
+        return format!(
+            "merge_child: no child `{requested}`; available branches: {}",
+            if available.is_empty() { "(none)".to_string() } else { available.join(", ") }
+        );
+    };
+    if branch == "main" || branch == "master" {
+        return format!("merge_child: refusing to merge `{branch}`");
+    }
+    if let Ok(marker) = std::fs::read_to_string(child.join(".agent-result.json")) {
+        if !marker.contains("\"state\":\"complete\"") {
+            return format!("merge_child: child `{branch}` did not finish successfully");
+        }
+    }
+    let parent = &config.workspace;
+    let parent_branch = match git_async(
+        &["branch".into(), "--show-current".into()],
+        parent,
+    )
+    .await
+    {
+        Ok(output) if output.status.success() => {
+            String::from_utf8_lossy(&output.stdout).trim().to_string()
+        }
+        Ok(output) => {
+            return format!(
+                "merge_child: cannot read the parent branch: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )
+        }
+        Err(error) => return format!("merge_child: {error:#}"),
+    };
+    if parent_branch.is_empty()
+        || parent_branch == "main"
+        || parent_branch == "master"
+        || !parent_branch.starts_with("agent/")
+    {
+        return format!("merge_child: refusing to merge into `{parent_branch}`");
+    }
+
+    // Already integrated: a second merge would be a no-op at best.
+    if let Ok(output) = git_async(
+        &[
+            "merge-base".into(),
+            "--is-ancestor".into(),
+            branch.clone(),
+            "HEAD".into(),
+        ],
+        parent,
+    )
+    .await
+    {
+        if output.status.success() {
+            return format!("child `{branch}` is already integrated");
+        }
+    }
+
+    let fetch = git_async(
+        &[
+            "fetch".into(),
+            child.to_string_lossy().to_string(),
+            format!("+refs/heads/{branch}:refs/heads/{branch}"),
+        ],
+        parent,
+    )
+    .await;
+    match fetch {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => {
+            return format!(
+                "merge_child: fetching `{branch}` failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )
+        }
+        Err(error) => return format!("merge_child: {error:#}"),
+    }
+
+    let merge = git_async(
+        &[
+            "merge".into(),
+            "--no-ff".into(),
+            "--no-edit".into(),
+            "-m".into(),
+            format!("integrate {branch}"),
+            branch.clone(),
+        ],
+        parent,
+    )
+    .await;
+    match merge {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => {
+            let conflicts = git_async(
+                &[
+                    "diff".into(),
+                    "--name-only".into(),
+                    "--diff-filter=U".into(),
+                ],
+                parent,
+            )
+            .await
+            .ok()
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+            .unwrap_or_default();
+            let _ = git_async(&["merge".into(), "--abort".into()], parent).await;
+            let detail = if conflicts.is_empty() {
+                String::from_utf8_lossy(&output.stderr).trim().to_string()
+            } else {
+                format!("conflicting files: {}", conflicts.replace('\n', ", "))
+            };
+            crate::journal::merged(session_id, &branch, "conflict", &detail);
+            return format!(
+                "merge_child: `{branch}` conflicted and was aborted; {detail}. Ask the user before resolving."
+            );
+        }
+        Err(error) => return format!("merge_child: {error:#}"),
+    }
+
+    let stat = git_async(
+        &[
+            "diff".into(),
+            "--shortstat".into(),
+            "HEAD^1".into(),
+            "HEAD".into(),
+        ],
+        parent,
+    )
+    .await
+    .ok()
+    .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+    .unwrap_or_default();
+    crate::journal::merged(session_id, &branch, "merged", &stat);
+    sink.notice(&format!("merged child {branch}"));
+    format!(
+        "merged `{branch}` into `{parent_branch}`: {}. Tests and final validation run in the runner.",
+        if stat.is_empty() { "no diffstat" } else { stat.as_str() }
+    )
 }
 
 fn handle_create_plan(

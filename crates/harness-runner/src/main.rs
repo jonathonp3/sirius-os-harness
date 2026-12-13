@@ -289,6 +289,7 @@ fn artifact_path(path: &str) -> bool {
                 | ".pytest_cache"
                 | "site-packages"
                 | ".agent-children"
+                | ".agent-questions"
         )
     })
 }
@@ -354,6 +355,26 @@ fn complete_marker(text: &str) -> bool {
     text.contains("\"state\":\"complete\"")
 }
 
+fn find_questions(workspace: &Path, child_root: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    let directories = [child_root.to_path_buf()];
+    for directory in directories {
+        let Ok(entries) = std::fs::read_dir(&directory) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() && path.join(".agent-questions").is_dir() {
+                if let Ok(questions) = std::fs::read_dir(path.join(".agent-questions")) {
+                    found.extend(questions.flatten().map(|entry| entry.path()));
+                }
+            }
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(workspace.join(".agent-questions")) {
+        found.extend(entries.flatten().map(|entry| entry.path()));
+    }
+    found
+}
+
 fn integrate_children(workspace: &Path, child_root: &Path) -> Result<Vec<String>> {
     let mut integrated = Vec::new();
     if !child_root.is_dir() {
@@ -400,6 +421,21 @@ fn integrate_children(workspace: &Path, child_root: &Path) -> Result<Vec<String>
                 "child workspace {} is on `{branch}`; a child must commit on a task branch",
                 child.display()
             );
+        }
+        if git(
+            &[
+                "merge-base".into(),
+                "--is-ancestor".into(),
+                branch.clone(),
+                "HEAD".into(),
+            ],
+            workspace,
+        )
+        .map(|output| output.status.success())
+        .unwrap_or(false)
+        {
+            println!("RUNNER: skipping already integrated child {branch}");
+            continue;
         }
         let tree = git_ok(&["ls-tree".into(), "-r".into(), "--name-only".into(), "HEAD".into()], &child)?;
         let artifacts: Vec<&str> = tree
@@ -594,6 +630,19 @@ fn main() -> Result<()> {
     }
 
     let child_root = worktree.join(".agent-children");
+    let questions = find_questions(&worktree, &child_root);
+    if !questions.is_empty() {
+        println!();
+        println!("RUNNER: NEEDS INPUT");
+        for question in &questions {
+            match std::fs::read_to_string(question) {
+                Ok(text) => println!("  {}: {}", question.display(), text.trim()),
+                Err(error) => println!("  {}: {error}", question.display()),
+            }
+        }
+        println!("  answer the question, then rerun or resume; workspace kept: {}", worktree.display());
+        bail!("agent requested input");
+    }
     let orchestrator = cli.command.iter().any(|arg| arg == "--mode=orchestrator")
         || cli.command.windows(2).any(|pair| pair[0] == "--mode" && pair[1] == "orchestrator");
     let child_count = std::fs::read_dir(&child_root)

@@ -15,6 +15,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Running an agent in an isolated repository](repo-runner.md)
 - [GitHub workflow: validated branch to draft PR](github-workflow.md)
 - [Orchestrator journal and recovery](orchestrator-journal.md)
+- [Orchestrator integration and questions](orchestrator-workflow.md)
 - [Features](features.md)
 - [Provider manager and current app state](provider-manager.md)
 - [Models and providers](models.md)

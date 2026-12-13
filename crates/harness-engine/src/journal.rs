@@ -99,6 +99,19 @@ pub fn result(
     );
 }
 
+pub fn merged(session: &str, branch: &str, state: &str, detail: &str) {
+    append(
+        session,
+        json!({
+            "at": now(),
+            "kind": "merge",
+            "branch": branch,
+            "state": state,
+            "detail": detail,
+        }),
+    );
+}
+
 /// Store the full child report so the capped summary can point at it.
 pub fn write_report(session: &str, task_id: &str, text: &str) -> std::io::Result<PathBuf> {
     let directory = base_root().join(safe(session)).join("reports");
@@ -124,6 +137,12 @@ fn format_block(entries: &[Value], budget: usize) -> String {
                 entry.get("state").and_then(Value::as_str).unwrap_or("running"),
                 entry.get("plan_id").and_then(Value::as_str).unwrap_or("-"),
                 entry.get("task").and_then(Value::as_str).unwrap_or("")
+            )),
+            Some("merge") => tasks.push(format!(
+                "MERGE {} [{}]: {}",
+                entry.get("branch").and_then(Value::as_str).unwrap_or("?"),
+                entry.get("state").and_then(Value::as_str).unwrap_or("?"),
+                entry.get("detail").and_then(Value::as_str).unwrap_or("")
             )),
             Some("result") => {
                 let branch = entry
