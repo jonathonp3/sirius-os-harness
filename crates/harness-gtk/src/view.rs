@@ -1093,7 +1093,9 @@ impl ChatView {
         let detail = self.work_detail.get();
         let expander = gtk::Expander::new(Some(&format!("Tool: {name}"))); expander.set_child(Some(&content));
         expander.set_visible(detail != WorkDetail::Compact);
-        expander.set_expanded(matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
+        // File reads are noise by default; keep that card collapsed even in
+        // Detailed/Verbose. The user can still expand it for this message.
+        expander.set_expanded(name != "read_file" && matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
         expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
         self.work_expanders.borrow_mut().push(expander.clone());
         let anchor = self.insert_inline(&expander);

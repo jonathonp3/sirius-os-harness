@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.85" date="2026-12-14">
+      <description>
+        <p>Keep read_file tool cards collapsed by default, even in Detailed/Verbose work views.</p>
+      </description>
+    </release>
     <release version="0.3.84" date="2026-12-14">
       <description>
         <p>Automatic output reservation from the server-reported model window; explicit token overrides still work.</p>
