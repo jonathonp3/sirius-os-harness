@@ -80,6 +80,7 @@ struct AppState {
     workspace: PathBuf,
     workspace_id: String,
     workspaces: Vec<Workspace>,
+    composer_position: i32,
     theme: Theme,
     /// Id of the active custom scheme, when `theme` is `Theme::Custom`.
     custom_theme: Option<String>,
@@ -771,25 +772,32 @@ fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
 
 /// Persist the work-detail level and collapse behaviour, matching Altair.
 fn save_work_settings(state: &Rc<RefCell<AppState>>) {
-    let (detail, collapse, path) = {
+    let (detail, collapse, path, workspace, composer_position) = {
         let st = state.borrow();
         let detail = match st.work_detail {
             WorkDetail::Compact => "compact", WorkDetail::Standard => "standard",
             WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose",
         };
-        (detail.to_string(), st.collapse_work.clone(), st.work_file.clone())
+        (detail.to_string(), st.collapse_work.clone(), st.work_file.clone(), st.workspace_id.clone(), st.composer_position)
     };
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
-    let _ = std::fs::write(path, serde_json::to_string_pretty(&serde_json::json!({"detail": detail, "collapse": collapse})).unwrap_or_default());
+    let _ = std::fs::write(path, serde_json::to_string_pretty(&serde_json::json!({
+        "detail": detail,
+        "collapse": collapse,
+        "workspace": workspace,
+        "composer_position": composer_position,
+    })).unwrap_or_default());
 }
 
 /// Read the saved work settings, falling back to Altair's defaults.
-fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String) {
+fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<String>, i32) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let value: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
     let detail = value.get("detail").and_then(|v| v.as_str()).and_then(WorkDetail::parse).unwrap_or_default();
     let collapse = value.get("collapse").and_then(|v| v.as_str()).unwrap_or("completion").to_string();
-    (detail, collapse)
+    let workspace = value.get("workspace").and_then(|v| v.as_str()).map(str::to_string);
+    let composer = value.get("composer_position").and_then(|v| v.as_i64()).unwrap_or(520).clamp(160, 2000) as i32;
+    (detail, collapse, workspace, composer)
 }
 
 /// Scale the whole interface by a percentage.
@@ -1020,13 +1028,19 @@ fn main() -> anyhow::Result<()> {
     std::env::set_var("HARNESS_APP_PROFILE", "vega");
     let runtime = Arc::new(Runtime::new()?);
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    let base = std::env::current_dir().unwrap_or_else(|_| home.clone());
+    // Home is the user's home, not the launch directory.
+    let base = home.clone();
     let data = harness_engine::data_root();
+    let work_file = harness_engine::config_home().join("sirius-harness/gtk-work.json");
+    let (initial_work, initial_collapse, saved_workspace, initial_composer) = load_work_settings(&work_file);
     let ws_list = runtime.block_on(workspaces::list(&data, &base)).unwrap_or_default();
     let home_ws = workspaces::home_workspace(&base);
-    let (workspace_id, workspace) = ws_list.iter().find(|item| item.id == home_ws.id)
-        .map(|item| (item.id.clone(), PathBuf::from(&item.path)))
-        .unwrap_or((home_ws.id, PathBuf::from(&home_ws.path)));
+    let workspace = saved_workspace.as_deref()
+        .and_then(|id| ws_list.iter().find(|item| item.id == id))
+        .cloned()
+        .unwrap_or(home_ws);
+    let workspace_id = workspace.id.clone();
+    let workspace = PathBuf::from(&workspace.path);
     let config_home = harness_engine::config_home();
     let _ = plugins::bootstrap_bundled();
     let update_report = match runtime.block_on(plugins::auto_update()) {
@@ -1073,10 +1087,8 @@ fn main() -> anyhow::Result<()> {
         Some(name) => (name, false),
         None => (selected_alias.unwrap_or_else(|| configured_model.clone()), true),
     };
-    let work_file = config_home.join("sirius-harness/gtk-work.json");
-    let (initial_work, initial_collapse) = load_work_settings(&work_file);
     let state = Rc::new(RefCell::new(AppState {
-        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, theme: Theme::System, custom_theme: None,
+        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, composer_position: initial_composer, theme: Theme::System, custom_theme: None,
         endpoint,
         model,
         model_pending,
@@ -1163,8 +1175,16 @@ fn main() -> anyhow::Result<()> {
         workspace_combo.set_active_id(Some(&state.borrow().workspace_id));
         header.pack_start(&workspace_combo);
         let add_workspace = gtk::Button::from_icon_name("folder-new-symbolic");
-        add_workspace.set_tooltip_text(Some("New workspace"));
+        add_workspace.set_tooltip_text(Some("Add an existing folder as a workspace"));
         header.pack_start(&add_workspace);
+        let remove_workspace = gtk::Button::from_icon_name("user-trash-symbolic");
+        remove_workspace.set_tooltip_text(Some("Remove the selected workspace"));
+        {
+            let st = state.borrow();
+            let can_remove = st.workspaces.iter().any(|item| item.id == st.workspace_id && !item.builtin);
+            remove_workspace.set_sensitive(can_remove);
+        }
+        header.pack_start(&remove_workspace);
         let new_chat = gtk::Button::from_icon_name("list-add-symbolic");
         new_chat.set_tooltip_text(Some("New chat"));
         header.pack_start(&new_chat);
@@ -1247,17 +1267,19 @@ fn main() -> anyhow::Result<()> {
         entry.insert_action_group("spelling", Some(&spell_adapter));
         entry.set_wrap_mode(gtk::WrapMode::WordChar);
         entry.set_hexpand(true);
+        entry.set_vexpand(true);
         entry.set_size_request(-1, 52);
-        entry.set_valign(gtk::Align::Start);
+        entry.set_valign(gtk::Align::Fill);
         entry.set_tooltip_text(Some("Ask the local model…"));
+        // The composer is resizable through the vertical handle below.
         let entry_scroll = gtk::ScrolledWindow::builder()
             .child(&entry)
             .min_content_height(52)
-            .max_content_height(150)
             .hexpand(true)
+            .vexpand(true)
             .build();
         entry_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-        entry_scroll.set_valign(gtk::Align::Start);
+        entry_scroll.set_valign(gtk::Align::Fill);
         entry_scroll.set_propagate_natural_height(false);
         let send = gtk::Button::with_label("Send");
         send.add_css_class("action-blue");
@@ -1309,8 +1331,30 @@ fn main() -> anyhow::Result<()> {
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         actions.set_valign(gtk::Align::Center);
         actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat);
+        row.set_vexpand(true);
         row.append(&entry_scroll); row.append(&actions);
-        main.append(&text_scroll); main.append(&status); main.append(&row);
+        let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        bottom.set_vexpand(true);
+        bottom.append(&status); bottom.append(&row);
+        let chat_pane = gtk::Paned::new(gtk::Orientation::Vertical);
+        chat_pane.set_start_child(Some(&text_scroll));
+        chat_pane.set_end_child(Some(&bottom));
+        chat_pane.set_resize_start_child(true);
+        chat_pane.set_resize_end_child(false);
+        chat_pane.set_shrink_start_child(false);
+        chat_pane.set_shrink_end_child(false);
+        chat_pane.set_wide_handle(true);
+        chat_pane.set_position(state.borrow().composer_position);
+        let state_pane = state.clone();
+        chat_pane.connect_position_notify(move |pane| {
+            let position = pane.position();
+            let changed = {
+                let mut st = state_pane.borrow_mut();
+                if st.composer_position == position { false } else { st.composer_position = position; true }
+            };
+            if changed { save_work_settings(&state_pane); }
+        });
+        main.append(&chat_pane);
 
         let split = gtk::Paned::new(gtk::Orientation::Horizontal);
         split.set_start_child(Some(&sidebar));
@@ -1422,6 +1466,7 @@ fn main() -> anyhow::Result<()> {
 
         let state_ws = state.clone();
         let list_ws = session_list.clone();
+        let remove_ws_button = remove_workspace.clone();
         workspace_combo.connect_changed(move |combo| {
             let Some(id) = combo.active_id() else { return; };
             let mut st = state_ws.borrow_mut();
@@ -1430,40 +1475,156 @@ fn main() -> anyhow::Result<()> {
                 st.workspace = PathBuf::from(new_path);
                 st.session = None;
             }
+            let can_remove = st.workspaces.iter().any(|item| item.id == st.workspace_id && !item.builtin);
             drop(st);
+            remove_ws_button.set_sensitive(can_remove);
             let (runtime, data) = { let st = state_ws.borrow(); (st.runtime.clone(), st.data.clone()) };
             if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
                 state_ws.borrow_mut().sessions = sessions;
             }
             refresh_sessions(&state_ws, &list_ws);
+            save_work_settings(&state_ws);
         });
 
         let state_add_ws = state.clone();
         let combo_add_ws = workspace_combo.clone();
         let list_add_ws = session_list.clone();
         let window_add_ws = window.clone();
+        let status_add_ws = status.clone();
         add_workspace.connect_clicked(move |_| {
-            let state_prompt = state_add_ws.clone();
-            let combo_prompt = combo_add_ws.clone();
-            let list_prompt = list_add_ws.clone();
-            prompt_name(&window_add_ws, "New workspace", "", move |name| {
-                if name.trim().is_empty() { return; }
-                let (runtime, data, base) = { let st = state_prompt.borrow(); (st.runtime.clone(), st.data.clone(), st.base.clone()) };
-                if let Ok(workspace) = runtime.block_on(workspaces::create(&data, &base, &name, "")) {
-                    let mut st = state_prompt.borrow_mut();
-                    st.workspaces.push(workspace.clone());
+            let chooser = gtk::FileChooserNative::builder()
+                .title("Add workspace folder")
+                .transient_for(&window_add_ws)
+                .action(gtk::FileChooserAction::SelectFolder)
+                .build();
+            let state_choose = state_add_ws.clone();
+            let combo_choose = combo_add_ws.clone();
+            let list_choose = list_add_ws.clone();
+            let status_choose = status_add_ws.clone();
+            let parent = window_add_ws.clone();
+            chooser.connect_response(move |chooser, response| {
+                if response != gtk::ResponseType::Accept { return; }
+                let Some(path) = chooser.file().and_then(|file| file.path()) else { return; };
+                let existing = state_choose.borrow().workspaces.iter()
+                    .find(|item| Path::new(&item.path) == path).cloned();
+                if let Some(workspace) = existing {
+                    let mut st = state_choose.borrow_mut();
                     st.workspace_id = workspace.id.clone();
                     st.workspace = PathBuf::from(&workspace.path);
                     st.session = None;
                     drop(st);
-                    combo_prompt.append(Some(&workspace.id), &workspace.name);
-                    combo_prompt.set_active_id(Some(&workspace.id));
-                    if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
-                        state_prompt.borrow_mut().sessions = sessions;
+                    combo_choose.set_active_id(Some(&workspace.id));
+                    status_choose.set_text(&format!("workspace: {}", workspace.path));
+                    refresh_sessions(&state_choose, &list_choose);
+                    save_work_settings(&state_choose);
+                    return;
+                }
+                let default = path.file_name().and_then(|name| name.to_str()).unwrap_or("workspace").to_string();
+                let path_text = path.to_string_lossy().to_string();
+                let state_prompt = state_choose.clone();
+                let combo_prompt = combo_choose.clone();
+                let list_prompt = list_choose.clone();
+                let status_prompt = status_choose.clone();
+                prompt_name(&parent, "Workspace name", &default, move |name| {
+                    if name.trim().is_empty() { return; }
+                    let (runtime, data, base) = { let st = state_prompt.borrow(); (st.runtime.clone(), st.data.clone(), st.base.clone()) };
+                    match runtime.block_on(workspaces::create(&data, &base, &name, &path_text)) {
+                        Ok(workspace) => {
+                            let mut st = state_prompt.borrow_mut();
+                            st.workspaces.push(workspace.clone());
+                            st.workspace_id = workspace.id.clone();
+                            st.workspace = PathBuf::from(&workspace.path);
+                            st.session = None;
+                            drop(st);
+                            combo_prompt.append(Some(&workspace.id), &workspace.name);
+                            combo_prompt.set_active_id(Some(&workspace.id));
+                            status_prompt.set_text(&format!("workspace: {}", workspace.path));
+                            if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
+                                state_prompt.borrow_mut().sessions = sessions;
+                            }
+                            refresh_sessions(&state_prompt, &list_prompt);
+                            save_work_settings(&state_prompt);
+                        }
+                        Err(error) => status_prompt.set_text(&format!("workspace failed: {error}")),
                     }
-                    refresh_sessions(&state_prompt, &list_prompt);
+                });
+            });
+            chooser.show();
+        });
+
+        let state_remove = state.clone();
+        let window_remove = window.clone();
+        let combo_remove = workspace_combo.clone();
+        let status_remove = status.clone();
+        let button_remove = remove_workspace.clone();
+        let list_remove = session_list.clone();
+        remove_workspace.connect_clicked(move |_| {
+            let (workspace, runtime, data) = {
+                let st = state_remove.borrow();
+                let workspace = st.workspaces.iter()
+                    .find(|item| item.id == st.workspace_id && !item.builtin)
+                    .cloned();
+                (workspace, st.runtime.clone(), st.data.clone())
+            };
+            let Some(workspace) = workspace else {
+                status_remove.set_text("select a removable workspace first");
+                return;
+            };
+            let dialog = adw::MessageDialog::new(
+                Some(&window_remove),
+                Some("Remove workspace?"),
+                Some(&format!("Remove \"{}\" from the workspace list? The folder and its files are not deleted.", workspace.name)),
+            );
+            dialog.add_response("cancel", "Cancel");
+            dialog.add_response("remove", "Remove");
+            dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+            let state_response = state_remove.clone();
+            let combo_response = combo_remove.clone();
+            let status_response = status_remove.clone();
+            let button_response = button_remove.clone();
+            let list_response = list_remove.clone();
+            let ws_id = workspace.id.clone();
+            let ws_name = workspace.name.clone();
+            dialog.connect_response(None, move |_, response| {
+                if response != "remove" { return; }
+                let (runtime, data) = { let st = state_response.borrow(); (st.runtime.clone(), st.data.clone()) };
+                match runtime.block_on(workspaces::delete(&data, &ws_id)) {
+                    Ok(true) => {
+                        let (new_id, can_remove) = {
+                            let mut st = state_response.borrow_mut();
+                            st.workspaces.retain(|item| item.id != ws_id);
+                            if st.workspace_id == ws_id {
+                                if let Some(home_ws) = st.workspaces.iter().find(|item| item.builtin).cloned() {
+                                    st.workspace_id = home_ws.id;
+                                    st.workspace = PathBuf::from(home_ws.path);
+                                } else {
+                                    st.workspace_id = "home".to_string();
+                                    st.workspace = st.base.clone();
+                                }
+                                st.session = None;
+                            }
+                            let can_remove = st.workspaces.iter().any(|item| item.id == st.workspace_id && !item.builtin);
+                            (st.workspace_id.clone(), can_remove)
+                        };
+                        // GtkComboBoxText removes by row index, not id.
+                        combo_response.set_active_id(Some(&ws_id));
+                        if let Some(index) = combo_response.active() {
+                            combo_response.remove(index as i32);
+                        }
+                        combo_response.set_active_id(Some(&new_id));
+                        button_response.set_sensitive(can_remove);
+                        if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
+                            state_response.borrow_mut().sessions = sessions;
+                        }
+                        refresh_sessions(&state_response, &list_response);
+                        save_work_settings(&state_response);
+                        status_response.set_text(&format!("removed workspace: {ws_name}"));
+                    }
+                    Ok(false) => status_response.set_text("workspace not found"),
+                    Err(error) => status_response.set_text(&format!("remove failed: {error}")),
                 }
             });
+            dialog.present();
         });
 
         let state_open = state.clone();

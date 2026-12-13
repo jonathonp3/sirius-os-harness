@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.0" date="2026-12-13">
+      <description>
+        <p>Vega can add an existing project folder as a workspace, restores the selected workspace, can remove a workspace with confirmation, and has a draggable split between the transcript and prompt.</p>
+      </description>
+    </release>
     <release version="1.1.99" date="2026-12-13">
       <description>
         <p>Altair can now remove a workspace from the picker with a confirmation. Removing a workspace only removes its registration; the project folder and files are left untouched.</p>
