@@ -13,6 +13,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Install from scratch and update](setup-from-scratch.md)
 - [Rebuilding and testing llama.cpp safely](llama-upgrade.md)
 - [Running an agent in an isolated repository](repo-runner.md)
+- [Orchestrator journal and recovery](orchestrator-journal.md)
 - [Features](features.md)
 - [Provider manager and current app state](provider-manager.md)
 - [Models and providers](models.md)

@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.63" date="2026-12-13">
+      <description>
+        <p>Orchestrator plans, spawns and child results are now journalled to disk per session, child reports are capped at 2000 characters with the full text saved beside the journal, and a resumed orchestrator receives the recovered journal in its system prompt so a context reset does not lose the thread.</p>
+      </description>
+    </release>
     <release version="0.3.62" date="2026-12-13">
       <description>
         <p>Bundles sirius-runner with the app helpers. Runner-driven orchestrator runs now require at least one child workspace, so a coordinator that never delegates fails validation instead of quietly doing everything in the parent workspace.</p>

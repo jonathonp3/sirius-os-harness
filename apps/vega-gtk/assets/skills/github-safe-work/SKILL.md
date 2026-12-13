@@ -168,6 +168,12 @@ Delegation does not relax any rule above. The coordinator owns integration.
    workspace for every child. The coordinator is read-only there: delegate,
    read the results, and let the runner integrate the child branches. Do not
    create branches or worktrees in the runner workspace yourself.
+
+   The engine journals plans, spawns and child results under
+   `~/.config/sirius-harness/agent-runs/sessions/<id>/`. After a context reset,
+   resume the same session: the journal block is in your system prompt and the
+   full reports are on disk. Continue from it instead of re-running completed
+   tasks.
 2. Children that only read, search, plan, or review do not need a worktree; give
    them the path read-only.
 3. Never let two children edit the same file at once. If separate worktrees are

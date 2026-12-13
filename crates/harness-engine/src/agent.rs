@@ -456,6 +456,9 @@ pub async fn run_with_images(
             .ok()
             .map(|plan| plan.plan_id)
     });
+    if let Some(plan) = &plan_id {
+        crate::journal::plan(&session.id, plan, &crate::orchestrator::summary(prompt, 240));
+    }
     let can_delegate = orchestrator || config.depth < config.max_depth;
     let mut definitions = tools.definitions();
     let mut names = tools.names();
@@ -510,6 +513,13 @@ pub async fn run_with_images(
     system.push_str(
         "\nProtocol: if a tool is required, call the tool before writing any final answer. Never emit an ANSWER line before the required tool result.\n",
     );
+    if orchestrator {
+        if let Some(journal) = crate::journal::block(&session.id, 4_000) {
+            system.push_str("\n");
+            system.push_str(&journal);
+            system.push('\n');
+        }
+    }
 
     // A fresh session starts with system+user. Resume/fork histories keep their
     // messages, get the current system prompt, and append the new user turn.
@@ -948,7 +958,7 @@ pub async fn run_with_images(
                 }
                 sink.tool_call(&call.function.name, &call.function.arguments);
                 let result = if orchestrator && call.function.name == "create_plan" {
-                    match handle_create_plan(ledger.as_ref(), &call.function.arguments, sink) {
+                    match handle_create_plan(ledger.as_ref(), &call.function.arguments, &session.id, sink) {
                         Some(id) => {
                             plan_id = Some(id.clone());
                             format!("plan created: {id}")
@@ -1575,6 +1585,11 @@ async fn handle_subagent(
                 .map(|plan| plan.plan_id)
         })
     };
+    if plan_id.is_none() {
+        if let Some(plan) = &task_plan_id {
+            crate::journal::plan(parent_id, plan, &summary(&task, 200));
+        }
+    }
     let spawn_record = match (ledger, task_plan_id.as_deref()) {
         (Some(ledger), Some(plan)) => {
             let machine = remote_worker
@@ -1598,6 +1613,21 @@ async fn handle_subagent(
         }
         _ => None,
     };
+    let journal_task = spawn_record
+        .as_ref()
+        .map(|record| record.task_id.clone())
+        .unwrap_or_else(|| format!("task-{parent_id}"));
+    let journal_machine = remote_worker
+        .as_ref()
+        .map(|worker| worker.id.clone())
+        .unwrap_or_else(|| "host".to_string());
+    crate::journal::spawn(
+        parent_id,
+        &journal_task,
+        task_plan_id.as_deref(),
+        &task,
+        &journal_machine,
+    );
     let child_session = match Session::create(&config.data_dir, &child_model).await {
         Ok(session) => session,
         Err(error) => {
@@ -1693,6 +1723,11 @@ async fn handle_subagent(
             } else {
                 content
             };
+            let report = crate::journal::write_report(parent_id, &journal_task, content).ok();
+            let report_note = report
+                .as_ref()
+                .map(|path| format!(" report={}", path.display()))
+                .unwrap_or_default();
             let note = match &child_workspace {
                 Some((path, branch)) => match auto_commit_child(path, &child_session.id).await {
                     Ok(true) => format!(
@@ -1710,28 +1745,53 @@ async fn handle_subagent(
                 },
                 None => String::new(),
             };
+            crate::journal::result(
+                parent_id,
+                &journal_task,
+                "complete",
+                &truncate(content, 600),
+                report.as_deref().unwrap_or(Path::new("")),
+                child_workspace.as_ref().map(|(_, branch)| branch.as_str()),
+                child_workspace.as_ref().map(|(path, _)| path.as_path()),
+            );
             format!(
-                "subagent {} [{}] result{note}:\n{}",
+                "subagent {} [{}] result{note}{report_note}:\n{}",
                 child_session.id,
                 spawn_record.as_ref().map(|record| record.task_id.as_str()).unwrap_or("unrecorded"),
-                truncate(content, 8_000)
+                truncate(content, 2_000)
             )
         }
         Err(error) => {
             sink.notice(&format!("subagent {} failed", child_session.id));
+            let message = format!("{error:#}");
+            let report = crate::journal::write_report(parent_id, &journal_task, &message).ok();
+            let report_note = report
+                .as_ref()
+                .map(|path| format!(" report={}", path.display()))
+                .unwrap_or_default();
+            crate::journal::result(
+                parent_id,
+                &journal_task,
+                "failed",
+                &truncate(&message, 600),
+                report.as_deref().unwrap_or(Path::new("")),
+                child_workspace.as_ref().map(|(_, branch)| branch.as_str()),
+                child_workspace.as_ref().map(|(path, _)| path.as_path()),
+            );
             match &child_workspace {
                 Some((path, branch)) => format!(
-                    "subagent error [branch {branch}, workspace {}]: {error:#}",
-                    path.display()
+                    "subagent error [branch {branch}, workspace {}]{report_note}: {}",
+                    path.display(),
+                    truncate(&message, 2_000)
                 ),
-                None => format!("subagent error: {error:#}"),
+                None => format!("subagent error{report_note}: {}", truncate(&message, 2_000)),
             }
         }
     };
     // The lease is released after the child has finished; tools and
     // verification ran on the Host, only model inference was remote.
     if let (Some(ledger), Some(record), Some(plan)) = (ledger, spawn_record.as_ref(), task_plan_id.as_deref()) {
-        let state = if result.starts_with("subagent error:") { "failed" } else { "complete" };
+        let state = if result.starts_with("subagent error") { "failed" } else { "complete" };
         let _ = ledger.report(
             plan,
             &record.task_id,
@@ -2020,6 +2080,7 @@ fn scoped_tasks(
 fn handle_create_plan(
     ledger: Option<&crate::orchestrator::Ledger>,
     arguments: &str,
+    session_id: &str,
     sink: &mut dyn EventSink,
 ) -> Option<String> {
     let objective = serde_json::from_str::<Value>(arguments)
@@ -2035,6 +2096,7 @@ fn handle_create_plan(
     match ledger.create_plan(&objective) {
         Ok(plan) => {
             sink.notice(&format!("plan {} created", plan.plan_id));
+            crate::journal::plan(session_id, &plan.plan_id, &objective);
             Some(plan.plan_id)
         }
         Err(error) => {

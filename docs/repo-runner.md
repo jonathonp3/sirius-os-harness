@@ -124,4 +124,5 @@ binary.
 ## Related
 
 - [GitHub safe work skill](skills.md#safe-repository-work)
+- [Orchestrator journal and recovery](orchestrator-journal.md)
 - [llama.cpp upgrade procedure](llama-upgrade.md)
