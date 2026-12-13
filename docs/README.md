@@ -9,6 +9,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Sanitized multi-PC handoff template](HANDOFF.md)
 - [Prerequisites and host setup](prerequisites.md)
 - [llama.cpp and systemd setup](llama-service.md)
+- [Fleet context profiles](fleet-context.md)
 - [Installation](install.md)
 - [Install from scratch and update](setup-from-scratch.md)
 - [Rebuilding and testing llama.cpp safely](llama-upgrade.md)

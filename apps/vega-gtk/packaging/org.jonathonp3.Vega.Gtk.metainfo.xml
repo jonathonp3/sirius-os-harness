@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.98" date="2026-12-13">
+      <description>
+        <p>The llama.cpp launcher now reads ctx_size, parallel, kv_type and predict from selected-model.json. Fleet profiles use 24k/2 on 16 GB machines, 12k/1 on 8 GB llama.cpp workers, and 16k/1 on Yoga.</p>
+      </description>
+    </release>
     <release version="1.1.97" date="2026-12-13">
       <description>
         <p>Altair can add an existing project folder as a workspace, restores the selected workspace on launch, and has a draggable vertical split between the transcript and prompt.</p>
