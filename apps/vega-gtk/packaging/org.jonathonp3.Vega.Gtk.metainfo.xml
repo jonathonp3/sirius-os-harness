@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.9" date="2026-12-13">
+      <description>
+        <p>Let the header title shrink so Vega no longer forces a 1292px minimum window width. The chat pane now matches Altair's width and the composer actions stay visible without widening the window.</p>
+      </description>
+    </release>
     <release version="1.2.8" date="2026-12-13">
       <description>
         <p>Lower the local Chat and orchestrator output reservation to 1536 tokens, raising the prompt ceiling on a 12k slot from about 9472 to 9984 tokens while keeping --max-tokens as an override.</p>

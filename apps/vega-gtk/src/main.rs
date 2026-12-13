@@ -1160,7 +1160,8 @@ fn main() -> anyhow::Result<()> {
         let chat_title = gtk::Label::new(Some("New chat"));
         chat_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
         chat_title.set_max_width_chars(32);
-        chat_title.set_width_chars(32);
+        // No fixed width: a 32-character width plus the header buttons forced a
+        // 1292px minimum window, pushing the composer actions off-screen.
         chat_title.set_hexpand(false);
         chat_title.set_xalign(0.0);
         chat_title.set_halign(gtk::Align::Start);
