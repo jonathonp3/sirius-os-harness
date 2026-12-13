@@ -1649,7 +1649,7 @@ fn main() -> anyhow::Result<()> {
         theme: parse_theme_value(saved.theme.as_deref()).0,
         custom_theme: parse_theme_value(saved.theme.as_deref()).1,
         zoom: saved.zoom.unwrap_or(100).clamp(80, 120),
-        composer_height: saved.composer_height.unwrap_or(220).clamp(120, 1200),
+        composer_height: saved.composer_height.unwrap_or(300).clamp(120, 1200),
     }));
 
     gtk::glib::set_application_name("Altair");

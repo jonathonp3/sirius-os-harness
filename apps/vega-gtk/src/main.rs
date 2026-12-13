@@ -796,7 +796,7 @@ fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<Str
     let detail = value.get("detail").and_then(|v| v.as_str()).and_then(WorkDetail::parse).unwrap_or_default();
     let collapse = value.get("collapse").and_then(|v| v.as_str()).unwrap_or("completion").to_string();
     let workspace = value.get("workspace").and_then(|v| v.as_str()).map(str::to_string);
-    let composer = value.get("composer_height").and_then(|v| v.as_i64()).unwrap_or(220).clamp(120, 1200) as i32;
+    let composer = value.get("composer_height").and_then(|v| v.as_i64()).unwrap_or(300).clamp(120, 1200) as i32;
     (detail, collapse, workspace, composer)
 }
 
