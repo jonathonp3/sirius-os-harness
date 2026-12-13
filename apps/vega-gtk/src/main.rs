@@ -1653,6 +1653,7 @@ fn main() -> anyhow::Result<()> {
 
         let state_open = state.clone();
         let text_open = text.clone();
+        let combo_open = workspace_combo.clone();
         let title_open = chat_title.clone();
         let scroll_open = text_scroll.clone();
         let list_open = session_list.clone();
@@ -1661,7 +1662,29 @@ fn main() -> anyhow::Result<()> {
         let chat_view_open = chat_view.clone();
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
-            let (runtime, data, title) = { let st = state_open.borrow(); (st.runtime.clone(), st.data.clone(), st.sessions.iter().find(|item| item.id == id).map(|item| item.title.clone()).unwrap_or_else(|| "Chat".into())) };
+            let (runtime, data, title, target_workspace) = {
+                let mut st = state_open.borrow_mut();
+                let found = st.sessions.iter().find(|item| item.id == id).cloned();
+                let target_id = found.as_ref().and_then(|found| {
+                    if found.workspace.is_empty() {
+                        st.workspaces.iter().find(|item| item.builtin).map(|item| item.id.clone())
+                    } else {
+                        Some(found.workspace.clone())
+                    }
+                });
+                let target = target_id.and_then(|id| st.workspaces.iter().find(|item| item.id == id).cloned());
+                let target_id = target.as_ref().map(|item| item.id.clone());
+                if let Some(workspace) = &target {
+                    st.workspace_id = workspace.id.clone();
+                    st.workspace = PathBuf::from(&workspace.path);
+                }
+                (st.runtime.clone(), st.data.clone(), found.map(|item| item.title).unwrap_or_else(|| "Chat".into()), target_id)
+            };
+            if let Some(target) = &target_workspace {
+                if combo_open.active_id().as_deref() != Some(target.as_str()) {
+                    combo_open.set_active_id(Some(target));
+                }
+            }
             title_open.set_text(&title);
             if let Ok(session) = runtime.block_on(Session::open(&data, &id)) {
                 if let Ok(history) = runtime.block_on(session.load_messages()) {

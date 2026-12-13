@@ -706,7 +706,7 @@ export function App() {
 
   const visibleSessions = (sessionQuery.trim()
     ? searchResults
-    : sessions.filter((item) => !item.workspace || item.workspace === workspace)
+    : sessions.filter((item) => item.workspace === workspace || (workspace === "home" && !item.workspace))
   ).slice(0, 40);
 
   return (

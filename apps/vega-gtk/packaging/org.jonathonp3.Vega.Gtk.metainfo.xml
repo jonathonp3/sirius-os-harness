@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.7" date="2026-12-13">
+      <description>
+        <p>Opening a chat selects the workspace it belongs to, and the chat list shows only that workspace. New Vega chats are tagged; legacy untagged chats are treated as Home.</p>
+      </description>
+    </release>
     <release version="1.2.6" date="2026-12-13">
       <description>
         <p>Filter the chat list by the selected workspace. New Vega chats are tagged with their workspace; legacy untagged chats appear under Home only, and Altair no longer shows untagged chats in every workspace.</p>

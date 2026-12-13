@@ -2429,19 +2429,35 @@ fn main() -> anyhow::Result<()> {
 
         let state_open = state.clone(); let chat_open = chat.clone(); let tools_open = tools.clone(); let title_open = chat_title.clone(); let list_open = session_list.clone();
         let window_open = window.clone(); let status_open = status.clone(); let chat_view_open = chat_view.clone(); let chat_scroll_open = chat_scroll.clone();
+        let combo_open = workspace_combo.clone();
         session_list.connect_row_activated(move |_, row| {
             let id = row.widget_name().to_string();
-            let (runtime, data, title) = {
+            let (runtime, data, title, target_workspace) = {
                 let mut st = state_open.borrow_mut();
                 let found = st.sessions.iter().find(|item| item.id == id).cloned();
-                // Opening a chat from "All workspaces" must run in the workspace
-                // it is filed under, otherwise the next turn uses the wrong cwd.
-                let run_in = found.as_ref()
-                    .and_then(|found| st.workspaces.iter().find(|item| item.id == found.workspace))
-                    .map(|item| PathBuf::from(&item.path));
-                if let Some(path) = run_in { st.workspace = path; }
-                (st.runtime.clone(), st.data_dir.clone(), found.map(|item| item.title).unwrap_or_else(|| "Chat".into()))
+                // Opening a chat must select the workspace it is filed under,
+                // so the picker, filter and cwd all agree. Legacy untagged
+                // chats belong to Home.
+                let target_id = found.as_ref().and_then(|found| {
+                    if found.workspace.is_empty() {
+                        st.workspaces.iter().find(|item| item.builtin).map(|item| item.id.clone())
+                    } else {
+                        Some(found.workspace.clone())
+                    }
+                });
+                let target = target_id.and_then(|id| st.workspaces.iter().find(|item| item.id == id).cloned());
+                let target_id = target.as_ref().map(|item| item.id.clone());
+                if let Some(workspace) = &target {
+                    st.workspace_id = workspace.id.clone();
+                    st.workspace = PathBuf::from(&workspace.path);
+                }
+                (st.runtime.clone(), st.data_dir.clone(), found.map(|item| item.title).unwrap_or_else(|| "Chat".into()), target_id)
             };
+            if let Some(target) = &target_workspace {
+                if combo_open.active_id().as_deref() != Some(target.as_str()) {
+                    combo_open.set_active_id(Some(target));
+                }
+            }
             title_open.set_text(&title);
             if let Ok(session) = runtime.block_on(Session::open(&data, &id)) {
                 if let Ok(history) = runtime.block_on(session.load_messages()) {
