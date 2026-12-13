@@ -24,12 +24,37 @@ An 8k slot is too small for the agent system prompt plus a task. Use at least
 | Tier | Model | ctx / parallel | per-slot | KV | State |
 | --- | --- | ---: | ---: | --- | --- |
 | 16 GB host | Qwen4-35B IQ3 | 24576 / 2 | 12288 | f16 | applied |
+| 16 GB Kyle | Qwen4-35B IQ3 | 24576 / 2 | 12288 | f16 | applied |
+| 8 GB Lucas | Qwen3.8-9B Q4 | 12288 / 1 | 12288 | f16 | applied |
+| 8 GB Cygnus | Qwen3.8-9B Q4 | 12288 / 1 | 12288 | f16 | applied |
+| 8 GB Nicholas | Qwen3.8-9B Q4 | 12288 / 1 | 12288 | f16 | applied |
 | 8 GB Taurus (Strata) | Qwen4-35B IQ3 | 16384 / 1 | 16384 | offload | applied |
 | 8 GB Taurus (llama fallback) | Qwen3.8-9B Q4 | 12288 / 1 | 12288 | f16 | applied, service disabled |
 | Yoga Arc 140T | Qwen3.5-9B Q4 | 16384 / 1 | 16384 | f16 | applied, service disabled |
 
-The 8 GB llama.cpp workers other than Taurus should use `12288 / 1` with
-`Qwen3.8-9B`; the 16 GB machines use `24576 / 2` with the 35B.
+The pool slots for host-35b, pc2-9b and pc6-9b are now 2, 1 and 1
+respectively. The Linux users differ per machine (`kyle`, `lucas`, `james`,
+`nicholas`, `jonathon`), which is why a single `jonathon@` inventory reported
+false permission errors.
+
+## Measured after the change
+
+130-token prompt, 64 output tokens, temperature 0:
+
+| Machine | Profile | Prefill | Decode |
+| --- | --- | ---: | ---: |
+| Host | 24576 / 2, f16 | 751 | 55.5 |
+| Kyle | 24576 / 2, f16 | 208 | 28.0 |
+| Lucas | 12288 / 1, f16 | 229 | 11.5 |
+| Cygnus | 12288 / 1, f16 | 231 | 26.3 |
+| Nicholas | 12288 / 1, f16 | 472 | 37.5 |
+| Yoga | 16384 / 1, f16 | 88 | 11.5 |
+| Taurus | Strata 16384 / 1 | — | ~42.6 (earlier) |
+
+The worker agents report their own loaded model and accepting state. Kyle,
+Lucas and Cygnus currently report different model names (`pc3-14b`, `pc4-4b`,
+`pc5-4b`) and `accepting: false`; their slot counts were updated, but check
+those agent configs before relying on them for pool work.
 
 ## KV quantization caveat
 
@@ -118,9 +143,8 @@ HARNESS_LLAMA_PARALLEL=2
 Do not set a profile `context_limit` above the per-slot value. The governor
 uses the smaller of the profile limit and the server's reported context.
 
-## Pending
+## Verification
 
-Kyle, Lucas, Nicholas and Cygnus currently reject the host SSH key
-(`Permission denied (publickey)`). They still need this profile applied from a
-console or after their authorized keys are restored. Until then the pool may
-route to an old 8k-slot worker.
+All machines that run llama.cpp were restarted and reported the intended
+`n_ctx_slot`: host/Kyle 12288 with 2 slots, Lucas/Cygnus/Nicholas 12288 with 1
+slot, Yoga 16384 with 1 slot. Taurus runs Strata at 16384/1.
