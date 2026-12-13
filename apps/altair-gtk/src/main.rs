@@ -716,8 +716,9 @@ fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &Path
 fn chat_visible(item: &SessionSummary, workspace_id: &str, query: &str) -> bool {
     let matches_workspace = workspace_id == ALL_WORKSPACES
         || item.pinned
-        || item.workspace.is_empty()
-        || item.workspace == workspace_id;
+        || item.workspace == workspace_id
+        // Legacy untagged chats belong to Home, not to every workspace.
+        || (workspace_id == "home" && item.workspace.is_empty());
     matches_workspace && (query.is_empty() || item.title.to_lowercase().contains(query))
 }
 
@@ -2763,8 +2764,9 @@ mod tests {
     }
 
     #[test]
-    fn untagged_chats_stay_visible_and_search_still_narrows() {
-        assert!(chat_visible(&summary("legacy", "", false), "ws-1", ""));
+    fn untagged_chats_belong_to_home_and_search_still_narrows() {
+        assert!(!chat_visible(&summary("legacy", "", false), "ws-1", ""));
+        assert!(chat_visible(&summary("legacy", "", false), "home", ""));
         assert!(chat_visible(&summary("p", "ws-1", true), ALL_WORKSPACES, "chat p"));
         assert!(!chat_visible(&summary("p", "ws-1", true), ALL_WORKSPACES, "no-such-chat"));
     }

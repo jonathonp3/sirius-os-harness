@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.78" date="2026-12-13">
+      <description>
+        <p>Filter the chat list by the selected workspace. New Vega chats are tagged with their workspace; legacy untagged chats appear under Home only, and Altair no longer shows untagged chats in every workspace.</p>
+      </description>
+    </release>
     <release version="0.3.77" date="2026-12-13">
       <description>
         <p>Keep the chat scrollbar visible with an always-visible vertical policy, and retain the three-line default prompt split.</p>

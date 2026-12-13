@@ -290,10 +290,15 @@ fn input_clear(view: &sourceview5::View) {
 
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
     while let Some(child) = list.first_child() { list.remove(&child); }
-    let query = state.borrow().search.to_lowercase();
+    let (query, workspace_id) = { let st = state.borrow(); (st.search.to_lowercase(), st.workspace_id.clone()) };
     let mut sessions = state.borrow().sessions.clone();
     sessions.sort_by_key(|session| (!session.pinned, std::cmp::Reverse(session.updated_at)));
-    for summary in sessions.into_iter().filter(|session| query.is_empty() || session.title.to_lowercase().contains(&query)) {
+    for summary in sessions.into_iter().filter(|session| {
+        let in_workspace = session.pinned
+            || session.workspace == workspace_id
+            || (workspace_id == "home" && session.workspace.is_empty());
+        in_workspace && (query.is_empty() || session.title.to_lowercase().contains(&query))
+    }) {
         let label = gtk::Label::new(Some(&summary.title));
         label.set_xalign(0.0);
         label.set_hexpand(true);
@@ -1739,6 +1744,8 @@ fn main() -> anyhow::Result<()> {
             st.response_text.clear();
             scroll_send.hadjustment().set_value(0.0);
             let endpoint = st.endpoint.clone(); let model = st.model.clone(); let workspace = st.workspace.clone(); let data = st.data.clone();
+            let workspace_id = st.workspace_id.clone();
+            let workspace_meta = st.workspaces.iter().find(|item| item.id == workspace_id).cloned();
             let session_id = st.session.clone();
             let mcp_servers = st.mcp_servers.clone();
             let plugins = st.plugins.clone();
@@ -1755,7 +1762,20 @@ fn main() -> anyhow::Result<()> {
                         Ok(session) => match session.load_for_model().await { Ok(history) => (session, history), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
                         Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; }
                     },
-                    None => match Session::create(&data, &model).await { Ok(session) => (session, Vec::new()), Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; } },
+                    None => match Session::create(&data, &model).await {
+                        Ok(session) => {
+                            if let Some(ws) = &workspace_meta {
+                                let _ = session.append(serde_json::json!({
+                                    "type": "workspace",
+                                    "id": ws.id,
+                                    "name": ws.name,
+                                    "path": ws.path,
+                                })).await;
+                            }
+                            (session, Vec::new())
+                        }
+                        Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); return; }
+                    },
                 };
                 save_last_session(&data, &session.id);
                 // Ask the server for its real window on every send. The model can be
