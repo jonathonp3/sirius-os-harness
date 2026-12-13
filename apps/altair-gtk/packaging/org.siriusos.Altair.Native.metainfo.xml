@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.77" date="2026-12-13">
+      <description>
+        <p>Keep the chat scrollbar visible with an always-visible vertical policy, and retain the three-line default prompt split.</p>
+      </description>
+    </release>
     <release version="0.3.76" date="2026-12-13">
       <description>
         <p>Correct the transcript/prompt split so the prompt opens at three lines instead of taking the large share, and keep the prompt height stable while resizing.</p>

@@ -320,6 +320,14 @@ ipcMain.handle("altair:read-theme", async (_event, id: unknown) => {
 
 /// Open a URL in the system browser. Restricted to http(s) so a crafted link
 /// cannot launch an arbitrary handler.
+ipcMain.handle("altair:pick-folder", async (event) => {
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  const result = owner
+    ? await dialog.showOpenDialog(owner, { properties: ["openDirectory"] })
+    : await dialog.showOpenDialog({ properties: ["openDirectory"] });
+  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+});
+
 ipcMain.handle("altair:open-external", async (_event, url: unknown) => {
   if (typeof url !== "string") return { ok: false, error: "invalid url" };
   if (/^https?:\/\//i.test(url)) {

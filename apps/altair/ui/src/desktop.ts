@@ -28,6 +28,7 @@ export interface DesktopBridge {
   listThemes?: () => Promise<CustomTheme[]>;
   readTheme?: (id: string) => Promise<{ ok: boolean; css?: string; error?: string }>;
   openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>;
+  pickFolder?: () => Promise<string | null>;
   appInfo?: () => Promise<AppInfo>;
 }
 

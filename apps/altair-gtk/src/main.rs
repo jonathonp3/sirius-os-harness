@@ -1799,7 +1799,7 @@ fn main() -> anyhow::Result<()> {
         chat.set_left_margin(12);
         chat.set_right_margin(12);
         let chat_scroll = gtk::ScrolledWindow::builder().child(&chat).vexpand(true).build();
-        chat_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        chat_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Always);
         // Overlay scrolling hides the bar until you scroll, which is why the
         // chat appeared to have none. A reserved bar is always visible.
         chat_scroll.set_overlay_scrolling(false);

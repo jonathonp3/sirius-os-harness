@@ -1237,7 +1237,7 @@ fn main() -> anyhow::Result<()> {
         text.set_left_margin(12);
         text.set_right_margin(12);
         let text_scroll = gtk::ScrolledWindow::builder().child(&text).vexpand(true).hexpand(true).build();
-        text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        text_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Always);
         text_scroll.set_overlay_scrolling(false);
         text_scroll.set_margin_start(12);
         chat_view.attach_scroll(&text_scroll);

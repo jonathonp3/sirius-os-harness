@@ -309,24 +309,37 @@ export function App() {
     }
   }
 
-  function addWorkspace() {
-    setWorkspaceError("");
-    setWorkspaceDraft("");
-  }
-
-  async function submitWorkspace() {
-    const path = (workspaceDraft ?? "").trim();
-    if (!path) return;
-    const name = path.replace(/\/$/, "").split("/").filter(Boolean).pop() || "Workspace";
+  async function createWorkspaceAt(path: string) {
+    const cleaned = path.trim();
+    if (!cleaned) return;
+    const name = cleaned.replace(/\/$/, "").split("/").filter(Boolean).pop() || "Workspace";
     try {
-      const created = await client().createWorkspace(name, path);
+      const created = await client().createWorkspace(name, cleaned);
       await refresh();
       chooseWorkspace(created.id);
       setWorkspaceDraft(null);
       setWorkspaceError("");
     } catch (err) {
       setWorkspaceError(String(err));
+      setError(String(err));
     }
+  }
+
+  function addWorkspace() {
+    const bridge = desktop();
+    if (bridge?.pickFolder) {
+      void bridge.pickFolder()
+        .then((path) => { if (path) return createWorkspaceAt(path); })
+        .catch((err) => setError(String(err)));
+      return;
+    }
+    // Browser/dev fallback: Electron has no window.prompt.
+    setWorkspaceError("");
+    setWorkspaceDraft("");
+  }
+
+  async function submitWorkspace() {
+    await createWorkspaceAt(workspaceDraft ?? "");
   }
 
   async function deleteSelected() {
