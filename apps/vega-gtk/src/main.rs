@@ -1833,7 +1833,13 @@ fn main() -> anyhow::Result<()> {
                 } else {
                     harness_engine::agent::AgentMode::Chat
                 };
-                let tunables = harness_engine::agent::SessionTunables::for_mode(mode).resolve(None, None, None);
+                // 12k slots need a smaller completion reservation: 1536 still
+                // lets a 9.5k prompt sit close to the ceiling, and older
+                // builds used 2048. 1024 gives a 10496-token prompt budget.
+                let per_slot = model_ctx / model_slots.max(1);
+                let max_tokens = if per_slot <= 12_288 { 1024 } else { harness_engine::agent::DEFAULT_MAX_TOKENS };
+                let tunables = harness_engine::agent::SessionTunables::for_mode(mode)
+                    .resolve(None, Some(max_tokens), None);
                 let config = Config {
                     endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
                     max_steps: tunables.max_steps,

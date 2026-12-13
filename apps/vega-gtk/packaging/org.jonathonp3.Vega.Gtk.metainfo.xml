@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.11" date="2026-12-13">
+      <description>
+        <p>Use a 1024-token completion reservation on 12k model slots, raising the prompt budget from 9472 to 10496 tokens so a 9593-token prompt fits.</p>
+      </description>
+    </release>
     <release version="1.2.10" date="2026-12-13">
       <description>
         <p>Responsive header and composer: secondary header actions collapse into a view-more menu when narrow, and Emoji/Spell/Copy collapse into a composer menu while Send/Stop stay visible. Vega can now shrink to roughly 557px.</p>
