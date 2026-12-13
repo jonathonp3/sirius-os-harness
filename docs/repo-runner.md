@@ -66,6 +66,12 @@ A failed run prints `RUNNER: FAILED` with the reason and keeps the workspace
 and child workspaces for inspection. The runner never deletes them
 automatically.
 
+The engine writes a `.agent-result.json` marker into every child workspace.
+The runner skips children marked `failed`, and when a retry reuses a branch
+name it integrates only the newest complete attempt and reports
+`skipping superseded child`. Superseded and failed workspaces are left on disk
+when the run fails; they are removed only after a successful validation.
+
 When orchestrator children run, the report also lists the integrated child
 branches. Integration is sequential and deterministic; a merge conflict aborts
 the merge, reports the conflicting files, leaves the child branches and

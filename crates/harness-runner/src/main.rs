@@ -7,6 +7,7 @@
 
 use anyhow::{bail, Context, Result};
 use clap::Parser;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -161,6 +162,15 @@ fn artifact_path(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::complete_marker;
+
+    #[test]
+    fn only_complete_child_markers_are_integrated() {
+        assert!(complete_marker("{\"state\":\"complete\",\"task_id\":\"t1\"}"));
+        assert!(!complete_marker("{\"state\":\"failed\",\"task_id\":\"t1\"}"));
+        assert!(!complete_marker("not json"));
+    }
+
     use super::*;
 
     #[test]
@@ -198,6 +208,10 @@ fn run_tests(root: &Path, command: &str) -> Result<bool> {
 /// Merge every `agent/child-*` branch produced by engine child workspaces into
 /// the runner branch. Conflicts abort integration and leave everything in
 /// place for a human.
+fn complete_marker(text: &str) -> bool {
+    text.contains("\"state\":\"complete\"")
+}
+
 fn integrate_children(workspace: &Path, child_root: &Path) -> Result<Vec<String>> {
     let mut integrated = Vec::new();
     if !child_root.is_dir() {
@@ -207,7 +221,16 @@ fn integrate_children(workspace: &Path, child_root: &Path) -> Result<Vec<String>
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|path| path.is_dir())
         .collect();
-    children.sort();
+    // Newest first: when a retry reuses a branch name, the latest complete
+    // attempt wins and the superseded one is left untouched.
+    children.sort_by_key(|path| {
+        std::cmp::Reverse(
+            std::fs::metadata(path)
+                .and_then(|metadata| metadata.modified())
+                .ok(),
+        )
+    });
+    let mut seen_branches = HashSet::new();
     for child in children {
         if git(&["rev-parse".into(), "--git-dir".into()], &child)
             .map(|output| !output.status.success())
@@ -216,6 +239,20 @@ fn integrate_children(workspace: &Path, child_root: &Path) -> Result<Vec<String>
             continue;
         }
         let branch = git_ok(&["branch".into(), "--show-current".into()], &child)?;
+        let marker = std::fs::read_to_string(child.join(".agent-result.json")).ok();
+        if let Some(marker) = marker {
+            if !complete_marker(&marker) {
+                println!(
+                    "RUNNER: skipping failed child {} ({branch})",
+                    child.file_name().and_then(|name| name.to_str()).unwrap_or("?")
+                );
+                continue;
+            }
+        }
+        if !seen_branches.insert(branch.clone()) {
+            println!("RUNNER: skipping superseded child {branch}");
+            continue;
+        }
         if branch.is_empty() || branch == "main" || branch == "master" {
             bail!(
                 "child workspace {} is on `{branch}`; a child must commit on a task branch",

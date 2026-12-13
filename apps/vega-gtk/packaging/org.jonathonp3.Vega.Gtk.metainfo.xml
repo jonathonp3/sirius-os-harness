@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.1.91" date="2026-12-13">
+      <description>
+        <p>Child workspaces now carry a result marker. Runner integration skips failed children and supersedes older attempts that reuse a branch name, so a coordinator retry no longer produces a false merge conflict.</p>
+      </description>
+    </release>
     <release version="1.1.90" date="2026-12-13">
       <description>
         <p>Orchestrator plans, spawns and child results are now journalled to disk per session, child reports are capped at 2000 characters with the full text saved beside the journal, and a resumed orchestrator receives the recovered journal in its system prompt so a context reset does not lose the thread.</p>

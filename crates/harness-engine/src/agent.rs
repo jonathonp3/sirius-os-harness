@@ -1351,6 +1351,19 @@ async fn git_async(args: &[String], cwd: &Path) -> Result<std::process::Output> 
         .with_context(|| format!("running git {}", args.join(" ")))
 }
 
+fn write_child_result(workspace: &Path, state: &str, task_id: &str, branch: &str) {
+    let _ = std::fs::write(
+        workspace.join(".agent-result.json"),
+        serde_json::json!({
+            "state": state,
+            "task_id": task_id,
+            "branch": branch,
+            "session": workspace.file_name().and_then(|name| name.to_str()).unwrap_or(""),
+        })
+        .to_string(),
+    );
+}
+
 fn is_artifact_path(path: &str) -> bool {
     path.split('/').any(|segment| {
         matches!(
@@ -1745,6 +1758,9 @@ async fn handle_subagent(
                 },
                 None => String::new(),
             };
+            if let Some((path, branch)) = &child_workspace {
+                write_child_result(path, "complete", &journal_task, branch);
+            }
             crate::journal::result(
                 parent_id,
                 &journal_task,
@@ -1769,6 +1785,9 @@ async fn handle_subagent(
                 .as_ref()
                 .map(|path| format!(" report={}", path.display()))
                 .unwrap_or_default();
+            if let Some((path, branch)) = &child_workspace {
+                write_child_result(path, "failed", &journal_task, branch);
+            }
             crate::journal::result(
                 parent_id,
                 &journal_task,
