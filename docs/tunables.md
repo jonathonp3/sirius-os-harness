@@ -11,7 +11,7 @@ All of them are in `crates/harness-engine`:
 | Knob | Where | Default | What it changes |
 | --- | --- | --- | --- |
 | `DEFAULT_MAX_STEPS` | `src/agent.rs` | 32 | model/tool steps per turn |
-| `DEFAULT_MAX_TOKENS` | `src/agent.rs` | 1536 | completion cap per model call |
+| `DEFAULT_MAX_TOKENS` | `src/agent.rs` | `0` (auto) | completion cap per model call; derived from the server window |
 | `DEFAULT_TEMPERATURE` | `src/agent.rs` | 0.0 | sampling temperature |
 | `SessionTunables::chat()` | `src/agent.rs` | depth 0, children 0 | no delegation |
 | `SessionTunables::orchestrator()` | `src/agent.rs` | depth 2, children 4 | delegation |
@@ -184,7 +184,7 @@ GTK, Lyra Electron and Deneb all read and write it. Vega's older
 
 In that mode the agent delegates instead of editing: `subagent` is the only
 implementation path, children get `max_depth 2`, up to `max_children 4` and a
-lower 2048-token reply budget (`SessionTunables::orchestrator`), and the
+automatic reply budget (`SessionTunables::orchestrator`), and the
 parent's final report is checked against failed child tasks.
 
 Running two or three children *concurrently* needs the model server to have

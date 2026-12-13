@@ -13,11 +13,11 @@ const EMPTY: Draft = {
 };
 
 const FIELDS: Array<{ key: keyof TunableValues; label: string; hint: string; step?: string; min?: string; max?: string }> = [
-  { key: "max_tokens", label: "Max output tokens", hint: "Blank = built-in (1024 on 12k slots, 1536 otherwise)" },
-  { key: "max_steps", label: "Max steps", hint: "Maximum agent turns per request" },
-  { key: "temperature", label: "Temperature", hint: "Sampling temperature, 0.0–2.0", step: "0.05", min: "0", max: "2" },
-  { key: "max_children", label: "Max child agents", hint: "Delegation width for orchestrator sessions" },
-  { key: "max_depth", label: "Max delegation depth", hint: "Delegation depth for orchestrator sessions" },
+  { key: "max_tokens", label: "Max output tokens", hint: "Blank = automatic from the model/server window" },
+  { key: "max_steps", label: "Max steps", hint: "Blank = engine default; maximum agent turns per request" },
+  { key: "temperature", label: "Temperature", hint: "Blank = engine default; sampling temperature 0.0–2.0", step: "0.05", min: "0", max: "2" },
+  { key: "max_children", label: "Max child agents", hint: "Blank = engine default for orchestrator sessions" },
+  { key: "max_depth", label: "Max delegation depth", hint: "Blank = engine default for orchestrator sessions" },
 ];
 
 export function TunablesSettings() {

@@ -1836,12 +1836,9 @@ fn main() -> anyhow::Result<()> {
                 // 12k slots need a smaller completion reservation: 1536 still
                 // lets a 9.5k prompt sit close to the ceiling, and older
                 // builds used 2048. 1024 gives a 10496-token prompt budget.
-                let per_slot = model_ctx / model_slots.max(1);
-                let default_tokens = if per_slot <= 12_288 { 1024 } else { harness_engine::agent::DEFAULT_MAX_TOKENS };
                 let overrides = harness_engine::tunables::load("vega");
-                let max_tokens = overrides.max_tokens.filter(|value| *value > 0).unwrap_or(default_tokens);
                 let mut tunables = harness_engine::agent::SessionTunables::for_mode(mode)
-                    .resolve(overrides.max_steps.filter(|value| *value > 0), Some(max_tokens), None);
+                    .resolve(overrides.max_steps.filter(|value| *value > 0), overrides.max_tokens.filter(|value| *value > 0), None);
                 if let Some(value) = overrides.temperature.filter(|value| (0.0..=2.0).contains(value)) {
                     tunables.temperature = value;
                 }
@@ -2985,17 +2982,17 @@ fn main() -> anyhow::Result<()> {
                 if let Some(value) = value { entry.set_text(&value); }
                 entry
             };
-            let tokens_entry = make_entry(current_tunables.max_tokens.map(|value| value.to_string()), "1024");
+            let tokens_entry = make_entry(current_tunables.max_tokens.map(|value| value.to_string()), "Auto");
             let steps_entry = make_entry(current_tunables.max_steps.map(|value| value.to_string()), &chat_defaults.max_steps.to_string());
             let temperature_entry = make_entry(current_tunables.temperature.map(|value| value.to_string()), &chat_defaults.temperature.to_string());
             let children_entry = make_entry(current_tunables.max_children.map(|value| value.to_string()), "0");
             let depth_entry = make_entry(current_tunables.max_depth.map(|value| value.to_string()), "0");
             for (title, subtitle, entry) in [
-                ("Max output tokens", "Blank = 1024 on 12k slots, 1536 otherwise", &tokens_entry),
-                ("Max steps", "Maximum agent turns per request", &steps_entry),
-                ("Temperature", "Sampling temperature, 0.0–2.0", &temperature_entry),
-                ("Max child agents", "Delegation width for orchestrator sessions", &children_entry),
-                ("Max delegation depth", "Delegation depth for orchestrator sessions", &depth_entry),
+                ("Max output tokens", "Blank = automatic from the model/server window", &tokens_entry),
+                ("Max steps", "Blank = engine default; maximum agent turns per request", &steps_entry),
+                ("Temperature", "Blank = engine default; sampling temperature 0.0–2.0", &temperature_entry),
+                ("Max child agents", "Blank = engine default for orchestrator sessions", &children_entry),
+                ("Max delegation depth", "Blank = engine default for orchestrator sessions", &depth_entry),
             ] {
                 let row = adw::ActionRow::new();
                 row.set_title(title);

@@ -187,6 +187,14 @@ impl Governor {
         }
     }
 
+    /// Automatic completion reservation derived from the server-reported
+    /// window. About one eighth of the slot, bounded so tiny windows still get
+    /// usable output and large windows do not hand the whole budget away.
+    pub fn auto_max_tokens(&self) -> usize {
+        let window = self.context_limit.min(self.model_ctx);
+        (window / 8).clamp(256, 2_048).min(window.saturating_sub(256).max(256))
+    }
+
     pub fn prompt_budget(&self) -> usize {
         let window = self.context_limit.min(self.model_ctx);
         // Scale the reserve with the actual window. A 16k model should not lose
@@ -447,6 +455,27 @@ mod tests {
         let estimate = governor.estimate(&messages, &[]);
         assert!(estimate < 1_200, "estimate {estimate} too high for 3_000 chars");
         assert!(estimate > 900, "estimate {estimate} too low for 3_000 chars");
+    }
+
+    #[test]
+    fn auto_token_reserve_tracks_the_server_window() {
+        let mut small = Governor::new(
+            ModelInfo { model: "test".to_string(), n_ctx: 12_288, slots: 2 },
+            12_288,
+            0,
+        );
+        assert_eq!(small.auto_max_tokens(), 1_536);
+        small.max_tokens = small.auto_max_tokens();
+        assert_eq!(small.prompt_budget(), 9_984);
+
+        let mut tiny = Governor::new(
+            ModelInfo { model: "test".to_string(), n_ctx: 4_096, slots: 1 },
+            4_096,
+            0,
+        );
+        assert_eq!(tiny.auto_max_tokens(), 512);
+        tiny.max_tokens = tiny.auto_max_tokens();
+        assert_eq!(tiny.prompt_budget(), 3_072);
     }
 
     #[test]

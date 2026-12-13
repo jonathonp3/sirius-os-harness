@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.84" date="2026-12-14">
+      <description>
+        <p>Automatic output reservation from the server-reported model window; explicit token overrides still work.</p>
+      </description>
+    </release>
     <release version="0.3.83" date="2026-12-13">
       <description>
         <p>Shared tunables storage added; no Altair-specific UI change.</p>

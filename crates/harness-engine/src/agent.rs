@@ -181,18 +181,18 @@ pub const DEFAULT_MAX_STEPS: usize = 32;
 
 /// Completion cap used when neither the caller nor the profile sets one.
 ///
-/// This is a reservation out of the per-slot context, not a target. A 2048
-/// reservation on a 12k slot leaves ~9472 prompt tokens; large agent prompts
-/// still hit that ceiling. 1536 leaves ~9984 while still allowing ordinary
-/// answers and tool arguments. `--max-tokens` and `HARNESS_MAX_TOKENS` override.
-pub const DEFAULT_MAX_TOKENS: u32 = 1536;
+/// Zero means automatic: at run start the engine derives the output
+/// reservation from the server's per-slot context (window/8, clamped
+/// 256..2048). A value from `--max-tokens`, `HARNESS_MAX_TOKENS` or an app
+/// override still wins.
+pub const DEFAULT_MAX_TOKENS: u32 = 0;
 
 /// Completion cap for orchestrator turns and their children.
 ///
 /// Orchestrator turns spend most of the slot on plans and tool results, so they
-/// reserve the same modest 1536 as chat. `--max-tokens` and
+/// also use automatic sizing. `--max-tokens` and
 /// `HARNESS_MAX_TOKENS` still override it.
-pub const ORCHESTRATOR_MAX_TOKENS: u32 = 1536;
+pub const ORCHESTRATOR_MAX_TOKENS: u32 = 0;
 
 /// Sampling temperature used when nothing else is configured.
 pub const DEFAULT_TEMPERATURE: f32 = 0.0;
@@ -435,6 +435,12 @@ pub async fn run_with_images(
         sink.notice("sandboxed orchestrator: coordinator is read-only; children write in separate workspaces");
     }
     apply_orchestrator_routing(&mut config, prompt);
+    // Zero means auto: size the output reservation from the model window the
+    // server reported, rather than baking a client-side default.
+    if config.max_tokens == 0 {
+        config.max_tokens = config.governor.auto_max_tokens() as u32;
+    }
+    config.governor.max_tokens = config.max_tokens as usize;
     let client = Client::new(&config.endpoint, &config.model, config.api_key.as_deref(), config.remote)?;
     let active_plugins: Vec<Plugin> = config
         .plugins
