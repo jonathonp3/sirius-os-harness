@@ -355,7 +355,7 @@ struct GtkSettings {
     zoom: Option<u32>,
     /// Vertical split between the transcript and the composer, in pixels.
     #[serde(default)]
-    composer_position: Option<i32>,
+    composer_height: Option<i32>,
 }
 
 fn settings_path(home: &Path) -> PathBuf { home.join(".config/altair/gtk-settings.json") }
@@ -398,7 +398,7 @@ fn save_settings(state: &Rc<RefCell<AppState>>) {
             disabled_skills: st.disabled_skills.iter().cloned().collect(),
             disabled_plugins: st.disabled_plugins.iter().cloned().collect(),
             zoom: Some(st.zoom),
-            composer_position: Some(st.composer_position),
+            composer_height: Some(st.composer_height),
         }
     };
     let path = settings_path(&state.borrow().home);
@@ -462,7 +462,7 @@ struct AppState {
     theme: Theme,
     /// Interface scale as a percentage; 100 is the default.
     zoom: u32,
-    composer_position: i32,
+    composer_height: i32,
 }
 
 fn profile_provider(profile: &Profile) -> providers::Spec {
@@ -1649,7 +1649,7 @@ fn main() -> anyhow::Result<()> {
         theme: parse_theme_value(saved.theme.as_deref()).0,
         custom_theme: parse_theme_value(saved.theme.as_deref()).1,
         zoom: saved.zoom.unwrap_or(100).clamp(80, 120),
-        composer_position: saved.composer_position.unwrap_or(520).clamp(160, 2000),
+        composer_height: saved.composer_height.unwrap_or(220).clamp(120, 1200),
     }));
 
     gtk::glib::set_application_name("Altair");
@@ -1979,7 +1979,7 @@ fn main() -> anyhow::Result<()> {
         send.set_valign(gtk::Align::Center); stop.set_valign(gtk::Align::Center);
         send.set_size_request(-1, 34); stop.set_size_request(-1, 34);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        actions.set_valign(gtk::Align::Center);
+        actions.set_valign(gtk::Align::End);
         actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell);
         input_row.append(&input_scroll); input_row.append(&actions);
         let attach_text = gtk::Button::with_label("Attach");
@@ -2004,13 +2004,27 @@ fn main() -> anyhow::Result<()> {
         chat_pane.set_shrink_start_child(false);
         chat_pane.set_shrink_end_child(false);
         chat_pane.set_wide_handle(true);
-        chat_pane.set_position(state.borrow().composer_position);
+        chat_pane.set_position(state.borrow().composer_height);
         let state_pane = state.clone();
+        let state_pane_height = state_pane.clone();
+        // Keep the composer's height stable when the window is resized, not a
+        // fixed pixel position from the top. A fixed position made the top
+        // transcript huge and the prompt tiny on shorter windows.
+        chat_pane.connect_notify_local(Some("height"), move |pane, _| {
+            let height = pane.height();
+            if height <= 100 { return; }
+            let desired = state_pane_height.borrow().composer_height.clamp(120, (height - 160).max(120));
+            let position = (height - desired).max(120);
+            if pane.position() != position {
+                pane.set_position(position);
+            }
+        });
         chat_pane.connect_position_notify(move |pane| {
-            let position = pane.position();
+            if pane.height() <= 100 { return; }
+            let height = (pane.height() - pane.position()).max(120);
             let changed = {
                 let mut st = state_pane.borrow_mut();
-                if st.composer_position == position { false } else { st.composer_position = position; true }
+                if st.composer_height == height { false } else { st.composer_height = height; true }
             };
             if changed { save_settings(&state_pane); }
         });

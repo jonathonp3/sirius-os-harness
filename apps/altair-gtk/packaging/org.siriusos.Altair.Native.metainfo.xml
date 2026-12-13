@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.73" date="2026-12-13">
+      <description>
+        <p>Keep the prompt height stable when the window is resized, use a smaller default prompt height so the transcript does not dominate, and bottom-align Send/Stop and the other composer actions.</p>
+      </description>
+    </release>
     <release version="0.3.72" date="2026-12-13">
       <description>
         <p>Altair can now remove a workspace from the picker with a confirmation. Removing a workspace only removes its registration; the project folder and files are left untouched.</p>

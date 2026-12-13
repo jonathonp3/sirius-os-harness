@@ -80,7 +80,7 @@ struct AppState {
     workspace: PathBuf,
     workspace_id: String,
     workspaces: Vec<Workspace>,
-    composer_position: i32,
+    composer_height: i32,
     theme: Theme,
     /// Id of the active custom scheme, when `theme` is `Theme::Custom`.
     custom_theme: Option<String>,
@@ -772,20 +772,20 @@ fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
 
 /// Persist the work-detail level and collapse behaviour, matching Altair.
 fn save_work_settings(state: &Rc<RefCell<AppState>>) {
-    let (detail, collapse, path, workspace, composer_position) = {
+    let (detail, collapse, path, workspace, composer_height) = {
         let st = state.borrow();
         let detail = match st.work_detail {
             WorkDetail::Compact => "compact", WorkDetail::Standard => "standard",
             WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose",
         };
-        (detail.to_string(), st.collapse_work.clone(), st.work_file.clone(), st.workspace_id.clone(), st.composer_position)
+        (detail.to_string(), st.collapse_work.clone(), st.work_file.clone(), st.workspace_id.clone(), st.composer_height)
     };
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     let _ = std::fs::write(path, serde_json::to_string_pretty(&serde_json::json!({
         "detail": detail,
         "collapse": collapse,
         "workspace": workspace,
-        "composer_position": composer_position,
+        "composer_height": composer_height,
     })).unwrap_or_default());
 }
 
@@ -796,7 +796,7 @@ fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<Str
     let detail = value.get("detail").and_then(|v| v.as_str()).and_then(WorkDetail::parse).unwrap_or_default();
     let collapse = value.get("collapse").and_then(|v| v.as_str()).unwrap_or("completion").to_string();
     let workspace = value.get("workspace").and_then(|v| v.as_str()).map(str::to_string);
-    let composer = value.get("composer_position").and_then(|v| v.as_i64()).unwrap_or(520).clamp(160, 2000) as i32;
+    let composer = value.get("composer_height").and_then(|v| v.as_i64()).unwrap_or(220).clamp(120, 1200) as i32;
     (detail, collapse, workspace, composer)
 }
 
@@ -1088,7 +1088,7 @@ fn main() -> anyhow::Result<()> {
         None => (selected_alias.unwrap_or_else(|| configured_model.clone()), true),
     };
     let state = Rc::new(RefCell::new(AppState {
-        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, composer_position: initial_composer, theme: Theme::System, custom_theme: None,
+        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, composer_height: initial_composer, theme: Theme::System, custom_theme: None,
         endpoint,
         model,
         model_pending,
@@ -1329,7 +1329,7 @@ fn main() -> anyhow::Result<()> {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.set_margin_top(8); row.set_margin_bottom(8); row.set_margin_start(12); row.set_margin_end(12);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        actions.set_valign(gtk::Align::Center);
+        actions.set_valign(gtk::Align::End);
         actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat);
         row.set_vexpand(true);
         row.append(&entry_scroll); row.append(&actions);
@@ -1344,13 +1344,26 @@ fn main() -> anyhow::Result<()> {
         chat_pane.set_shrink_start_child(false);
         chat_pane.set_shrink_end_child(false);
         chat_pane.set_wide_handle(true);
-        chat_pane.set_position(state.borrow().composer_position);
+        chat_pane.set_position(state.borrow().composer_height);
         let state_pane = state.clone();
+        let state_pane_height = state_pane.clone();
+        // Persist the prompt height, not a fixed position from the top, so a
+        // window resize does not make the transcript dominate.
+        chat_pane.connect_notify_local(Some("height"), move |pane, _| {
+            let height = pane.height();
+            if height <= 100 { return; }
+            let desired = state_pane_height.borrow().composer_height.clamp(120, (height - 160).max(120));
+            let position = (height - desired).max(120);
+            if pane.position() != position {
+                pane.set_position(position);
+            }
+        });
         chat_pane.connect_position_notify(move |pane| {
-            let position = pane.position();
+            if pane.height() <= 100 { return; }
+            let height = (pane.height() - pane.position()).max(120);
             let changed = {
                 let mut st = state_pane.borrow_mut();
-                if st.composer_position == position { false } else { st.composer_position = position; true }
+                if st.composer_height == height { false } else { st.composer_height = height; true }
             };
             if changed { save_work_settings(&state_pane); }
         });
