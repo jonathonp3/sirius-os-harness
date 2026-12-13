@@ -75,6 +75,8 @@ export function App() {
   const [openWorkspaces, setOpenWorkspaces] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("altair-workspace-tabs") || "[]"); } catch { return []; }
   });
+  const [workspaceDraft, setWorkspaceDraft] = useState<string | null>(null);
+  const [workspaceError, setWorkspaceError] = useState("");
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -307,16 +309,23 @@ export function App() {
     }
   }
 
-  async function addWorkspace() {
-    const path = window.prompt("Workspace folder path", "/var/home/jonathon");
-    if (!path?.trim()) return;
+  function addWorkspace() {
+    setWorkspaceError("");
+    setWorkspaceDraft("");
+  }
+
+  async function submitWorkspace() {
+    const path = (workspaceDraft ?? "").trim();
+    if (!path) return;
     const name = path.replace(/\/$/, "").split("/").filter(Boolean).pop() || "Workspace";
     try {
-      const created = await client().createWorkspace(name, path.trim());
+      const created = await client().createWorkspace(name, path);
       await refresh();
       chooseWorkspace(created.id);
+      setWorkspaceDraft(null);
+      setWorkspaceError("");
     } catch (err) {
-      setError(String(err));
+      setWorkspaceError(String(err));
     }
   }
 
@@ -1291,6 +1300,34 @@ export function App() {
               <div className="setting-row"><span>Chromium</span><code>{appInfo?.chrome ?? "—"}</code></div>
               <div className="setting-note">
                 Lyra is the Electron client for local llama.cpp models, sharing the Sirius OS Harness engine with Altair Native and Vega GTK.
+              </div>
+            </section>
+          </aside>
+        </div>
+      )}
+      {workspaceDraft !== null && (
+        <div className="settings-scrim" onClick={() => { setWorkspaceDraft(null); setWorkspaceError(""); }}>
+          <aside className="settings-panel workspace-dialog" onClick={(event) => event.stopPropagation()}>
+            <header>
+              <strong>Add workspace</strong>
+              <button className="ghost" onClick={() => { setWorkspaceDraft(null); setWorkspaceError(""); }}>Cancel</button>
+            </header>
+            <section>
+              <label className="setting-field">
+                <span>Folder path</span>
+                <input
+                  autoFocus
+                  value={workspaceDraft}
+                  onChange={(event) => setWorkspaceDraft(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void submitWorkspace(); } }}
+                  placeholder="/home/you/project"
+                />
+              </label>
+              <p className="setting-note">The folder must already exist inside your home directory. This registers it; it does not move or create the folder.</p>
+              {workspaceError && <div className="error">{workspaceError}</div>}
+              <div className="action-row">
+                <button onClick={() => { setWorkspaceDraft(null); setWorkspaceError(""); }}>Cancel</button>
+                <button className="primary" onClick={() => void submitWorkspace()} disabled={!workspaceDraft.trim()}>Add workspace</button>
               </div>
             </section>
           </aside>

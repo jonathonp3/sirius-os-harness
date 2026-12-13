@@ -22,6 +22,11 @@
     <binary>lyra-electron</binary>
   </provides>
   <releases>
+    <release version="0.2.69" date="2026-12-13">
+      <description>
+        <p>Add Workspace now uses an in-app folder-path dialog instead of window.prompt, which Electron does not implement. Workspace rows are native buttons for reliable selection.</p>
+      </description>
+    </release>
     <release version="0.2.68" date="2026-12-13">
       <description>
         <p>Workspace rows are native buttons again so selecting a workspace reliably switches the active workspace. The remove control remains outside the click target.</p>

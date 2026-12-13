@@ -796,7 +796,7 @@ fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<Str
     let detail = value.get("detail").and_then(|v| v.as_str()).and_then(WorkDetail::parse).unwrap_or_default();
     let collapse = value.get("collapse").and_then(|v| v.as_str()).unwrap_or("completion").to_string();
     let workspace = value.get("workspace").and_then(|v| v.as_str()).map(str::to_string);
-    let composer = value.get("composer_height").and_then(|v| v.as_i64()).unwrap_or(140).clamp(96, 1200) as i32;
+    let composer = value.get("composer_height").and_then(|v| v.as_i64()).unwrap_or(110).clamp(96, 1200) as i32;
     (detail, collapse, workspace, composer)
 }
 
@@ -1344,9 +1344,15 @@ fn main() -> anyhow::Result<()> {
         chat_pane.set_shrink_start_child(false);
         chat_pane.set_shrink_end_child(false);
         chat_pane.set_wide_handle(true);
-        chat_pane.set_position(state.borrow().composer_height);
         let state_pane = state.clone();
         let state_pane_height = state_pane.clone();
+        let state_pane_map = state_pane.clone();
+        chat_pane.connect_map(move |pane| {
+            let height = pane.height();
+            if height <= 100 { return; }
+            let desired = state_pane_map.borrow().composer_height.clamp(96, (height - 160).max(96));
+            pane.set_position((height - desired).max(120));
+        });
         // Persist the prompt height, not a fixed position from the top, so a
         // window resize does not make the transcript dominate.
         chat_pane.connect_notify_local(Some("height"), move |pane, _| {
@@ -1359,7 +1365,7 @@ fn main() -> anyhow::Result<()> {
             }
         });
         chat_pane.connect_position_notify(move |pane| {
-            if pane.height() <= 100 { return; }
+            if pane.height() <= 100 || pane.position() <= 0 { return; }
             let height = (pane.height() - pane.position()).max(120);
             let changed = {
                 let mut st = state_pane.borrow_mut();

@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.76" date="2026-12-13">
+      <description>
+        <p>Correct the transcript/prompt split so the prompt opens at three lines instead of taking the large share, and keep the prompt height stable while resizing.</p>
+      </description>
+    </release>
     <release version="0.3.75" date="2026-12-13">
       <description>
         <p>Open the prompt at a four-line height (140 px) by default; it remains resizable and the chosen height is persisted.</p>
