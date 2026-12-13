@@ -120,7 +120,10 @@ Run the exact commands listed in the scope. If a test fails:
 - report the failure and the smallest reproduction, and leave the branch
   unmerged.
 
-When the work is green, the agent may push **only its own branch**:
+`sirius-runner --push` / `--pr` is the supported publisher: it validates first,
+pushes only the agent branch, and opens a draft PR. Never merge or mark it ready.
+If you are working without the runner, the agent may push **only its own branch**,
+after explicit approval:
 
 ```bash
 git push -u origin agent/<slug>

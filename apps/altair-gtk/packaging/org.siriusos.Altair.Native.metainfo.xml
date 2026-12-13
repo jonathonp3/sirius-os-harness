@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.65" date="2026-12-13">
+      <description>
+        <p>sirius-runner can now publish a validated agent branch with --push and open a draft GitHub pull request with --pr. Publishing happens only after validation, pushes only the agent branch, and never merges or targets main.</p>
+      </description>
+    </release>
     <release version="0.3.64" date="2026-12-13">
       <description>
         <p>Child workspaces now carry a result marker. Runner integration skips failed children and supersedes older attempts that reuse a branch name, so a coordinator retry no longer produces a false merge conflict.</p>

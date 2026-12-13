@@ -1,9 +1,11 @@
 //! Run an agent in an isolated git worktree, then validate what it produced.
 //!
-//! The runner never commits, pushes or merges. It refuses a dirty checkout
+//! The runner never commits to main or merges. It refuses a dirty checkout
 //! unless explicitly allowed, creates `agent/<task>` in `~/agent-worktrees`,
 //! runs the agent with a sandboxed shell (only that worktree is writable), and
-//! checks the branch, commits, artifacts and tests before reporting.
+//! checks the branch, commits, artifacts and tests before reporting. With
+//! `--push`/`--pr` it publishes the validated branch or opens a draft PR; both
+//! are opt-in and never touch main.
 
 use anyhow::{bail, Context, Result};
 use clap::Parser;
@@ -35,6 +37,18 @@ struct Cli {
     /// excluded from the branch and the checkout is left untouched.
     #[arg(long)]
     allow_dirty: bool,
+
+    /// Push the validated branch to origin after validation. Never pushes main.
+    #[arg(long)]
+    push: bool,
+
+    /// Open a draft GitHub pull request after pushing (implies --push).
+    #[arg(long)]
+    pr: bool,
+
+    /// Draft PR title. Defaults to "Agent: <task>".
+    #[arg(long)]
+    pr_title: Option<String>,
 
     /// The agent command, after `--`.
     #[arg(last = true, required = true, num_args = 1..)]
@@ -136,6 +150,125 @@ fn default_ref(root: &Path) -> Result<String> {
     Ok("HEAD".to_string())
 }
 
+
+fn github_slug(remote: &str) -> Option<String> {
+    let remote = remote.trim().trim_end_matches('/');
+    let rest = remote
+        .strip_prefix("git@github.com:")
+        .or_else(|| remote.strip_prefix("ssh://git@github.com/"))
+        .or_else(|| remote.strip_prefix("https://github.com/"))
+        .or_else(|| remote.strip_prefix("http://github.com/"))?;
+    let rest = rest.trim_end_matches(".git").trim_matches('/');
+    let mut parts = rest.split('/');
+    let owner = parts.next()?;
+    let repo = parts.next()?;
+    if owner.is_empty() || repo.is_empty() || parts.next().is_some() {
+        return None;
+    }
+    Some(format!("{owner}/{repo}"))
+}
+
+fn publish(
+    root: &Path,
+    worktree: &Path,
+    branch: &str,
+    base: &str,
+    task: &str,
+    commit_count: usize,
+    diff: &str,
+    test_command: Option<&str>,
+    pr_title: Option<&str>,
+    push: bool,
+    pr: bool,
+) -> Result<()> {
+    if !push && !pr {
+        return Ok(());
+    }
+    let remote = git_ok(&["remote".into(), "get-url".into(), "origin".into()], root)
+        .context("--push/--pr require an `origin` remote")?;
+    let slug = github_slug(&remote);
+    if pr {
+        let slug = slug
+            .as_deref()
+            .with_context(|| format!("origin is not a GitHub remote: {remote}"))?;
+        let status = Command::new("gh")
+            .args(["auth", "status"])
+            .status()
+            .context("gh is not installed; install GitHub CLI or use --push")?;
+        if !status.success() {
+            bail!("gh is not authenticated; run `gh auth login` first");
+        }
+        let base_name = base.strip_prefix("origin/").unwrap_or(base);
+        let title = pr_title
+            .map(ToString::to_string)
+            .unwrap_or_else(|| format!("Agent: {task}"));
+        let tests = test_command.unwrap_or("(not configured)");
+        let body = format!(
+            "## Task\n\n{task}\n\n## Validation\n\n- Base: `{base_name}`\n- Commits: {commit_count}\n- Tests: `{tests}` passed\n\n```text\n{diff}\n```\n\nThis is a draft PR from a sandboxed local-agent run. Review before merging; nothing was auto-merged.\n"
+        );
+
+        let pushed = Command::new("git")
+            .args(["push", &remote, &format!("HEAD:refs/heads/{branch}")])
+            .current_dir(worktree)
+            .output()
+            .context("pushing the agent branch")?;
+        if !pushed.status.success() {
+            bail!(
+                "pushing {branch} failed: {}",
+                String::from_utf8_lossy(&pushed.stderr).trim()
+            );
+        }
+        println!("RUNNER: pushed  {branch} -> {slug}");
+
+        let created = Command::new("gh")
+            .args([
+                "pr",
+                "create",
+                "--repo",
+                slug,
+                "--draft",
+                "--base",
+                base_name,
+                "--head",
+                branch,
+                "--title",
+                &title,
+                "--body",
+                &body,
+            ])
+            .current_dir(worktree)
+            .output()
+            .context("creating the draft pull request")?;
+        if !created.status.success() {
+            bail!(
+                "branch {branch} was pushed, but creating the draft PR failed: {}",
+                String::from_utf8_lossy(&created.stderr).trim()
+            );
+        }
+        println!(
+            "RUNNER: draft PR {}",
+            String::from_utf8_lossy(&created.stdout).trim()
+        );
+        return Ok(());
+    }
+
+    // --push without --pr: publish the branch only. The remote may be a fork or
+    // a local mirror; main is still never the destination.
+    let pushed = Command::new("git")
+        .args(["push", &remote, &format!("HEAD:refs/heads/{branch}")])
+        .current_dir(worktree)
+        .output()
+        .context("pushing the agent branch")?;
+    if !pushed.status.success() {
+        bail!(
+            "pushing {branch} failed: {}",
+            String::from_utf8_lossy(&pushed.stderr).trim()
+        );
+    }
+    println!("RUNNER: pushed  {branch} -> {}", slug.unwrap_or(remote));
+    Ok(())
+}
+
 fn valid_slug(slug: &str) -> bool {
     !slug.is_empty()
         && slug.len() <= 41
@@ -172,6 +305,15 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn parses_github_remotes() {
+        assert_eq!(github_slug("git@github.com:owner/repo.git").as_deref(), Some("owner/repo"));
+        assert_eq!(github_slug("https://github.com/owner/repo.git").as_deref(), Some("owner/repo"));
+        assert_eq!(github_slug("ssh://git@github.com/owner/repo").as_deref(), Some("owner/repo"));
+        assert_eq!(github_slug("/var/home/jonathon/repo"), None);
+        assert_eq!(github_slug("git@example.com:owner/repo.git"), None);
+    }
 
     #[test]
     fn accepts_safe_slugs_and_rejects_the_rest() {
@@ -550,6 +692,21 @@ fn main() -> Result<()> {
         bail!("validation failed with {} issue(s)", failures.len());
     }
 
+    if cli.push || cli.pr {
+        publish(
+            &root,
+            &worktree,
+            &branch,
+            &base,
+            &cli.task,
+            commit_count,
+            &diff,
+            cli.test.as_deref(),
+            cli.pr_title.as_deref(),
+            cli.push || cli.pr,
+            cli.pr,
+        )?;
+    }
     if !integrated.is_empty() {
         let _ = std::fs::remove_dir_all(&child_root);
     }

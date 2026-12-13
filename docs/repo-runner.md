@@ -17,7 +17,7 @@ instead of "done".
 | Tests | Optional `--test` command runs in the worktree and must exit 0 |
 | Child workspaces | Each writing subagent gets its own shared clone under `<workspace>/.agent-children/<session>` on `agent/child-<session>`; the coordinator is read-only |
 | Integration | The runner merges every child branch into the runner branch sequentially, aborts on conflict and keeps both branches |
-| Remote | The runner never pushes, merges, tags or deletes branches |
+| Remote | By default nothing is pushed. `--push` publishes the validated agent branch; `--pr` also opens a draft PR. It never pushes main, force-pushes, merges, tags or deletes branches |
 
 ## Usage
 
@@ -130,5 +130,6 @@ binary.
 ## Related
 
 - [GitHub safe work skill](skills.md#safe-repository-work)
+- [GitHub workflow: validated branch to draft PR](github-workflow.md)
 - [Orchestrator journal and recovery](orchestrator-journal.md)
 - [llama.cpp upgrade procedure](llama-upgrade.md)
