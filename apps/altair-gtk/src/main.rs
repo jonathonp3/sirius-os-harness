@@ -1665,6 +1665,9 @@ fn main() -> anyhow::Result<()> {
         let (family, size) = load_font_settings(&home_start);
         apply_font_settings(&home_start, &family, size);
         let window = adw::ApplicationWindow::builder().application(app).title("Altair").default_width(1100).default_height(740).build();
+        // Keep all five composer actions visible; below this the input's
+        // minimum width clips Spell/Copy off the right edge.
+        window.set_size_request(1100, -1);
         let header = adw::HeaderBar::new();
         let sidebar_toggle = gtk::ToggleButton::new();
         sidebar_toggle.set_icon_name("sidebar-show-symbolic");
@@ -1816,12 +1819,17 @@ fn main() -> anyhow::Result<()> {
         input.set_valign(gtk::Align::Fill);
         // The composer is resizable through the vertical handle below, so the
         // input must be allowed to fill it instead of stopping at 160 px.
+        input.set_hexpand(true);
         let input_scroll = gtk::ScrolledWindow::builder().child(&input).min_content_height(72).build();
         input_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         input_scroll.set_hexpand(true);
         input_scroll.set_vexpand(true);
         input_scroll.set_valign(gtk::Align::Fill);
         input_scroll.set_propagate_natural_height(false);
+        // Let the prompt shrink instead of clipping the actions when the
+        // window is narrowed.
+        input_scroll.set_min_content_width(0);
+        input_scroll.set_propagate_natural_width(false);
         let send = gtk::Button::with_label("Send"); send.add_css_class("suggested-action");
         let send_key = send.clone();
         let key = gtk::EventControllerKey::new();
@@ -1975,13 +1983,24 @@ fn main() -> anyhow::Result<()> {
             dialog.present();
         });
 
+        let copy_chat = gtk::Button::from_icon_name("edit-copy-symbolic");
+        copy_chat.add_css_class("flat");
+        copy_chat.set_tooltip_text(Some("Copy chat"));
+        let chat_copy = chat.clone();
+        copy_chat.connect_clicked(move |_| {
+            let buffer = chat_copy.buffer();
+            let content = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
+            if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&content); }
+        });
         let input_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         input_row.set_margin_top(6); input_row.set_margin_bottom(10); input_row.set_margin_start(12); input_row.set_margin_end(12);
         send.set_valign(gtk::Align::Center); stop.set_valign(gtk::Align::Center);
         send.set_size_request(-1, 34); stop.set_size_request(-1, 34);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         actions.set_valign(gtk::Align::End);
-        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell);
+        actions.set_halign(gtk::Align::End);
+        actions.set_hexpand(false);
+        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat);
         input_row.append(&input_scroll); input_row.append(&actions);
         let attach_text = gtk::Button::with_label("Attach");
         let attach_image = gtk::Button::with_label("Image");
