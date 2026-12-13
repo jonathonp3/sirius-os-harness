@@ -353,6 +353,9 @@ struct GtkSettings {
     /// Interface scale as a percentage; 100 is the default.
     #[serde(default)]
     zoom: Option<u32>,
+    /// Vertical split between the transcript and the composer, in pixels.
+    #[serde(default)]
+    composer_position: Option<i32>,
 }
 
 fn settings_path(home: &Path) -> PathBuf { home.join(".config/altair/gtk-settings.json") }
@@ -395,6 +398,7 @@ fn save_settings(state: &Rc<RefCell<AppState>>) {
             disabled_skills: st.disabled_skills.iter().cloned().collect(),
             disabled_plugins: st.disabled_plugins.iter().cloned().collect(),
             zoom: Some(st.zoom),
+            composer_position: Some(st.composer_position),
         }
     };
     let path = settings_path(&state.borrow().home);
@@ -458,6 +462,7 @@ struct AppState {
     theme: Theme,
     /// Interface scale as a percentage; 100 is the default.
     zoom: u32,
+    composer_position: i32,
 }
 
 fn profile_provider(profile: &Profile) -> providers::Spec {
@@ -1590,7 +1595,10 @@ fn main() -> anyhow::Result<()> {
     std::env::set_var("HARNESS_APP_PROFILE", "altair");
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     let home_start = home.clone();
-    let base = std::env::current_dir().unwrap_or_else(|_| home.clone());
+    // "Home" must mean the user's home, not whatever directory the app was
+    // launched from. Using current_dir made the built-in workspace disappear
+    // when the desktop launched the app from somewhere else.
+    let base = home.clone();
     let data_dir = harness_engine::data_root();
     let profiles = load_profiles(&home);
     if profiles.is_empty() { anyhow::bail!("no Altair profiles found"); }
@@ -1606,7 +1614,14 @@ fn main() -> anyhow::Result<()> {
     // was invisible on launch. The saved workspace is still honoured as the
     // working directory, so new chats keep going where the user left off.
     let workspace = saved.workspace.as_deref().and_then(|id| workspaces.iter().find(|item| item.id == id)).cloned().unwrap_or_else(|| home_workspace.clone());
-    let workspace_id = ALL_WORKSPACES.to_string();
+    // Restore the concrete workspace when it still exists. "All workspaces"
+    // remains a choice, and a stale id falls back to it rather than hiding the
+    // whole history.
+    let workspace_id = if workspaces.iter().any(|item| item.id == workspace.id) {
+        workspace.id.clone()
+    } else {
+        ALL_WORKSPACES.to_string()
+    };
     let sessions = runtime.block_on(session::list_sessions(&data_dir)).map(|(items, _)| items).unwrap_or_default();
     let mcp_path = home.join(".config/altair/mcp.json");
     let mcp = if mcp_path.is_file() { runtime.block_on(harness_engine::mcp::load(&mcp_path)).unwrap_or_default() } else { harness_engine::mcp::McpLoad::default() };
@@ -1634,6 +1649,7 @@ fn main() -> anyhow::Result<()> {
         theme: parse_theme_value(saved.theme.as_deref()).0,
         custom_theme: parse_theme_value(saved.theme.as_deref()).1,
         zoom: saved.zoom.unwrap_or(100).clamp(80, 120),
+        composer_position: saved.composer_position.unwrap_or(520).clamp(160, 2000),
     }));
 
     gtk::glib::set_application_name("Altair");
@@ -1667,7 +1683,7 @@ fn main() -> anyhow::Result<()> {
         workspace_combo.set_active_id(Some(&state.borrow().workspace_id));
         header.pack_start(&workspace_combo);
         let add_workspace = gtk::Button::from_icon_name("folder-new-symbolic");
-        add_workspace.set_tooltip_text(Some("New workspace"));
+        add_workspace.set_tooltip_text(Some("Add an existing folder as a workspace"));
         header.pack_start(&add_workspace);
         let new_chat = gtk::Button::from_icon_name("list-add-symbolic");
         new_chat.set_tooltip_text(Some("New chat"));
@@ -1786,10 +1802,15 @@ fn main() -> anyhow::Result<()> {
         input.set_buffer(Some(&source_buffer));
         input.set_wrap_mode(gtk::WrapMode::WordChar);
         input.set_top_margin(8); input.set_bottom_margin(8); input.set_left_margin(8); input.set_right_margin(8);
-        let input_scroll = gtk::ScrolledWindow::builder().child(&input).min_content_height(72).max_content_height(160).build();
+        input.set_vexpand(true);
+        input.set_valign(gtk::Align::Fill);
+        // The composer is resizable through the vertical handle below, so the
+        // input must be allowed to fill it instead of stopping at 160 px.
+        let input_scroll = gtk::ScrolledWindow::builder().child(&input).min_content_height(72).build();
         input_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         input_scroll.set_hexpand(true);
-        input_scroll.set_valign(gtk::Align::Start);
+        input_scroll.set_vexpand(true);
+        input_scroll.set_valign(gtk::Align::Fill);
         input_scroll.set_propagate_natural_height(false);
         let send = gtk::Button::with_label("Send"); send.add_css_class("suggested-action");
         let send_key = send.clone();
@@ -1959,10 +1980,33 @@ fn main() -> anyhow::Result<()> {
         let attachment_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         attachment_bar.set_margin_start(12); attachment_bar.set_margin_end(12);
         attachment_bar.append(&attach_text); attachment_bar.append(&attach_image); attachment_bar.append(&attachment_label);
+        input_row.set_vexpand(true);
         let composer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        composer.set_vexpand(true);
         composer.append(&attachment_bar); composer.append(&input_row);
+        let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        bottom.set_vexpand(true);
+        bottom.append(&status); bottom.append(&composer);
+        let chat_pane = gtk::Paned::new(gtk::Orientation::Vertical);
+        chat_pane.set_start_child(Some(&chat_scroll));
+        chat_pane.set_end_child(Some(&bottom));
+        chat_pane.set_resize_start_child(true);
+        chat_pane.set_resize_end_child(false);
+        chat_pane.set_shrink_start_child(false);
+        chat_pane.set_shrink_end_child(false);
+        chat_pane.set_wide_handle(true);
+        chat_pane.set_position(state.borrow().composer_position);
+        let state_pane = state.clone();
+        chat_pane.connect_position_notify(move |pane| {
+            let position = pane.position();
+            let changed = {
+                let mut st = state_pane.borrow_mut();
+                if st.composer_position == position { false } else { st.composer_position = position; true }
+            };
+            if changed { save_settings(&state_pane); }
+        });
         let chat_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        chat_box.append(&provider_line); chat_box.append(&chat_scroll); chat_box.append(&status); chat_box.append(&composer);
+        chat_box.append(&provider_line); chat_box.append(&chat_pane);
 
         let split = gtk::Paned::new(gtk::Orientation::Horizontal);
         split.set_start_child(Some(&sidebar)); split.set_end_child(Some(&chat_box));
@@ -2228,18 +2272,54 @@ fn main() -> anyhow::Result<()> {
             }
         });
 
-        let state_add_ws = state.clone(); let window_add_ws = window.clone(); let combo_add_ws = workspace_combo.clone();
+        let state_add_ws = state.clone(); let window_add_ws = window.clone(); let combo_add_ws = workspace_combo.clone(); let status_add_ws = status.clone();
         add_workspace.connect_clicked(move |_| {
-            let state = state_add_ws.clone(); let combo = combo_add_ws.clone();
-            prompt_text(&window_add_ws, "New workspace", "", move |name| {
-                if name.trim().is_empty() { return; }
-                let st = state.borrow(); let runtime = st.runtime.clone(); let data = st.data_dir.clone(); let base = st.base.clone();
-                drop(st);
-                if let Ok(workspace) = runtime.block_on(workspaces::create(&data, &base, &name, "")) {
-                    let mut st = state.borrow_mut(); st.workspaces.push(workspace.clone()); st.workspace_id = workspace.id.clone(); st.workspace = PathBuf::from(&workspace.path);
-                    drop(st); combo.append(Some(&workspace.id), &workspace.name); combo.set_active_id(Some(&workspace.id));
+            let chooser = gtk::FileChooserNative::builder()
+                .title("Add workspace folder")
+                .transient_for(&window_add_ws)
+                .action(gtk::FileChooserAction::SelectFolder)
+                .build();
+            let state = state_add_ws.clone(); let combo = combo_add_ws.clone(); let status = status_add_ws.clone(); let parent = window_add_ws.clone();
+            chooser.connect_response(move |chooser, response| {
+                if response != gtk::ResponseType::Accept { return; }
+                let Some(path) = chooser.file().and_then(|file| file.path()) else { return; };
+                // Selecting a folder that is already registered should select it,
+                // not create a second empty copy.
+                let existing = state.borrow().workspaces.iter()
+                    .find(|item| Path::new(&item.path) == path).cloned();
+                if let Some(workspace) = existing {
+                    let mut st = state.borrow_mut();
+                    st.workspace_id = workspace.id.clone();
+                    st.workspace = PathBuf::from(&workspace.path);
+                    drop(st);
+                    combo.set_active_id(Some(&workspace.id));
+                    status.set_text(&format!("workspace: {}", workspace.path));
+                    save_settings(&state);
+                    return;
                 }
+                let default = path.file_name().and_then(|name| name.to_str()).unwrap_or("workspace").to_string();
+                let path_text = path.to_string_lossy().to_string();
+                let state_name = state.clone(); let combo_name = combo.clone(); let status_name = status.clone();
+                prompt_text(&parent, "Workspace name", &default, move |name| {
+                    if name.trim().is_empty() { return; }
+                    let (runtime, data, base) = { let st = state_name.borrow(); (st.runtime.clone(), st.data_dir.clone(), st.base.clone()) };
+                    match runtime.block_on(workspaces::create(&data, &base, &name, &path_text)) {
+                        Ok(workspace) => {
+                            let mut st = state_name.borrow_mut();
+                            st.workspaces.push(workspace.clone());
+                            st.workspace_id = workspace.id.clone();
+                            st.workspace = PathBuf::from(&workspace.path);
+                            drop(st);
+                            combo_name.append(Some(&workspace.id), &workspace.name);
+                            combo_name.set_active_id(Some(&workspace.id));
+                            status_name.set_text(&format!("workspace: {}", workspace.path));
+                            save_settings(&state_name);
+                        }
+                        Err(error) => status_name.set_text(&format!("workspace failed: {error}")),
+                    }
+                });
             });
+            chooser.show();
         });
 
         let state_new = state.clone(); let title_new = chat_title.clone(); let status_new = status.clone(); let attachment_new = attachment_label.clone(); let chat_view_new = chat_view.clone();
