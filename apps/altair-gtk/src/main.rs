@@ -1650,7 +1650,7 @@ fn main() -> anyhow::Result<()> {
         theme: parse_theme_value(saved.theme.as_deref()).0,
         custom_theme: parse_theme_value(saved.theme.as_deref()).1,
         zoom: saved.zoom.unwrap_or(100).clamp(80, 120),
-        composer_height: saved.composer_height.unwrap_or(110).clamp(96, 1200),
+        composer_height: saved.composer_height.unwrap_or(160).clamp(96, 1200),
     }));
 
     gtk::glib::set_application_name("Altair");
@@ -1665,9 +1665,9 @@ fn main() -> anyhow::Result<()> {
         let (family, size) = load_font_settings(&home_start);
         apply_font_settings(&home_start, &family, size);
         let window = adw::ApplicationWindow::builder().application(app).title("Altair").default_width(1100).default_height(740).build();
-        // Keep all five composer actions visible; below this the input's
-        // minimum width clips Spell/Copy off the right edge.
-        window.set_size_request(1100, -1);
+        // With the action row on its own line, 700px keeps all five buttons
+        // visible; the header collapses into overflow before this point.
+        window.set_size_request(700, -1);
         let header = adw::HeaderBar::new();
         let sidebar_toggle = gtk::ToggleButton::new();
         sidebar_toggle.set_icon_name("sidebar-show-symbolic");
@@ -1701,11 +1701,12 @@ fn main() -> anyhow::Result<()> {
         let new_chat = gtk::Button::from_icon_name("list-add-symbolic");
         new_chat.set_tooltip_text(Some("New chat"));
         header.pack_start(&new_chat);
+        let header_actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        header.pack_end(&header_actions);
         let mcp_button = gtk::Button::with_label("MCP");
         let tools_button = gtk::Button::with_label("Tools");
         let providers_button = gtk::Button::with_label("Providers");
         let provider_button = gtk::Button::with_label("Provider");
-        header.pack_end(&provider_button);
         let export_selected = gtk::Button::with_label("Export");
         let export_format = gtk::ComboBoxText::new();
         for (id, label) in [("md", "Markdown"), ("json", "JSON"), ("html", "HTML"), ("txt", "Text")] { export_format.append(Some(id), label); }
@@ -1714,12 +1715,18 @@ fn main() -> anyhow::Result<()> {
         settings.set_tooltip_text(Some("Altair settings"));
         let about_button = gtk::Button::from_icon_name("help-about-symbolic");
         about_button.set_tooltip_text(Some(&format!("About Altair {}", env!("CARGO_PKG_VERSION"))));
-        header.pack_end(&settings);
-        header.pack_end(&about_button);
-        header.pack_end(&tools_button);
-        header.pack_end(&mcp_button);
-        header.pack_end(&providers_button);
-        header.pack_end(&export_selected);
+        header_actions.append(&export_selected);
+        header_actions.append(&providers_button);
+        header_actions.append(&mcp_button);
+        header_actions.append(&tools_button);
+        header_actions.append(&about_button);
+        header_actions.append(&settings);
+        header_actions.append(&provider_button);
+        harness_gtk::overflow::install(&window, &header_actions, vec![
+            export_selected.clone().upcast(), providers_button.clone().upcast(), mcp_button.clone().upcast(),
+            tools_button.clone().upcast(), about_button.clone().upcast(), settings.clone().upcast(),
+            provider_button.clone().upcast(),
+        ], 1050, None);
         let state_settings = state.clone(); let window_settings = window.clone();
         settings.connect_clicked(move |_| show_settings(&window_settings, &state_settings));
         let window_about = window.clone();
@@ -1820,7 +1827,11 @@ fn main() -> anyhow::Result<()> {
         // The composer is resizable through the vertical handle below, so the
         // input must be allowed to fill it instead of stopping at 160 px.
         input.set_hexpand(true);
+        // GtkSourceView reports a wide natural width; allow the composer to
+        // shrink so the action group is never pushed off-screen.
+        input.set_size_request(1, -1);
         let input_scroll = gtk::ScrolledWindow::builder().child(&input).min_content_height(72).build();
+        input_scroll.set_size_request(1, -1);
         input_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         input_scroll.set_hexpand(true);
         input_scroll.set_vexpand(true);
@@ -1996,12 +2007,19 @@ fn main() -> anyhow::Result<()> {
         input_row.set_margin_top(6); input_row.set_margin_bottom(10); input_row.set_margin_start(12); input_row.set_margin_end(12);
         send.set_valign(gtk::Align::Center); stop.set_valign(gtk::Align::Center);
         send.set_size_request(-1, 34); stop.set_size_request(-1, 34);
-        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        actions.set_valign(gtk::Align::End);
-        actions.set_halign(gtk::Align::End);
-        actions.set_hexpand(false);
-        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat);
-        input_row.append(&input_scroll); input_row.append(&actions);
+        input_row.append(&input_scroll);
+        let actions_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        actions_row.set_margin_start(12); actions_row.set_margin_end(12); actions_row.set_margin_bottom(6);
+        actions_row.set_halign(gtk::Align::End);
+        actions_row.append(&send); actions_row.append(&stop); actions_row.append(&emoji); actions_row.append(&spell); actions_row.append(&copy_chat);
+        actions_row.set_visible(true);
+        {
+            let row = actions_row.clone();
+            window.add_tick_callback(move |window, _clock| {
+                row.set_halign(if window.width() < 1050 { gtk::Align::Start } else { gtk::Align::End });
+                gtk::glib::ControlFlow::Continue
+            });
+        }
         let attach_text = gtk::Button::with_label("Attach");
         let attach_image = gtk::Button::with_label("Image");
         let attachment_label = gtk::Label::new(None);
@@ -2009,10 +2027,10 @@ fn main() -> anyhow::Result<()> {
         let attachment_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         attachment_bar.set_margin_start(12); attachment_bar.set_margin_end(12);
         attachment_bar.append(&attach_text); attachment_bar.append(&attach_image); attachment_bar.append(&attachment_label);
-        input_row.set_vexpand(true);
+        input_row.set_vexpand(false);
         let composer = gtk::Box::new(gtk::Orientation::Vertical, 0);
         composer.set_vexpand(true);
-        composer.append(&attachment_bar); composer.append(&input_row);
+        composer.append(&attachment_bar); composer.append(&actions_row); composer.append(&input_row);
         let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
         bottom.set_vexpand(true);
         bottom.append(&status); bottom.append(&composer);

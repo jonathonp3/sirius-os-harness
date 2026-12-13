@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.82" date="2026-12-13">
+      <description>
+        <p>Responsive header overflow for narrow windows, plus a dedicated composer action row that keeps Send, Stop, Emoji, Spell and Copy visible down to 750px.</p>
+      </description>
+    </release>
     <release version="0.3.81" date="2026-12-13">
       <description>
         <p>Add the missing Copy chat button beside Spell and prevent the window from shrinking below 1100px, where the input's minimum width clipped Spell and Copy off the right edge.</p>

@@ -1194,18 +1194,24 @@ fn main() -> anyhow::Result<()> {
         let new_chat = gtk::Button::from_icon_name("list-add-symbolic");
         new_chat.set_tooltip_text(Some("New chat"));
         header.pack_start(&new_chat);
+        let header_actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        header.pack_end(&header_actions);
         let mcp_button = gtk::Button::with_label("MCP");
         let tasks_button = gtk::Button::with_label("Tasks");
         let files_button = gtk::Button::with_label("Files");
         let help_button = gtk::Button::with_label("Help");
         let models_button = gtk::Button::with_label("Models");
         let settings_button = gtk::Button::with_label("Settings");
-        header.pack_end(&files_button);
-        header.pack_end(&tasks_button);
-        header.pack_end(&mcp_button);
-        header.pack_end(&models_button);
-        header.pack_end(&settings_button);
-        header.pack_end(&help_button);
+        header_actions.append(&help_button);
+        header_actions.append(&settings_button);
+        header_actions.append(&models_button);
+        header_actions.append(&mcp_button);
+        header_actions.append(&tasks_button);
+        header_actions.append(&files_button);
+        harness_gtk::overflow::install(&window, &header_actions, vec![
+            help_button.clone().upcast(), settings_button.clone().upcast(), models_button.clone().upcast(),
+            mcp_button.clone().upcast(), tasks_button.clone().upcast(), files_button.clone().upcast(),
+        ], 1050, None);
 
 
         let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -1337,6 +1343,9 @@ fn main() -> anyhow::Result<()> {
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         actions.set_valign(gtk::Align::End);
         actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat);
+        harness_gtk::overflow::install(&window, &actions, vec![
+            emoji.clone().upcast(), spell.clone().upcast(), copy_chat.clone().upcast(),
+        ], 1050, Some(170));
         row.set_vexpand(true);
         row.append(&entry_scroll); row.append(&actions);
         let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
