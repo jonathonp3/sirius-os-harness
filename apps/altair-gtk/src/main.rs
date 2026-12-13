@@ -1685,6 +1685,15 @@ fn main() -> anyhow::Result<()> {
         let add_workspace = gtk::Button::from_icon_name("folder-new-symbolic");
         add_workspace.set_tooltip_text(Some("Add an existing folder as a workspace"));
         header.pack_start(&add_workspace);
+        let remove_workspace = gtk::Button::from_icon_name("user-trash-symbolic");
+        remove_workspace.set_tooltip_text(Some("Remove the selected workspace"));
+        {
+            let st = state.borrow();
+            let can_remove = st.workspace_id != ALL_WORKSPACES
+                && st.workspaces.iter().any(|item| item.id == st.workspace_id && !item.builtin);
+            remove_workspace.set_sensitive(can_remove);
+        }
+        header.pack_start(&remove_workspace);
         let new_chat = gtk::Button::from_icon_name("list-add-symbolic");
         new_chat.set_tooltip_text(Some("New chat"));
         header.pack_start(&new_chat);
@@ -2254,7 +2263,7 @@ fn main() -> anyhow::Result<()> {
             refresh_sessions(&state_select_all, &list_select_all);
         });
 
-        let state_ws = state.clone(); let list_ws = session_list.clone();
+        let state_ws = state.clone(); let list_ws = session_list.clone(); let remove_ws_button = remove_workspace.clone();
         workspace_combo.connect_changed(move |combo| {
             if let Some(id) = combo.active_id() {
                 let mut st = state_ws.borrow_mut();
@@ -2266,7 +2275,10 @@ fn main() -> anyhow::Result<()> {
                 } else if let Some(workspace) = st.workspaces.iter().find(|item| item.id == id.as_str()).cloned() {
                     st.workspace_id = workspace.id; st.workspace = PathBuf::from(workspace.path);
                 }
+                let can_remove = st.workspace_id != ALL_WORKSPACES
+                    && st.workspaces.iter().any(|item| item.id == st.workspace_id && !item.builtin);
                 drop(st);
+                remove_ws_button.set_sensitive(can_remove);
                 refresh_sessions(&state_ws, &list_ws);
                 save_settings(&state_ws);
             }
@@ -2320,6 +2332,70 @@ fn main() -> anyhow::Result<()> {
                 });
             });
             chooser.show();
+        });
+
+        let state_remove = state.clone(); let window_remove = window.clone(); let combo_remove = workspace_combo.clone();
+        let status_remove = status.clone(); let button_remove = remove_workspace.clone(); let list_remove = session_list.clone();
+        remove_workspace.connect_clicked(move |_| {
+            let (workspace, runtime, data, home) = {
+                let st = state_remove.borrow();
+                let workspace = st.workspaces.iter()
+                    .find(|item| item.id == st.workspace_id && !item.builtin)
+                    .cloned();
+                (workspace, st.runtime.clone(), st.data_dir.clone(), st.home.clone())
+            };
+            let Some(workspace) = workspace else {
+                status_remove.set_text("select a removable workspace first");
+                return;
+            };
+            let dialog = adw::MessageDialog::new(
+                Some(&window_remove),
+                Some("Remove workspace?"),
+                Some(&format!("Remove \"{}\" from the workspace list? The folder and its files are not deleted.", workspace.name)),
+            );
+            dialog.add_response("cancel", "Cancel");
+            dialog.add_response("remove", "Remove");
+            dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+            let state_response = state_remove.clone(); let combo_response = combo_remove.clone();
+            let status_response = status_remove.clone(); let button_response = button_remove.clone();
+            let list_response = list_remove.clone(); let ws_id = workspace.id.clone(); let ws_name = workspace.name.clone();
+            dialog.connect_response(None, move |_, response| {
+                if response != "remove" { return; }
+                let (runtime, data) = { let st = state_response.borrow(); (st.runtime.clone(), st.data_dir.clone()) };
+                match runtime.block_on(workspaces::delete(&data, &ws_id)) {
+                    Ok(true) => {
+                        let (new_id, can_remove) = {
+                            let mut st = state_response.borrow_mut();
+                            st.workspaces.retain(|item| item.id != ws_id);
+                            if st.workspace_id == ws_id {
+                                if let Some(home_ws) = st.workspaces.iter().find(|item| item.builtin).cloned() {
+                                    st.workspace_id = home_ws.id;
+                                    st.workspace = PathBuf::from(home_ws.path);
+                                } else {
+                                    st.workspace_id = ALL_WORKSPACES.to_string();
+                                    st.workspace = home.clone();
+                                }
+                            }
+                            let can_remove = st.workspace_id != ALL_WORKSPACES
+                                && st.workspaces.iter().any(|item| item.id == st.workspace_id && !item.builtin);
+                            (st.workspace_id.clone(), can_remove)
+                        };
+                        // GtkComboBoxText removes by row index, not id.
+                        combo_response.set_active_id(Some(&ws_id));
+                        if let Some(index) = combo_response.active() {
+                            combo_response.remove(index as i32);
+                        }
+                        combo_response.set_active_id(Some(&new_id));
+                        button_response.set_sensitive(can_remove);
+                        refresh_sessions(&state_response, &list_response);
+                        save_settings(&state_response);
+                        status_response.set_text(&format!("removed workspace: {ws_name}"));
+                    }
+                    Ok(false) => status_response.set_text("workspace not found"),
+                    Err(error) => status_response.set_text(&format!("remove failed: {error}")),
+                }
+            });
+            dialog.present();
         });
 
         let state_new = state.clone(); let title_new = chat_title.clone(); let status_new = status.clone(); let attachment_new = attachment_label.clone(); let chat_view_new = chat_view.clone();

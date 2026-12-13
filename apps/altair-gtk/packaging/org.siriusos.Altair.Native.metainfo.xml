@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.72" date="2026-12-13">
+      <description>
+        <p>Altair can now remove a workspace from the picker with a confirmation. Removing a workspace only removes its registration; the project folder and files are left untouched.</p>
+      </description>
+    </release>
     <release version="0.3.71" date="2026-12-13">
       <description>
         <p>The llama.cpp launcher now reads ctx_size, parallel, kv_type and predict from selected-model.json. Fleet profiles use 24k/2 on 16 GB machines, 12k/1 on 8 GB llama.cpp workers, and 16k/1 on Yoga.</p>
