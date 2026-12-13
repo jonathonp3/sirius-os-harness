@@ -8,6 +8,7 @@ on:
       - "apps/altair/ui/**"
       - "apps/altair/config/**"
       - "apps/altair/src/**"
+      - "ui/shared/**"
       - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"

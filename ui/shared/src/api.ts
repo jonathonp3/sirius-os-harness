@@ -240,6 +240,14 @@ export class HarnessClient {
     return data.workspace;
   }
 
+  /** Remove a workspace registration. The workspace folder is not deleted. */
+  async deleteWorkspace(id: string): Promise<void> {
+    const response = await fetch(this.url(`/api/workspaces/${encodeURIComponent(id)}`), {
+      method: "DELETE", headers: this.headers(),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
   async files(id: string, path = ""): Promise<{ path: string; entries: WorkspaceEntry[] }> {
     const url = new URL(this.url(`/api/workspaces/${encodeURIComponent(id)}/files`));
     if (path) url.searchParams.set("path", path);

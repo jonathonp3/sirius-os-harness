@@ -296,6 +296,26 @@ export function App() {
     });
   }
 
+
+  async function removeWorkspace(item: Workspace) {
+    if (item.builtin) return;
+    if (!window.confirm(`Remove workspace \"${item.name}\"? The folder and its files are not deleted.`)) return;
+    try {
+      await client().deleteWorkspace(item.id);
+      const remaining = workspaces.filter((candidate) => candidate.id !== item.id);
+      setWorkspaces(remaining);
+      const fallback = remaining.find((candidate) => candidate.builtin)?.id ?? "home";
+      setOpenWorkspaces((current) => {
+        const next = current.filter((id) => id !== item.id);
+        return next.length ? next : [fallback];
+      });
+      if (workspace === item.id) chooseWorkspace(fallback);
+      await refresh();
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
   async function addWorkspace() {
     const path = window.prompt("Workspace folder path", "/var/home/jonathon");
     if (!path?.trim()) return;
@@ -676,10 +696,35 @@ export function App() {
         <div className="sidebar-label">Workspaces</div>
         <div className="workspace-list">
           {workspaces.map((item) => (
-            <button key={item.id} className={`workspace-row ${item.id === workspace ? "active" : ""}`} onClick={() => chooseWorkspace(item.id)}>
-              <strong>{item.name}</strong>
-              <small>{item.path}</small>
-            </button>
+            <div
+              key={item.id}
+              className={`workspace-row ${item.id === workspace ? "active" : ""}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => chooseWorkspace(item.id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  chooseWorkspace(item.id);
+                }
+              }}
+            >
+              <span className="workspace-row-copy">
+                <strong>{item.name}</strong>
+                <small>{item.path}</small>
+              </span>
+              {!item.builtin && (
+                <button
+                  type="button"
+                  className="workspace-remove"
+                  title="Remove workspace"
+                  aria-label={`Remove ${item.name}`}
+                  onClick={(event) => { event.stopPropagation(); void removeWorkspace(item); }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
           ))}
         </div>
         <div className="sidebar-label">Sessions</div>
@@ -759,7 +804,7 @@ export function App() {
         {visibleProviders.map((provider) => (
           <button
             key={provider.id}
-            className={`provider ${provider.id === providers.current_provider ? "active" : ""}`}
+            className={`provider ${provider.id === providers?.current_provider ? "active" : ""}`}
             onClick={() => void selectProvider(provider.id)}
           >
             <span>{provider.label}</span>
