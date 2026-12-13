@@ -701,30 +701,24 @@ export function App() {
         <div className="sidebar-label">Workspaces</div>
         <div className="workspace-list">
           {workspaces.map((item) => (
-            <div
-              key={item.id}
-              className={`workspace-row ${item.id === workspace ? "active" : ""}`}
-              role="button"
-              tabIndex={0}
-              onClick={() => chooseWorkspace(item.id)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  chooseWorkspace(item.id);
-                }
-              }}
-            >
-              <span className="workspace-row-copy">
-                <strong>{item.name}</strong>
-                <small>{item.path}</small>
-              </span>
+            <div key={item.id} className="workspace-row-wrap">
+              <button
+                type="button"
+                className={`workspace-row ${item.id === workspace ? "active" : ""}`}
+                onClick={() => chooseWorkspace(item.id)}
+              >
+                <span className="workspace-row-copy">
+                  <strong>{item.name}</strong>
+                  <small>{item.path}</small>
+                </span>
+              </button>
               {!item.builtin && (
                 <button
                   type="button"
                   className="workspace-remove"
                   title="Remove workspace"
                   aria-label={`Remove ${item.name}`}
-                  onClick={(event) => { event.stopPropagation(); void removeWorkspace(item); }}
+                  onClick={() => void removeWorkspace(item)}
                 >
                   ×
                 </button>
