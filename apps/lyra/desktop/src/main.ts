@@ -28,6 +28,54 @@ const BUNDLED_MODELCTL = join(RESOURCES, "helpers", "sirius-harness-modelctl");
 let server: ChildProcess | null = null;
 let mainWindow: BrowserWindow | null = null;
 
+type TunableValues = {
+  max_tokens?: number | null;
+  max_steps?: number | null;
+  temperature?: number | null;
+  max_children?: number | null;
+  max_depth?: number | null;
+};
+
+const TUNABLES_PATH = join(process.env.XDG_CONFIG_HOME ?? join(HOME, ".config"), "sirius-harness", "tunables.json");
+
+function readTunablesFile(): Record<string, TunableValues> {
+  try {
+    const parsed = JSON.parse(readFileSync(TUNABLES_PATH, "utf8"));
+    return parsed && typeof parsed === "object" ? parsed as Record<string, TunableValues> : {};
+  } catch {
+    return {};
+  }
+}
+
+function readTunables(): TunableValues {
+  const value = readTunablesFile().lyra;
+  return value && typeof value === "object" ? value : {};
+}
+
+function writeTunables(value: TunableValues): void {
+  const all = readTunablesFile();
+  const clean: TunableValues = {};
+  for (const key of ["max_tokens", "max_steps", "temperature", "max_children", "max_depth"] as const) {
+    const entry = value[key];
+    if (typeof entry === "number" && Number.isFinite(entry)) clean[key] = entry;
+  }
+  if (Object.keys(clean).length) all.lyra = clean;
+  else delete all.lyra;
+  mkdirSync(join(TUNABLES_PATH, ".."), { recursive: true });
+  const temp = `${TUNABLES_PATH}.tmp`;
+  writeFileSync(temp, JSON.stringify(all, null, 2) + "\n");
+  renameSync(temp, TUNABLES_PATH);
+}
+
+function applyTunables(env: NodeJS.ProcessEnv): void {
+  const value = readTunables();
+  if (typeof value.max_tokens === "number") env.HARNESS_MAX_TOKENS = String(value.max_tokens);
+  if (typeof value.max_steps === "number") env.HARNESS_MAX_STEPS = String(value.max_steps);
+  if (typeof value.temperature === "number") env.HARNESS_TEMPERATURE = String(value.temperature);
+  if (typeof value.max_children === "number") env.HARNESS_MAX_CHILDREN = String(value.max_children);
+  if (typeof value.max_depth === "number") env.HARNESS_MAX_DEPTH = String(value.max_depth);
+}
+
 /**
  * Hold or drop the model-service lease. A fresh install may have no helpers in
  * ~/.local/bin, and spawning a missing binary emits an unhandled "error" event,
@@ -107,6 +155,7 @@ async function startServer(): Promise<void> {
     HARNESS_HIDE_REMOTE_PROVIDERS: "1",
   });
 
+  applyTunables(env);
   if (!existsSync(BUNDLED_BACKEND)) {
     throw new Error(`The bundled Harness backend is missing: ${BUNDLED_BACKEND}`);
   }
@@ -289,6 +338,15 @@ async function restartBackend(): Promise<void> {
   if (!ready) throw new Error("Altair backend did not restart");
   await mainWindow?.loadURL(`http://127.0.0.1:${PORT}/?token=${TOKEN}`);
 }
+
+ipcMain.handle("altair:get-tunables", () => readTunables());
+
+ipcMain.handle("altair:save-tunables", async (_event, value: unknown) => {
+  if (!value || typeof value !== "object") throw new Error("invalid tunables");
+  writeTunables(value as TunableValues);
+  await restartBackend();
+  return readTunables();
+});
 
 ipcMain.handle("altair:restart", async () => {
   await restartBackend();

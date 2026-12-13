@@ -10,6 +10,7 @@ import { McpPanel } from "./McpPanel";
 import { TasksPanel } from "./TasksPanel";
 import { ToolPanel } from "./ToolPanel";
 import { ModelSettings } from "./ModelSettings";
+import { TunablesSettings } from "./TunablesSettings";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
@@ -1143,6 +1144,7 @@ export function App() {
               </label>
             </section>
             <ModelSettings onChanged={refresh} />
+            <TunablesSettings />
             <section>
               <h3>Appearance</h3>
               <label className="setting-field">

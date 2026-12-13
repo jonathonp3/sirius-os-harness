@@ -13,6 +13,14 @@ export interface CustomTheme {
   path: string;
 }
 
+export type TunableValues = {
+  max_tokens?: number | null;
+  max_steps?: number | null;
+  temperature?: number | null;
+  max_children?: number | null;
+  max_depth?: number | null;
+};
+
 export interface AppInfo {
   name: string;
   version: string;
@@ -29,6 +37,8 @@ export interface DesktopBridge {
   readTheme?: (id: string) => Promise<{ ok: boolean; css?: string; error?: string }>;
   openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>;
   pickFolder?: () => Promise<string | null>;
+  getTunables?: () => Promise<TunableValues>;
+  saveTunables?: (value: TunableValues) => Promise<TunableValues>;
   appInfo?: () => Promise<AppInfo>;
 }
 

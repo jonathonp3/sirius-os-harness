@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.12" date="2026-12-13">
+      <description>
+        <p>Add Settings → Tunables for max output tokens, steps, temperature, child agents and delegation depth. Blank fields use built-in defaults; values apply to the next message.</p>
+      </description>
+    </release>
     <release version="1.2.11" date="2026-12-13">
       <description>
         <p>Use a 1024-token completion reservation on 12k model slots, raising the prompt budget from 9472 to 10496 tokens so a 9593-token prompt fits.</p>

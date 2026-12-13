@@ -1837,9 +1837,16 @@ fn main() -> anyhow::Result<()> {
                 // lets a 9.5k prompt sit close to the ceiling, and older
                 // builds used 2048. 1024 gives a 10496-token prompt budget.
                 let per_slot = model_ctx / model_slots.max(1);
-                let max_tokens = if per_slot <= 12_288 { 1024 } else { harness_engine::agent::DEFAULT_MAX_TOKENS };
-                let tunables = harness_engine::agent::SessionTunables::for_mode(mode)
-                    .resolve(None, Some(max_tokens), None);
+                let default_tokens = if per_slot <= 12_288 { 1024 } else { harness_engine::agent::DEFAULT_MAX_TOKENS };
+                let overrides = harness_engine::tunables::load("vega");
+                let max_tokens = overrides.max_tokens.filter(|value| *value > 0).unwrap_or(default_tokens);
+                let mut tunables = harness_engine::agent::SessionTunables::for_mode(mode)
+                    .resolve(overrides.max_steps.filter(|value| *value > 0), Some(max_tokens), None);
+                if let Some(value) = overrides.temperature.filter(|value| (0.0..=2.0).contains(value)) {
+                    tunables.temperature = value;
+                }
+                if let Some(value) = overrides.max_children { tunables.max_children = value.min(16); }
+                if let Some(value) = overrides.max_depth { tunables.max_depth = value.min(5); }
                 let config = Config {
                     endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
                     max_steps: tunables.max_steps,
@@ -2965,6 +2972,102 @@ fn main() -> anyhow::Result<()> {
                 mcp_group.add(&row);
             }
             page.add(&mcp_group);
+
+            let tunables_group = adw::PreferencesGroup::new();
+            tunables_group.set_title("Tunables");
+            tunables_group.set_description(Some("Blank fields use the built-in default. Changes apply to the next message."));
+            let current_tunables = harness_engine::tunables::load("vega");
+            let chat_defaults = harness_engine::agent::SessionTunables::chat();
+            let make_entry = |value: Option<String>, placeholder: &str| {
+                let entry = gtk::Entry::new();
+                entry.set_width_chars(10);
+                entry.set_placeholder_text(Some(placeholder));
+                if let Some(value) = value { entry.set_text(&value); }
+                entry
+            };
+            let tokens_entry = make_entry(current_tunables.max_tokens.map(|value| value.to_string()), "1024");
+            let steps_entry = make_entry(current_tunables.max_steps.map(|value| value.to_string()), &chat_defaults.max_steps.to_string());
+            let temperature_entry = make_entry(current_tunables.temperature.map(|value| value.to_string()), &chat_defaults.temperature.to_string());
+            let children_entry = make_entry(current_tunables.max_children.map(|value| value.to_string()), "0");
+            let depth_entry = make_entry(current_tunables.max_depth.map(|value| value.to_string()), "0");
+            for (title, subtitle, entry) in [
+                ("Max output tokens", "Blank = 1024 on 12k slots, 1536 otherwise", &tokens_entry),
+                ("Max steps", "Maximum agent turns per request", &steps_entry),
+                ("Temperature", "Sampling temperature, 0.0–2.0", &temperature_entry),
+                ("Max child agents", "Delegation width for orchestrator sessions", &children_entry),
+                ("Max delegation depth", "Delegation depth for orchestrator sessions", &depth_entry),
+            ] {
+                let row = adw::ActionRow::new();
+                row.set_title(title);
+                row.set_subtitle(subtitle);
+                row.add_suffix(entry);
+                tunables_group.add(&row);
+            }
+            let tunables_status = gtk::Label::new(Some(&format!("Overrides: {}", harness_engine::tunables::path().display())));
+            tunables_status.set_xalign(0.0);
+            tunables_status.add_css_class("dim-label");
+            let tunables_actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let reset_tunables = gtk::Button::with_label("Use defaults");
+            let save_tunables = gtk::Button::with_label("Save");
+            save_tunables.add_css_class("suggested-action");
+            tunables_actions.append(&reset_tunables);
+            tunables_actions.append(&save_tunables);
+            let actions_row = adw::ActionRow::new();
+            actions_row.set_title("Apply to local sessions");
+            actions_row.add_suffix(&tunables_actions);
+            tunables_group.add(&actions_row);
+            let status_row = adw::ActionRow::new();
+            status_row.add_suffix(&tunables_status);
+            tunables_group.add(&status_row);
+            let entries_save = (tokens_entry.clone(), steps_entry.clone(), temperature_entry.clone(), children_entry.clone(), depth_entry.clone());
+            let status_save = tunables_status.clone();
+            save_tunables.connect_clicked(move |_| {
+                let parse_u32 = |entry: &gtk::Entry, label: &str| -> Result<Option<u32>, String> {
+                    let text = entry.text().to_string();
+                    if text.trim().is_empty() { return Ok(None); }
+                    text.trim().parse::<u32>().map(Some).map_err(|_| format!("{label} must be a whole number"))
+                };
+                let parse_usize = |entry: &gtk::Entry, label: &str| -> Result<Option<usize>, String> {
+                    let text = entry.text().to_string();
+                    if text.trim().is_empty() { return Ok(None); }
+                    text.trim().parse::<usize>().map(Some).map_err(|_| format!("{label} must be a whole number"))
+                };
+                let result = (|| -> Result<(), String> {
+                    let max_tokens = parse_u32(&entries_save.0, "Max output tokens")?;
+                    let max_steps = parse_usize(&entries_save.1, "Max steps")?;
+                    let temperature = {
+                        let text = entries_save.2.text().to_string();
+                        if text.trim().is_empty() { None } else {
+                            Some(text.trim().parse::<f32>().map_err(|_| "Temperature must be a number".to_string())?)
+                        }
+                    };
+                    if let Some(value) = max_tokens { if value == 0 || value > 65_536 { return Err("Max output tokens must be 1–65536".into()); } }
+                    if let Some(value) = max_steps { if value == 0 || value > 1_000 { return Err("Max steps must be 1–1000".into()); } }
+                    if let Some(value) = temperature { if !(0.0..=2.0).contains(&value) { return Err("Temperature must be 0.0–2.0".into()); } }
+                    let value = harness_engine::tunables::AppTunables {
+                        max_tokens,
+                        max_steps,
+                        temperature,
+                        max_children: parse_usize(&entries_save.3, "Max child agents")?,
+                        max_depth: parse_usize(&entries_save.4, "Max delegation depth")?,
+                    };
+                    harness_engine::tunables::save("vega", &value).map_err(|error| format!("Could not save tunables: {error}"))
+                })();
+                match result {
+                    Ok(()) => status_save.set_text("Saved. Applies to the next message."),
+                    Err(error) => status_save.set_text(&error),
+                }
+            });
+            let entries_reset = (tokens_entry.clone(), steps_entry.clone(), temperature_entry.clone(), children_entry.clone(), depth_entry.clone());
+            let status_reset = tunables_status.clone();
+            reset_tunables.connect_clicked(move |_| {
+                for entry in [&entries_reset.0, &entries_reset.1, &entries_reset.2, &entries_reset.3, &entries_reset.4] { entry.set_text(""); }
+                match harness_engine::tunables::save("vega", &Default::default()) {
+                    Ok(()) => status_reset.set_text("Using built-in defaults."),
+                    Err(error) => status_reset.set_text(&format!("Could not reset: {error}")),
+                }
+            });
+            page.add(&tunables_group);
 
             let diagnostics_group = adw::PreferencesGroup::new();
             diagnostics_group.set_title("Diagnostics");
