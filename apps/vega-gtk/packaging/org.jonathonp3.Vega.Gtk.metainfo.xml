@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.15" date="2026-12-14">
+      <description>
+        <p>Add sirius-harness-modelctl tune: benchmark n_cpu_moe, threads and flash attention candidates, record every run, and save the winning launch settings back to selected-model.json.</p>
+      </description>
+    </release>
     <release version="1.2.14" date="2026-12-14">
       <description>
         <p>Keep read_file tool cards collapsed by default, even in Detailed/Verbose work views. The tool still runs; the card can be expanded manually for the current message.</p>

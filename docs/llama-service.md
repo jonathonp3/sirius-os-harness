@@ -166,11 +166,37 @@ optional keys the start script understands are:
 | `gpu_layers` | `--n-gpu-layers`; inferred from the model name when absent |
 | `ctx_size` | `--ctx-size`; falls back to `HARNESS_LLAMA_CTX`, then 16384 |
 | `n_cpu_moe` | `--n-cpu-moe`, for offloading experts when VRAM is short |
+| `threads` | `--threads`; defaults to 8 |
+| `flash_attn` | `--flash-attn` (`on` or `off`); defaults to `on` |
 | `mmproj` | `--mmproj`, the vision projector |
 | `ple` | `--ple`, an extra shard such as an n-gram table |
 
 Copy the same file to `~/.config/sirius-harness/selected-model.json` if the
 GTK apps need the current selector alongside the service selector.
+
+## Automatic tuning
+
+`sirius-harness-modelctl tune` benchmarks candidate launch settings and writes
+the winner back to `selected-model.json`. It restarts `llama-server` for each
+candidate, measures a warm completion with `bench_once`, and records every run
+in `~/.local/share/sirius-harness/llama-tune.jsonl`.
+
+```bash
+# Default: n_cpu_moe around the current value, 6/8/10/12 threads, flash on/off
+sirius-harness-modelctl tune
+
+# Narrow or extend the candidate lists
+sirius-harness-modelctl tune --moe-values 28,30,32,35 --thread-values 6,8,10,12
+
+# Inspect without restarting anything
+sirius-harness-modelctl tune --dry-run
+```
+
+It backs up the selected model first, restores the last good settings if a
+candidate will not become healthy, stops after two stages without a >2% decode
+gain, and leaves the winning `n_cpu_moe`, `threads` and `flash_attn` in place.
+The search currently targets MoE models (35B/A3B) for the `n_cpu_moe` stage;
+other models still get the threads and flash stages.
 
 ## Models split across files
 

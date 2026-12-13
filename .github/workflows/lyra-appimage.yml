@@ -7,6 +7,7 @@ on:
       - "apps/lyra/desktop/**"
       - "apps/lyra/ui/**"
       - "apps/lyra/config/**"
+      - "apps/vega-gtk/assets/helpers/**"
       - "ui/shared/**"
       - "crates/**"
       - "Cargo.toml"
