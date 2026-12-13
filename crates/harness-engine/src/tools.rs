@@ -155,6 +155,11 @@ impl ToolSet {
                 }
             }
         }
+        if bash_sandbox_requested() {
+            names.retain(|name| {
+                name != "host_bash" && !name.starts_with("plugin__") && !name.starts_with("mcp__")
+            });
+        }
         names.retain(|name| self.scopes.permits(name));
         if self.hide_tool_result_get {
             names.retain(|name| name != "tool_result_get");
@@ -480,6 +485,20 @@ impl ToolSet {
                     != Some("tool_result_get")
             });
         }
+        if bash_sandbox_requested() {
+            definitions.retain(|definition| {
+                definition
+                    .get("function")
+                    .and_then(|function| function.get("name"))
+                    .and_then(Value::as_str)
+                    .map(|name| {
+                        name != "host_bash"
+                            && !name.starts_with("plugin__")
+                            && !name.starts_with("mcp__")
+                    })
+                    .unwrap_or(true)
+            });
+        }
         if self.automation_mode {
             definitions.retain(|definition| {
                 definition
@@ -506,6 +525,14 @@ impl ToolSet {
 
         if !self.scopes.permits(name) {
             bail!("tool `{name}` is not permitted by the session scopes");
+        }
+
+        if bash_sandbox_requested()
+            && (name == "host_bash" || name.starts_with("plugin__") || name.starts_with("mcp__"))
+        {
+            bail!(
+                "tool `{name}` is disabled in a sandboxed repository run; only the worktree and its bash are writable"
+            );
         }
 
         if self.dry_run {
@@ -900,7 +927,7 @@ impl ToolSet {
                     }
                 }
                 let timeout = bash_timeout();
-                let output = tokio::time::timeout(timeout, run_bash(&command, &self.root))
+                let output = tokio::time::timeout(timeout, run_bash(&command, &self.root, !host && bash_sandbox_requested()))
                     .await
                     .with_context(|| format!("bash timed out after {} s", timeout.as_secs()))??;
                 Ok(render_output(&output))
@@ -1054,10 +1081,56 @@ async fn command_available(word: &str) -> Result<bool> {
     Ok(status.success())
 }
 
-async fn run_bash(command_text: &str, root: &Path) -> Result<std::process::Output> {
-    let mut command = tokio::process::Command::new("bash");
-    command.arg("-lc").arg(command_text).current_dir(root);
-    command.kill_on_drop(true).output().await.context("running bash")
+/// Repo runners set this so shell commands cannot escape their worktree.
+fn bash_sandbox_requested() -> bool {
+    matches!(
+        std::env::var("HARNESS_BASH_SANDBOX").as_deref(),
+        Ok("1") | Ok("true") | Ok("required")
+    )
+}
+
+async fn run_bash(command_text: &str, root: &Path, sandboxed: bool) -> Result<std::process::Output> {
+    if !sandboxed {
+        let mut command = tokio::process::Command::new("bash");
+        command.arg("-lc").arg(command_text).current_dir(root);
+        return command.kill_on_drop(true).output().await.context("running bash");
+    }
+
+    // Only the workspace is writable. The home directory is readable so the
+    // rust/cargo caches and git config remain available, and the user's
+    // checkout stays read-only; the workspace bind comes last so it wins.
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut command = tokio::process::Command::new("bwrap");
+    command
+        .arg("--ro-bind").arg("/usr").arg("/usr")
+        .arg("--symlink").arg("usr/bin").arg("/bin")
+        .arg("--symlink").arg("usr/lib").arg("/lib")
+        .arg("--symlink").arg("usr/lib64").arg("/lib64")
+        .arg("--ro-bind").arg("/etc").arg("/etc")
+        .arg("--dev").arg("/dev")
+        .arg("--proc").arg("/proc")
+        .arg("--tmpfs").arg("/tmp")
+        .arg("--unshare-pid")
+        .arg("--die-with-parent");
+    if !home.is_empty() && root.starts_with(&home) {
+        command.arg("--ro-bind").arg(&home).arg(&home);
+        let cargo = Path::new(&home).join(".cargo");
+        if cargo.exists() {
+            command.arg("--bind").arg(&cargo).arg(&cargo);
+        }
+    }
+    command
+        .arg("--bind").arg(root).arg(root)
+        .arg("--chdir").arg(root)
+        .arg("bash").arg("-lc").arg(command_text)
+        .kill_on_drop(true);
+    let output = command.output().await.context(
+        "running bash under bwrap (set HARNESS_BASH_SANDBOX=0 to disable the repository sandbox)",
+    )?;
+    if !output.status.success() && output.stderr.is_empty() {
+        bail!("sandboxed bash exited with {}", output.status);
+    }
+    Ok(output)
 }
 
 fn render_output(output: &std::process::Output) -> String {

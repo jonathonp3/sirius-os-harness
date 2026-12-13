@@ -111,6 +111,12 @@ GitHub project. It does not depend on the model or mode:
 The full stop conditions and handoff format live in
 `apps/vega-gtk/assets/skills/github-safe-work/SKILL.md`.
 
+For non-interactive runs, `sirius-runner` wraps the whole run: it refuses a
+dirty checkout, creates the isolated workspace, starts the agent with a
+bwrap-confined shell, and validates the branch, commits, artifacts and tests afterwards (see
+[repo-runner.md](repo-runner.md)). The skill remains the procedure for agents
+that run inside an app.
+
 The `repo-guard` plugin enforces the mechanical parts: `plugin__repo_preflight`,
 `plugin__worktree_create`, `plugin__worktree_status` and
 `plugin__worktree_finish` create and inspect worktrees directly, refusing

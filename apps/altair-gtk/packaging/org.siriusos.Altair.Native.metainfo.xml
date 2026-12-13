@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.59" date="2026-12-13">
+      <description>
+        <p>Repository runs can be sandboxed: HARNESS_BASH_SANDBOX confines the bash tool to the workspace with the rest of the home directory read-only, and hides host, plugin and MCP tools. The new sirius-runner wraps a run in a validated isolated clone, refusing dirty checkouts and committed build artifacts.</p>
+      </description>
+    </release>
     <release version="0.3.58" date="2026-12-13">
       <description>
         <p>Adds the repo-guard plugin: agents create, inspect and remove isolated git worktrees through tools that refuse unfinished merges, non-agent branches and dirty removals, and never push, merge or delete branches. Existing installs now merge new bundled plugin entries into their registry instead of ignoring them.</p>

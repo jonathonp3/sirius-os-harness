@@ -1,0 +1,386 @@
+//! Run an agent in an isolated git worktree, then validate what it produced.
+//!
+//! The runner never commits, pushes or merges. It refuses a dirty checkout
+//! unless explicitly allowed, creates `agent/<task>` in `~/agent-worktrees`,
+//! runs the agent with a sandboxed shell (only that worktree is writable), and
+//! checks the branch, commits, artifacts and tests before reporting.
+
+use anyhow::{bail, Context, Result};
+use clap::Parser;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Parser)]
+#[command(
+    name = "sirius-runner",
+    about = "Run an agent in an isolated worktree and validate the result",
+    version
+)]
+struct Cli {
+    /// Repository to work on (defaults to the current directory).
+    #[arg(long)]
+    repo: Option<PathBuf>,
+
+    /// Short task slug; becomes agent/<slug>-<timestamp>.
+    #[arg(long)]
+    task: String,
+
+    /// Test command to run inside the worktree before reporting success.
+    #[arg(long)]
+    test: Option<String>,
+
+    /// Allow starting from a checkout with uncommitted changes. The changes are
+    /// excluded from the branch and the checkout is left untouched.
+    #[arg(long)]
+    allow_dirty: bool,
+
+    /// The agent command, after `--`.
+    #[arg(last = true, required = true, num_args = 1..)]
+    command: Vec<String>,
+}
+
+fn git(args: &[String], cwd: &Path) -> Result<std::process::Output> {
+    Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .with_context(|| format!("running git {}", args.join(" ")))
+}
+
+fn git_ok(args: &[String], cwd: &Path) -> Result<String> {
+    let output = git(args, cwd)?;
+    if !output.status.success() {
+        bail!(
+            "git {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+fn toplevel(path: &Path) -> Result<PathBuf> {
+    let output = git(&["rev-parse".into(), "--show-toplevel".into()], path)?;
+    if !output.status.success() {
+        bail!("{} is not a git repository", path.display());
+    }
+    Ok(PathBuf::from(
+        String::from_utf8_lossy(&output.stdout).trim().to_string(),
+    ))
+}
+
+fn in_progress(root: &Path) -> Result<Vec<String>> {
+    let common = git_ok(
+        &[
+            "rev-parse".into(),
+            "--path-format=absolute".into(),
+            "--git-common-dir".into(),
+        ],
+        root,
+    )?;
+    let common = PathBuf::from(common);
+    let markers = [
+        ("MERGE_HEAD", "merge"),
+        ("REBASE_HEAD", "rebase"),
+        ("CHERRY_PICK_HEAD", "cherry-pick"),
+        ("REVERT_HEAD", "revert"),
+        ("BISECT_LOG", "bisect"),
+    ];
+    let mut found: Vec<String> = markers
+        .iter()
+        .filter(|(file, _)| common.join(file).exists())
+        .map(|(_, name)| name.to_string())
+        .collect();
+    for (directory, name) in [
+        ("rebase-merge", "rebase"),
+        ("rebase-apply", "rebase"),
+    ] {
+        if common.join(directory).is_dir() {
+            found.push(name.to_string());
+        }
+    }
+    found.sort();
+    found.dedup();
+    Ok(found)
+}
+
+fn default_ref(root: &Path) -> Result<String> {
+    if let Ok(reference) = git_ok(
+        &[
+            "symbolic-ref".into(),
+            "refs/remotes/origin/HEAD".into(),
+        ],
+        root,
+    ) {
+        if let Some(name) = reference.strip_prefix("refs/remotes/") {
+            return Ok(name.to_string());
+        }
+    }
+    for candidate in ["origin/main", "origin/master", "main", "master"] {
+        if git_ok(
+            &[
+                "rev-parse".into(),
+                "--verify".into(),
+                "--quiet".into(),
+                candidate.into(),
+            ],
+            root,
+        )
+        .is_ok()
+        {
+            return Ok(candidate.to_string());
+        }
+    }
+    Ok("HEAD".to_string())
+}
+
+fn valid_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug.len() <= 41
+        && slug.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && slug
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+fn artifact_path(path: &str) -> bool {
+    path.split('/').any(|segment| {
+        matches!(
+            segment,
+            "target" | "node_modules" | ".venv" | "__pycache__" | ".pytest_cache" | "site-packages"
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_safe_slugs_and_rejects_the_rest() {
+        assert!(valid_slug("fix-parser"));
+        assert!(valid_slug("a1"));
+        assert!(!valid_slug("Fix Parser"));
+        assert!(!valid_slug("-leading"));
+        assert!(!valid_slug(""));
+        assert!(!valid_slug(&"x".repeat(42)));
+    }
+
+    #[test]
+    fn spots_committed_build_artifacts() {
+        assert!(artifact_path("target/debug/app"));
+        assert!(artifact_path("web/node_modules/left-pad/index.js"));
+        assert!(artifact_path(".venv/lib/site-packages/x.py"));
+        assert!(!artifact_path("src/math.rs"));
+        assert!(!artifact_path("docs/target.md"));
+    }
+}
+
+fn run_tests(root: &Path, command: &str) -> Result<bool> {
+    println!("RUNNER: tests: {command}");
+    let status = Command::new("bash")
+        .arg("-lc")
+        .arg(command)
+        .current_dir(root)
+        .status()
+        .context("running the test command")?;
+    Ok(status.success())
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    if !valid_slug(&cli.task) {
+        bail!("--task must be a lowercase slug: letters, digits, hyphens (max 41 chars)");
+    }
+    let start = cli.repo.clone().unwrap_or(std::env::current_dir()?);
+    let root = toplevel(&start)?;
+
+    let blocked = in_progress(&root)?;
+    if !blocked.is_empty() {
+        bail!(
+            "checkout has an unfinished {}; finish or abort it first",
+            blocked.join("/")
+        );
+    }
+    let branch = git_ok(&["branch".into(), "--show-current".into()], &root)?;
+    if branch.is_empty() {
+        bail!("checkout is on a detached HEAD; switch to a branch first");
+    }
+    let dirty = git_ok(&["status".into(), "--porcelain".into()], &root)?
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .count();
+    if dirty > 0 && !cli.allow_dirty {
+        bail!(
+            "checkout has {dirty} uncommitted change(s); commit, stash or pass --allow-dirty (the checkout is never modified)"
+        );
+    }
+    if dirty > 0 {
+        println!("RUNNER: WARNING: {dirty} uncommitted change(s) excluded from the branch; the checkout is left untouched");
+    }
+
+    if git_ok(&["remote".into()], &root)?.lines().any(|r| r == "origin") {
+        if let Err(error) = git(&["fetch".into(), "origin".into()], &root) {
+            println!("RUNNER: WARNING: git fetch failed ({error}); using existing refs");
+        }
+    }
+    let base = default_ref(&root)?;
+
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let branch = format!("agent/{}-{stamp}", cli.task);
+    let repo_name = root
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "repo".to_string());
+    let home = std::env::var("HOME").context("HOME is not set")?;
+    let worktree = PathBuf::from(home)
+        .join("agent-worktrees")
+        .join(repo_name)
+        .join(format!("{}-{stamp}", cli.task));
+    if worktree.exists() {
+        bail!("workspace path already exists: {}", worktree.display());
+    }
+
+    println!("RUNNER: repo      {}", root.display());
+    println!("RUNNER: base      {base}");
+    println!("RUNNER: branch    {branch}");
+    println!("RUNNER: workspace {}", worktree.display());
+    // A linked worktree would keep its admin files in the original .git, which
+    // the sandbox makes read-only, so the agent could not commit. A shared
+    // clone keeps every git write inside the workspace.
+    git_ok(
+        &[
+            "clone".into(),
+            "--shared".into(),
+            "--quiet".into(),
+            root.to_string_lossy().to_string(),
+            worktree.to_string_lossy().to_string(),
+        ],
+        &root,
+    )?;
+    git_ok(
+        &[
+            "checkout".into(),
+            "-B".into(),
+            branch.clone(),
+            base.clone(),
+        ],
+        &worktree,
+    )?;
+    for key in ["user.name", "user.email"] {
+        if let Ok(value) = git_ok(&["config".into(), key.into()], &root) {
+            if !value.is_empty() {
+                let _ = git_ok(
+                    &["config".into(), key.into(), value],
+                    &worktree,
+                );
+            }
+        }
+    }
+
+    let status = Command::new(&cli.command[0])
+        .args(&cli.command[1..])
+        .current_dir(&worktree)
+        .env("HARNESS_WORKSPACE", &worktree)
+        .env("HARNESS_BASH_SANDBOX", "1")
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .status()
+        .context("spawning the agent command")?;
+    if !status.success() {
+        println!("RUNNER: WARNING: agent exited with {status}; validating what it left behind");
+    }
+
+    let mut failures: Vec<String> = Vec::new();
+    let current = git_ok(&["branch".into(), "--show-current".into()], &worktree)?;
+    if current != branch {
+        failures.push(format!("workspace is on `{current}`, expected `{branch}`"));
+    }
+    let commits = git_ok(
+        &[
+            "log".into(),
+            "--oneline".into(),
+            format!("{base}..HEAD"),
+        ],
+        &worktree,
+    )?;
+    let commit_count = commits.lines().filter(|line| !line.trim().is_empty()).count();
+    if commit_count == 0 {
+        failures.push("no commits on the agent branch".to_string());
+    }
+    let changed = git_ok(
+        &[
+            "diff".into(),
+            "--name-only".into(),
+            format!("{base}..HEAD"),
+        ],
+        &worktree,
+    )?;
+    let artifacts: Vec<&str> = changed
+        .lines()
+        .filter(|line| artifact_path(line.trim()))
+        .collect();
+    if !artifacts.is_empty() {
+        failures.push(format!(
+            "build artifacts were committed: {}",
+            artifacts.join(", ")
+        ));
+    }
+    let status_lines = git_ok(&["status".into(), "--porcelain".into()], &worktree)?;
+    let modified = status_lines
+        .lines()
+        .filter(|line| !line.trim().is_empty() && !line.starts_with("??"))
+        .count();
+    if modified > 0 {
+        failures.push(format!("{modified} uncommitted tracked change(s) remain"));
+    }
+    let untracked = status_lines
+        .lines()
+        .filter(|line| line.starts_with("??"))
+        .count();
+
+    let tests_passed = match &cli.test {
+        Some(command) => run_tests(&worktree, command)?,
+        None => true,
+    };
+    if !tests_passed {
+        failures.push("the test command failed".to_string());
+    }
+
+    println!();
+    println!("RUNNER: commits  {commit_count} ahead of {base}");
+    for line in commits.lines().take(20) {
+        println!("  {line}");
+    }
+    let diff = git_ok(
+        &["diff".into(), "--stat".into(), format!("{base}...HEAD")],
+        &worktree,
+    )?;
+    if !diff.trim().is_empty() {
+        println!("RUNNER: diffstat");
+        println!("{diff}");
+    }
+    if untracked > 0 {
+        println!("RUNNER: note: {untracked} untracked file(s) (likely build output, not committed)");
+    }
+
+    if !failures.is_empty() {
+        println!();
+        println!("RUNNER: FAILED");
+        for failure in &failures {
+            println!("  - {failure}");
+        }
+        println!("  workspace kept for review: {}", worktree.display());
+        bail!("validation failed with {} issue(s)", failures.len());
+    }
+
+    println!();
+    println!("RUNNER: OK");
+    println!("  branch   {branch}");
+    println!("  workspace {}", worktree.display());
+    println!("  next     git -C {} fetch {} {branch}:{branch} && git -C {} merge --ff-only {branch}", root.display(), worktree.display(), root.display());
+    println!("  cleanup  rm -rf {}", worktree.display());
+    Ok(())
+}

@@ -11,6 +11,11 @@ into an isolated worktree on a new branch, is tested there, and is handed back
 as a reviewable branch. Nothing lands on the user's branch or `main` without an
 explicit instruction in this conversation.
 
+When a human runs `sirius-runner`, it has already created the isolated
+workspace, pointed you at it and confined bash to it; do not create another
+worktree and do not try to reach the original checkout. Commit on the branch it
+gave you.
+
 ## Non-negotiables
 
 1. Never edit, commit, reset, checkout, clean, or stash in the user's existing
