@@ -181,19 +181,18 @@ pub const DEFAULT_MAX_STEPS: usize = 32;
 
 /// Completion cap used when neither the caller nor the profile sets one.
 ///
-/// This is a reservation out of the per-slot context, not a target. A 4096
-/// reservation on a 32768/3 host leaves only ~6224 prompt tokens, which a
-/// normal system prompt and tool set can exhaust before the task starts. 2048
-/// leaves ~8272 while still allowing multi-line answers and tool arguments.
-/// `--max-tokens` and `HARNESS_MAX_TOKENS` still override it.
-pub const DEFAULT_MAX_TOKENS: u32 = 2048;
+/// This is a reservation out of the per-slot context, not a target. A 2048
+/// reservation on a 12k slot leaves ~9472 prompt tokens; large agent prompts
+/// still hit that ceiling. 1536 leaves ~9984 while still allowing ordinary
+/// answers and tool arguments. `--max-tokens` and `HARNESS_MAX_TOKENS` override.
+pub const DEFAULT_MAX_TOKENS: u32 = 1536;
 
 /// Completion cap for orchestrator turns and their children.
 ///
 /// Orchestrator turns spend most of the slot on plans and tool results, so they
-/// reserve the same modest 2048 as chat. `--max-tokens` and
+/// reserve the same modest 1536 as chat. `--max-tokens` and
 /// `HARNESS_MAX_TOKENS` still override it.
-pub const ORCHESTRATOR_MAX_TOKENS: u32 = 2048;
+pub const ORCHESTRATOR_MAX_TOKENS: u32 = 1536;
 
 /// Sampling temperature used when nothing else is configured.
 pub const DEFAULT_TEMPERATURE: f32 = 0.0;

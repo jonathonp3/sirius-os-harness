@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.80" date="2026-12-13">
+      <description>
+        <p>Lower the local Chat and orchestrator output reservation to 1536 tokens, raising the prompt ceiling on a 12k slot from about 9472 to 9984 tokens while keeping --max-tokens as an override.</p>
+      </description>
+    </release>
     <release version="0.3.79" date="2026-12-13">
       <description>
         <p>Opening a chat selects the workspace it belongs to, and the chat list shows only that workspace. New Vega chats are tagged; legacy untagged chats are treated as Home.</p>

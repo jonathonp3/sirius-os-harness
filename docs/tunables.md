@@ -11,7 +11,7 @@ All of them are in `crates/harness-engine`:
 | Knob | Where | Default | What it changes |
 | --- | --- | --- | --- |
 | `DEFAULT_MAX_STEPS` | `src/agent.rs` | 32 | model/tool steps per turn |
-| `DEFAULT_MAX_TOKENS` | `src/agent.rs` | 2048 | completion cap per model call |
+| `DEFAULT_MAX_TOKENS` | `src/agent.rs` | 1536 | completion cap per model call |
 | `DEFAULT_TEMPERATURE` | `src/agent.rs` | 0.0 | sampling temperature |
 | `SessionTunables::chat()` | `src/agent.rs` | depth 0, children 0 | no delegation |
 | `SessionTunables::orchestrator()` | `src/agent.rs` | depth 2, children 4 | delegation |
@@ -77,7 +77,7 @@ HARNESS_MAX_TOKENS=8192 ./target/release/altair serve --port 8797 --token dev
 
 | Variable | Read by | Default | Effect |
 | --- | --- | --- | --- |
-| `HARNESS_MAX_TOKENS` | engine tunables (Vega, Lyra, Deneb) | 2048 | completion cap |
+| `HARNESS_MAX_TOKENS` | engine tunables (Vega, Lyra, Deneb) | 1536 | completion cap |
 | `HARNESS_MAX_STEPS` | Vega, CLI, Altair Native | 32 | steps per turn |
 | `HARNESS_TEMPERATURE` | CLI, Vega via tunables | 0.0 | sampling |
 | `HARNESS_MAX_CHILDREN` | engine tunables | 4 in orchestrator, 0 in chat | concurrent subagents |
@@ -227,14 +227,13 @@ replies, so they reserve less output than chat:
 
 | setting | chat | orchestrator |
 |---|---|---|
-| default `max_tokens` | 2048 | 2048 |
+| default `max_tokens` | 1536 | 1536 |
 | per tool result sent to the model | 4000 chars, head + tail | same |
 | budget warning | — | notice at 80% of prompt budget |
 
 The prompt budget is per slot: `n_ctx / slots − max_tokens − reserve`. On
-`32768 / 3` that is `11008 − 2048 − ~688 = ~8272` tokens. A 4096 reservation
-left only ~6224, which is why the old Chat default could exhaust the slot before
-the task started. `--max-tokens` and `HARNESS_MAX_TOKENS` still
+`32768 / 2` that is `16384 − 1536 − ~1024 = ~13824` tokens; on a 12k slot
+`12288 − 1536 − ~768 = ~9984`. `--max-tokens` and `HARNESS_MAX_TOKENS` still
 override the default; a single-agent run that must paste a large file should
 raise it, an orchestration usually should not.
 
