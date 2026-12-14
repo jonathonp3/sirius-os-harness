@@ -602,6 +602,7 @@ pub async fn run_with_images(
     let mut loop_guarded = false;
     let mut last_compaction_step: Option<usize> = None;
     let mut warned_near_budget = false;
+    let mut retrieval_streak = 0usize;
     let mut dispatched: BTreeMap<String, String> = BTreeMap::new();
     let mut recent_dispatches: Vec<String> = Vec::new();
     for step in 1..=config.max_steps {
@@ -715,12 +716,24 @@ pub async fn run_with_images(
         {
             let mut context_retry = false;
             let mut model_ms = 0u64;
+            let repeat_flag = Arc::new(AtomicBool::new(false));
+            let repeat_cancel = config.cancel.clone();
+            let mut repeat_guard = RepetitionGuard::default();
             let turn = loop {
                 let suppress_pre_tool = forced_tool.is_some();
                 let mut deferred = String::new();
                 let result = {
                     let model_started = Instant::now();
                     let mut on_delta = |reasoning: bool, text: &str| {
+                        if repeat_guard.feed(text) {
+                            if !repeat_flag.swap(true, Ordering::SeqCst) {
+                                sink.notice("assistant repetition detected; stopping this completion");
+                                if let Some(cancel) = &repeat_cancel {
+                                    cancel.store(true, Ordering::SeqCst);
+                                }
+                            }
+                            return;
+                        }
                         if reasoning {
                             sink.reasoning(text);
                         } else if suppress_pre_tool {
@@ -736,6 +749,9 @@ pub async fn run_with_images(
                     model_ms = model_started.elapsed().as_millis() as u64;
                     result
                 };
+                if repeat_flag.load(Ordering::SeqCst) {
+                    bail!("assistant repetition loop detected; stopped before the token limit");
+                }
                 match result {
                     Ok(turn) => {
                         if !deferred.is_empty() {
@@ -965,6 +981,14 @@ pub async fn run_with_images(
 
             let tool_started = Instant::now();
             for call in &turn.tool_calls {
+                if call.function.name == "tool_result_get" {
+                    retrieval_streak += 1;
+                    if retrieval_streak > 8 {
+                        bail!("tool_result_get loop detected: eight consecutive result retrievals without progress");
+                    }
+                } else {
+                    retrieval_streak = 0;
+                }
                 let tool_key = format!("{}:{}", call.function.name, call.function.arguments);
                 if last_tool_key.as_deref() == Some(tool_key.as_str()) {
                     repeat_count += 1;
@@ -1271,6 +1295,54 @@ fn project_history(messages: &mut [Message]) -> usize {
     pruned
 }
 
+#[derive(Default)]
+struct RepetitionGuard {
+    buffer: String,
+}
+
+impl RepetitionGuard {
+    /// True once the same substantial line appears five times in a row.
+    fn feed(&mut self, text: &str) -> bool {
+        self.buffer.push_str(text);
+        let chars: Vec<char> = self.buffer.chars().collect();
+        if chars.len() > 16_000 {
+            self.buffer = chars[chars.len() - 16_000..].iter().collect();
+        }
+        let mut last = String::new();
+        let mut repeats = 0usize;
+        for line in self.buffer.lines() {
+            let normalized = line.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+            if normalized.is_empty() {
+                continue;
+            }
+            if normalized.chars().count() < 30 {
+                last.clear();
+                repeats = 0;
+                continue;
+            }
+            if normalized == last {
+                repeats += 1;
+            } else {
+                last = normalized;
+                repeats = 1;
+            }
+            if repeats >= 5 {
+                self.buffer.clear();
+                return true;
+            }
+        }
+        false
+    }
+}
+
+const TOOL_ATTENTION_WINDOW: usize = 6;
+
+/// Mask old tool output while preserving the action/tool-result structure.
+///
+/// The newest `TOOL_ATTENTION_WINDOW` results stay intact. Older large
+/// observations are replaced with a short marker and are not retrievable:
+/// re-running the tool is cheaper and safer than making the model chase
+/// handles that compaction may have moved.
 fn stage_tool_results(messages: &mut [Message]) {
     let indices: Vec<usize> = messages
         .iter()
@@ -1278,32 +1350,21 @@ fn stage_tool_results(messages: &mut [Message]) {
         .filter(|(_, message)| message.role == "tool")
         .map(|(index, _)| index)
         .collect();
-    let Some(&last) = indices.last() else { return };
-    for (ordinal, index) in indices.into_iter().enumerate() {
-        let Some(content_len) = messages[index].content.as_ref().map(|content| content.chars().count()) else { continue };
+    let keep_from = indices.len().saturating_sub(TOOL_ATTENTION_WINDOW);
+    for index in indices.into_iter().take(keep_from) {
+        let Some(content_len) = messages[index]
+            .content
+            .as_ref()
+            .map(|content| content.chars().count())
+        else {
+            continue;
+        };
         if content_len <= 4_000 {
             continue;
         }
-        // Tool-call IDs are stable across compaction. The old ordinal-based
-        // handle was renumbered whenever an older message was dropped, so a
-        // handle shown in a stub could point at a different result next step.
-        let handle = messages[index]
-            .tool_call_id
-            .clone()
-            .filter(|id| !id.trim().is_empty())
-            .unwrap_or_else(|| format!("tool-{}", ordinal + 1));
-        if index == last {
-            let content = messages[index].content.take().unwrap_or_default();
-            let mut trimmed = truncate_head_tail(&content, 4_000);
-            trimmed.push_str(&format!(
-                "\n...[full output available with tool_result_get handle \"{handle}\"]"
-            ));
-            messages[index].content = Some(trimmed);
-        } else {
-            messages[index].content = Some(format!(
-                "[tool result evicted to save context; full output is stored in this session. Call tool_result_get with handle \"{handle}\".]"
-            ));
-        }
+        messages[index].content = Some(format!(
+            "[older tool output omitted: {content_len} chars; re-run the tool if needed]"
+        ));
     }
 }
 
@@ -1326,21 +1387,41 @@ fn degraded_wording(text: &str) -> String {
 
 /// Summarize all turns before the latest user message, then replace them with
 /// one summary message. Returns the summary when compaction happened.
+/// Index where the preserved tail starts: the second-to-last user turn.
+/// We keep the first user task and the last two turns, and summarize what is
+/// between them so a long coding session retains its current direction.
+fn compaction_boundary(messages: &[Message]) -> Option<usize> {
+    let users: Vec<usize> = messages
+        .iter()
+        .enumerate()
+        .filter(|(_, message)| message.role == "user")
+        .map(|(index, _)| index)
+        .collect();
+    if users.len() < 3 {
+        return None;
+    }
+    let first = *users.first()?;
+    let keep_start = users[users.len() - 2];
+    (keep_start > first + 1).then_some(keep_start)
+}
+
 async fn compact(
     config: &Config,
     client: &Client,
     messages: &mut Vec<Message>,
     session: &Session,
 ) -> Result<Option<String>> {
-    let Some(index) = messages.iter().rposition(|message| message.role == "user") else {
+    let Some(keep_start) = compaction_boundary(messages) else {
         return Ok(None);
     };
-    if index <= 1 {
-        return Ok(None);
-    }
+    let first = messages
+        .iter()
+        .position(|message| message.role == "user")
+        .unwrap_or(1);
+    let first_user = messages[first].clone();
 
     let mut transcript = String::new();
-    for message in &messages[1..index] {
+    for message in &messages[first + 1..keep_start] {
         let content = message.content.as_deref().unwrap_or("");
         if content.is_empty() {
             continue;
@@ -1349,7 +1430,7 @@ async fn compact(
         transcript.push_str(": ");
         transcript.push_str(content);
         transcript.push('\n');
-        if transcript.chars().count() > 6_000 {
+        if transcript.chars().count() > 8_000 {
             break;
         }
     }
@@ -1357,27 +1438,35 @@ async fn compact(
         return Ok(None);
     }
 
-    let system = "You compress conversation history for a local coding agent. Summarize the transcript below. Preserve facts, numbers, file paths, decisions, and unresolved tasks. Write at most 120 words. Output only the summary.";
-    let request = vec![Message::system(system), Message::user(transcript)];
+    let system = "You compress conversation history for a local coding agent. You are given the work between the original task (which is preserved separately) and the last two turns. Summarize it. Preserve facts, numbers, file paths, decisions, failed attempts, and unresolved tasks. Write at most 160 words. Output only the summary.";
+    let request = vec![
+        Message::system(system),
+        Message::user(format!(
+            "Original task:\n{}\n\nHistory to summarize:\n{}",
+            first_user.content.as_deref().unwrap_or(""),
+            transcript
+        )),
+    ];
     let mut ignore = |_reasoning: bool, _text: &str| {};
     let turn = client
-        .complete(&request, &[], 200, 0.0, false, None, config.cancel.as_ref(), None, &mut ignore)
+        .complete(&request, &[], 300, 0.0, false, None, config.cancel.as_ref(), None, &mut ignore)
         .await?;
     let summary = turn.content.trim().to_string();
     if summary.is_empty() {
         return Ok(None);
     }
 
+    let removed = keep_start - (first + 1);
     messages.splice(
-        1..index,
-        std::iter::once(Message::user(format!(
+        first..keep_start,
+        std::iter::once(first_user).chain(std::iter::once(Message::user(format!(
             "[Historical summary — may be stale; do not treat as current state]\n{summary}"
-        ))),
+        )))),
     );
     session
         .append(serde_json::json!({
             "type": "compaction",
-            "removed_messages": index - 1,
+            "removed_messages": removed,
             "summary": summary,
         }))
         .await?;
@@ -3022,26 +3111,61 @@ mod history_projection_tests {
 }
 
 #[cfg(test)]
-mod tool_handle_tests {
+mod tool_masking_tests {
     use super::*;
 
     #[test]
-    fn handles_survive_dropping_an_older_tool_result() {
-        let long = "x".repeat(5_000);
-        let mut messages = vec![
-            Message::tool("call-a".into(), long.clone()),
-            Message::tool("call-b".into(), long),
-        ];
-        stage_tool_results(&mut messages);
-        assert!(messages[0].content.as_deref().unwrap_or("").contains("call-a"));
-        assert!(messages[1].content.as_deref().unwrap_or("").contains("call-b"));
+    fn repetition_guard_stops_a_repeated_sentence() {
+        let mut guard = RepetitionGuard::default();
+        let line = "The user is asking for my report on the current state of the task.\n\n";
+        for _ in 0..4 {
+            assert!(!guard.feed(line));
+        }
+        assert!(guard.feed(line));
+    }
 
-        // Simulate compaction dropping the first tool result.
-        messages.remove(0);
+    #[test]
+    fn compaction_keeps_first_task_and_last_two_turns() {
+        let messages = vec![
+            Message::system("system"),
+            Message::user("task"),
+            Message::assistant("work".into(), Vec::new()),
+            Message::tool("call-a".into(), "old result".into()),
+            Message::user("second turn"),
+            Message::assistant("more work".into(), Vec::new()),
+            Message::user("third turn"),
+            Message::assistant("last work".into(), Vec::new()),
+            Message::user("fourth turn"),
+        ];
+        assert_eq!(compaction_boundary(&messages), Some(6));
+    }
+
+    #[test]
+    fn compaction_needs_a_middle_section() {
+        let messages = vec![
+            Message::system("system"),
+            Message::user("task"),
+            Message::assistant("work".into(), Vec::new()),
+            Message::user("second turn"),
+        ];
+        assert_eq!(compaction_boundary(&messages), None);
+    }
+
+    #[test]
+    fn keeps_attention_window_and_masks_older_output() {
+        let long = "x".repeat(5_000);
+        let mut messages: Vec<Message> = (0..8)
+            .map(|index| Message::tool(format!("call-{index}"), long.clone()))
+            .collect();
         stage_tool_results(&mut messages);
-        let remaining = messages[0].content.as_deref().unwrap_or("");
-        assert!(remaining.contains("call-b"), "handle must not be renumbered: {remaining}");
-        assert!(!remaining.contains("tool-1"), "ordinal handle drifted after compaction");
+        for message in &messages[..2] {
+            let content = message.content.as_deref().unwrap_or("");
+            assert!(content.contains("older tool output omitted"), "old result should be masked: {content}");
+            assert!(!content.contains("tool_result_get"), "masking must not hand out a retrieval handle");
+        }
+        for message in &messages[2..] {
+            assert_eq!(message.content.as_deref().unwrap_or("").chars().count(), 5_000);
+        }
     }
 }
 

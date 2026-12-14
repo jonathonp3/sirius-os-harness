@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.18" date="2026-12-14">
+      <description>
+        <p>Adopt observation-window masking for old tool results, preserve the first task and last two turns during summarization, and stop repeated assistant output or consecutive tool_result_get retrieval loops.</p>
+      </description>
+    </release>
     <release version="1.2.17" date="2026-12-14">
       <description>
         <p>Fix repeated tool_result_get loops after context compaction: evict large tool results only near the budget, and use stable tool-call IDs for retrieval handles.</p>
