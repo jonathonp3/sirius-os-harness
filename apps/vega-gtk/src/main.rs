@@ -1370,7 +1370,8 @@ fn main() -> anyhow::Result<()> {
         actions.set_valign(gtk::Align::End);
         actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&plan); actions.append(&spell); actions.append(&undo); actions.append(&copy_chat);
         harness_gtk::overflow::install(&window, &actions, vec![
-            emoji.clone().upcast(), spell.clone().upcast(), copy_chat.clone().upcast(),
+            emoji.clone().upcast(), plan.clone().upcast(), spell.clone().upcast(),
+            undo.clone().upcast(), copy_chat.clone().upcast(),
         ], 1050, Some(170));
         row.set_vexpand(true);
         row.append(&entry_scroll); row.append(&actions);

@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.22" date="2026-12-14">
+      <description>
+        <p>Move Plan and Undo into the composer overflow menu so they do not force the window wider than the display.</p>
+      </description>
+    </release>
     <release version="1.2.21" date="2026-12-14">
       <description>
         <p>Add Plan mode and ordered permission rules, edit/patch/grep/glob tools, post-edit formatting, Git-backed undo, graceful final-step summaries, and tool-call replay fixtures.</p>
