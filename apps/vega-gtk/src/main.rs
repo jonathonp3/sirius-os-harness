@@ -1407,6 +1407,7 @@ fn main() -> anyhow::Result<()> {
         undo.set_size_request(-1, 34);
         let undo_state = state.clone();
         let undo_status = status.clone();
+        let undo_buffer = source_buffer.clone();
         undo.connect_clicked(move |_| {
             let (runtime, data, workspace, session) = {
                 let st = undo_state.borrow();
@@ -1417,7 +1418,19 @@ fn main() -> anyhow::Result<()> {
                 return;
             };
             match runtime.block_on(harness_engine::snapshot::restore_last(&workspace, &data, &session)) {
-                Ok(message) => undo_status.set_text(&format!("undo: {message}")),
+                Ok(message) => {
+                    let rewind = runtime.block_on(async {
+                        let session = harness_engine::session::Session::open(&data, &session).await?;
+                        session.rewind_last_turn().await
+                    });
+                    match rewind {
+                        Ok(prompt) => {
+                            undo_buffer.set_text(&prompt);
+                            undo_status.set_text(&format!("undo: {message}; last turn removed"));
+                        }
+                        Err(error) => undo_status.set_text(&format!("undo: {message}; conversation rewind failed: {error:#}")),
+                    }
+                }
                 Err(error) => undo_status.set_text(&format!("undo failed: {error:#}")),
             }
         });

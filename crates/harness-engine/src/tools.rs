@@ -130,6 +130,7 @@ pub struct ToolSet {
     memory_db: Option<PathBuf>,
     memory_scope: String,
     memory_source: String,
+    hooks: crate::hooks::HookConfig,
     approver: Option<Arc<dyn Approver>>,
 }
 
@@ -163,6 +164,7 @@ impl ToolSet {
             memory_db: None,
             memory_scope: "workspace".to_string(),
             memory_source: String::new(),
+            hooks: crate::hooks::HookConfig::load(),
             approver: None,
         }
     }
@@ -737,6 +739,25 @@ impl ToolSet {
     }
 
     pub async fn execute(&self, name: &str, arguments: &str) -> Result<String> {
+        let mut arguments = arguments.to_string();
+        let path = serde_json::from_str::<Value>(&arguments)
+            .ok()
+            .and_then(|value| value.get("path").and_then(Value::as_str).map(PathBuf::from));
+        if let Some(reason) = self
+            .hooks
+            .before(name, &mut arguments, path.as_deref(), &self.root)
+            .await?
+        {
+            bail!("{reason}");
+        }
+        let mut result = self.execute_inner(name, &arguments).await?;
+        self.hooks
+            .after(name, &arguments, path.as_deref(), &self.root, &mut result)
+            .await?;
+        Ok(result)
+    }
+
+    async fn execute_inner(&self, name: &str, arguments: &str) -> Result<String> {
         let arguments: Value =
             serde_json::from_str(arguments).context("tool arguments are not valid JSON")?;
         if let Some(raw) = arguments

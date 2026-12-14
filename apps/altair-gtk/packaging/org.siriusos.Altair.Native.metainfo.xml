@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.95" date="2026-12-14">
+      <description>
+        <p>Add configurable pre/post tool hooks and conversation rewind on Undo.</p>
+      </description>
+    </release>
     <release version="0.3.94" date="2026-12-14">
       <description>
         <p>Import AGENTS/MEMORY/HANDOFF files into pinned project memory, add accept-edits permissions, and restrict review/verify subagents to read-only tools.</p>

@@ -2424,7 +2424,10 @@ async fn undo(
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response(),
     };
     match harness_engine::snapshot::restore_last(std::path::Path::new(&workspace.path), &state.data_dir, &session.id).await {
-        Ok(message) => Json(json!({"message": message})).into_response(),
+        Ok(message) => match session.rewind_last_turn().await {
+            Ok(prompt) => Json(json!({"message": message, "prompt": prompt})).into_response(),
+            Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("files restored, but conversation rewind failed: {error:#}")}))).into_response(),
+        },
         Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
     }
 }

@@ -12,6 +12,7 @@ pub mod session;
 pub mod snapshot;
 pub mod tunables;
 pub mod governor;
+pub mod hooks;
 pub mod mcp;
 pub mod memory;
 pub mod plugins;

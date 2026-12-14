@@ -1050,7 +1050,11 @@ export function App() {
               onClick={() => {
                 const current = session.current;
                 if (!current) { setError("Undo: no active session"); return; }
-                void client().undo(current).then((result) => setError(result.message)).catch((err) => setError(String(err)));
+                void client().undo(current).then((result) => {
+                  setError(result.message);
+                  if (result.prompt) setPrompt(result.prompt);
+                  void openSession(current);
+                }).catch((err) => setError(String(err)));
               }}
             >Undo</button>
             <button onClick={() => abort.current?.abort()} disabled={!busy}>Stop</button>

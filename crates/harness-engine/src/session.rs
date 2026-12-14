@@ -206,6 +206,37 @@ impl Session {
         Ok(forked)
     }
 
+    /// Remove the last user turn and everything after it from the session
+    /// log. Returns the user's prompt so the client can put it back in the
+    /// composer. File state is restored separately by the snapshot layer.
+    pub async fn rewind_last_turn(&self) -> Result<String> {
+        let text = tokio::fs::read_to_string(&self.file)
+            .await
+            .with_context(|| format!("reading {}", self.file.display()))?;
+        let lines: Vec<&str> = text.lines().collect();
+        let mut boundary = None;
+        let mut prompt = String::new();
+        for (index, line) in lines.iter().enumerate().rev() {
+            let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
+            if value.get("type").and_then(Value::as_str) != Some("message") {
+                continue;
+            }
+            let Some(message) = value.get("message") else { continue };
+            if message.get("role").and_then(Value::as_str) != Some("user") {
+                continue;
+            }
+            boundary = Some(index);
+            prompt = message.get("content").and_then(Value::as_str).unwrap_or("").to_string();
+            break;
+        }
+        let Some(boundary) = boundary else { bail!("no user turn to rewind") };
+        let kept = if boundary == 0 { String::new() } else { format!("{}\n", lines[..boundary].join("\n")) };
+        let tmp = self.file.with_extension("jsonl.tmp");
+        tokio::fs::write(&tmp, kept).await?;
+        tokio::fs::rename(&tmp, &self.file).await?;
+        Ok(prompt)
+    }
+
     pub async fn append(&self, event: Value) -> Result<()> {
         let mut line = serde_json::to_string(&event).context("serializing session event")?;
         line.push('\n');
@@ -576,5 +607,20 @@ mod fork_tests {
         assert_eq!(copied[0].content.as_deref(), Some("one"));
         assert_eq!(copied[1].content.as_deref(), Some("two"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn rewinds_the_last_user_turn() {
+        let data = tempfile::tempdir().unwrap();
+        let session = Session::create(data.path(), "test").await.unwrap();
+        session.append(serde_json::json!({"type":"message","message":{"role":"user","content":"first"}})).await.unwrap();
+        session.append(serde_json::json!({"type":"message","message":{"role":"assistant","content":"one"}})).await.unwrap();
+        session.append(serde_json::json!({"type":"message","message":{"role":"user","content":"second"}})).await.unwrap();
+        session.append(serde_json::json!({"type":"message","message":{"role":"assistant","content":"two"}})).await.unwrap();
+        assert_eq!(session.rewind_last_turn().await.unwrap(), "second");
+        let messages = session.load_messages().await.unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].content.as_deref(), Some("first"));
+        assert_eq!(messages[1].content.as_deref(), Some("one"));
     }
 }

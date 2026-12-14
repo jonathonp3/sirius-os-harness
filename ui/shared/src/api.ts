@@ -468,14 +468,14 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await errorText(response));
   }
 
-  async undo(session: string): Promise<{ message: string }> {
+  async undo(session: string): Promise<{ message: string; prompt?: string }> {
     const response = await fetch(this.url("/api/undo"), {
       method: "POST",
       headers: this.headers(),
       body: JSON.stringify({ session }),
     });
     if (!response.ok) throw new Error(await errorText(response));
-    return response.json() as Promise<{ message: string }>;
+    return response.json() as Promise<{ message: string; prompt?: string }>;
   }
 
   async terminateSubagent(taskId: string): Promise<void> {
