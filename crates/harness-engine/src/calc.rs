@@ -7,10 +7,7 @@ pub fn evaluate(expression: &str) -> Result<f64> {
     if expression.len() > 2_000 {
         bail!("expression is too long");
     }
-    let mut parser = Parser {
-        input: expression.as_bytes(),
-        position: 0,
-    };
+    let mut parser = Parser { input: expression.as_bytes(), position: 0 };
     let value = parser.expression()?;
     parser.whitespace();
     if parser.position != parser.input.len() {
@@ -67,8 +64,7 @@ impl<'a> Parser<'a> {
         loop {
             if self.take(b'*') {
                 value *= self.power()?;
-            } else if self.peek() == Some(b'/') && self.input.get(self.position + 1) == Some(&b'/')
-            {
+            } else if self.peek() == Some(b'/') && self.input.get(self.position + 1) == Some(&b'/') {
                 self.position += 2;
                 let divisor = self.power()?;
                 if divisor == 0.0 {
@@ -131,19 +127,15 @@ impl<'a> Parser<'a> {
         if start == self.position {
             bail!("expected a number at byte {}", self.position);
         }
-        let text = std::str::from_utf8(&self.input[start..self.position])
-            .context("number is not UTF-8")?;
-        text.parse::<f64>()
-            .with_context(|| format!("invalid number `{text}`"))
+        let text = std::str::from_utf8(&self.input[start..self.position]).context("number is not UTF-8")?;
+        text.parse::<f64>().with_context(|| format!("invalid number `{text}`"))
     }
 }
 
 pub fn date_math(date: &str, days: i64, show_weekday: bool) -> Result<String> {
     let start = NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
         .with_context(|| format!("invalid date `{date}`; use YYYY-MM-DD"))?;
-    let result = start
-        .checked_add_signed(Duration::days(days))
-        .context("date overflow")?;
+    let result = start.checked_add_signed(Duration::days(days)).context("date overflow")?;
     Ok(if show_weekday {
         format!("{} ({})", result.format("%Y-%m-%d"), result.format("%A"))
     } else {
@@ -154,13 +146,8 @@ pub fn date_math(date: &str, days: i64, show_weekday: bool) -> Result<String> {
 pub fn weekday_math(weekday: &str, days: i64) -> Result<String> {
     let base = NaiveDate::from_ymd_opt(2024, 1, 1).context("base date")?; // Monday
     let target = match weekday.trim().to_ascii_lowercase().as_str() {
-        "monday" => 0,
-        "tuesday" => 1,
-        "wednesday" => 2,
-        "thursday" => 3,
-        "friday" => 4,
-        "saturday" => 5,
-        "sunday" => 6,
+        "monday" => 0, "tuesday" => 1, "wednesday" => 2, "thursday" => 3,
+        "friday" => 4, "saturday" => 5, "sunday" => 6,
         _ => bail!("weekday must be a full English day name"),
     };
     let result = base
@@ -170,8 +157,7 @@ pub fn weekday_math(weekday: &str, days: i64) -> Result<String> {
 }
 
 pub fn days_between(start: &str, end: &str) -> Result<i64> {
-    let start =
-        NaiveDate::parse_from_str(start.trim(), "%Y-%m-%d").context("invalid start date")?;
+    let start = NaiveDate::parse_from_str(start.trim(), "%Y-%m-%d").context("invalid start date")?;
     let end = NaiveDate::parse_from_str(end.trim(), "%Y-%m-%d").context("invalid end date")?;
     Ok((end - start).num_days())
 }

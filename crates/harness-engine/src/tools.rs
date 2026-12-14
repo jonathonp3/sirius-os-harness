@@ -63,11 +63,7 @@ pub struct PermissionRule {
 
 impl PermissionRule {
     pub fn new(action: &str, resource: &str, effect: PermissionEffect) -> Self {
-        Self {
-            action: action.to_string(),
-            resource: resource.to_string(),
-            effect,
-        }
+        Self { action: action.to_string(), resource: resource.to_string(), effect }
     }
 }
 
@@ -575,7 +571,7 @@ impl ToolSet {
                 }
             }));
         }
-        definitions.push(json!({
+            definitions.push(json!({
                 "type": "function",
                 "function": {
                     "name": "edit_file",
@@ -592,7 +588,7 @@ impl ToolSet {
                     }
                 }
             }));
-        definitions.push(json!({
+            definitions.push(json!({
                 "type": "function",
                 "function": {
                     "name": "patch",
@@ -794,15 +790,13 @@ impl ToolSet {
             }
             Some(PermissionEffect::Ask) => {
                 let approved = match &self.approver {
-                    Some(approver) => {
-                        approver
-                            .approve(&ApprovalRequest {
-                                name: name.to_string(),
-                                arguments: arguments.to_string(),
-                                reason: format!("{action}: {resource}"),
-                            })
-                            .await
-                    }
+                    Some(approver) => approver
+                        .approve(&ApprovalRequest {
+                            name: name.to_string(),
+                            arguments: arguments.to_string(),
+                            reason: format!("{action}: {resource}"),
+                        })
+                        .await,
                     None => false,
                 };
                 if !approved {
@@ -1182,9 +1176,7 @@ impl ToolSet {
                     .clamp(1, 1_000) as usize;
                 let query = format!("{}/{}", base.display(), pattern);
                 let mut found = Vec::new();
-                for entry in
-                    glob::glob(&query).with_context(|| format!("invalid glob `{pattern}`"))?
-                {
+                for entry in glob::glob(&query).with_context(|| format!("invalid glob `{pattern}`"))? {
                     let Ok(path) = entry else { continue };
                     if !path.starts_with(&self.root) || !path.is_file() {
                         continue;
@@ -1241,23 +1233,16 @@ impl ToolSet {
                 let mut matches = Vec::new();
                 for path in files {
                     if let Some(include) = &include {
-                        let name = path
-                            .file_name()
-                            .and_then(|value| value.to_str())
-                            .unwrap_or("");
+                        let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("");
                         if !include.matches(name) {
                             continue;
                         }
                     }
-                    let Ok(metadata) = tokio::fs::metadata(&path).await else {
-                        continue;
-                    };
+                    let Ok(metadata) = tokio::fs::metadata(&path).await else { continue };
                     if metadata.len() > 2_000_000 {
                         continue;
                     }
-                    let Ok(bytes) = tokio::fs::read(&path).await else {
-                        continue;
-                    };
+                    let Ok(bytes) = tokio::fs::read(&path).await else { continue };
                     if bytes.contains(&0) {
                         continue;
                     }
@@ -1267,12 +1252,7 @@ impl ToolSet {
                             continue;
                         }
                         let relative = path.strip_prefix(&self.root).unwrap_or(&path);
-                        matches.push(format!(
-                            "{}:{}: {}",
-                            relative.display(),
-                            index + 1,
-                            line.chars().take(300).collect::<String>()
-                        ));
+                        matches.push(format!("{}:{}: {}", relative.display(), index + 1, line.chars().take(300).collect::<String>()));
                         if matches.len() >= limit {
                             break;
                         }
@@ -1301,18 +1281,14 @@ impl ToolSet {
                     .get("replace_all")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let text = tokio::fs::read_to_string(&path)
-                    .await
+                let text = tokio::fs::read_to_string(&path).await
                     .with_context(|| format!("reading {}", path.display()))?;
                 let count = text.matches(&old).count();
                 if count == 0 {
                     bail!("old_string was not found in {}", path.display());
                 }
                 if count > 1 && !replace_all {
-                    bail!(
-                        "old_string occurs {count} times in {}; make it unique or set replace_all",
-                        path.display()
-                    );
+                    bail!("old_string occurs {count} times in {}; make it unique or set replace_all", path.display());
                 }
                 let updated = if replace_all {
                     text.replace(&old, &new)
@@ -1320,42 +1296,29 @@ impl ToolSet {
                     text.replacen(&old, &new, 1)
                 };
                 self.backup_file(&path).await;
-                tokio::fs::write(&path, &updated)
-                    .await
+                tokio::fs::write(&path, &updated).await
                     .with_context(|| format!("writing {}", path.display()))?;
                 format_file(&path).await;
-                Ok(format!(
-                    "edited {} ({} replacement{})",
-                    path.display(),
-                    count,
-                    if count == 1 { "" } else { "s" }
-                ))
+                Ok(format!("edited {} ({} replacement{})", path.display(), count, if count == 1 { "" } else { "s" }))
             }
             "patch" => {
                 if !self.policy.allows_write() {
                     bail!("patch is disabled by the tool policy");
                 }
-                let edits = arguments
-                    .get("edits")
-                    .and_then(Value::as_array)
+                let edits = arguments.get("edits").and_then(Value::as_array)
                     .context("edits must be an array")?;
                 if edits.is_empty() {
                     bail!("edits is empty");
                 }
-                let mut pending: std::collections::BTreeMap<PathBuf, String> =
-                    std::collections::BTreeMap::new();
+                let mut pending: std::collections::BTreeMap<PathBuf, String> = std::collections::BTreeMap::new();
                 for edit in edits {
                     let path = self.existing(string_arg(edit, "path")?.as_str())?;
                     let old = string_arg(edit, "old_string")?;
                     let new = string_arg(edit, "new_string")?;
-                    let replace_all = edit
-                        .get("replace_all")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false);
+                    let replace_all = edit.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
                     let text = pending.get(&path).cloned().unwrap_or(
-                        tokio::fs::read_to_string(&path)
-                            .await
-                            .with_context(|| format!("reading {}", path.display()))?,
+                        tokio::fs::read_to_string(&path).await
+                            .with_context(|| format!("reading {}", path.display()))?
                     );
                     let count = text.matches(&old).count();
                     if count == 0 {
@@ -1364,99 +1327,50 @@ impl ToolSet {
                     if count > 1 && !replace_all {
                         bail!("old_string occurs {count} times in {}; make it unique or set replace_all", path.display());
                     }
-                    let updated = if replace_all {
-                        text.replace(&old, &new)
-                    } else {
-                        text.replacen(&old, &new, 1)
-                    };
+                    let updated = if replace_all { text.replace(&old, &new) } else { text.replacen(&old, &new, 1) };
                     pending.insert(path, updated);
                 }
                 let count = pending.len();
                 for (path, content) in pending {
                     self.backup_file(&path).await;
-                    tokio::fs::write(&path, &content)
-                        .await
+                    tokio::fs::write(&path, &content).await
                         .with_context(|| format!("writing {}", path.display()))?;
                     format_file(&path).await;
                 }
-                Ok(format!(
-                    "patched {count} file{}",
-                    if count == 1 { "" } else { "s" }
-                ))
+                Ok(format!("patched {count} file{}", if count == 1 { "" } else { "s" }))
             }
             "remember" => {
-                let db = self
-                    .memory_db
-                    .as_ref()
-                    .context("memory is not configured")?;
+                let db = self.memory_db.as_ref().context("memory is not configured")?;
                 let text = string_arg(&arguments, "text")?;
-                let kind = arguments
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .unwrap_or("note");
+                let kind = arguments.get("kind").and_then(Value::as_str).unwrap_or("note");
                 let tags = arguments.get("tags").and_then(Value::as_str);
-                let pinned = arguments
-                    .get("pinned")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
+                let pinned = arguments.get("pinned").and_then(Value::as_bool).unwrap_or(false);
                 let scope = if arguments.get("scope").and_then(Value::as_str) == Some("global") {
                     crate::memory::GLOBAL_SCOPE
                 } else {
                     self.memory_scope.as_str()
                 };
-                let entry = crate::memory::remember(
-                    db,
-                    scope,
-                    kind,
-                    &text,
-                    tags,
-                    &self.memory_source,
-                    pinned,
-                )?;
-                Ok(format!(
-                    "remembered #{} [{}]{}",
-                    entry.id,
-                    entry.kind,
-                    if entry.pinned { " pinned" } else { "" }
-                ))
+                let entry = crate::memory::remember(db, scope, kind, &text, tags, &self.memory_source, pinned)?;
+                Ok(format!("remembered #{} [{}]{}", entry.id, entry.kind, if entry.pinned { " pinned" } else { "" }))
             }
             "recall" => {
-                let db = self
-                    .memory_db
-                    .as_ref()
-                    .context("memory is not configured")?;
+                let db = self.memory_db.as_ref().context("memory is not configured")?;
                 let query = string_arg(&arguments, "query")?;
-                let limit = arguments
-                    .get("limit")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(8)
-                    .clamp(1, 50) as usize;
+                let limit = arguments.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, 50) as usize;
                 let entries = crate::memory::recall(db, &self.memory_scope, &query, limit)?;
                 if entries.is_empty() {
                     Ok(format!("no memory matches `{query}`"))
                 } else {
                     let mut out = String::new();
                     for entry in entries {
-                        out.push_str(&format!(
-                            "#{} [{}]{} {}\n",
-                            entry.id,
-                            entry.kind,
-                            if entry.pinned { " pinned" } else { "" },
-                            entry.text.replace('\n', " ")
-                        ));
+                        out.push_str(&format!("#{} [{}]{} {}\n", entry.id, entry.kind, if entry.pinned { " pinned" } else { "" }, entry.text.replace('\n', " ")));
                     }
                     Ok(truncate(&out))
                 }
             }
             "forget" => {
-                let db = self
-                    .memory_db
-                    .as_ref()
-                    .context("memory is not configured")?;
-                let id = arguments
-                    .get("id")
-                    .and_then(Value::as_i64)
-                    .context("id must be an integer")?;
+                let db = self.memory_db.as_ref().context("memory is not configured")?;
+                let id = arguments.get("id").and_then(Value::as_i64).context("id must be an integer")?;
                 if crate::memory::forget(db, id)? {
                     Ok(format!("forgot memory #{id}"))
                 } else {
@@ -1685,17 +1599,12 @@ impl ToolSet {
     }
 
     async fn backup_file(&self, path: &Path) {
-        let Some(history) = &self.history_dir else {
-            return;
-        };
+        let Some(history) = &self.history_dir else { return };
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_millis())
             .unwrap_or(0);
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("file");
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file");
         let backup = history.join(format!("{stamp}-{name}"));
         if tokio::fs::create_dir_all(history).await.is_ok()
             && tokio::fs::copy(path, &backup).await.is_ok()
@@ -2346,14 +2255,8 @@ mod tests {
                 PermissionRule::new("shell", "git push *", PermissionEffect::Deny),
             ],
         };
-        assert_eq!(
-            scopes.decision("shell", "git status"),
-            Some(PermissionEffect::Allow)
-        );
-        assert_eq!(
-            scopes.decision("shell", "git push origin main"),
-            Some(PermissionEffect::Deny)
-        );
+        assert_eq!(scopes.decision("shell", "git status"), Some(PermissionEffect::Allow));
+        assert_eq!(scopes.decision("shell", "git push origin main"), Some(PermissionEffect::Deny));
         assert_eq!(scopes.decision("edit", "src/main.rs"), None);
     }
 
@@ -2374,33 +2277,15 @@ mod tests {
             true,
             false,
         );
-        let edited = tools
-            .execute(
-                "edit_file",
-                r#"{"path":"a.txt","old_string":"beta","new_string":"delta"}"#,
-            )
-            .await
-            .unwrap();
+        let edited = tools.execute("edit_file", r#"{"path":"a.txt","old_string":"beta","new_string":"delta"}"#).await.unwrap();
         assert!(edited.contains("edited"));
-        assert_eq!(
-            std::fs::read_to_string(root.path().join("a.txt")).unwrap(),
-            "alpha\ndelta\n"
-        );
+        assert_eq!(std::fs::read_to_string(root.path().join("a.txt")).unwrap(), "alpha\ndelta\n");
         let patched = tools.execute("patch", r#"{"edits":[{"path":"a.txt","old_string":"alpha","new_string":"ALPHA"},{"path":"b.txt","old_string":"gamma","new_string":"GAMMA"}]}"#).await.unwrap();
         assert!(patched.contains("2 files"));
-        assert_eq!(
-            std::fs::read_to_string(root.path().join("b.txt")).unwrap(),
-            "GAMMA\n"
-        );
-        let found = tools
-            .execute("grep", r#"{"pattern":"ALPHA","include":"*.txt"}"#)
-            .await
-            .unwrap();
+        assert_eq!(std::fs::read_to_string(root.path().join("b.txt")).unwrap(), "GAMMA\n");
+        let found = tools.execute("grep", r#"{"pattern":"ALPHA","include":"*.txt"}"#).await.unwrap();
         assert!(found.contains("a.txt:1"));
-        let files = tools
-            .execute("glob", r#"{"pattern":"*.txt"}"#)
-            .await
-            .unwrap();
+        let files = tools.execute("glob", r#"{"pattern":"*.txt"}"#).await.unwrap();
         assert!(files.contains("a.txt") && files.contains("b.txt"));
     }
 
@@ -2423,22 +2308,9 @@ mod tests {
         tools.set_memory(crate::memory::path(data.path()), "ws".into(), "test".into());
         let remembered = tools.execute("remember", r#"{"text":"Use SQLite FTS5 for memory","kind":"decision","tags":"db","pinned":true}"#).await.unwrap();
         assert!(remembered.contains("remembered"));
-        let recalled = tools
-            .execute("recall", r#"{"query":"FTS5"}"#)
-            .await
-            .unwrap();
+        let recalled = tools.execute("recall", r#"{"query":"FTS5"}"#).await.unwrap();
         assert!(recalled.contains("Use SQLite FTS5"));
-        let id = recalled
-            .split('#')
-            .nth(1)
-            .and_then(|text| text.split_whitespace().next())
-            .unwrap()
-            .parse::<i64>()
-            .unwrap();
-        assert!(tools
-            .execute("forget", &format!(r#"{{"id":{id}}}"#))
-            .await
-            .unwrap()
-            .contains("forgot"));
+        let id = recalled.split('#').nth(1).and_then(|text| text.split_whitespace().next()).unwrap().parse::<i64>().unwrap();
+        assert!(tools.execute("forget", &format!(r#"{{"id":{id}}}"#)).await.unwrap().contains("forgot"));
     }
 }

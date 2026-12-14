@@ -49,17 +49,18 @@ impl Session {
 
     pub async fn open(data_dir: &Path, id: &str) -> Result<Self> {
         let id = id.trim_end_matches(".jsonl");
-        if id.is_empty() || id.contains('/') || id.contains('\\') || id.contains("..") {
+        if id.is_empty()
+            || id.contains('/')
+            || id.contains('\\')
+            || id.contains("..")
+        {
             bail!("invalid session id: {id}");
         }
         let file = data_dir.join("sessions").join(format!("{id}.jsonl"));
         if !file.exists() {
             bail!("session not found: {id}");
         }
-        Ok(Self {
-            id: id.to_string(),
-            file,
-        })
+        Ok(Self { id: id.to_string(), file })
     }
 
     pub fn path(&self) -> &Path {
@@ -91,19 +92,14 @@ impl Session {
             if line.trim().is_empty() {
                 continue;
             }
-            let value: Value = serde_json::from_str(line)
-                .with_context(|| format!("parsing {} line {}", self.file.display(), index + 1))?;
+            let value: Value = serde_json::from_str(line).with_context(|| {
+                format!("parsing {} line {}", self.file.display(), index + 1)
+            })?;
             match value.get("type").and_then(Value::as_str) {
                 Some("message") => {
-                    let Some(message) = value.get("message") else {
-                        continue;
-                    };
+                    let Some(message) = value.get("message") else { continue };
                     messages.push(serde_json::from_value(message.clone()).with_context(|| {
-                        format!(
-                            "decoding message in {} line {}",
-                            self.file.display(),
-                            index + 1
-                        )
+                        format!("decoding message in {} line {}", self.file.display(), index + 1)
                     })?);
                 }
                 Some("compaction") if replay_compaction => {
@@ -111,24 +107,16 @@ impl Session {
                     // user turn collapses into the stored summary. The removed
                     // count is recomputed rather than trusted, so a truncated or
                     // hand-edited log still replays sanely.
-                    let Some(summary) = value.get("summary").and_then(Value::as_str) else {
-                        continue;
-                    };
+                    let Some(summary) = value.get("summary").and_then(Value::as_str) else { continue };
                     if summary.trim().is_empty() {
                         continue;
                     }
-                    let Some(split) = messages.iter().rposition(|message| message.role == "user")
-                    else {
-                        continue;
-                    };
+                    let Some(split) = messages.iter().rposition(|message| message.role == "user") else { continue };
                     // The session log stores no system message - the agent
                     // prepends one at run time - so the collapse starts at 0
                     // here. When a log does carry a system message, keep it.
                     let start = usize::from(
-                        messages
-                            .first()
-                            .map(|message| message.role == "system")
-                            .unwrap_or(false),
+                        messages.first().map(|message| message.role == "system").unwrap_or(false),
                     );
                     if split <= start {
                         continue;
@@ -171,12 +159,7 @@ impl Session {
 
     /// Copy this session up to and including the Nth message into a new
     /// session. Non-message context such as workspace metadata is preserved.
-    pub async fn fork_at(
-        &self,
-        data_dir: &Path,
-        message_limit: usize,
-        title: Option<&str>,
-    ) -> Result<Self> {
+    pub async fn fork_at(&self, data_dir: &Path, message_limit: usize, title: Option<&str>) -> Result<Self> {
         let text = tokio::fs::read_to_string(&self.file)
             .await
             .with_context(|| format!("reading {}", self.file.display()))?;
@@ -190,9 +173,7 @@ impl Session {
         let mut events = Vec::new();
         let mut messages = 0usize;
         for line in text.lines() {
-            let Ok(value) = serde_json::from_str::<Value>(line) else {
-                continue;
-            };
+            let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
             match value.get("type").and_then(Value::as_str) {
                 Some("session") => {
                     if let Some(value) = value.get("model").and_then(Value::as_str) {
@@ -205,9 +186,7 @@ impl Session {
                 // the same budget the parent had already resolved.
                 Some("compaction") => events.push(value),
                 Some("message") => {
-                    if messages >= message_limit {
-                        break;
-                    }
+                    if messages >= message_limit { break; }
                     messages += 1;
                     events.push(value);
                 }
@@ -216,21 +195,13 @@ impl Session {
         }
 
         let forked = Self::create(data_dir, &model).await?;
-        for event in events {
-            forked.append(event).await?;
-        }
+        for event in events { forked.append(event).await?; }
         let mut index = SessionIndex::load(data_dir).await?;
         let branch_title = title
             .map(str::to_string)
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| format!("{source_title} — branch"));
-        index.sessions.insert(
-            forked.id.clone(),
-            SessionMeta {
-                title: Some(branch_title),
-                pinned: false,
-            },
-        );
+        index.sessions.insert(forked.id.clone(), SessionMeta { title: Some(branch_title), pinned: false });
         index.save(data_dir).await?;
         Ok(forked)
     }
@@ -246,34 +217,20 @@ impl Session {
         let mut boundary = None;
         let mut prompt = String::new();
         for (index, line) in lines.iter().enumerate().rev() {
-            let Ok(value) = serde_json::from_str::<Value>(line) else {
-                continue;
-            };
+            let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
             if value.get("type").and_then(Value::as_str) != Some("message") {
                 continue;
             }
-            let Some(message) = value.get("message") else {
-                continue;
-            };
+            let Some(message) = value.get("message") else { continue };
             if message.get("role").and_then(Value::as_str) != Some("user") {
                 continue;
             }
             boundary = Some(index);
-            prompt = message
-                .get("content")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
+            prompt = message.get("content").and_then(Value::as_str).unwrap_or("").to_string();
             break;
         }
-        let Some(boundary) = boundary else {
-            bail!("no user turn to rewind")
-        };
-        let kept = if boundary == 0 {
-            String::new()
-        } else {
-            format!("{}\n", lines[..boundary].join("\n"))
-        };
+        let Some(boundary) = boundary else { bail!("no user turn to rewind") };
+        let kept = if boundary == 0 { String::new() } else { format!("{}\n", lines[..boundary].join("\n")) };
         let tmp = self.file.with_extension("jsonl.tmp");
         tokio::fs::write(&tmp, kept).await?;
         tokio::fs::rename(&tmp, &self.file).await?;
@@ -298,6 +255,7 @@ impl Session {
         Ok(())
     }
 }
+
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SessionIndex {
@@ -341,9 +299,8 @@ impl SessionIndex {
     pub async fn load(data_dir: &Path) -> Result<Self> {
         let path = Self::path(data_dir);
         match tokio::fs::read_to_string(&path).await {
-            Ok(text) => {
-                serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
-            }
+            Ok(text) => serde_json::from_str(&text)
+                .with_context(|| format!("parsing {}", path.display())),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
         }
@@ -458,9 +415,7 @@ impl Session {
     pub async fn workspace(&self) -> Result<Option<SessionWorkspace>> {
         let text = tokio::fs::read_to_string(&self.file).await?;
         for line in text.lines() {
-            let Ok(value) = serde_json::from_str::<Value>(line) else {
-                continue;
-            };
+            let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
             if value.get("type").and_then(Value::as_str) != Some("workspace") {
                 continue;
             }
@@ -526,10 +481,7 @@ mod compaction_tests {
         let dir = std::env::temp_dir().join(format!(
             "harness-compaction-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -634,10 +586,7 @@ mod fork_tests {
         let dir = std::env::temp_dir().join(format!(
             "harness-fork-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let session = Session::create(&dir, "test-model").await.unwrap();
@@ -664,19 +613,9 @@ mod fork_tests {
     async fn rewinds_the_last_user_turn() {
         let data = tempfile::tempdir().unwrap();
         let session = Session::create(data.path(), "test").await.unwrap();
-        session
-            .append(
-                serde_json::json!({"type":"message","message":{"role":"user","content":"first"}}),
-            )
-            .await
-            .unwrap();
+        session.append(serde_json::json!({"type":"message","message":{"role":"user","content":"first"}})).await.unwrap();
         session.append(serde_json::json!({"type":"message","message":{"role":"assistant","content":"one"}})).await.unwrap();
-        session
-            .append(
-                serde_json::json!({"type":"message","message":{"role":"user","content":"second"}}),
-            )
-            .await
-            .unwrap();
+        session.append(serde_json::json!({"type":"message","message":{"role":"user","content":"second"}})).await.unwrap();
         session.append(serde_json::json!({"type":"message","message":{"role":"assistant","content":"two"}})).await.unwrap();
         assert_eq!(session.rewind_last_turn().await.unwrap(), "second");
         let messages = session.load_messages().await.unwrap();

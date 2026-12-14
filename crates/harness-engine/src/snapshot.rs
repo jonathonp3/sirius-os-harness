@@ -5,9 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 
 fn snapshot_file(data_dir: &Path, session_id: &str) -> PathBuf {
-    data_dir
-        .join("snapshots")
-        .join(format!("{session_id}.jsonl"))
+    data_dir.join("snapshots").join(format!("{session_id}.jsonl"))
 }
 
 async fn git(workspace: &Path, args: &[&str]) -> Result<std::process::Output> {
@@ -42,11 +40,7 @@ pub async fn capture(workspace: &Path, data_dir: &Path, session_id: &str) -> Res
             return Ok(false);
         }
         let tree = String::from_utf8_lossy(&tree.stdout).trim().to_string();
-        let commit = git(
-            workspace,
-            &["commit-tree", &tree, "-p", &head, "-m", "harness snapshot"],
-        )
-        .await?;
+        let commit = git(workspace, &["commit-tree", &tree, "-p", &head, "-m", "harness snapshot"]).await?;
         if !commit.status.success() {
             return Ok(false);
         }
@@ -83,10 +77,7 @@ pub async fn restore_last(workspace: &Path, data_dir: &Path, session_id: &str) -
     let text = tokio::fs::read_to_string(&file)
         .await
         .with_context(|| "no snapshot for this session; send a message first")?;
-    let mut lines: Vec<&str> = text
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
+    let mut lines: Vec<&str> = text.lines().filter(|line| !line.trim().is_empty()).collect();
     let Some(last) = lines.pop() else {
         bail!("no snapshot for this session");
     };
@@ -96,27 +87,16 @@ pub async fn restore_last(workspace: &Path, data_dir: &Path, session_id: &str) -
         .and_then(serde_json::Value::as_str)
         .context("snapshot has no hash")?
         .to_string();
-    let output = git(
-        workspace,
-        &["restore", "--source", &hash, "--worktree", "--", "."],
-    )
-    .await?;
+    let output = git(workspace, &["restore", "--source", &hash, "--worktree", "--", "."]).await?;
     if !output.status.success() {
         bail!(
             "git restore failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
-    let body = if lines.is_empty() {
-        String::new()
-    } else {
-        format!("{}\n", lines.join("\n"))
-    };
+    let body = if lines.is_empty() { String::new() } else { format!("{}\n", lines.join("\n")) };
     tokio::fs::write(&file, body).await?;
-    Ok(format!(
-        "restored tracked files to checkpoint {}",
-        &hash[..hash.len().min(12)]
-    ))
+    Ok(format!("restored tracked files to checkpoint {}", &hash[..hash.len().min(12)]))
 }
 
 #[cfg(test)]

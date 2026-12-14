@@ -39,9 +39,7 @@ pub struct PermissionProfile {
 }
 
 pub fn path() -> std::path::PathBuf {
-    config_root()
-        .join("sirius-harness")
-        .join("permission-profile")
+    config_root().join("sirius-harness").join("permission-profile")
 }
 
 pub fn builtins() -> Vec<PermissionProfile> {
@@ -95,8 +93,7 @@ pub fn active() -> PermissionProfile {
 }
 
 pub fn set(name: &str) -> anyhow::Result<PermissionProfile> {
-    let profile =
-        get(name).ok_or_else(|| anyhow::anyhow!("unknown permission profile `{name}`"))?;
+    let profile = get(name).ok_or_else(|| anyhow::anyhow!("unknown permission profile `{name}`"))?;
     let path = path();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -104,6 +101,7 @@ pub fn set(name: &str) -> anyhow::Result<PermissionProfile> {
     std::fs::write(path, format!("{}\n", profile.name))?;
     Ok(profile)
 }
+
 
 #[derive(Debug, Clone)]
 pub enum GuardianDecision {
@@ -132,17 +130,7 @@ pub async fn guardian_review(
     let mut ignore = |_reasoning: bool, _text: &str| {};
     match tokio::time::timeout(
         std::time::Duration::from_secs(20),
-        client.complete(
-            &messages,
-            &[],
-            32,
-            0.0,
-            false,
-            None,
-            None,
-            None,
-            &mut ignore,
-        ),
+        client.complete(&messages, &[], 32, 0.0, false, None, None, None, &mut ignore),
     )
     .await
     {
@@ -150,10 +138,7 @@ pub async fn guardian_review(
             let text = turn.content.trim();
             if text.to_ascii_uppercase().starts_with("ALLOW") {
                 GuardianDecision::Allow
-            } else if let Some(reason) = text
-                .strip_prefix("DENY:")
-                .or_else(|| text.strip_prefix("DENY"))
-            {
+            } else if let Some(reason) = text.strip_prefix("DENY:").or_else(|| text.strip_prefix("DENY")) {
                 GuardianDecision::Deny(reason.trim().to_string())
             } else {
                 GuardianDecision::Fallback

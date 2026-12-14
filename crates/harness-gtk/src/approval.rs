@@ -113,10 +113,7 @@ mod tests {
 
     #[test]
     fn preview_caps_line_count() {
-        let many = (1..=20)
-            .map(|n| format!("line {n}"))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let many = (1..=20).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
         let preview = approval_preview(&many, 6, 400);
         assert_eq!(preview.lines().count(), 7);
         assert!(preview.ends_with('…'));

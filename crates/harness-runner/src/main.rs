@@ -84,6 +84,7 @@ fn git_ok(args: &[String], cwd: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+
 fn require_project(root: &Path, files: &[PathBuf], text: Option<&str>) -> Result<()> {
     for path in files {
         let target = root.join(path);
@@ -97,7 +98,9 @@ fn require_project(root: &Path, files: &[PathBuf], text: Option<&str>) -> Result
     if let Some(text) = text {
         let readme = std::fs::read_to_string(root.join("README.md")).unwrap_or_default();
         if !readme.contains(text) {
-            bail!("README.md does not contain `{text}`; refusing to run in the wrong repository");
+            bail!(
+                "README.md does not contain `{text}`; refusing to run in the wrong repository"
+            );
         }
     }
     Ok(())
@@ -135,7 +138,10 @@ fn in_progress(root: &Path) -> Result<Vec<String>> {
         .filter(|(file, _)| common.join(file).exists())
         .map(|(_, name)| name.to_string())
         .collect();
-    for (directory, name) in [("rebase-merge", "rebase"), ("rebase-apply", "rebase")] {
+    for (directory, name) in [
+        ("rebase-merge", "rebase"),
+        ("rebase-apply", "rebase"),
+    ] {
         if common.join(directory).is_dir() {
             found.push(name.to_string());
         }
@@ -147,7 +153,10 @@ fn in_progress(root: &Path) -> Result<Vec<String>> {
 
 fn default_ref(root: &Path) -> Result<String> {
     if let Ok(reference) = git_ok(
-        &["symbolic-ref".into(), "refs/remotes/origin/HEAD".into()],
+        &[
+            "symbolic-ref".into(),
+            "refs/remotes/origin/HEAD".into(),
+        ],
         root,
     ) {
         if let Some(name) = reference.strip_prefix("refs/remotes/") {
@@ -171,6 +180,7 @@ fn default_ref(root: &Path) -> Result<String> {
     }
     Ok("HEAD".to_string())
 }
+
 
 fn github_slug(remote: &str) -> Option<String> {
     let remote = remote.trim().trim_end_matches('/');
@@ -243,8 +253,19 @@ fn publish(
 
         let created = Command::new("gh")
             .args([
-                "pr", "create", "--repo", slug, "--draft", "--base", base_name, "--head", branch,
-                "--title", &title, "--body", &body,
+                "pr",
+                "create",
+                "--repo",
+                slug,
+                "--draft",
+                "--base",
+                base_name,
+                "--head",
+                branch,
+                "--title",
+                &title,
+                "--body",
+                &body,
             ])
             .current_dir(worktree)
             .output()
@@ -282,10 +303,7 @@ fn publish(
 fn valid_slug(slug: &str) -> bool {
     !slug.is_empty()
         && slug.len() <= 41
-        && slug
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphanumeric())
+        && slug.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
         && slug
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
@@ -318,31 +336,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("README.md"), "Sober Shader Manager\n").unwrap();
-        assert!(require_project(
-            &root,
-            &[PathBuf::from("docs/SPEC.md")],
-            Some("Sirius OS Audio")
-        )
-        .is_err());
+        assert!(require_project(&root, &[PathBuf::from("docs/SPEC.md")], Some("Sirius OS Audio")).is_err());
         std::fs::create_dir_all(root.join("docs")).unwrap();
         std::fs::write(root.join("docs/SPEC.md"), "spec").unwrap();
-        assert!(require_project(
-            &root,
-            &[PathBuf::from("docs/SPEC.md")],
-            Some("Sober Shader")
-        )
-        .is_ok());
+        assert!(require_project(&root, &[PathBuf::from("docs/SPEC.md")], Some("Sober Shader")).is_ok());
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn only_complete_child_markers_are_integrated() {
-        assert!(complete_marker(
-            "{\"state\":\"complete\",\"task_id\":\"t1\"}"
-        ));
-        assert!(!complete_marker(
-            "{\"state\":\"failed\",\"task_id\":\"t1\"}"
-        ));
+        assert!(complete_marker("{\"state\":\"complete\",\"task_id\":\"t1\"}"));
+        assert!(!complete_marker("{\"state\":\"failed\",\"task_id\":\"t1\"}"));
         assert!(!complete_marker("not json"));
     }
 
@@ -350,18 +354,9 @@ mod tests {
 
     #[test]
     fn parses_github_remotes() {
-        assert_eq!(
-            github_slug("git@github.com:owner/repo.git").as_deref(),
-            Some("owner/repo")
-        );
-        assert_eq!(
-            github_slug("https://github.com/owner/repo.git").as_deref(),
-            Some("owner/repo")
-        );
-        assert_eq!(
-            github_slug("ssh://git@github.com/owner/repo").as_deref(),
-            Some("owner/repo")
-        );
+        assert_eq!(github_slug("git@github.com:owner/repo.git").as_deref(), Some("owner/repo"));
+        assert_eq!(github_slug("https://github.com/owner/repo.git").as_deref(), Some("owner/repo"));
+        assert_eq!(github_slug("ssh://git@github.com/owner/repo").as_deref(), Some("owner/repo"));
         assert_eq!(github_slug("/var/home/jonathon/repo"), None);
         assert_eq!(github_slug("git@example.com:owner/repo.git"), None);
     }
@@ -397,6 +392,7 @@ fn run_tests(root: &Path, command: &str) -> Result<bool> {
     Ok(status.success())
 }
 
+
 /// Merge every `agent/child-*` branch produced by engine child workspaces into
 /// the runner branch. Conflicts abort integration and leave everything in
 /// place for a human.
@@ -408,9 +404,7 @@ fn find_questions(workspace: &Path, child_root: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     let directories = [child_root.to_path_buf()];
     for directory in directories {
-        let Ok(entries) = std::fs::read_dir(&directory) else {
-            continue;
-        };
+        let Ok(entries) = std::fs::read_dir(&directory) else { continue };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() && path.join(".agent-questions").is_dir() {
@@ -458,10 +452,7 @@ fn integrate_children(workspace: &Path, child_root: &Path) -> Result<Vec<String>
             if !complete_marker(&marker) {
                 println!(
                     "RUNNER: skipping failed child {} ({branch})",
-                    child
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .unwrap_or("?")
+                    child.file_name().and_then(|name| name.to_str()).unwrap_or("?")
                 );
                 continue;
             }
@@ -491,15 +482,7 @@ fn integrate_children(workspace: &Path, child_root: &Path) -> Result<Vec<String>
             println!("RUNNER: skipping already integrated child {branch}");
             continue;
         }
-        let tree = git_ok(
-            &[
-                "ls-tree".into(),
-                "-r".into(),
-                "--name-only".into(),
-                "HEAD".into(),
-            ],
-            &child,
-        )?;
+        let tree = git_ok(&["ls-tree".into(), "-r".into(), "--name-only".into(), "HEAD".into()], &child)?;
         let artifacts: Vec<&str> = tree
             .lines()
             .filter(|path| artifact_path(path.trim()))
@@ -615,10 +598,7 @@ fn main() -> Result<()> {
         println!("RUNNER: WARNING: {dirty} uncommitted change(s) excluded from the branch; the checkout is left untouched");
     }
 
-    if git_ok(&["remote".into()], &root)?
-        .lines()
-        .any(|r| r == "origin")
-    {
+    if git_ok(&["remote".into()], &root)?.lines().any(|r| r == "origin") {
         if let Err(error) = git(&["fetch".into(), "origin".into()], &root) {
             println!("RUNNER: WARNING: git fetch failed ({error}); using existing refs");
         }
@@ -658,13 +638,21 @@ fn main() -> Result<()> {
         &root,
     )?;
     git_ok(
-        &["checkout".into(), "-B".into(), branch.clone(), base.clone()],
+        &[
+            "checkout".into(),
+            "-B".into(),
+            branch.clone(),
+            base.clone(),
+        ],
         &worktree,
     )?;
     for key in ["user.name", "user.email"] {
         if let Ok(value) = git_ok(&["config".into(), key.into()], &root) {
             if !value.is_empty() {
-                let _ = git_ok(&["config".into(), key.into(), value], &worktree);
+                let _ = git_ok(
+                    &["config".into(), key.into(), value],
+                    &worktree,
+                );
             }
         }
     }
@@ -677,10 +665,7 @@ fn main() -> Result<()> {
         .env("HARNESS_BASH_SANDBOX", "1")
         .env(
             "HARNESS_CHILD_WORKSPACES",
-            worktree
-                .join(".agent-children")
-                .to_string_lossy()
-                .to_string(),
+            worktree.join(".agent-children").to_string_lossy().to_string(),
         )
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
@@ -704,24 +689,13 @@ fn main() -> Result<()> {
                 Err(error) => println!("  {}: {error}", question.display()),
             }
         }
-        println!(
-            "  answer the question, then rerun or resume; workspace kept: {}",
-            worktree.display()
-        );
+        println!("  answer the question, then rerun or resume; workspace kept: {}", worktree.display());
         bail!("agent requested input");
     }
     let orchestrator = cli.command.iter().any(|arg| arg == "--mode=orchestrator")
-        || cli
-            .command
-            .windows(2)
-            .any(|pair| pair[0] == "--mode" && pair[1] == "orchestrator");
+        || cli.command.windows(2).any(|pair| pair[0] == "--mode" && pair[1] == "orchestrator");
     let child_count = std::fs::read_dir(&child_root)
-        .map(|entries| {
-            entries
-                .filter_map(|entry| entry.ok())
-                .filter(|entry| entry.path().is_dir())
-                .count()
-        })
+        .map(|entries| entries.filter_map(|entry| entry.ok()).filter(|entry| entry.path().is_dir()).count())
         .unwrap_or(0);
     if orchestrator && child_count == 0 {
         bail!(
@@ -730,11 +704,7 @@ fn main() -> Result<()> {
     }
     let integrated = integrate_children(&worktree, &child_root)?;
     if !integrated.is_empty() {
-        println!(
-            "RUNNER: integrated {} child branch(es): {}",
-            integrated.len(),
-            integrated.join(", ")
-        );
+        println!("RUNNER: integrated {} child branch(es): {}", integrated.len(), integrated.join(", "));
     }
 
     let mut failures: Vec<String> = Vec::new();
@@ -743,18 +713,23 @@ fn main() -> Result<()> {
         failures.push(format!("workspace is on `{current}`, expected `{branch}`"));
     }
     let commits = git_ok(
-        &["log".into(), "--oneline".into(), format!("{base}..HEAD")],
+        &[
+            "log".into(),
+            "--oneline".into(),
+            format!("{base}..HEAD"),
+        ],
         &worktree,
     )?;
-    let commit_count = commits
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .count();
+    let commit_count = commits.lines().filter(|line| !line.trim().is_empty()).count();
     if commit_count == 0 {
         failures.push("no commits on the agent branch".to_string());
     }
     let changed = git_ok(
-        &["diff".into(), "--name-only".into(), format!("{base}..HEAD")],
+        &[
+            "diff".into(),
+            "--name-only".into(),
+            format!("{base}..HEAD"),
+        ],
         &worktree,
     )?;
     let artifacts: Vec<&str> = changed
@@ -802,9 +777,7 @@ fn main() -> Result<()> {
         println!("{diff}");
     }
     if untracked > 0 {
-        println!(
-            "RUNNER: note: {untracked} untracked file(s) (likely build output, not committed)"
-        );
+        println!("RUNNER: note: {untracked} untracked file(s) (likely build output, not committed)");
     }
 
     if !failures.is_empty() {
@@ -839,12 +812,7 @@ fn main() -> Result<()> {
     println!("RUNNER: OK");
     println!("  branch   {branch}");
     println!("  workspace {}", worktree.display());
-    println!(
-        "  next     git -C {} fetch {} {branch}:{branch} && git -C {} merge --ff-only {branch}",
-        root.display(),
-        worktree.display(),
-        root.display()
-    );
+    println!("  next     git -C {} fetch {} {branch}:{branch} && git -C {} merge --ff-only {branch}", root.display(), worktree.display(), root.display());
     println!("  cleanup  rm -rf {}", worktree.display());
     Ok(())
 }

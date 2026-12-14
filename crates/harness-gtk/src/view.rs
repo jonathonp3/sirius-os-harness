@@ -4,8 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-use gtk::prelude::*;
 use gtk4 as gtk;
+use gtk::prelude::*;
 
 struct InlineEntry {
     anchor: gtk::TextChildAnchor,
@@ -31,16 +31,9 @@ pub struct ChatPalette {
 impl Default for ChatPalette {
     fn default() -> Self {
         Self {
-            role_fg: "#6b6b6b".into(),
-            user_bg: "#EEF2F7".into(),
-            agent_bg: "#F7F4EF".into(),
-            heading_fg: "#1f1f1f".into(),
-            bold_fg: "#1f1f1f".into(),
-            code_fg: "#005cc5".into(),
-            code_bg: "#f3f3f3".into(),
-            inline_fg: "#1f6f95".into(),
-            inline_bg: "#e8eef8".into(),
-            link_fg: "#0969da".into(),
+            role_fg: "#6b6b6b".into(), user_bg: "#EEF2F7".into(), agent_bg: "#F7F4EF".into(),
+            heading_fg: "#1f1f1f".into(), bold_fg: "#1f1f1f".into(), code_fg: "#005cc5".into(), code_bg: "#f3f3f3".into(),
+            inline_fg: "#1f6f95".into(), inline_bg: "#e8eef8".into(), link_fg: "#0969da".into(),
         }
     }
 }
@@ -115,28 +108,19 @@ fn show_path_menu(widget: &impl IsA<gtk::Widget>, path: &str, x: f64, y: f64) {
     popover.set_has_arrow(false);
     popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    list.set_margin_top(6);
-    list.set_margin_bottom(6);
-    list.set_margin_start(6);
-    list.set_margin_end(6);
+    list.set_margin_top(6); list.set_margin_bottom(6); list.set_margin_start(6); list.set_margin_end(6);
 
     let open = gtk::Button::with_label("Open");
     let open_path = path.to_string();
     let popen = popover.clone();
-    open.connect_clicked(move |_| {
-        open_with_desktop(&open_path);
-        popen.popdown();
-    });
+    open.connect_clicked(move |_| { open_with_desktop(&open_path); popen.popdown(); });
 
     let reveal = gtk::Button::with_label("Show in file manager");
     let reveal_path = path.to_string();
     let preveal = popover.clone();
     reveal.connect_clicked(move |_| {
         if let Some(dir) = std::path::Path::new(&expand_home(&reveal_path)).parent() {
-            let _ = std::process::Command::new("gio")
-                .arg("open")
-                .arg(dir)
-                .spawn();
+            let _ = std::process::Command::new("gio").arg("open").arg(dir).spawn();
         }
         preveal.popdown();
     });
@@ -145,9 +129,7 @@ fn show_path_menu(widget: &impl IsA<gtk::Widget>, path: &str, x: f64, y: f64) {
     let copy_path = path.to_string();
     let pcopy = popover.clone();
     copy.connect_clicked(move |_| {
-        if let Some(display) = gtk::gdk::Display::default() {
-            display.clipboard().set_text(&copy_path);
-        }
+        if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&copy_path); }
         pcopy.popdown();
     });
 
@@ -162,10 +144,7 @@ fn show_path_menu(widget: &impl IsA<gtk::Widget>, path: &str, x: f64, y: f64) {
 
 /// Hand a path to the desktop's default application.
 fn open_with_desktop(path: &str) {
-    let _ = std::process::Command::new("gio")
-        .arg("open")
-        .arg(expand_home(path))
-        .spawn();
+    let _ = std::process::Command::new("gio").arg("open").arg(expand_home(path)).spawn();
 }
 
 /// Collapsed header for a reasoning row.
@@ -189,9 +168,7 @@ fn reasoning_label(text: &str, streaming: bool) -> String {
         break;
     }
     let plain = summary.replace("**", "");
-    let plain = plain
-        .trim_start_matches(|c: char| matches!(c, '#' | '>' | '*' | '-' | ' '))
-        .trim();
+    let plain = plain.trim_start_matches(|c: char| matches!(c, '#' | '>' | '*' | '-' | ' ')).trim();
     if plain.is_empty() {
         return "Thinking".to_string();
     }
@@ -209,14 +186,9 @@ fn file_diff_stats(diff: &str) -> (usize, usize) {
     let mut added = 0;
     let mut removed = 0;
     for line in diff.lines() {
-        if line.starts_with("+++") || line.starts_with("---") {
-            continue;
-        }
-        if line.starts_with('+') {
-            added += 1;
-        } else if line.starts_with('-') {
-            removed += 1;
-        }
+        if line.starts_with("+++") || line.starts_with("---") { continue; }
+        if line.starts_with('+') { added += 1; }
+        else if line.starts_with('-') { removed += 1; }
     }
     (added, removed)
 }
@@ -253,9 +225,7 @@ fn inline_segments(text: &str, base: &[&'static str]) -> Vec<(String, Vec<&'stat
             (None, None) => break,
         };
         let opener = if marker == 2 { "**" } else { "`" };
-        let Some(close) = rest[start + marker..].find(opener) else {
-            break;
-        };
+        let Some(close) = rest[start + marker..].find(opener) else { break };
         plain.push_str(&rest[..start]);
         if !plain.is_empty() {
             // `mem::take` on the tags emptied the vector before it was pushed,
@@ -354,9 +324,7 @@ fn classify_markdown(lines: &[&str]) -> Vec<MdLine> {
 }
 
 impl ChatView {
-    pub fn new() -> Self {
-        Self::new_with_palette(ChatPalette::default())
-    }
+    pub fn new() -> Self { Self::new_with_palette(ChatPalette::default()) }
 
     pub fn new_with_palette(palette: ChatPalette) -> Self {
         let text = gtk::TextView::new();
@@ -391,15 +359,13 @@ impl ChatView {
 
         let follow = self.follow_output.clone();
         let auto = self.auto_scrolling.clone();
-        scroll
-            .vadjustment()
-            .connect_value_changed(move |adjustment| {
-                if auto.get() {
-                    return;
-                }
-                let remaining = adjustment.upper() - adjustment.page_size() - adjustment.value();
-                follow.set(remaining <= 32.0);
-            });
+        scroll.vadjustment().connect_value_changed(move |adjustment| {
+            if auto.get() {
+                return;
+            }
+            let remaining = adjustment.upper() - adjustment.page_size() - adjustment.value();
+            follow.set(remaining <= 32.0);
+        });
     }
 
     /// Keep the newest output visible if the user has not scrolled away.
@@ -485,21 +451,15 @@ impl ChatView {
         let buffer = self.text.buffer();
         let table = buffer.tag_table();
         let set = |name: &str, property: &str, value: &str| {
-            if let Some(tag) = table.lookup(name) {
-                tag.set_property(property, value);
-            }
+            if let Some(tag) = table.lookup(name) { tag.set_property(property, value); }
         };
         set("role", "foreground", &palette.role_fg);
         set("user-body", "paragraph-background", &palette.user_bg);
         set("assistant-body", "paragraph-background", &palette.agent_bg);
-        for name in ["md-h1", "md-h2", "md-h3"] {
-            set(name, "foreground", &palette.heading_fg);
-        }
+        for name in ["md-h1", "md-h2", "md-h3"] { set(name, "foreground", &palette.heading_fg); }
         set("md-bold", "foreground", &palette.bold_fg);
-        set("md-code", "foreground", &palette.code_fg);
-        set("md-code", "background", &palette.code_bg);
-        set("md-inline-code", "foreground", &palette.inline_fg);
-        set("md-inline-code", "background", &palette.inline_bg);
+        set("md-code", "foreground", &palette.code_fg); set("md-code", "background", &palette.code_bg);
+        set("md-inline-code", "foreground", &palette.inline_fg); set("md-inline-code", "background", &palette.inline_bg);
         set("md-link", "foreground", &palette.link_fg);
         set("md-quote", "foreground", &palette.role_fg);
     }
@@ -508,13 +468,7 @@ impl ChatView {
         let buffer = self.text.buffer();
         if buffer.tag_table().lookup("role").is_some() {
             if buffer.tag_table().lookup("md-quote").is_none() {
-                buffer.create_tag(
-                    Some("md-quote"),
-                    &[
-                        ("foreground", &self.palette.role_fg.as_str()),
-                        ("style", &gtk::pango::Style::Italic),
-                    ],
-                );
+                buffer.create_tag(Some("md-quote"), &[("foreground", &self.palette.role_fg.as_str()), ("style", &gtk::pango::Style::Italic)]);
             }
             if buffer.tag_table().lookup("md-list").is_none() {
                 buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
@@ -522,117 +476,38 @@ impl ChatView {
             return;
         }
         let p = &self.palette;
-        buffer.create_tag(
-            Some("role"),
-            &[
-                ("weight", &700i32),
-                ("foreground", &p.role_fg.as_str()),
-                ("pixels-above-lines", &8i32),
-            ],
-        );
-        buffer.create_tag(
-            Some("user-body"),
-            &[
-                ("paragraph-background", &p.user_bg.as_str()),
-                ("left-margin", &16i32),
-                ("right-margin", &16i32),
-                ("pixels-above-lines", &6i32),
-                ("pixels-below-lines", &6i32),
-            ],
-        );
-        buffer.create_tag(
-            Some("assistant-body"),
-            &[
-                ("paragraph-background", &p.agent_bg.as_str()),
-                ("left-margin", &16i32),
-                ("right-margin", &16i32),
-                ("pixels-above-lines", &6i32),
-                ("pixels-below-lines", &6i32),
-            ],
-        );
+        buffer.create_tag(Some("role"), &[("weight", &700i32), ("foreground", &p.role_fg.as_str()), ("pixels-above-lines", &8i32)]);
+        buffer.create_tag(Some("user-body"), &[("paragraph-background", &p.user_bg.as_str()), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
+        buffer.create_tag(Some("assistant-body"), &[("paragraph-background", &p.agent_bg.as_str()), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
         // `md-bold` is created before the heading tags on purpose. GTK resolves
         // a property conflict in favour of the tag that appears later in the
         // table, so a bold span inside a heading keeps the heading colour
         // instead of taking `bold_fg`.
-        buffer.create_tag(
-            Some("md-bold"),
-            &[("weight", &700i32), ("foreground", &p.bold_fg.as_str())],
-        );
-        buffer.create_tag(
-            Some("md-h1"),
-            &[
-                ("weight", &800i32),
-                ("scale", &1.6f64),
-                ("foreground", &p.heading_fg.as_str()),
-                ("pixels-above-lines", &10i32),
-            ],
-        );
-        buffer.create_tag(
-            Some("md-h2"),
-            &[
-                ("weight", &700i32),
-                ("scale", &1.35f64),
-                ("foreground", &p.heading_fg.as_str()),
-                ("pixels-above-lines", &8i32),
-            ],
-        );
-        buffer.create_tag(
-            Some("md-h3"),
-            &[
-                ("weight", &700i32),
-                ("scale", &1.15f64),
-                ("foreground", &p.heading_fg.as_str()),
-                ("pixels-above-lines", &6i32),
-            ],
-        );
-        buffer.create_tag(
-            Some("md-code"),
-            &[
-                ("family", &"monospace"),
-                ("foreground", &p.code_fg.as_str()),
-                ("background", &p.code_bg.as_str()),
-            ],
-        );
-        buffer.create_tag(
-            Some("md-inline-code"),
-            &[
-                ("family", &"monospace"),
-                ("foreground", &p.inline_fg.as_str()),
-                ("background", &p.inline_bg.as_str()),
-            ],
-        );
+        buffer.create_tag(Some("md-bold"), &[("weight", &700i32), ("foreground", &p.bold_fg.as_str())]);
+        buffer.create_tag(Some("md-h1"), &[("weight", &800i32), ("scale", &1.6f64), ("foreground", &p.heading_fg.as_str()), ("pixels-above-lines", &10i32)]);
+        buffer.create_tag(Some("md-h2"), &[("weight", &700i32), ("scale", &1.35f64), ("foreground", &p.heading_fg.as_str()), ("pixels-above-lines", &8i32)]);
+        buffer.create_tag(Some("md-h3"), &[("weight", &700i32), ("scale", &1.15f64), ("foreground", &p.heading_fg.as_str()), ("pixels-above-lines", &6i32)]);
+        buffer.create_tag(Some("md-code"), &[("family", &"monospace"), ("foreground", &p.code_fg.as_str()), ("background", &p.code_bg.as_str())]);
+        buffer.create_tag(Some("md-inline-code"), &[("family", &"monospace"), ("foreground", &p.inline_fg.as_str()), ("background", &p.inline_bg.as_str())]);
         // A path inside inline code inherits that tag's background, which makes
         // it read as a code chip rather than a link. This tag clears the
         // background and the monospace family so the path looks like a link.
-        buffer.create_tag(
-            Some("md-link"),
-            &[
-                ("foreground", &p.link_fg.as_str()),
-                ("underline", &gtk::pango::Underline::Single),
-                ("underline-rgba", &gtk::gdk::RGBA::new(0.0, 0.4, 0.8, 1.0)),
-                ("background-set", &false),
-                ("family-set", &false),
-            ],
-        );
-        buffer.create_tag(
-            Some("md-quote"),
-            &[
-                ("foreground", &p.role_fg.as_str()),
-                ("style", &gtk::pango::Style::Italic),
-            ],
-        );
+        buffer.create_tag(Some("md-link"), &[
+            ("foreground", &p.link_fg.as_str()),
+            ("underline", &gtk::pango::Underline::Single),
+            ("underline-rgba", &gtk::gdk::RGBA::new(0.0, 0.4, 0.8, 1.0)),
+            ("background-set", &false),
+            ("family-set", &false),
+        ]);
+        buffer.create_tag(Some("md-quote"), &[("foreground", &p.role_fg.as_str()), ("style", &gtk::pango::Style::Italic)]);
         buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
     }
 
-    pub fn tool_card_count(&self) -> usize {
-        self.tool_entries.borrow().len()
-    }
+    pub fn tool_card_count(&self) -> usize { self.tool_entries.borrow().len() }
 
     pub fn clear(&self) {
         self.text.buffer().set_text("");
-        while let Some(child) = self.tools.first_child() {
-            self.tools.remove(&child);
-        }
+        while let Some(child) = self.tools.first_child() { self.tools.remove(&child); }
         self.tool_entries.borrow_mut().clear();
         self.tools_in_response.set(false);
         self.follow_output.set(true);
@@ -679,9 +554,7 @@ impl ChatView {
 
     pub fn begin_assistant(&self) -> gtk::TextMark {
         self.tools_in_response.set(false);
-        self.text
-            .buffer()
-            .create_mark(None, &self.text.buffer().end_iter(), true)
+        self.text.buffer().create_mark(None, &self.text.buffer().end_iter(), true)
     }
 
     /// Render the paths in a buffer range as clickable child widgets.
@@ -690,32 +563,18 @@ impl ChatView {
     /// heading or list would lose that block's styling. Paths in styled blocks
     /// keep the underline but are not widgets, so they have no hand cursor.
     fn tag_paths(&self, start_offset: i32, end_offset: i32) {
-        if end_offset <= start_offset {
-            return;
-        }
+        if end_offset <= start_offset { return; }
         let buffer = self.text.buffer();
-        let region = buffer
-            .text(
-                &buffer.iter_at_offset(start_offset),
-                &buffer.iter_at_offset(end_offset),
-                false,
-            )
-            .to_string();
+        let region = buffer.text(&buffer.iter_at_offset(start_offset), &buffer.iter_at_offset(end_offset), false).to_string();
         for hit in crate::paths::find_paths(&region) {
             let from = start_offset + hit.offset as i32;
             let to = from + hit.length as i32;
-            if to <= from {
-                continue;
-            }
+            if to <= from { continue; }
             let (a, b) = (buffer.iter_at_offset(from), buffer.iter_at_offset(to));
             if let Some(code) = buffer.tag_table().lookup("md-inline-code") {
                 buffer.remove_tag(&code, &a, &b);
             }
-            buffer.apply_tag_by_name(
-                "md-link",
-                &buffer.iter_at_offset(from),
-                &buffer.iter_at_offset(to),
-            );
+            buffer.apply_tag_by_name("md-link", &buffer.iter_at_offset(from), &buffer.iter_at_offset(to));
             self.path_ranges.borrow_mut().push((from, to, hit.path));
         }
     }
@@ -723,23 +582,15 @@ impl ChatView {
     /// Path under `offset`, if any.
     pub fn path_at(&self, offset: i32) -> Option<String> {
         let ranges = self.path_ranges.borrow();
-        ranges
-            .iter()
-            .rev()
-            .find(|(from, to, _)| offset >= *from && offset < *to)
-            .map(|(_, _, path)| path.clone())
+        ranges.iter().rev().find(|(from, to, _)| offset >= *from && offset < *to).map(|(_, _, path)| path.clone())
     }
 
     /// Number of path ranges recorded so far; for diagnostics.
-    pub fn path_ranges_len(&self) -> usize {
-        self.path_ranges.borrow().len()
-    }
+    pub fn path_ranges_len(&self) -> usize { self.path_ranges.borrow().len() }
 
     /// Open the path under `offset`. Returns true when one was found.
     pub fn open_path_at(&self, offset: i32) -> bool {
-        let Some(path) = self.path_at(offset) else {
-            return false;
-        };
+        let Some(path) = self.path_at(offset) else { return false };
         if let Some(display) = gtk::gdk::Display::default() {
             let _ = display.clipboard().set_text(&path);
         }
@@ -748,41 +599,24 @@ impl ChatView {
     }
 
     /// Show a context menu for the path under the pointer.
-    pub fn path_menu_at(
-        &self,
-        widget: &impl IsA<gtk::Widget>,
-        offset: i32,
-        x: f64,
-        y: f64,
-    ) -> bool {
-        let Some(path) = self.path_at(offset) else {
-            return false;
-        };
+    pub fn path_menu_at(&self, widget: &impl IsA<gtk::Widget>, offset: i32, x: f64, y: f64) -> bool {
+        let Some(path) = self.path_at(offset) else { return false };
         let popover = gtk::Popover::new();
         popover.set_parent(widget);
         popover.set_has_arrow(false);
         popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
         let list = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        list.set_margin_top(6);
-        list.set_margin_bottom(6);
-        list.set_margin_start(6);
-        list.set_margin_end(6);
+        list.set_margin_top(6); list.set_margin_bottom(6); list.set_margin_start(6); list.set_margin_end(6);
         let open = gtk::Button::with_label("Open");
         let open_path = path.clone();
         let popover_open = popover.clone();
-        open.connect_clicked(move |_| {
-            open_with_desktop(&open_path);
-            popover_open.popdown();
-        });
+        open.connect_clicked(move |_| { open_with_desktop(&open_path); popover_open.popdown(); });
         let reveal = gtk::Button::with_label("Show in file manager");
         let reveal_path = path.clone();
         let popover_reveal = popover.clone();
         reveal.connect_clicked(move |_| {
             if let Some(dir) = std::path::Path::new(&expand_home(&reveal_path)).parent() {
-                let _ = std::process::Command::new("gio")
-                    .arg("open")
-                    .arg(dir)
-                    .spawn();
+                let _ = std::process::Command::new("gio").arg("open").arg(dir).spawn();
             }
             popover_reveal.popdown();
         });
@@ -790,9 +624,7 @@ impl ChatView {
         let copy_path = path.clone();
         let popover_copy = popover.clone();
         copy.connect_clicked(move |_| {
-            if let Some(display) = gtk::gdk::Display::default() {
-                display.clipboard().set_text(&copy_path);
-            }
+            if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&copy_path); }
             popover_copy.popdown();
         });
         for button in [&open, &reveal, &copy] {
@@ -818,9 +650,7 @@ impl ChatView {
         ));
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::style_context_add_provider_for_display(
-                &display,
-                &provider,
-                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 2,
+                &display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 2,
             );
         }
     }
@@ -865,31 +695,18 @@ impl ChatView {
         let mut in_code = false;
         for line in text.lines() {
             let trimmed = line.trim_start();
-            if trimmed.starts_with("```") {
-                in_code = !in_code;
-                continue;
-            }
+            if trimmed.starts_with("```") { in_code = !in_code; continue; }
             if in_code {
                 let mut iter = buffer.end_iter();
                 buffer.insert_with_tags_by_name(&mut iter, &format!("{line}\n"), &["md-code"]);
                 continue;
             }
-            let (tag, content) = if let Some(value) = trimmed.strip_prefix("### ") {
-                (Some("md-h3"), value)
-            } else if let Some(value) = trimmed.strip_prefix("## ") {
-                (Some("md-h2"), value)
-            } else if let Some(value) = trimmed.strip_prefix("# ") {
-                (Some("md-h1"), value)
-            } else if let Some(value) = trimmed.strip_prefix("> ") {
-                (Some("md-quote"), value)
-            } else if let Some(value) = trimmed
-                .strip_prefix("- ")
-                .or_else(|| trimmed.strip_prefix("* "))
-            {
-                (Some("md-list"), value)
-            } else {
-                (None, line)
-            };
+            let (tag, content) = if let Some(value) = trimmed.strip_prefix("### ") { (Some("md-h3"), value) }
+                else if let Some(value) = trimmed.strip_prefix("## ") { (Some("md-h2"), value) }
+                else if let Some(value) = trimmed.strip_prefix("# ") { (Some("md-h1"), value) }
+                else if let Some(value) = trimmed.strip_prefix("> ") { (Some("md-quote"), value) }
+                else if let Some(value) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) { (Some("md-list"), value) }
+                else { (None, line) };
             let leading = &line[..line.len() - trimmed.len()];
             if let Some(tag) = tag {
                 // Keep the indentation the author wrote; it used to be dropped
@@ -906,9 +723,7 @@ impl ChatView {
                 // inside a heading, quote, or bullet are styled rather than
                 // inserted with their markers intact.
                 for (text, tags) in inline_segments(content, &[tag]) {
-                    if text.is_empty() {
-                        continue;
-                    }
+                    if text.is_empty() { continue; }
                     let mut iter = buffer.end_iter();
                     buffer.insert_with_tags_by_name(&mut iter, &text, &tags);
                 }
@@ -955,9 +770,7 @@ impl ChatView {
         // behaves the same whether the text is streamed or styled in place.
         let buffer = self.text.buffer();
         for (segment, tags) in inline_segments(text, &[]) {
-            if segment.is_empty() {
-                continue;
-            }
+            if segment.is_empty() { continue; }
             let mut iter = buffer.end_iter();
             if tags.is_empty() {
                 buffer.insert(&mut iter, &segment);
@@ -1046,20 +859,10 @@ impl ChatView {
     /// anchors untouched, so the live view ends up looking like the reloaded
     /// one. Edits run back to front so earlier offsets stay valid.
     fn style_markdown_region(&self, start_offset: i32, end_offset: i32) {
-        if end_offset <= start_offset {
-            return;
-        }
+        if end_offset <= start_offset { return; }
         let buffer = self.text.buffer();
-        let region = buffer
-            .text(
-                &buffer.iter_at_offset(start_offset),
-                &buffer.iter_at_offset(end_offset),
-                false,
-            )
-            .to_string();
-        if region.is_empty() {
-            return;
-        }
+        let region = buffer.text(&buffer.iter_at_offset(start_offset), &buffer.iter_at_offset(end_offset), false).to_string();
+        if region.is_empty() { return; }
 
         // A tool card is a child anchor: it occupies one character in the
         // buffer (U+FFFC) but is absent from the extracted text, so
@@ -1077,17 +880,11 @@ impl ChatView {
                 } else {
                     text.push(probe.char());
                 }
-                if !probe.forward_char() {
-                    break;
-                }
+                if !probe.forward_char() { break; }
             }
             lines.push((line_start, text));
-            if probe.offset() >= end_offset {
-                break;
-            }
-            if !probe.forward_char() {
-                break;
-            }
+            if probe.offset() >= end_offset { break; }
+            if !probe.forward_char() { break; }
             line_start = probe.offset();
         }
 
@@ -1123,27 +920,12 @@ impl ChatView {
 
             let (content_start, segments) = match kinds[index] {
                 MdLine::Code => (line_start, vec![(line.clone(), vec!["md-code"])]),
-                MdLine::H1 => (
-                    line_start + leading,
-                    inline_segments(trimmed.strip_prefix("# ").unwrap_or(trimmed), &["md-h1"]),
-                ),
-                MdLine::H2 => (
-                    line_start + leading,
-                    inline_segments(trimmed.strip_prefix("## ").unwrap_or(trimmed), &["md-h2"]),
-                ),
-                MdLine::H3 => (
-                    line_start + leading,
-                    inline_segments(trimmed.strip_prefix("### ").unwrap_or(trimmed), &["md-h3"]),
-                ),
-                MdLine::Quote => (
-                    line_start + leading,
-                    inline_segments(trimmed.strip_prefix("> ").unwrap_or(trimmed), &["md-quote"]),
-                ),
+                MdLine::H1 => (line_start + leading, inline_segments(trimmed.strip_prefix("# ").unwrap_or(trimmed), &["md-h1"])),
+                MdLine::H2 => (line_start + leading, inline_segments(trimmed.strip_prefix("## ").unwrap_or(trimmed), &["md-h2"])),
+                MdLine::H3 => (line_start + leading, inline_segments(trimmed.strip_prefix("### ").unwrap_or(trimmed), &["md-h3"])),
+                MdLine::Quote => (line_start + leading, inline_segments(trimmed.strip_prefix("> ").unwrap_or(trimmed), &["md-quote"])),
                 MdLine::List => {
-                    let rest = trimmed
-                        .strip_prefix("- ")
-                        .or_else(|| trimmed.strip_prefix("* "))
-                        .unwrap_or(trimmed);
+                    let rest = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")).unwrap_or(trimmed);
                     let mut segs = vec![("\u{2022} ".to_string(), vec!["md-list"])];
                     segs.extend(inline_segments(rest, &["md-list"]));
                     (line_start + leading, segs)
@@ -1166,9 +948,7 @@ impl ChatView {
             }
             let mut iter = buffer.iter_at_offset(content_start);
             for (text, tags) in all {
-                if text.is_empty() {
-                    continue;
-                }
+                if text.is_empty() { continue; }
                 if tags.is_empty() {
                     buffer.insert(&mut iter, &text);
                 } else {
@@ -1176,7 +956,7 @@ impl ChatView {
                 }
             }
         }
-        // The live path styles in place and never goes through
+            // The live path styles in place and never goes through
         // `append_markdown`, so paths must be tagged here too.
         self.tag_paths(start_offset, end_offset);
     }
@@ -1199,17 +979,10 @@ impl ChatView {
         loop {
             let entry = {
                 let entries = self.tool_entries.borrow();
-                if entries.len() <= 4 {
-                    return;
-                }
-                entries.front().map(|entry| InlineEntry {
-                    anchor: entry.anchor.clone(),
-                    widget: entry.widget.clone(),
-                })
+                if entries.len() <= 4 { return; }
+                entries.front().map(|entry| InlineEntry { anchor: entry.anchor.clone(), widget: entry.widget.clone() })
             };
-            let Some(entry) = entry else {
-                return;
-            };
+            let Some(entry) = entry else { return; };
             self.tool_entries.borrow_mut().pop_front();
             entry.widget.set_visible(false);
         }
@@ -1217,23 +990,16 @@ impl ChatView {
 
     fn track_tool(&self, anchor: gtk::TextChildAnchor, widget: gtk::Widget) {
         self.tools_in_response.set(true);
-        self.tool_entries
-            .borrow_mut()
-            .push_back(InlineEntry { anchor, widget });
+        self.tool_entries.borrow_mut().push_back(InlineEntry { anchor, widget });
         self.trim_tools();
     }
 
     pub fn add_tool_output(&self, label: &str, text: &str) {
         let content = gtk::Label::new(Some(text));
-        content.set_xalign(0.0);
-        content.set_wrap(true);
-        content.set_selectable(true);
-        let expander = gtk::Expander::new(Some(label));
-        expander.set_child(Some(&content));
+        content.set_xalign(0.0); content.set_wrap(true); content.set_selectable(true);
+        let expander = gtk::Expander::new(Some(label)); expander.set_child(Some(&content));
         expander.add_css_class("tool-card");
-        expander.set_margin_start(12);
-        expander.set_margin_end(12);
-        expander.set_margin_bottom(4);
+        expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
         let anchor = self.insert_inline(&expander);
         self.track_tool(anchor, expander.upcast());
         self.scroll_to_bottom();
@@ -1251,9 +1017,7 @@ impl ChatView {
 
     pub fn add_reasoning(&self, text: &str) -> (gtk::Expander, gtk::Label) {
         let label = gtk::Label::new(Some(text));
-        label.set_xalign(0.0);
-        label.set_wrap(true);
-        label.set_selectable(true);
+        label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
         let detail = self.work_detail.get();
         let expander = gtk::Expander::new(Some(&reasoning_label(text, true)));
         expander.set_visible(detail != WorkDetail::Compact);
@@ -1285,151 +1049,84 @@ impl ChatView {
 
     pub fn add_tool(&self, name: &str, arguments: &str) -> ToolCard {
         let args = gtk::Label::new(Some(arguments));
-        args.set_xalign(0.0);
-        args.set_wrap(true);
-        args.set_selectable(true);
+        args.set_xalign(0.0); args.set_wrap(true); args.set_selectable(true);
         let result = gtk::Label::new(Some(""));
-        result.set_xalign(0.0);
-        result.set_wrap(true);
-        result.set_selectable(true);
+        result.set_xalign(0.0); result.set_wrap(true); result.set_selectable(true);
         let parsed = serde_json::from_str::<serde_json::Value>(arguments).ok();
-        let path = parsed
-            .as_ref()
-            .and_then(|value| value.get("path"))
-            .and_then(|value| value.as_str())
-            .map(str::to_string);
+        let path = parsed.as_ref().and_then(|value| value.get("path")).and_then(|value| value.as_str()).map(str::to_string);
         let is_file = matches!(name, "write_file" | "edit_file");
         if is_file {
             if let Some(path) = path {
-                let filename = std::path::Path::new(&path)
-                    .file_name()
-                    .map(|value| value.to_string_lossy().to_string())
-                    .unwrap_or_else(|| path.clone());
-                let added = parsed
-                    .as_ref()
-                    .and_then(|value| value.get("content"))
-                    .and_then(|value| value.as_str())
-                    .map(|value| value.lines().count())
-                    .unwrap_or(0);
+                let filename = std::path::Path::new(&path).file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
+                let added = parsed.as_ref().and_then(|value| value.get("content")).and_then(|value| value.as_str()).map(|value| value.lines().count()).unwrap_or(0);
                 let stats = gtk::Label::new(Some(&format!("+{added} −0")));
                 stats.add_css_class("caption");
                 let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
                 header.append(&gtk::Image::from_icon_name("text-x-generic-symbolic"));
-                let title = gtk::Label::new(Some(&filename));
-                title.set_xalign(0.0);
-                title.set_hexpand(true);
-                title.set_selectable(true);
-                let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
-                copy.add_css_class("flat");
+                let title = gtk::Label::new(Some(&filename)); title.set_xalign(0.0); title.set_hexpand(true); title.set_selectable(true);
+                let copy = gtk::Button::from_icon_name("edit-copy-symbolic"); copy.add_css_class("flat");
                 let path_copy = path.clone();
-                copy.connect_clicked(move |_| {
-                    if let Some(display) = gtk::gdk::Display::default() {
-                        display.clipboard().set_text(&path_copy);
-                    }
-                });
-                let open = gtk::Button::with_label("Open");
-                open.add_css_class("flat");
+                copy.connect_clicked(move |_| { if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&path_copy); } });
+                let open = gtk::Button::with_label("Open"); open.add_css_class("flat");
                 let path_open = path.clone();
-                open.connect_clicked(move |_| {
-                    let _ = std::process::Command::new("xdg-open")
-                        .arg(&path_open)
-                        .spawn();
-                });
-                header.append(&title);
-                header.append(&stats);
-                header.append(&copy);
-                header.append(&open);
+                open.connect_clicked(move |_| { let _ = std::process::Command::new("xdg-open").arg(&path_open).spawn(); });
+                header.append(&title); header.append(&stats); header.append(&copy); header.append(&open);
                 let detail = self.work_detail.get();
                 let details = gtk::Expander::new(Some("Details"));
-                let detail_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
-                detail_box.append(&args);
-                detail_box.append(&result);
+                let detail_box = gtk::Box::new(gtk::Orientation::Vertical, 4); detail_box.append(&args); detail_box.append(&result);
                 details.set_child(Some(&detail_box));
                 details.set_expanded(matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
                 self.work_expanders.borrow_mut().push(details.clone());
                 let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
-                body.set_margin_top(8);
-                body.set_margin_bottom(8);
-                body.set_margin_start(10);
-                body.set_margin_end(10);
-                body.append(&header);
-                body.append(&details);
-                let frame = gtk::Frame::new(None);
-                frame.add_css_class("file-card");
-                frame.set_child(Some(&body));
-                frame.set_margin_start(12);
-                frame.set_margin_end(12);
-                frame.set_margin_bottom(4);
+                body.set_margin_top(8); body.set_margin_bottom(8); body.set_margin_start(10); body.set_margin_end(10);
+                body.append(&header); body.append(&details);
+                let frame = gtk::Frame::new(None); frame.add_css_class("file-card"); frame.set_child(Some(&body));
+                frame.set_margin_start(12); frame.set_margin_end(12); frame.set_margin_bottom(4);
                 frame.set_visible(detail != WorkDetail::Compact);
                 let anchor = self.insert_inline(&frame);
                 self.track_tool(anchor, frame.upcast());
                 self.scroll_to_bottom();
-                return ToolCard {
-                    args,
-                    result,
-                    file: Some((stats, path)),
-                };
+                return ToolCard { args, result, file: Some((stats, path)) };
             }
         }
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        content.append(&args);
-        content.append(&result);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 4); content.append(&args); content.append(&result);
         let detail = self.work_detail.get();
-        let expander = gtk::Expander::new(Some(&format!("Tool: {name}")));
-        expander.set_child(Some(&content));
+        let expander = gtk::Expander::new(Some(&format!("Tool: {name}"))); expander.set_child(Some(&content));
         expander.set_visible(detail != WorkDetail::Compact);
         // File reads are noise by default; keep that card collapsed even in
         // Detailed/Verbose. The user can still expand it for this message.
-        expander.set_expanded(
-            name != "read_file" && matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose),
-        );
-        expander.set_margin_start(12);
-        expander.set_margin_end(12);
-        expander.set_margin_bottom(4);
+        expander.set_expanded(name != "read_file" && matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
+        expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
         self.work_expanders.borrow_mut().push(expander.clone());
         let anchor = self.insert_inline(&expander);
         self.track_tool(anchor, expander.upcast());
         self.scroll_to_bottom();
-        ToolCard {
-            args,
-            result,
-            file: None,
-        }
+        ToolCard { args, result, file: None }
     }
 
     pub fn set_tool_result(&self, card: &ToolCard, result: &str) {
         card.result.set_text(result);
         if let Some((stats, _)) = &card.file {
             let (added, removed) = file_diff_stats(result);
-            if added + removed > 0 {
-                stats.set_text(&format!("+{added} −{removed}"));
-            }
+            if added + removed > 0 { stats.set_text(&format!("+{added} −{removed}")); }
         }
         self.scroll_to_bottom();
     }
 
     pub fn add_actions(&self, actions: &MessageActions) {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-        row.set_margin_start(16);
-        row.set_margin_end(16);
-        row.set_margin_top(2);
-        row.set_margin_bottom(8);
+        row.set_margin_start(16); row.set_margin_end(16); row.set_margin_top(2); row.set_margin_bottom(8);
         if let Some(callback) = &actions.copy {
             let button = gtk::Button::from_icon_name("edit-copy-symbolic");
-            button.add_css_class("flat");
-            button.set_tooltip_text(Some("Copy response"));
+            button.add_css_class("flat"); button.set_tooltip_text(Some("Copy response"));
             let callback = callback.clone();
             button.connect_clicked(move |_| callback());
             row.append(&button);
         }
-        for (label, tooltip, callback) in [
-            ("👍", "Good response", &actions.thumbs_up),
-            ("👎", "Bad response", &actions.thumbs_down),
-        ] {
+        for (label, tooltip, callback) in [("👍", "Good response", &actions.thumbs_up), ("👎", "Bad response", &actions.thumbs_down)] {
             if let Some(callback) = callback {
                 let button = gtk::Button::with_label(label);
-                button.add_css_class("flat");
-                button.set_tooltip_text(Some(tooltip));
+                button.add_css_class("flat"); button.set_tooltip_text(Some(tooltip));
                 let callback = callback.clone();
                 button.connect_clicked(move |_| callback());
                 row.append(&button);
@@ -1437,28 +1134,19 @@ impl ChatView {
         }
         if let Some(callback) = &actions.branch {
             let button = gtk::Button::with_label("Branch");
-            button.add_css_class("flat");
-            button.set_tooltip_text(Some("Branch from this response"));
+            button.add_css_class("flat"); button.set_tooltip_text(Some("Branch from this response"));
             let callback = callback.clone();
             button.connect_clicked(move |_| callback());
             row.append(&button);
         }
-        if row.first_child().is_none() {
-            return;
-        }
+        if row.first_child().is_none() { return; }
         let buffer = self.text.buffer();
         let mut end = buffer.end_iter();
         buffer.insert(&mut end, "\n");
         let line = buffer.line_count().saturating_sub(1);
         if let Some(line_start) = buffer.iter_at_line(line) {
             let line_end = buffer.end_iter();
-            for tag in [
-                "assistant-body",
-                "md-code",
-                "md-inline-code",
-                "md-quote",
-                "md-list",
-            ] {
+            for tag in ["assistant-body", "md-code", "md-inline-code", "md-quote", "md-list"] {
                 buffer.remove_tag_by_name(tag, &line_start, &line_end);
             }
         }
@@ -1475,48 +1163,14 @@ mod tests {
 
     #[test]
     fn classifies_headings_lists_and_quotes() {
-        let kinds = classify_markdown(&[
-            "# One",
-            "## Two",
-            "### Three",
-            "- item",
-            "* item",
-            "> quote",
-            "plain",
-        ]);
-        assert_eq!(
-            kinds,
-            vec![
-                MdLine::H1,
-                MdLine::H2,
-                MdLine::H3,
-                MdLine::List,
-                MdLine::List,
-                MdLine::Quote,
-                MdLine::Plain
-            ]
-        );
+        let kinds = classify_markdown(&["# One", "## Two", "### Three", "- item", "* item", "> quote", "plain"]);
+        assert_eq!(kinds, vec![MdLine::H1, MdLine::H2, MdLine::H3, MdLine::List, MdLine::List, MdLine::Quote, MdLine::Plain]);
     }
 
     #[test]
     fn fenced_code_is_not_treated_as_markdown() {
-        let kinds = classify_markdown(&[
-            "```",
-            "# not a heading",
-            "- not a list",
-            "```",
-            "# heading again",
-        ]);
-        assert_eq!(
-            kinds,
-            vec![
-                MdLine::Fence,
-                MdLine::Code,
-                MdLine::Code,
-                MdLine::Fence,
-                MdLine::H1
-            ]
-        );
+        let kinds = classify_markdown(&["```", "# not a heading", "- not a list", "```", "# heading again"]);
+        assert_eq!(kinds, vec![MdLine::Fence, MdLine::Code, MdLine::Code, MdLine::Fence, MdLine::H1]);
     }
 
     #[test]
@@ -1574,10 +1228,7 @@ mod tests {
         let joined: String = segs.iter().map(|(t, _)| t.as_str()).collect();
         assert_eq!(joined, "path is 104 GB");
         assert!(!joined.contains('`'));
-        let code = segs
-            .iter()
-            .find(|(t, _)| t == "path")
-            .expect("code segment");
+        let code = segs.iter().find(|(t, _)| t == "path").expect("code segment");
         assert!(code.1.contains(&"md-inline-code"));
         assert!(code.1.contains(&"md-bold"));
     }

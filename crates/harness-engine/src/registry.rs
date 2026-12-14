@@ -72,7 +72,7 @@ pub fn load(path: &Path) -> Result<Option<Registry>> {
     }
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading registry {}", path.display()))?;
-    let registry: Registry = serde_json::from_str(&text)
-        .with_context(|| format!("parsing registry {}", path.display()))?;
+    let registry: Registry =
+        serde_json::from_str(&text).with_context(|| format!("parsing registry {}", path.display()))?;
     Ok(Some(registry))
 }

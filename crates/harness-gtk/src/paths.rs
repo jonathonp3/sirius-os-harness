@@ -26,9 +26,9 @@ pub struct PathHit {
 pub fn is_file_path(path: &str) -> bool {
     let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
     match name.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() => EXTENSIONS
-            .iter()
-            .any(|known| known.eq_ignore_ascii_case(ext)),
+        Some((stem, ext)) if !stem.is_empty() => {
+            EXTENSIONS.iter().any(|known| known.eq_ignore_ascii_case(ext))
+        }
         _ => false,
     }
 }
@@ -49,11 +49,7 @@ pub fn is_image_path(path: &str) -> bool {
 
 /// Characters that may not appear inside a bare path.
 fn is_boundary(c: char) -> bool {
-    c.is_whitespace()
-        || matches!(
-            c,
-            '"' | '\'' | '`' | '(' | ')' | '<' | '>' | '[' | ']' | ',' | ';' | ':'
-        )
+    c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '(' | ')' | '<' | '>' | '[' | ']' | ',' | ';' | ':')
 }
 
 /// Find every path mentioned in `text`, in order, without duplicates.
@@ -68,8 +64,8 @@ pub fn find_paths(text: &str) -> Vec<PathHit> {
     let mut index = 0usize;
 
     while index < chars.len() {
-        let starts =
-            chars[index] == '/' || (chars[index] == '~' && chars.get(index + 1) == Some(&'/'));
+        let starts = chars[index] == '/'
+            || (chars[index] == '~' && chars.get(index + 1) == Some(&'/'));
         // A path must not be glued to a word, so `and/or` and `https://` are
         // rejected: the character before must be a boundary or an opener.
         let preceded_ok = index == 0
@@ -85,9 +81,7 @@ pub fn find_paths(text: &str) -> Vec<PathHit> {
             .find(|&i| is_boundary(chars[i]))
             .map(|i| i + 1)
             .unwrap_or(0);
-        let in_url = chars[token_start..index]
-            .windows(3)
-            .any(|w| w == [':', '/', '/'])
+        let in_url = chars[token_start..index].windows(3).any(|w| w == [':', '/', '/'])
             || chars[token_start..index].contains(&':');
         if !starts || !preceded_ok || in_url {
             index += 1;
@@ -99,15 +93,9 @@ pub fn find_paths(text: &str) -> Vec<PathHit> {
             end += 1;
         }
         // Trim trailing punctuation that belongs to the sentence, not the path.
-        while end > index
-            && matches!(
-                chars[end - 1],
-                '.' | ',' | ';' | ':' | ')' | ']' | '}' | '!' | '?'
-            )
-        {
+        while end > index && matches!(chars[end - 1], '.' | ',' | ';' | ':' | ')' | ']' | '}' | '!' | '?') {
             // Keep a trailing dot only when it is part of a real extension.
-            if chars[end - 1] == '.' && is_file_path(&chars[index..end].iter().collect::<String>())
-            {
+            if chars[end - 1] == '.' && is_file_path(&chars[index..end].iter().collect::<String>()) {
                 break;
             }
             end -= 1;
@@ -115,15 +103,12 @@ pub fn find_paths(text: &str) -> Vec<PathHit> {
 
         if end > index {
             let path: String = chars[index..end].iter().collect();
-            let looks_like_path =
-                path.starts_with("~/") || path.starts_with('/') || path.contains('/');
+            let looks_like_path = path.starts_with("~/")
+                || path.starts_with('/')
+                || path.contains('/');
             if looks_like_path && !seen.contains(&path) {
                 seen.push(path.clone());
-                hits.push(PathHit {
-                    path,
-                    offset: index,
-                    length: end - index,
-                });
+                hits.push(PathHit { path, offset: index, length: end - index });
             }
             index = end;
             continue;
@@ -143,14 +128,8 @@ mod tests {
 
     #[test]
     fn finds_home_and_absolute_files() {
-        assert_eq!(
-            paths("saved to ~/Pictures/icon.png"),
-            vec!["~/Pictures/icon.png"]
-        );
-        assert_eq!(
-            paths("wrote /tmp/render.jpg and done"),
-            vec!["/tmp/render.jpg"]
-        );
+        assert_eq!(paths("saved to ~/Pictures/icon.png"), vec!["~/Pictures/icon.png"]);
+        assert_eq!(paths("wrote /tmp/render.jpg and done"), vec!["/tmp/render.jpg"]);
     }
 
     #[test]
@@ -161,10 +140,7 @@ mod tests {
 
     #[test]
     fn trims_sentence_punctuation() {
-        assert_eq!(
-            paths("output: /home/u/Pictures/cat.webp."),
-            vec!["/home/u/Pictures/cat.webp"]
-        );
+        assert_eq!(paths("output: /home/u/Pictures/cat.webp."), vec!["/home/u/Pictures/cat.webp"]);
         assert_eq!(paths("(see ~/Documents)"), vec!["~/Documents"]);
     }
 
