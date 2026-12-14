@@ -1,19 +1,24 @@
 //! `harness` — a local-first agent harness for a llama.cpp OpenAI-compatible server.
 
-
 use std::io::{IsTerminal, Write as _};
-use std::sync::Arc;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 
 use harness_engine::agent::{self, EventSink};
-use harness_engine::{approval, governor, mcp, plugins, providers, registry, session, tools, workflow};
+use harness_engine::{
+    approval, governor, mcp, plugins, providers, registry, session, tools, workflow,
+};
 use harness_server as server;
 
 #[derive(Parser, Debug)]
-#[command(name = "harness", version, about = "Local-first agent harness (llama.cpp backend)")]
+#[command(
+    name = "harness",
+    version,
+    about = "Local-first agent harness (llama.cpp backend)"
+)]
 struct Cli {
     /// Registry profile to use (defaults to the registry's `default`).
     #[arg(long, global = true, env = "HARNESS_PROFILE")]
@@ -189,7 +194,11 @@ enum PluginAction {
     /// Install a plugin tarball from an HTTPS URL.
     InstallUrl { url: String },
     /// Install a named plugin from the catalog.
-    InstallCatalog { name: String, version: Option<String>, catalog: Option<String> },
+    InstallCatalog {
+        name: String,
+        version: Option<String>,
+        catalog: Option<String>,
+    },
     /// Print the plugin catalog.
     Catalog { url: Option<String> },
     /// Install a new version, preserving the current one for rollback.
@@ -229,14 +238,22 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
     let profile_name = cli
         .profile
         .clone()
-        .or_else(|| std::env::var("HARNESS_PROFILE").ok().filter(|name| !name.trim().is_empty()))
+        .or_else(|| {
+            std::env::var("HARNESS_PROFILE")
+                .ok()
+                .filter(|name| !name.trim().is_empty())
+        })
         .or_else(|| {
             std::env::var_os("HARNESS_PROFILE_FILE")
                 .and_then(|path| std::fs::read_to_string(path).ok())
                 .map(|name| name.trim().to_string())
                 .filter(|name| !name.is_empty())
         })
-        .or_else(|| loaded.as_ref().and_then(|registry| registry.default.clone()));
+        .or_else(|| {
+            loaded
+                .as_ref()
+                .and_then(|registry| registry.default.clone())
+        });
     let profile = match (&profile_name, &loaded) {
         (Some(name), Some(registry)) => match registry.models.get(name) {
             Some(profile) => Some(profile.clone()),
@@ -252,7 +269,11 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
     let endpoint = cli
         .endpoint
         .clone()
-        .or_else(|| profile.as_ref().and_then(|profile| profile.endpoint.clone()))
+        .or_else(|| {
+            profile
+                .as_ref()
+                .and_then(|profile| profile.endpoint.clone())
+        })
         .unwrap_or_else(|| "http://127.0.0.1:8080".to_string());
     let model = cli
         .model
@@ -266,10 +287,11 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
     let temperature_override = cli
         .temperature
         .or_else(|| profile.as_ref().and_then(|profile| profile.temperature));
-    let api_key_env = cli
-        .api_key_env
-        .clone()
-        .or_else(|| profile.as_ref().and_then(|profile| profile.api_key_env.clone()));
+    let api_key_env = cli.api_key_env.clone().or_else(|| {
+        profile
+            .as_ref()
+            .and_then(|profile| profile.api_key_env.clone())
+    });
     let api_key = api_key_env
         .as_deref()
         .and_then(|name| std::env::var(name).ok())
@@ -286,7 +308,8 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
     } else {
         providers::active()?
     };
-    let selected_spec = providers::spec(&selected_provider).filter(|provider| provider.id != "local");
+    let selected_spec =
+        providers::spec(&selected_provider).filter(|provider| provider.id != "local");
     let endpoint = match (&selected_spec, cli.endpoint.is_none()) {
         (Some(provider), true) => provider.endpoint.to_string(),
         _ => endpoint,
@@ -306,8 +329,11 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
     let provider_max_tokens = selected_spec.map(|provider| provider.max_tokens);
     // The provider's own rule, not an app default: Kimi needs a non-zero
     // temperature while every other provider stays deterministic.
-    let temperature = temperature_override
-        .unwrap_or_else(|| selected_spec.map(|provider| provider.temperature()).unwrap_or(providers::LOCAL.temperature()));
+    let temperature = temperature_override.unwrap_or_else(|| {
+        selected_spec
+            .map(|provider| provider.temperature())
+            .unwrap_or(providers::LOCAL.temperature())
+    });
     let remote = remote || selected_spec.is_some();
     let profile_label = selected_spec
         .map(|provider| provider.label.to_string())
@@ -361,18 +387,37 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             .allow_tools
             .as_deref()
             .map(split_patterns)
-            .or_else(|| profile.as_ref().and_then(|profile| profile.allow_tools.clone()))
+            .or_else(|| {
+                profile
+                    .as_ref()
+                    .and_then(|profile| profile.allow_tools.clone())
+            })
             .unwrap_or_default(),
         deny: cli
             .deny_tools
             .as_deref()
             .map(split_patterns)
-            .or_else(|| profile.as_ref().and_then(|profile| profile.deny_tools.clone()))
+            .or_else(|| {
+                profile
+                    .as_ref()
+                    .and_then(|profile| profile.deny_tools.clone())
+            })
             .unwrap_or_default(),
     };
 
     match cli.command {
-        Command::Run { prompt, resume, fork, max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children } => {
+        Command::Run {
+            prompt,
+            resume,
+            fork,
+            max_steps,
+            max_tokens,
+            allow_write,
+            allow_shell,
+            think,
+            max_depth,
+            max_children,
+        } => {
             let max_tokens = harness_engine::agent::SessionTunables::for_mode(mode)
                 .resolve(
                     None,
@@ -380,7 +425,11 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                     provider_max_tokens,
                 )
                 .max_tokens;
-            let think = think || profile.as_ref().and_then(|profile| profile.think).unwrap_or(false);
+            let think = think
+                || profile
+                    .as_ref()
+                    .and_then(|profile| profile.think)
+                    .unwrap_or(false);
             let policy = if allow_shell {
                 tools::ToolPolicy::Full
             } else if allow_write {
@@ -388,7 +437,8 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             } else {
                 base_policy
             };
-            let governor = load_governor(&endpoint, &model, context_limit, max_tokens, remote).await;
+            let governor =
+                load_governor(&endpoint, &model, context_limit, max_tokens, remote).await;
             let mut history = Vec::new();
             let session = if let Some(id) = resume {
                 let session = session::Session::open(&data_dir, &id).await?;
@@ -423,10 +473,16 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 plugins: plugin_tools.clone(),
                 mcp: mcp_servers.clone(),
                 scopes: scopes.clone(),
-                approver: if cli.yes { approval::auto() } else { approval::stdio() },
+                approver: if cli.yes {
+                    approval::auto()
+                } else {
+                    approval::stdio()
+                },
                 dry_run: cli.dry_run,
                 think,
-                reasoning_effort: profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()),
+                reasoning_effort: profile
+                    .as_ref()
+                    .and_then(|profile| profile.reasoning_effort.clone()),
                 disabled_skills: Vec::new(),
                 disabled_plugins: Vec::new(),
                 governor,
@@ -447,7 +503,19 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             result?;
             Ok(())
         }
-        Command::Serve { port, token, open, concurrency, max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children } => {
+        Command::Serve {
+            port,
+            token,
+            open,
+            concurrency,
+            max_steps,
+            max_tokens,
+            allow_write,
+            allow_shell,
+            think,
+            max_depth,
+            max_children,
+        } => {
             let max_tokens = harness_engine::agent::SessionTunables::chat()
                 .resolve(
                     None,
@@ -455,7 +523,11 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                     provider_max_tokens,
                 )
                 .max_tokens;
-            let think = think || profile.as_ref().and_then(|profile| profile.think).unwrap_or(false);
+            let think = think
+                || profile
+                    .as_ref()
+                    .and_then(|profile| profile.think)
+                    .unwrap_or(false);
             let policy = if allow_shell {
                 tools::ToolPolicy::Full
             } else if allow_write {
@@ -463,10 +535,17 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             } else {
                 base_policy
             };
-            let governor = load_governor(&endpoint, &model, context_limit, max_tokens, remote).await;
+            let governor =
+                load_governor(&endpoint, &model, context_limit, max_tokens, remote).await;
             let concurrency = concurrency.unwrap_or(governor.slots.max(1)).max(1);
-            let max_depth = profile.as_ref().and_then(|profile| profile.max_depth).unwrap_or(max_depth);
-            let max_children = profile.as_ref().and_then(|profile| profile.max_children).unwrap_or(max_children);
+            let max_depth = profile
+                .as_ref()
+                .and_then(|profile| profile.max_depth)
+                .unwrap_or(max_depth);
+            let max_children = profile
+                .as_ref()
+                .and_then(|profile| profile.max_children)
+                .unwrap_or(max_children);
             let config = agent::Config {
                 endpoint,
                 model,
@@ -480,10 +559,16 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 plugins: plugin_tools.clone(),
                 mcp: mcp_servers.clone(),
                 scopes: scopes.clone(),
-                approver: if cli.yes { approval::auto() } else { approval::deny() },
+                approver: if cli.yes {
+                    approval::auto()
+                } else {
+                    approval::deny()
+                },
                 dry_run: cli.dry_run,
                 think,
-                reasoning_effort: profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()),
+                reasoning_effort: profile
+                    .as_ref()
+                    .and_then(|profile| profile.reasoning_effort.clone()),
                 disabled_skills: Vec::new(),
                 disabled_plugins: Vec::new(),
                 governor,
@@ -498,9 +583,28 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 hide_tool_result_get: false,
                 automation_mode: false,
             };
-            server::run(config, data_dir, port, token, open, concurrency, cli.yes, mcp_failures, ui).await
+            server::run(
+                config,
+                data_dir,
+                port,
+                token,
+                open,
+                concurrency,
+                cli.yes,
+                mcp_failures,
+                ui,
+            )
+            .await
         }
-        Command::Workflow { file, max_steps, max_tokens, allow_write, allow_shell, think, max_depth } => {
+        Command::Workflow {
+            file,
+            max_steps,
+            max_tokens,
+            allow_write,
+            allow_shell,
+            think,
+            max_depth,
+        } => {
             let max_tokens = harness_engine::agent::SessionTunables::chat()
                 .resolve(
                     None,
@@ -508,7 +612,11 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                     provider_max_tokens,
                 )
                 .max_tokens;
-            let think = think || profile.as_ref().and_then(|profile| profile.think).unwrap_or(false);
+            let think = think
+                || profile
+                    .as_ref()
+                    .and_then(|profile| profile.think)
+                    .unwrap_or(false);
             let policy = if allow_shell {
                 tools::ToolPolicy::Full
             } else if allow_write {
@@ -516,7 +624,8 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             } else {
                 base_policy
             };
-            let governor = load_governor(&endpoint, &model, context_limit, max_tokens, remote).await;
+            let governor =
+                load_governor(&endpoint, &model, context_limit, max_tokens, remote).await;
             let session = session::Session::create(&data_dir, &model).await?;
             let config = agent::Config {
                 endpoint,
@@ -532,10 +641,16 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 plugins: plugin_tools.clone(),
                 mcp: mcp_servers.clone(),
                 scopes: scopes.clone(),
-                approver: if cli.yes { approval::auto() } else { approval::stdio() },
+                approver: if cli.yes {
+                    approval::auto()
+                } else {
+                    approval::stdio()
+                },
                 dry_run: cli.dry_run,
                 think,
-                reasoning_effort: profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()),
+                reasoning_effort: profile
+                    .as_ref()
+                    .and_then(|profile| profile.reasoning_effort.clone()),
                 disabled_skills: Vec::new(),
                 disabled_plugins: Vec::new(),
                 governor,
@@ -572,15 +687,33 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 }
                 PluginAction::Install { path } => {
                     let entry = plugins::install(&path)?;
-                    println!("installed {} {} r{}", entry.name, entry.version, entry.revision);
+                    println!(
+                        "installed {} {} r{}",
+                        entry.name, entry.version, entry.revision
+                    );
                 }
                 PluginAction::InstallUrl { url } => {
                     let entry = plugins::install_url(&url).await?;
-                    println!("installed {} {} r{}", entry.name, entry.version, entry.revision);
+                    println!(
+                        "installed {} {} r{}",
+                        entry.name, entry.version, entry.revision
+                    );
                 }
-                PluginAction::InstallCatalog { name, version, catalog } => {
-                    let entry = plugins::install_from_catalog(&name, version.as_deref(), catalog.as_deref()).await?;
-                    println!("installed {} {} r{} from catalog", entry.name, entry.version, entry.revision);
+                PluginAction::InstallCatalog {
+                    name,
+                    version,
+                    catalog,
+                } => {
+                    let entry = plugins::install_from_catalog(
+                        &name,
+                        version.as_deref(),
+                        catalog.as_deref(),
+                    )
+                    .await?;
+                    println!(
+                        "installed {} {} r{} from catalog",
+                        entry.name, entry.version, entry.revision
+                    );
                 }
                 PluginAction::Catalog { url } => {
                     let value = plugins::catalog(url.as_deref()).await?;
@@ -588,7 +721,10 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 }
                 PluginAction::Update { path } => {
                     let entry = plugins::install(&path)?;
-                    println!("updated {} {} r{} (previous preserved)", entry.name, entry.version, entry.revision);
+                    println!(
+                        "updated {} {} r{} (previous preserved)",
+                        entry.name, entry.version, entry.revision
+                    );
                 }
                 PluginAction::Rollback { name } => {
                     if !plugins::rollback(&name)? {
@@ -620,7 +756,10 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
         Command::Models => {
             if let Some(registry) = &loaded {
                 let default = registry.default.as_deref().unwrap_or("-");
-                println!("profiles from {} (default: {default})", registry_path.display());
+                println!(
+                    "profiles from {} (default: {default})",
+                    registry_path.display()
+                );
                 let mut names: Vec<&String> = registry.models.keys().collect();
                 names.sort();
                 for name in names {
@@ -630,14 +769,29 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                         if name.as_str() == default { " *" } else { "" },
                         profile.model,
                         profile.endpoint.as_deref().unwrap_or(endpoint.as_str()),
-                        profile.context_limit.map(|v| v.to_string()).unwrap_or_else(|| "-".to_string()),
-                        profile.max_tokens.map(|v| v.to_string()).unwrap_or_else(|| "-".to_string()),
-                        profile.temperature.map(|v| v.to_string()).unwrap_or_else(|| "-".to_string()),
-                        profile.think.map(|v| v.to_string()).unwrap_or_else(|| "-".to_string()),
+                        profile
+                            .context_limit
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        profile
+                            .max_tokens
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        profile
+                            .temperature
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        profile
+                            .think
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
                     );
                 }
             } else {
-                println!("no registry at {} (using flags/defaults)", registry_path.display());
+                println!(
+                    "no registry at {} (using flags/defaults)",
+                    registry_path.display()
+                );
             }
             let url = format!("{}/v1/models", endpoint.trim_end_matches('/'));
             match reqwest::get(&url).await {
@@ -647,9 +801,12 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                     if status.is_success() {
                         match serde_json::from_str::<serde_json::Value>(&text) {
                             Ok(value) => {
-                                if let Some(items) = value.get("data").and_then(|data| data.as_array()) {
+                                if let Some(items) =
+                                    value.get("data").and_then(|data| data.as_array())
+                                {
                                     for item in items {
-                                        if let Some(id) = item.get("id").and_then(|id| id.as_str()) {
+                                        if let Some(id) = item.get("id").and_then(|id| id.as_str())
+                                        {
                                             println!("{id}");
                                         }
                                     }
@@ -716,10 +873,20 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
     }
 }
 
-async fn load_governor(endpoint: &str, model: &str, context_limit: usize, max_tokens: u32, remote: bool) -> governor::Governor {
+async fn load_governor(
+    endpoint: &str,
+    model: &str,
+    context_limit: usize,
+    max_tokens: u32,
+    remote: bool,
+) -> governor::Governor {
     if remote {
         return governor::Governor::new(
-            governor::ModelInfo { model: model.to_string(), n_ctx: context_limit, slots: 1 },
+            governor::ModelInfo {
+                model: model.to_string(),
+                n_ctx: context_limit,
+                slots: 1,
+            },
             context_limit,
             max_tokens,
         );
@@ -759,16 +926,34 @@ async fn doctor(
             .unwrap_or(false)
     };
     let info = if remote {
-        Ok(governor::ModelInfo { model: model.to_string(), n_ctx: context_limit, slots: 1 })
+        Ok(governor::ModelInfo {
+            model: model.to_string(),
+            n_ctx: context_limit,
+            slots: 1,
+        })
     } else {
         governor::probe_model(endpoint, model).await
     };
 
     println!("profile: {profile} ({})", registry_path.display());
     println!("endpoint: {endpoint}");
-    println!("provider: {}", if remote { "remote (OpenAI-compatible)" } else { "local llama.cpp" });
+    println!(
+        "provider: {}",
+        if remote {
+            "remote (OpenAI-compatible)"
+        } else {
+            "local llama.cpp"
+        }
+    );
     if remote {
-        println!("api key: {}", if key_configured { "configured" } else { "missing" });
+        println!(
+            "api key: {}",
+            if key_configured {
+                "configured"
+            } else {
+                "missing"
+            }
+        );
     }
     println!("health: {}", if health { "ok" } else { "unreachable" });
     if let Err(error) = &info {
@@ -777,7 +962,11 @@ async fn doctor(
     let governor = governor::Governor::new(info.unwrap_or_default(), context_limit, max_tokens);
     println!(
         "model: {} (requested {model})",
-        if governor.model.is_empty() { model } else { governor.model.as_str() }
+        if governor.model.is_empty() {
+            model
+        } else {
+            governor.model.as_str()
+        }
     );
     println!("context: {} tokens", governor.model_ctx);
     println!("slots: {}", governor.slots);
@@ -790,8 +979,16 @@ async fn doctor(
     println!("mcp: {mcp_servers} server(s), {mcp_tools} tool(s)");
     println!(
         "tool scopes: allow={} deny={}",
-        if scopes.allow.is_empty() { "-".to_string() } else { scopes.allow.join(",") },
-        if scopes.deny.is_empty() { "-".to_string() } else { scopes.deny.join(",") }
+        if scopes.allow.is_empty() {
+            "-".to_string()
+        } else {
+            scopes.allow.join(",")
+        },
+        if scopes.deny.is_empty() {
+            "-".to_string()
+        } else {
+            scopes.deny.join(",")
+        }
     );
     println!(
         "hardware: {} cpus, RAM {} MiB ({} available)",
@@ -877,7 +1074,11 @@ impl EventSink for CliSink {
             return None;
         }
         let answer = answer.trim().to_string();
-        if answer.is_empty() { None } else { Some(answer) }
+        if answer.is_empty() {
+            None
+        } else {
+            Some(answer)
+        }
     }
 
     fn usage(&mut self, prompt: u64, completion: u64, cached: u64) {
@@ -888,7 +1089,11 @@ impl EventSink for CliSink {
         // Every route reports hit + miss inside `prompt`, so the rate follows
         // straight from the two numbers the provider gave us.
         let miss = prompt.saturating_sub(cached);
-        let rate = if prompt == 0 { 0.0 } else { cached as f64 / prompt as f64 };
+        let rate = if prompt == 0 {
+            0.0
+        } else {
+            cached as f64 / prompt as f64
+        };
         eprintln!(
             "[tokens] prompt={prompt} completion={completion} cached={cached} miss={miss} hit_rate={:.1}%",
             rate * 100.0

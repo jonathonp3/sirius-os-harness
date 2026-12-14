@@ -10,7 +10,14 @@ fn main() -> anyhow::Result<()> {
     }
     assert_eq!(view.tool_card_count(), 4, "four-card retention cap");
     let tags = view.text.buffer().tag_table();
-    for tag in ["user-body", "assistant-body", "md-quote", "md-list", "md-code", "md-inline-code"] {
+    for tag in [
+        "user-body",
+        "assistant-body",
+        "md-quote",
+        "md-list",
+        "md-code",
+        "md-inline-code",
+    ] {
         assert!(tags.lookup(tag).is_some(), "missing tag {tag}");
     }
     println!("chatview retention and tags ok");

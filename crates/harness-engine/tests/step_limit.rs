@@ -25,7 +25,9 @@ async fn mock_server(responses: Vec<String>) -> (String, Arc<AtomicUsize>) {
 
     tokio::spawn(async move {
         loop {
-            let Ok((mut socket, _)) = listener.accept().await else { return };
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
             let index = counter.fetch_add(1, Ordering::SeqCst);
             let body = responses
                 .get(index)
@@ -127,7 +129,12 @@ fn sse_text(content: &str) -> String {
     body
 }
 
-fn config(endpoint: String, data_dir: &std::path::Path, workspace: &std::path::Path, max_steps: usize) -> Config {
+fn config(
+    endpoint: String,
+    data_dir: &std::path::Path,
+    workspace: &std::path::Path,
+    max_steps: usize,
+) -> Config {
     Config {
         endpoint,
         model: "mock".into(),
@@ -149,7 +156,11 @@ fn config(endpoint: String, data_dir: &std::path::Path, workspace: &std::path::P
         disabled_skills: Vec::new(),
         disabled_plugins: Vec::new(),
         governor: Governor::new(
-            ModelInfo { model: "mock".into(), n_ctx: 32_768, slots: 1 },
+            ModelInfo {
+                model: "mock".into(),
+                n_ctx: 32_768,
+                slots: 1,
+            },
             32_768,
             256,
         ),
@@ -178,7 +189,9 @@ async fn step_limit_yields_a_final_answer_instead_of_an_error() {
     for _ in 0..2 {
         responses.push(sse_tool_call("list_dir", r#"{"path":"."}"#));
     }
-    responses.push(sse_text("Completed: nothing yet. Remaining: finish the task."));
+    responses.push(sse_text(
+        "Completed: nothing yet. Remaining: finish the task.",
+    ));
 
     let (endpoint, hits) = mock_server(responses).await;
     let session = Session::create(&data_dir, "mock").await.unwrap();
@@ -195,7 +208,11 @@ async fn step_limit_yields_a_final_answer_instead_of_an_error() {
     .await;
 
     let outcome = outcome.expect("step limit must not surface as an error");
-    eprintln!("DEBUG hits={} content={:?}", hits.load(Ordering::SeqCst), outcome.content);
+    eprintln!(
+        "DEBUG hits={} content={:?}",
+        hits.load(Ordering::SeqCst),
+        outcome.content
+    );
     assert!(
         outcome.content.contains("Completed: nothing yet"),
         "expected the wrap-up text, got: {}",
@@ -206,5 +223,9 @@ async fn step_limit_yields_a_final_answer_instead_of_an_error() {
         "expected the limit to be disclosed, got: {}",
         outcome.content
     );
-    assert_eq!(hits.load(Ordering::SeqCst), 3, "two tool steps plus one wrap-up call");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        3,
+        "two tool steps plus one wrap-up call"
+    );
 }

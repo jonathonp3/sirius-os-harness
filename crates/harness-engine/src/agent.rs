@@ -2,12 +2,12 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::approval::{ApprovalRequest, Approver};
 use crate::governor::Governor;
@@ -27,7 +27,11 @@ struct LeaseGuard {
 
 impl LeaseGuard {
     fn new(worker: crate::worker_pool::RemoteWorker, lease_id: String) -> Self {
-        Self { worker, lease_id, released: false }
+        Self {
+            worker,
+            lease_id,
+            released: false,
+        }
     }
 
     async fn release(mut self) {
@@ -87,14 +91,19 @@ fn turn_kind(calls: &[ToolCall]) -> &'static str {
 fn dispatch_task(arguments: &str) -> String {
     serde_json::from_str::<Value>(arguments)
         .ok()
-        .and_then(|value| value.get("task").and_then(Value::as_str).map(str::to_string))
+        .and_then(|value| {
+            value
+                .get("task")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
         .unwrap_or_default()
 }
 
 fn task_words(text: &str) -> HashSet<String> {
     const STOP: &[&str] = &[
-        "the", "a", "an", "to", "and", "of", "for", "with", "this", "that", "please",
-        "its", "it", "is", "in", "on", "at", "from", "into", "then", "just",
+        "the", "a", "an", "to", "and", "of", "for", "with", "this", "that", "please", "its", "it",
+        "is", "in", "on", "at", "from", "into", "then", "just",
     ];
     text.split(|character: char| !character.is_alphanumeric())
         .map(str::to_lowercase)
@@ -115,10 +124,14 @@ fn task_similarity(left: &str, right: &str) -> f64 {
 
 fn task_paths(task: &str) -> Vec<String> {
     task.split_whitespace()
-        .map(|token| token.trim_matches(|character: char| {
-            matches!(character, '`' | '"' | '\'' | '(' | ')' | ',' | ';' | ':')
-        }))
-        .filter(|token| token.starts_with("~/") || (token.starts_with('/') && !token.starts_with("//")))
+        .map(|token| {
+            token.trim_matches(|character: char| {
+                matches!(character, '`' | '"' | '\'' | '(' | ')' | ',' | ';' | ':')
+            })
+        })
+        .filter(|token| {
+            token.starts_with("~/") || (token.starts_with('/') && !token.starts_with("//"))
+        })
         .map(str::to_string)
         .collect()
 }
@@ -140,9 +153,11 @@ fn preflight_task_paths(task: &str) -> Result<Option<String>, String> {
         return Ok(None);
     }
     let lower = task.to_ascii_lowercase();
-    let read_task = ["read", "cat", "head", "tail", "show", "inspect", "open", "view", "wc", "ls", "stat"]
-        .iter()
-        .any(|verb| lower.contains(verb));
+    let read_task = [
+        "read", "cat", "head", "tail", "show", "inspect", "open", "view", "wc", "ls", "stat",
+    ]
+    .iter()
+    .any(|verb| lower.contains(verb));
     let mut lines = vec!["Deterministic path preflight:".to_string()];
     let mut missing = Vec::new();
     for raw in paths {
@@ -260,7 +275,9 @@ impl SessionTunables {
                 .or_else(|| env_usize("HARNESS_MAX_STEPS").filter(|value| *value > 0))
                 .unwrap_or(self.max_steps),
             max_tokens: max_tokens
-                .or_else(|| env_usize("HARNESS_MAX_TOKENS").and_then(|value| u32::try_from(value).ok()))
+                .or_else(|| {
+                    env_usize("HARNESS_MAX_TOKENS").and_then(|value| u32::try_from(value).ok())
+                })
                 .or(provider_tokens)
                 .unwrap_or(self.max_tokens),
             temperature: env_f32("HARNESS_TEMPERATURE").unwrap_or(self.temperature),
@@ -271,17 +288,25 @@ impl SessionTunables {
     }
 
     /// Build the governor from the same token budget, so the two cannot drift.
-    pub fn governor(&self, info: crate::governor::ModelInfo, context_limit: usize) -> crate::governor::Governor {
+    pub fn governor(
+        &self,
+        info: crate::governor::ModelInfo,
+        context_limit: usize,
+    ) -> crate::governor::Governor {
         crate::governor::Governor::new(info, context_limit, self.max_tokens)
     }
 }
 
 fn env_usize(name: &str) -> Option<usize> {
-    std::env::var(name).ok().and_then(|value| value.parse().ok())
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse().ok())
 }
 
 fn env_f32(name: &str) -> Option<f32> {
-    std::env::var(name).ok().and_then(|value| value.parse().ok())
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse().ok())
 }
 
 #[derive(Clone)]
@@ -362,7 +387,11 @@ impl AgentMode {
         }
         let legacy = crate::config_root().join("gtk-orchestrator");
         if let Ok(text) = std::fs::read_to_string(legacy) {
-            return if text.trim() == "on" { Self::Orchestrator } else { Self::Chat };
+            return if text.trim() == "on" {
+                Self::Orchestrator
+            } else {
+                Self::Chat
+            };
         }
         Self::Chat
     }
@@ -441,21 +470,41 @@ pub async fn run_with_images(
         config.max_tokens = config.governor.auto_max_tokens() as u32;
     }
     config.governor.max_tokens = config.max_tokens as usize;
-    let client = Client::new(&config.endpoint, &config.model, config.api_key.as_deref(), config.remote)?;
+    let client = Client::new(
+        &config.endpoint,
+        &config.model,
+        config.api_key.as_deref(),
+        config.remote,
+    )?;
     let active_plugins: Vec<Plugin> = config
         .plugins
         .iter()
-        .filter(|plugin| !config.disabled_plugins.iter().any(|disabled| disabled == &plugin.name))
+        .filter(|plugin| {
+            !config
+                .disabled_plugins
+                .iter()
+                .any(|disabled| disabled == &plugin.name)
+        })
         .cloned()
         .collect();
-    let mut tools = ToolSet::new(config.workspace.clone(), config.policy, Arc::new(active_plugins), config.mcp.clone(), config.scopes.clone(), config.dry_run, config.web, config.allow_downloads, config.hide_tool_result_get, config.automation_mode);
+    let mut tools = ToolSet::new(
+        config.workspace.clone(),
+        config.policy,
+        Arc::new(active_plugins),
+        config.mcp.clone(),
+        config.scopes.clone(),
+        config.dry_run,
+        config.web,
+        config.allow_downloads,
+        config.hide_tool_result_get,
+        config.automation_mode,
+    );
     tools.set_session_path(session.path().to_path_buf());
     tools.set_history_dir(config.data_dir.join("file-history"));
     tools.set_disabled_skills(config.disabled_skills.clone());
     let orchestrator = config.mode == AgentMode::Orchestrator;
     let ledger = orchestrator.then(crate::orchestrator::Ledger::new);
-    let async_registry = orchestrator
-        .then(|| crate::orchestrator::AsyncRegistry::global().clone());
+    let async_registry = orchestrator.then(|| crate::orchestrator::AsyncRegistry::global().clone());
     let mut plan_id: Option<String> = ledger.as_ref().and_then(|ledger| {
         let objective = if prompt.trim().is_empty() {
             "orchestrator run"
@@ -468,7 +517,11 @@ pub async fn run_with_images(
             .map(|plan| plan.plan_id)
     });
     if let Some(plan) = &plan_id {
-        crate::journal::plan(&session.id, plan, &crate::orchestrator::summary(prompt, 240));
+        crate::journal::plan(
+            &session.id,
+            plan,
+            &crate::orchestrator::summary(prompt, 240),
+        );
     }
     let can_delegate = orchestrator || config.depth < config.max_depth;
     let mut definitions = tools.definitions();
@@ -499,7 +552,14 @@ pub async fn run_with_images(
                 .and_then(serde_json::Value::as_str);
             matches!(
                 name,
-                Some("subagent" | "create_plan" | "read_file" | "merge_child" | "ask_user" | "run_tests")
+                Some(
+                    "subagent"
+                        | "create_plan"
+                        | "read_file"
+                        | "merge_child"
+                        | "ask_user"
+                        | "run_tests"
+                )
             )
         });
         names.retain(|name| {
@@ -550,7 +610,9 @@ pub async fn run_with_images(
     let mut messages = history;
     let pruned_tools = project_history(&mut messages);
     if pruned_tools > 0 {
-        sink.notice(&format!("history: shortened {pruned_tools} older tool output(s)"));
+        sink.notice(&format!(
+            "history: shortened {pruned_tools} older tool output(s)"
+        ));
     }
     if fresh {
         messages.push(Message::system(system));
@@ -603,6 +665,7 @@ pub async fn run_with_images(
     let mut last_compaction_step: Option<usize> = None;
     let mut warned_near_budget = false;
     let mut retrieval_streak = 0usize;
+    let mut invalid_tool_calls = 0usize;
     let mut dispatched: BTreeMap<String, String> = BTreeMap::new();
     let mut recent_dispatches: Vec<String> = Vec::new();
     for step in 1..=config.max_steps {
@@ -617,7 +680,9 @@ pub async fn run_with_images(
         sink.step(step);
         if orchestrator && step + 1 >= config.max_steps {
             definitions.clear();
-            sink.notice("orchestrator finalization step: tools disabled, write the final report now");
+            sink.notice(
+                "orchestrator finalization step: tools disabled, write the final report now",
+            );
         }
 
         let compact_budget = config.governor.prompt_budget();
@@ -641,7 +706,9 @@ pub async fn run_with_images(
             }
         }
         let budget = config.governor.prompt_budget();
-        let mut report = config.governor.fit_stage(&mut messages, &definitions, false);
+        let mut report = config
+            .governor
+            .fit_stage(&mut messages, &definitions, false);
         if report.changed() {
             sink.notice(&format!("context: {}", report.summary()));
         }
@@ -725,7 +792,9 @@ pub async fn run_with_images(
                     let mut on_delta = |reasoning: bool, text: &str| {
                         if repeat_guard.feed(text) {
                             if !repeat_flag.swap(true, Ordering::SeqCst) {
-                                sink.notice("assistant repetition detected; stopping this completion");
+                                sink.notice(
+                                    "assistant repetition detected; stopping this completion",
+                                );
                                 if let Some(cancel) = &repeat_cancel {
                                     cancel.store(true, Ordering::SeqCst);
                                 }
@@ -741,7 +810,17 @@ pub async fn run_with_images(
                         }
                     };
                     let result = client
-                        .complete(&messages, &definitions, config.max_tokens, config.temperature, config.think, config.reasoning_effort.as_deref(), config.cancel.as_ref(), forced_tool, &mut on_delta)
+                        .complete(
+                            &messages,
+                            &definitions,
+                            config.max_tokens,
+                            config.temperature,
+                            config.think,
+                            config.reasoning_effort.as_deref(),
+                            config.cancel.as_ref(),
+                            forced_tool,
+                            &mut on_delta,
+                        )
                         .await;
                     drop(on_delta);
                     model_ms = model_started.elapsed().as_millis() as u64;
@@ -760,15 +839,19 @@ pub async fn run_with_images(
                             }
                         }
                         forced_tool = None;
-                        break turn
+                        break turn;
                     }
                     Err(error)
                         if !context_retry
-                            && error.to_string().contains("exceeds the available context size") =>
+                            && error
+                                .to_string()
+                                .contains("exceeds the available context size") =>
                     {
                         context_retry = true;
                         stage_tool_results(&mut messages);
-                        if let Some(summary) = compact(&config, &client, &mut messages, session).await? {
+                        if let Some(summary) =
+                            compact(&config, &client, &mut messages, session).await?
+                        {
                             last_compaction_step = Some(step);
                             sink.notice(&format!(
                                 "context overflow; compacted earlier history into a {} char summary",
@@ -868,7 +951,10 @@ pub async fn run_with_images(
                     if let Some(registry) = async_registry.as_ref() {
                         if registry.active_for_session(&session.id) > 0 {
                             let complete = registry
-                                .wait_for_session(&session.id, std::time::Duration::from_secs(auto_wait))
+                                .wait_for_session(
+                                    &session.id,
+                                    std::time::Duration::from_secs(auto_wait),
+                                )
                                 .await;
                             sink.notice(&format!(
                                 "auto-wait: subagents complete={complete} for session {}",
@@ -890,7 +976,11 @@ pub async fn run_with_images(
                         ));
                     }
                 }
-                let content = if log_degraded { degraded_wording(&turn.content) } else { turn.content };
+                let content = if log_degraded {
+                    degraded_wording(&turn.content)
+                } else {
+                    turn.content
+                };
                 if orchestrator {
                     let completed = async_registry
                         .as_ref()
@@ -902,9 +992,17 @@ pub async fn run_with_images(
                         .unwrap_or(false);
                     let lower = content.to_ascii_lowercase();
                     let looks_like_implementation = content.contains("```")
-                        && ["def ", "function ", "<!doctype", "class ", "import ", "const ", "#!/"]
-                            .iter()
-                            .any(|needle| lower.contains(needle));
+                        && [
+                            "def ",
+                            "function ",
+                            "<!doctype",
+                            "class ",
+                            "import ",
+                            "const ",
+                            "#!/",
+                        ]
+                        .iter()
+                        .any(|needle| lower.contains(needle));
                     if !completed && looks_like_implementation {
                         bail!(
                             "orchestrator policy violation: implementation code was produced \
@@ -928,7 +1026,10 @@ pub async fn run_with_images(
                         );
                     }
                 }
-                return Ok(Outcome { content, usage: final_usage });
+                return Ok(Outcome {
+                    content,
+                    usage: final_usage,
+                });
             }
 
             if turn.tool_calls.len() > 1
@@ -1008,10 +1109,38 @@ pub async fn run_with_images(
                         repeat_count
                     );
                 }
+                if let Err(error) =
+                    tools.validate_call(&call.function.name, &call.function.arguments)
+                {
+                    invalid_tool_calls += 1;
+                    let message = format!(
+                        "tool `{}` was not run: {error}. Nothing was executed. Correct the arguments and retry once.",
+                        call.function.name
+                    );
+                    sink.tool_call(&call.function.name, &call.function.arguments);
+                    sink.tool_result(&message);
+                    let tool_message = Message::tool(call.id.clone(), message.clone());
+                    messages.push(tool_message.clone());
+                    session
+                        .append(serde_json::json!({ "type": "message", "message": tool_message }))
+                        .await?;
+                    if invalid_tool_calls > 1 {
+                        bail!(
+                            "tool-call validation failed twice; stopped before running another malformed call. Last error: {error}"
+                        );
+                    }
+                    continue;
+                }
                 sink.tool_call(&call.function.name, &call.function.arguments);
                 let result = if orchestrator && call.function.name == "ask_user" {
-                    let value: Value = serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
-                    let question = value.get("question").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                    let value: Value =
+                        serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
+                    let question = value
+                        .get("question")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
                     if question.is_empty() {
                         "ask_user requires a non-empty `question`".to_string()
                     } else {
@@ -1023,23 +1152,41 @@ pub async fn run_with_images(
                                 format!("The human answered: {answer}")
                             }
                             None => {
-                                let path = write_question(&config.workspace, "orchestrator", &session.id, &question, details)
-                                    .map(|path| path.display().to_string())
-                                    .unwrap_or_else(|error| format!("(question file failed: {error})"));
+                                let path = write_question(
+                                    &config.workspace,
+                                    "orchestrator",
+                                    &session.id,
+                                    &question,
+                                    details,
+                                )
+                                .map(|path| path.display().to_string())
+                                .unwrap_or_else(|error| format!("(question file failed: {error})"));
                                 bail!("NEEDS_INPUT: {question} (question file: {path})");
                             }
                         }
                     }
                 } else if config.depth > 0 && call.function.name == "needs_input" {
-                    let value: Value = serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
-                    let question = value.get("question").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                    let value: Value =
+                        serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
+                    let question = value
+                        .get("question")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
                     if question.is_empty() {
                         "needs_input requires a non-empty `question`".to_string()
                     } else {
                         let details = value.get("details").and_then(Value::as_str).unwrap_or("");
-                        let path = write_question(&config.workspace, "child", &session.id, &question, details)
-                            .map(|path| path.display().to_string())
-                            .unwrap_or_else(|error| format!("(question file failed: {error})"));
+                        let path = write_question(
+                            &config.workspace,
+                            "child",
+                            &session.id,
+                            &question,
+                            details,
+                        )
+                        .map(|path| path.display().to_string())
+                        .unwrap_or_else(|error| format!("(question file failed: {error})"));
                         bail!("NEEDS_INPUT: {question} (question file: {path})");
                     }
                 } else if orchestrator && call.function.name == "run_tests" {
@@ -1047,12 +1194,18 @@ pub async fn run_with_images(
                 } else if orchestrator && call.function.name == "merge_child" {
                     handle_merge_child(&config, &call.function.arguments, &session.id, sink).await
                 } else if orchestrator && call.function.name == "create_plan" {
-                    match handle_create_plan(ledger.as_ref(), &call.function.arguments, &session.id, sink) {
+                    match handle_create_plan(
+                        ledger.as_ref(),
+                        &call.function.arguments,
+                        &session.id,
+                        sink,
+                    ) {
                         Some(id) => {
                             plan_id = Some(id.clone());
                             format!("plan created: {id}")
                         }
-                        None => "orchestrator error: create_plan requires a non-empty objective".to_string(),
+                        None => "orchestrator error: create_plan requires a non-empty objective"
+                            .to_string(),
                     }
                 } else if orchestrator && call.function.name == "subagent_status" {
                     match async_registry.as_ref() {
@@ -1067,7 +1220,12 @@ pub async fn run_with_images(
                 } else if orchestrator && call.function.name == "terminate_subagent" {
                     let task_id = serde_json::from_str::<Value>(&call.function.arguments)
                         .ok()
-                        .and_then(|value| value.get("task_id").and_then(Value::as_str).map(ToString::to_string));
+                        .and_then(|value| {
+                            value
+                                .get("task_id")
+                                .and_then(Value::as_str)
+                                .map(ToString::to_string)
+                        });
                     match (task_id, async_registry.as_ref()) {
                         (Some(task_id), Some(registry)) if registry.terminate(&task_id) => {
                             sink.notice(&format!("subagent {task_id} terminated"));
@@ -1078,7 +1236,8 @@ pub async fn run_with_images(
                         _ => "terminate_subagent requires `task_id`".to_string(),
                     }
                 } else if orchestrator && call.function.name == "read_file" {
-                    let result = execute_tool(&tools, &call.function.name, &call.function.arguments).await;
+                    let result =
+                        execute_tool(&tools, &call.function.name, &call.function.arguments).await;
                     truncate(&result, 12_000)
                 } else if orchestrator && call.function.name != "subagent" {
                     bail!(
@@ -1141,18 +1300,26 @@ pub async fn run_with_images(
                     .await
                 } else if config.dry_run {
                     execute_tool(&tools, &call.function.name, &call.function.arguments).await
-                } else if let Some(reason) = crate::tools::destructive_reason(&call.function.name, &call.function.arguments)
-                    .or_else(|| web_approval_reason(&call.function.name, &call.function.arguments))
-                    .or_else(|| tools.plugin_permission_reason(&call.function.name))
+                } else if let Some(reason) =
+                    crate::tools::destructive_reason(&call.function.name, &call.function.arguments)
+                        .or_else(|| {
+                            web_approval_reason(&call.function.name, &call.function.arguments)
+                        })
+                        .or_else(|| tools.plugin_permission_reason(&call.function.name))
                 {
-                    let network = reason.starts_with("read-only web") || reason.starts_with("web download");
+                    let network =
+                        reason.starts_with("read-only web") || reason.starts_with("web download");
                     let request = ApprovalRequest {
                         name: call.function.name.clone(),
                         arguments: call.function.arguments.clone(),
                         reason,
                     };
                     if config.approver.approve(&request).await {
-                        sink.notice(if network { "web access approved" } else { "destructive command approved" });
+                        sink.notice(if network {
+                            "web access approved"
+                        } else {
+                            "destructive command approved"
+                        });
                         execute_tool(&tools, &call.function.name, &call.function.arguments).await
                     } else if network {
                         sink.notice("web access denied; nothing was fetched");
@@ -1166,7 +1333,8 @@ pub async fn run_with_images(
                 };
                 sink.tool_result(&result);
                 if call.function.name == "plugin__log_check"
-                    && (result.contains("Verdict: DEGRADED") || result.contains("VERDICT\nDEGRADED"))
+                    && (result.contains("Verdict: DEGRADED")
+                        || result.contains("VERDICT\nDEGRADED"))
                 {
                     log_degraded = true;
                 }
@@ -1243,13 +1411,15 @@ pub async fn run_with_images(
             if let Some(usage) = turn.usage {
                 final_usage = Some(usage);
             }
-            return Ok(Outcome { content, usage: final_usage });
+            return Ok(Outcome {
+                content,
+                usage: final_usage,
+            });
         }
         _ => {}
     }
     bail!("reached tool-step limit ({}) without a final answer; raise HARNESS_MAX_STEPS or start a new chat", config.max_steps)
 }
-
 
 /// Printed by both budget bails. Not every app exposes a way to raise the
 /// limit, so the advice names the environment variable first and only mentions
@@ -1275,17 +1445,28 @@ fn truncate_head_tail(text: &str, limit: usize) -> String {
 /// Keep the latest user turn intact, but shorten older tool output before it
 /// reaches the model. The full session log is not modified.
 fn project_history(messages: &mut [Message]) -> usize {
-    let total_turns = messages.iter().filter(|message| message.role == "user").count();
+    let total_turns = messages
+        .iter()
+        .filter(|message| message.role == "user")
+        .count();
     if total_turns == 0 {
         return 0;
     }
     let mut seen_turns = 0;
     let mut pruned = 0;
     for message in messages {
-        if message.role == "user" { seen_turns += 1; }
-        if message.role != "tool" || seen_turns >= total_turns { continue; }
-        let Some(content) = message.content.as_mut() else { continue };
-        if content.chars().count() <= HISTORY_OLD_TOOL_CHARS { continue; }
+        if message.role == "user" {
+            seen_turns += 1;
+        }
+        if message.role != "tool" || seen_turns >= total_turns {
+            continue;
+        }
+        let Some(content) = message.content.as_mut() else {
+            continue;
+        };
+        if content.chars().count() <= HISTORY_OLD_TOOL_CHARS {
+            continue;
+        }
         let mut shortened = truncate_head_tail(content, HISTORY_OLD_TOOL_CHARS);
         shortened.push_str("\n...[older tool output shortened to save context; full output remains in the session]");
         *content = shortened;
@@ -1310,7 +1491,11 @@ impl RepetitionGuard {
         let mut last = String::new();
         let mut repeats = 0usize;
         for line in self.buffer.lines() {
-            let normalized = line.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+            let normalized = line
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase();
             if normalized.is_empty() {
                 continue;
             }
@@ -1344,7 +1529,9 @@ const TOOL_PRUNE_MARKER: &str = "\n\n[... tool result middle pruned ...]\n\n";
 /// visible without handing the model a retrieval handle.
 fn stage_tool_results(messages: &mut [Message]) {
     for message in messages.iter_mut().filter(|message| message.role == "tool") {
-        let Some(content) = message.content.as_ref() else { continue };
+        let Some(content) = message.content.as_ref() else {
+            continue;
+        };
         let chars: Vec<char> = content.chars().collect();
         if chars.len() <= TOOL_PRUNE_THRESHOLD {
             continue;
@@ -1462,7 +1649,17 @@ async fn compact(
     ];
     let mut ignore = |_reasoning: bool, _text: &str| {};
     let turn = client
-        .complete(&request, &[], 800, 0.0, false, None, config.cancel.as_ref(), None, &mut ignore)
+        .complete(
+            &request,
+            &[],
+            800,
+            0.0,
+            false,
+            None,
+            config.cancel.as_ref(),
+            None,
+            &mut ignore,
+        )
         .await?;
     let summary = turn.content.trim().to_string();
     if summary.is_empty() {
@@ -1508,7 +1705,6 @@ fn web_approval_reason(name: &str, arguments: &str) -> Option<String> {
     }
 }
 
-
 /// Root for per-child workspaces, set by `sirius-runner` for sandboxed runs.
 fn child_workspace_root() -> Option<PathBuf> {
     std::env::var("HARNESS_CHILD_WORKSPACES")
@@ -1525,7 +1721,6 @@ async fn git_async(args: &[String], cwd: &Path) -> Result<std::process::Output> 
         .await
         .with_context(|| format!("running git {}", args.join(" ")))
 }
-
 
 fn write_question(
     workspace: &Path,
@@ -1591,8 +1786,7 @@ async fn prepare_child_workspace(
     root: &Path,
     session_id: &str,
 ) -> Result<(PathBuf, String)> {
-    std::fs::create_dir_all(root)
-        .with_context(|| format!("creating {}", root.display()))?;
+    std::fs::create_dir_all(root).with_context(|| format!("creating {}", root.display()))?;
     let child = root.join(session_id);
     if child.exists() {
         std::fs::remove_dir_all(&child)
@@ -1616,15 +1810,7 @@ async fn prepare_child_workspace(
         );
     }
     let branch = format!("agent/child-{session_id}");
-    let checkout = git_async(
-        &[
-            "checkout".into(),
-            "-B".into(),
-            branch.clone(),
-        ],
-        &child,
-    )
-    .await?;
+    let checkout = git_async(&["checkout".into(), "-B".into(), branch.clone()], &child).await?;
     if !checkout.status.success() {
         bail!(
             "creating {branch} failed: {}",
@@ -1633,7 +1819,9 @@ async fn prepare_child_workspace(
     }
     for key in ["user.name", "user.email"] {
         let configured = git_async(&["config".into(), key.into()], parent).await?;
-        let value = String::from_utf8_lossy(&configured.stdout).trim().to_string();
+        let value = String::from_utf8_lossy(&configured.stdout)
+            .trim()
+            .to_string();
         if configured.status.success() && !value.is_empty() {
             let _ = git_async(&["config".into(), key.into(), value], &child).await?;
         }
@@ -1725,7 +1913,11 @@ async fn handle_subagent(
         Ok(value) => value,
         Err(_) => return "subagent error: invalid arguments".to_string(),
     };
-    let task = match spec.get("task").and_then(Value::as_str).map(ToString::to_string) {
+    let task = match spec
+        .get("task")
+        .and_then(Value::as_str)
+        .map(ToString::to_string)
+    {
         Some(task) if !task.trim().is_empty() => task,
         _ => return "subagent error: missing `task`".to_string(),
     };
@@ -1735,7 +1927,10 @@ async fn handle_subagent(
         Err(error) => return format!("subagent error: {error}"),
     };
 
-    let role = spec.get("role").and_then(Value::as_str).unwrap_or("reasoning");
+    let role = spec
+        .get("role")
+        .and_then(Value::as_str)
+        .unwrap_or("reasoning");
     let classes: Vec<&str> = match role {
         "bulk" | "draft" => vec!["bulk", "draft"],
         "review" => vec!["review", "reasoning"],
@@ -1756,7 +1951,10 @@ async fn handle_subagent(
     if *children >= child_limit {
         return format!(
             "subagent error: child limit ({child_limit}) reached; accepting worker slots={}",
-            remote.as_ref().map(|worker| worker.total_slots).unwrap_or(0)
+            remote
+                .as_ref()
+                .map(|worker| worker.total_slots)
+                .unwrap_or(0)
         );
     }
 
@@ -1778,7 +1976,10 @@ async fn handle_subagent(
         "subagent {}/{} started{}: {}",
         *children,
         child_limit,
-        remote_worker.as_ref().map(|worker| format!(" on {}", worker.id)).unwrap_or_else(|| " on Host".to_string()),
+        remote_worker
+            .as_ref()
+            .map(|worker| format!(" on {}", worker.id))
+            .unwrap_or_else(|| " on Host".to_string()),
         summary(&task, 80)
     ));
 
@@ -1862,13 +2063,15 @@ async fn handle_subagent(
         .await;
 
     let child_workspace = match child_workspace_root() {
-        Some(root) => match prepare_child_workspace(&config.workspace, &root, &child_session.id).await {
-            Ok(prepared) => Some(prepared),
-            Err(error) => {
-                *children = children.saturating_sub(1);
-                return format!("subagent error: child workspace failed: {error:#}");
+        Some(root) => {
+            match prepare_child_workspace(&config.workspace, &root, &child_session.id).await {
+                Ok(prepared) => Some(prepared),
+                Err(error) => {
+                    *children = children.saturating_sub(1);
+                    return format!("subagent error: child workspace failed: {error:#}");
+                }
             }
-        },
+        }
         None => None,
     };
 
@@ -1981,7 +2184,10 @@ async fn handle_subagent(
             format!(
                 "subagent {} [{}] result{note}{report_note}:\n{}",
                 child_session.id,
-                spawn_record.as_ref().map(|record| record.task_id.as_str()).unwrap_or("unrecorded"),
+                spawn_record
+                    .as_ref()
+                    .map(|record| record.task_id.as_str())
+                    .unwrap_or("unrecorded"),
                 truncate(content, 2_000)
             )
         }
@@ -2017,8 +2223,14 @@ async fn handle_subagent(
     };
     // The lease is released after the child has finished; tools and
     // verification ran on the Host, only model inference was remote.
-    if let (Some(ledger), Some(record), Some(plan)) = (ledger, spawn_record.as_ref(), task_plan_id.as_deref()) {
-        let state = if result.starts_with("subagent error") { "failed" } else { "complete" };
+    if let (Some(ledger), Some(record), Some(plan)) =
+        (ledger, spawn_record.as_ref(), task_plan_id.as_deref())
+    {
+        let state = if result.starts_with("subagent error") {
+            "failed"
+        } else {
+            "complete"
+        };
         let _ = ledger.report(
             plan,
             &record.task_id,
@@ -2181,7 +2393,6 @@ fn plan_definition() -> Value {
     })
 }
 
-
 fn merge_child_definition() -> Value {
     json!({
         "type": "function",
@@ -2270,7 +2481,10 @@ fn spawn_async_subagent(
         return "subagent error: missing `task`".to_string();
     }
     if registry.active_count() >= config.max_children {
-        return format!("subagent error: child limit ({}) reached", config.max_children);
+        return format!(
+            "subagent error: child limit ({}) reached",
+            config.max_children
+        );
     }
     let task_id = spec
         .get("task_id")
@@ -2343,17 +2557,15 @@ fn spawn_async_subagent(
         registry_for_task.finish(&task_id_for_task, &result);
     });
     registry.attach(&task_id, handle);
-    sink.notice(&format!("subagent {task_id} spawned: {}", summary(&task, 80)));
+    sink.notice(&format!(
+        "subagent {task_id} spawned: {}",
+        summary(&task, 80)
+    ));
     sink.subagent(&task_id, "running", "spawned; awaiting report");
-    format!(
-        "spawned {task_id}; use subagent_status, wait_subagents, or terminate_subagent"
-    )
+    format!("spawned {task_id}; use subagent_status, wait_subagents, or terminate_subagent")
 }
 
-fn emit_subagents(
-    sink: &mut dyn EventSink,
-    tasks: &[crate::orchestrator::AsyncTaskSnapshot],
-) {
+fn emit_subagents(sink: &mut dyn EventSink, tasks: &[crate::orchestrator::AsyncTaskSnapshot]) {
     for task in tasks {
         sink.subagent(&task.task_id, &task.state, &task.detail);
     }
@@ -2369,7 +2581,6 @@ fn scoped_tasks(
     // leaving the orchestrator waiting on an old discovery task.
     registry.snapshot_for_session(session)
 }
-
 
 async fn run_configured_tests(workspace: &Path) -> String {
     let command_text = match std::env::var("HARNESS_TEST_COMMAND") {
@@ -2401,7 +2612,11 @@ async fn run_configured_tests(workspace: &Path) -> String {
         "tests {} (`{}`):\n{}",
         if passed { "passed" } else { "failed" },
         command_text,
-        if tail.trim().is_empty() { "(no output)" } else { tail.as_str() }
+        if tail.trim().is_empty() {
+            "(no output)"
+        } else {
+            tail.as_str()
+        }
     )
 }
 
@@ -2462,7 +2677,11 @@ async fn handle_merge_child(
         available.dedup();
         return format!(
             "merge_child: no child `{requested}`; available branches: {}",
-            if available.is_empty() { "(none)".to_string() } else { available.join(", ") }
+            if available.is_empty() {
+                "(none)".to_string()
+            } else {
+                available.join(", ")
+            }
         );
     };
     if branch == "main" || branch == "master" {
@@ -2474,12 +2693,7 @@ async fn handle_merge_child(
         }
     }
     let parent = &config.workspace;
-    let parent_branch = match git_async(
-        &["branch".into(), "--show-current".into()],
-        parent,
-    )
-    .await
-    {
+    let parent_branch = match git_async(&["branch".into(), "--show-current".into()], parent).await {
         Ok(output) if output.status.success() => {
             String::from_utf8_lossy(&output.stdout).trim().to_string()
         }
@@ -2598,7 +2812,11 @@ async fn handle_merge_child(
     let tests_failed = test_result
         .as_deref()
         .is_some_and(|result| result.starts_with("tests failed"));
-    let state = if tests_failed { "tests_failed" } else { "merged" };
+    let state = if tests_failed {
+        "tests_failed"
+    } else {
+        "merged"
+    };
     let detail = match &test_result {
         Some(result) => format!("{stat} | {result}"),
         None => stat.clone(),
@@ -2607,7 +2825,11 @@ async fn handle_merge_child(
     sink.notice(&format!("merged child {branch}"));
     format!(
         "merged `{branch}` into `{parent_branch}`: {}. {}",
-        if stat.is_empty() { "no diffstat" } else { stat.as_str() },
+        if stat.is_empty() {
+            "no diffstat"
+        } else {
+            stat.as_str()
+        },
         test_result.unwrap_or_else(|| "Tests skipped for this merge.".to_string())
     )
 }
@@ -2620,7 +2842,12 @@ fn handle_create_plan(
 ) -> Option<String> {
     let objective = serde_json::from_str::<Value>(arguments)
         .ok()
-        .and_then(|value| value.get("objective").and_then(Value::as_str).map(ToString::to_string))?;
+        .and_then(|value| {
+            value
+                .get("objective")
+                .and_then(Value::as_str)
+                .map(ToString::to_string)
+        })?;
     if objective.trim().is_empty() {
         return None;
     }
@@ -2654,10 +2881,14 @@ pub fn load_skills(workspace: &std::path::Path) -> Vec<(String, String)> {
     roots.push(crate::config_root().join("skills"));
     roots.push(workspace.join(".localharness/skills"));
     for root in roots {
-        let Ok(entries) = std::fs::read_dir(root) else { continue };
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path().join("SKILL.md");
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
             let mut name = String::new();
             let mut description = String::new();
             for line in text.lines().take(20) {
@@ -2695,24 +2926,43 @@ fn explicit_forced_tool(prompt: &str, tools: &[String], config: &Config) -> Opti
     {
         return Some("web_download");
     }
-    let arithmetic = (lower.starts_with("compute ") || lower.starts_with("what is ") || lower.starts_with("evaluate ") || lower.starts_with("calculate "))
+    let arithmetic = (lower.starts_with("compute ")
+        || lower.starts_with("what is ")
+        || lower.starts_with("evaluate ")
+        || lower.starts_with("calculate "))
         && !lower.contains(" of ")
-        && ["+", "-", "*", "/", "%", "^"].iter().any(|operator| lower.contains(operator));
+        && ["+", "-", "*", "/", "%", "^"]
+            .iter()
+            .any(|operator| lower.contains(operator));
     if arithmetic && tools.iter().any(|tool| tool == "calculate") {
         return Some("calculate");
     }
-    let has_weekday = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-        .iter()
-        .any(|day| lower.contains(day));
+    let has_weekday = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ]
+    .iter()
+    .any(|day| lower.contains(day));
     if has_weekday
-        && (lower.contains("from now") || lower.contains("days after") || lower.contains("days before"))
+        && (lower.contains("from now")
+            || lower.contains("days after")
+            || lower.contains("days before"))
         && tools.iter().any(|tool| tool == "weekday_math")
     {
         return Some("weekday_math");
     }
     let has_date = prompt
         .split_whitespace()
-        .map(|word| word.trim_matches(|character: char| !character.is_ascii_alphanumeric() && character != '-'))
+        .map(|word| {
+            word.trim_matches(|character: char| {
+                !character.is_ascii_alphanumeric() && character != '-'
+            })
+        })
         .any(|word| chrono::NaiveDate::parse_from_str(word, "%Y-%m-%d").is_ok());
     let asks_date = ["day", "date", "weekday", "after", "before"]
         .iter()
@@ -2730,9 +2980,17 @@ fn apply_orchestrator_routing(config: &mut Config, prompt: &str) {
     let cloud_mode = std::env::var("HARNESS_ORCHESTRATOR_CLOUD").unwrap_or_default();
     let lower = prompt.to_ascii_lowercase();
     let complex = prompt.chars().count() > 4_000
-        || ["architecture", "distributed", "security", "migration", "concurrency", "design", "proof"]
-            .iter()
-            .any(|needle| lower.contains(needle));
+        || [
+            "architecture",
+            "distributed",
+            "security",
+            "migration",
+            "concurrency",
+            "design",
+            "proof",
+        ]
+        .iter()
+        .any(|needle| lower.contains(needle));
     if cloud_mode == "1" || (cloud_mode == "auto" && complex) {
         if let Ok(endpoint) = std::env::var("HARNESS_CLOUD_ENDPOINT") {
             config.endpoint = endpoint;
@@ -2907,13 +3165,17 @@ fn system_prompt(
     };
     let profile = match frozen_profile(fresh_session) {
         Some(text) => truncate(&text, 3500),
-        None => "No system profile collected yet. Run plugin__system_profile to collect one.".to_string(),
+        None => "No system profile collected yet. Run plugin__system_profile to collect one."
+            .to_string(),
     };
     let mut mcp_groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for tool in tools {
         if let Some(rest) = tool.strip_prefix("mcp__") {
             if let Some((server, member)) = rest.split_once("__") {
-                mcp_groups.entry(server.to_string()).or_default().push(member.to_string());
+                mcp_groups
+                    .entry(server.to_string())
+                    .or_default()
+                    .push(member.to_string());
             }
         }
     }
@@ -2934,9 +3196,7 @@ fn system_prompt(
         .map(|(name, description)| format!("- {name}: {description}"))
         .collect::<Vec<_>>()
         .join("\n");
-    let reasoning_hint = reasoning_hint(
-        skills.iter().any(|(name, _)| name == "chunked-reasoning"),
-    );
+    let reasoning_hint = reasoning_hint(skills.iter().any(|(name, _)| name == "chunked-reasoning"));
     let style = if remote {
         "- Give complete, technically precise answers. Use structure, tables, and code examples when they genuinely clarify; do not pad or repeat.\n\
          - Prefer inspecting the workspace and running the appropriate tool over guessing.\n\
@@ -3064,7 +3324,13 @@ mod history_projection_tests {
     use super::*;
 
     fn tool(content: &str) -> Message {
-        Message { role: "tool".into(), content: Some(content.into()), tool_calls: None, tool_call_id: None, images: None }
+        Message {
+            role: "tool".into(),
+            content: Some(content.into()),
+            tool_calls: None,
+            tool_call_id: None,
+            images: None,
+        }
     }
 
     #[test]
@@ -3078,7 +3344,11 @@ mod history_projection_tests {
             tool(&long),
         ];
         assert_eq!(project_history(&mut messages), 1);
-        assert!(messages[1].content.as_ref().unwrap().contains("older tool output shortened"));
+        assert!(messages[1]
+            .content
+            .as_ref()
+            .unwrap()
+            .contains("older tool output shortened"));
         assert_eq!(messages[4].content.as_deref(), Some(long.as_str()));
     }
 
@@ -3086,10 +3356,23 @@ mod history_projection_tests {
     fn frozen_profile_drops_every_volatile_line() {
         let live = "# Profile\n- Updated: 2026-12-03T02:56:49Z\n- Host: Wolf-359\n- Memory: 30.45 GiB total, 11.35 GiB available\n- GPU temps: edge=51.0°C\n- CPU temp: 51.9°C\n- Storage /var/home: 780G total, 204G free (74% used)\n- Services: llama-server=active\n";
         let frozen = super::freeze_profile(live);
-        for volatile in ["Updated:", "Memory:", "GPU temps:", "CPU temp:", "Storage ", "Services:"] {
-            assert!(!frozen.contains(volatile), "{volatile} must not reach the frozen prefix");
+        for volatile in [
+            "Updated:",
+            "Memory:",
+            "GPU temps:",
+            "CPU temp:",
+            "Storage ",
+            "Services:",
+        ] {
+            assert!(
+                !frozen.contains(volatile),
+                "{volatile} must not reach the frozen prefix"
+            );
         }
-        assert!(frozen.contains("- Host: Wolf-359"), "stable facts must survive");
+        assert!(
+            frozen.contains("- Host: Wolf-359"),
+            "stable facts must survive"
+        );
     }
 
     #[test]
@@ -3097,7 +3380,10 @@ mod history_projection_tests {
         let live = "# Profile\n- Updated: one\n- Host: Wolf-359\n- CPU temp: 51.9°C\n";
         let once = super::freeze_profile(live);
         let twice = super::freeze_profile(&once);
-        assert_eq!(once, twice, "re-freezing must be a no-op, or resume would still miss the cache");
+        assert_eq!(
+            once, twice,
+            "re-freezing must be a no-op, or resume would still miss the cache"
+        );
     }
 
     #[test]
@@ -3112,14 +3398,23 @@ mod history_projection_tests {
     #[test]
     fn reasoning_hint_names_the_skill_only_when_it_is_available() {
         let with = super::reasoning_hint(true);
-        assert!(with.contains("`chunked-reasoning`"), "should name the skill the model was shown");
+        assert!(
+            with.contains("`chunked-reasoning`"),
+            "should name the skill the model was shown"
+        );
         assert!(with.contains("load"), "should tell the model to load it");
 
         let without = super::reasoning_hint(false);
-        assert!(!without.contains("chunked-reasoning"), "must not name a skill that was not listed");
+        assert!(
+            !without.contains("chunked-reasoning"),
+            "must not name a skill that was not listed"
+        );
         // The advice still has to land: a hidden skill means reason carefully
         // inline, not that high-stakes questions get a pass.
-        assert!(without.contains("verified steps"), "should still ask for verified reasoning");
+        assert!(
+            without.contains("verified steps"),
+            "should still ask for verified reasoning"
+        );
     }
 }
 
@@ -3188,8 +3483,14 @@ mod tool_masking_tests {
         stage_tool_results(&mut messages);
         for message in &messages {
             let content = message.content.as_deref().unwrap_or("");
-            assert!(content.contains("tool result middle pruned"), "result should be pruned");
-            assert!(!content.contains("tool_result_get"), "pruning must not hand out a retrieval handle");
+            assert!(
+                content.contains("tool result middle pruned"),
+                "result should be pruned"
+            );
+            assert!(
+                !content.contains("tool_result_get"),
+                "pruning must not hand out a retrieval handle"
+            );
             assert!(content.chars().count() <= 8_192);
         }
     }
@@ -3213,11 +3514,14 @@ mod tunables_tests {
     fn orchestrator_reserves_less_output_and_allows_delegation() {
         let tunables = SessionTunables::orchestrator();
         assert_eq!(tunables.max_tokens, ORCHESTRATOR_MAX_TOKENS);
-        assert!(tunables.max_tokens <= DEFAULT_MAX_TOKENS);
+        assert_eq!(tunables.max_tokens, DEFAULT_MAX_TOKENS);
         assert_eq!(tunables.max_depth, 2);
         assert_eq!(tunables.max_children, 4);
         assert_eq!(SessionTunables::for_mode(AgentMode::Orchestrator), tunables);
-        assert_eq!(SessionTunables::for_mode(AgentMode::Chat), SessionTunables::chat());
+        assert_eq!(
+            SessionTunables::for_mode(AgentMode::Chat),
+            SessionTunables::chat()
+        );
         // An explicit request still wins: a long code answer can raise it.
         assert_eq!(
             SessionTunables::for_mode(AgentMode::Orchestrator)
@@ -3246,7 +3550,11 @@ mod tunables_tests {
     fn governor_uses_the_shared_token_budget() {
         let tunables = SessionTunables::chat().resolve(None, Some(2048), None);
         let governor = tunables.governor(
-            crate::governor::ModelInfo { model: "test".into(), n_ctx: 32_768, slots: 1 },
+            crate::governor::ModelInfo {
+                model: "test".into(),
+                n_ctx: 32_768,
+                slots: 1,
+            },
             32_768,
         );
         assert_eq!(governor.max_tokens, 2048);

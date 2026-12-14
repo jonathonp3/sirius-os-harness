@@ -3,36 +3,39 @@
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use anyhow::{bail, Context, Result};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE}};
+use axum::http::{
+    header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE},
+    HeaderMap, HeaderValue, StatusCode,
+};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use chrono::Local;
 use futures_util::StreamExt;
 use serde::Deserialize;
-use chrono::Local;
 use serde_json::{json, Value};
-use tokio::sync::{Mutex, Semaphore, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Mutex, Semaphore};
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use harness_engine::agent::{self, EventSink};
-use harness_engine::tools::ToolPolicy;
-use harness_protocol::SseEvent;
 use harness_engine::approval::{self, ApprovalRequest, Approver};
-use harness_engine::bundles::{self, Bundle};
 use harness_engine::automations::{self, AutomationTask};
-use harness_engine::session::{self, Session};
+use harness_engine::bundles::{self, Bundle};
 use harness_engine::llm::Message;
 use harness_engine::providers;
 use harness_engine::registry;
+use harness_engine::session::{self, Session};
+use harness_engine::tools::ToolPolicy;
 use harness_engine::workspaces;
+use harness_protocol::SseEvent;
 
 #[derive(Clone)]
 pub struct UiAssets {
@@ -42,7 +45,10 @@ pub struct UiAssets {
 
 impl UiAssets {
     pub fn empty() -> Self {
-        Self { index: String::new(), assets: std::collections::HashMap::new() }
+        Self {
+            index: String::new(),
+            assets: std::collections::HashMap::new(),
+        }
     }
 
     pub async fn load(dir: impl AsRef<std::path::Path>) -> Result<Self> {
@@ -109,7 +115,9 @@ pub async fn run(
         None => random_token()?,
     };
     let automation_path = data_dir.join("automations.json");
-    let automation_tasks = automations::load(&automation_path).await.unwrap_or_default();
+    let automation_tasks = automations::load(&automation_path)
+        .await
+        .unwrap_or_default();
     let state = Arc::new(AppState {
         config,
         data_dir,
@@ -135,10 +143,22 @@ pub async fn run(
         .route("/api/models", get(models))
         .route("/api/providers", get(providers_status))
         .route("/api/profiles", get(profiles_status).post(select_profile))
-        .route("/api/provider-manager", get(list_managed_providers).post(save_managed_provider))
-        .route("/api/provider-manager/{id}", delete(delete_managed_provider))
-        .route("/api/provider-manager/order", post(reorder_managed_providers))
-        .route("/api/provider-manager/discover", post(discover_managed_models))
+        .route(
+            "/api/provider-manager",
+            get(list_managed_providers).post(save_managed_provider),
+        )
+        .route(
+            "/api/provider-manager/{id}",
+            delete(delete_managed_provider),
+        )
+        .route(
+            "/api/provider-manager/order",
+            post(reorder_managed_providers),
+        )
+        .route(
+            "/api/provider-manager/discover",
+            post(discover_managed_models),
+        )
         .route("/api/providers/select", post(select_provider))
         .route("/api/providers/restart", post(restart_provider))
         .route("/api/local-models", get(local_models))
@@ -158,30 +178,59 @@ pub async fn run(
         .route("/api/plugins", get(list_plugins))
         .route("/api/bundles", get(list_bundles))
         .route("/api/bundle/{id}/{file}", get(bundle_asset))
-        .route("/api/automations", get(list_automations).post(create_automation))
-        .route("/api/automations/{id}", axum::routing::delete(delete_automation).patch(update_automation))
+        .route(
+            "/api/automations",
+            get(list_automations).post(create_automation),
+        )
+        .route(
+            "/api/automations/{id}",
+            axum::routing::delete(delete_automation).patch(update_automation),
+        )
         .route("/api/artifact", get(artifact))
         .route("/api/sessions", get(list_sessions))
         .route("/api/sessions/search", get(search_sessions))
         .route("/api/sessions/export", get(export_sessions))
         .route("/api/sessions/{id}/export", get(export_session))
-        .route("/api/workspaces", get(list_workspaces).post(create_workspace))
+        .route(
+            "/api/workspaces",
+            get(list_workspaces).post(create_workspace),
+        )
         .route("/api/workspaces/{id}", delete(delete_workspace))
-        .route("/api/workspaces/{id}/files", get(workspace_files).post(workspace_create_entry))
-        .route("/api/workspaces/{id}/file", get(workspace_file).put(workspace_write_file).delete(workspace_delete_entry))
+        .route(
+            "/api/workspaces/{id}/files",
+            get(workspace_files).post(workspace_create_entry),
+        )
+        .route(
+            "/api/workspaces/{id}/file",
+            get(workspace_file)
+                .put(workspace_write_file)
+                .delete(workspace_delete_entry),
+        )
         .route("/api/workspaces/{id}/raw", get(workspace_raw))
-        .route("/api/workspaces/{id}/upload", post(workspace_upload).layer(DefaultBodyLimit::max(25 * 1024 * 1024)))
+        .route(
+            "/api/workspaces/{id}/upload",
+            post(workspace_upload).layer(DefaultBodyLimit::max(25 * 1024 * 1024)),
+        )
         .route("/api/workspaces/{id}/rename", post(workspace_rename_entry))
         .route(
             "/api/sessions/{id}",
             get(get_session).patch(patch_session).delete(delete_session),
         )
-        .route("/api/chat", post(chat).layer(DefaultBodyLimit::max(40 * 1024 * 1024)))
+        .route(
+            "/api/chat",
+            post(chat).layer(DefaultBodyLimit::max(40 * 1024 * 1024)),
+        )
         .route("/api/mode", get(mode_get).post(mode_set))
         .route("/api/orchestrator/plans", get(orchestrator_plans))
         .route("/api/orchestrator/tasks", get(orchestrator_tasks))
-        .route("/api/orchestrator/tasks/{id}/terminate", post(orchestrator_terminate))
-        .route("/api/orchestrator/plans/{id}/complete", post(orchestrator_complete))
+        .route(
+            "/api/orchestrator/tasks/{id}/terminate",
+            post(orchestrator_terminate),
+        )
+        .route(
+            "/api/orchestrator/plans/{id}/complete",
+            post(orchestrator_complete),
+        )
         .route("/api/approval", post(approval))
         .with_state(state);
 
@@ -198,10 +247,7 @@ pub async fn run(
     Ok(())
 }
 
-async fn index(
-    State(state): State<Arc<AppState>>,
-    Query(query): Query<AuthQuery>,
-) -> Response {
+async fn index(State(state): State<Arc<AppState>>, Query(query): Query<AuthQuery>) -> Response {
     let token = query.token.unwrap_or_default();
     let mut styles = String::new();
     let mut scripts = String::new();
@@ -264,7 +310,11 @@ async fn bundle_asset(
         Ok(path) => path,
         Err(_) => return (StatusCode::NOT_FOUND, "bundle asset not found").into_response(),
     };
-    let content_type = match path.extension().and_then(|extension| extension.to_str()).unwrap_or_default() {
+    let content_type = match path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default()
+    {
         "js" | "mjs" => "application/javascript; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "svg" => "image/svg+xml",
@@ -274,21 +324,24 @@ async fn bundle_asset(
     match tokio::fs::read(&path).await {
         Ok(bytes) => {
             let mut response = bytes.into_response();
-            response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+            response
+                .headers_mut()
+                .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
             response
         }
         Err(_) => (StatusCode::NOT_FOUND, "bundle asset not found").into_response(),
     }
 }
 
-async fn asset(
-    State(state): State<Arc<AppState>>,
-    Path(file): Path<String>,
-) -> Response {
+async fn asset(State(state): State<Arc<AppState>>, Path(file): Path<String>) -> Response {
     let Some(content) = state.ui.assets.get(&file) else {
         return (StatusCode::NOT_FOUND, "not found").into_response();
     };
-    let content_type = match std::path::Path::new(&file).extension().and_then(|value| value.to_str()).unwrap_or_default() {
+    let content_type = match std::path::Path::new(&file)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+    {
         "js" | "mjs" => "application/javascript; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "svg" => "image/svg+xml",
@@ -297,7 +350,9 @@ async fn asset(
         _ => "application/octet-stream",
     };
     let mut response = content.clone().into_response();
-    response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response
+        .headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
     response.headers_mut().insert(
         axum::http::header::CACHE_CONTROL,
         axum::http::HeaderValue::from_static("public, max-age=3600"),
@@ -345,14 +400,18 @@ async fn models(
             }
             match response.json::<serde_json::Value>().await {
                 Ok(value) => Json(value).into_response(),
-                Err(error) => {
-                    (StatusCode::BAD_GATEWAY, format!("invalid model list: {error}")).into_response()
-                }
+                Err(error) => (
+                    StatusCode::BAD_GATEWAY,
+                    format!("invalid model list: {error}"),
+                )
+                    .into_response(),
             }
         }
-        Err(error) => {
-            (StatusCode::BAD_GATEWAY, format!("model server unreachable: {error}")).into_response()
-        }
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            format!("model server unreachable: {error}"),
+        )
+            .into_response(),
     }
 }
 
@@ -414,7 +473,11 @@ async fn mcp_verify(
         .iter()
         .find(|server| server.name == body.name)
     else {
-        return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("unknown MCP server `{}`", body.name) }))).into_response();
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": format!("unknown MCP server `{}`", body.name) })),
+        )
+            .into_response();
     };
     match server.verify().await {
         Ok(tools) => Json(json!({
@@ -536,21 +599,35 @@ struct ManagedProviderBody {
     models: Vec<ManagedModelBody>,
 }
 
-fn default_managed_api() -> String { "openai-completions".to_string() }
+fn default_managed_api() -> String {
+    "openai-completions".to_string()
+}
 
 async fn list_managed_providers(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AuthQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &query, &headers) { return unauthorized(); }
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
     let path = match profile_registry_path() {
         Ok(path) => path,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     match harness_engine::provider_manager::list(&path) {
         Ok(providers) => Json(json!({ "providers": providers })).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -581,15 +658,31 @@ async fn reorder_managed_providers(
     headers: HeaderMap,
     Json(body): Json<OrderBody>,
 ) -> Response {
-    if !authorized(&state, &query, &headers) { return unauthorized(); }
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
     let path = match profile_registry_path() {
         Ok(path) => path,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
-    let providers: Vec<(String, Vec<String>)> = body.providers.into_iter().map(|item| (item.id, item.models)).collect();
+    let providers: Vec<(String, Vec<String>)> = body
+        .providers
+        .into_iter()
+        .map(|item| (item.id, item.models))
+        .collect();
     match harness_engine::provider_manager::set_order(&path, &providers) {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -599,13 +692,26 @@ async fn discover_managed_models(
     headers: HeaderMap,
     Json(body): Json<DiscoverBody>,
 ) -> Response {
-    if !authorized(&state, &query, &headers) { return unauthorized(); }
-    let key = body.key.as_deref().filter(|value| !value.trim().is_empty())
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let key = body
+        .key
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
         .map(str::to_string)
-        .or_else(|| body.provider.as_deref().and_then(harness_engine::provider_manager::keychain_get));
+        .or_else(|| {
+            body.provider
+                .as_deref()
+                .and_then(harness_engine::provider_manager::keychain_get)
+        });
     match harness_engine::provider_manager::discover(&body.base_url, key.as_deref()).await {
         Ok(models) => Json(json!({ "models": models })).into_response(),
-        Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -615,31 +721,57 @@ async fn save_managed_provider(
     headers: HeaderMap,
     Json(body): Json<ManagedProviderBody>,
 ) -> Response {
-    if !authorized(&state, &query, &headers) { return unauthorized(); }
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
     let path = match profile_registry_path() {
         Ok(path) => path,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let provider = harness_engine::provider_manager::ManagedProvider {
         id: body.id.clone(),
-        display_name: if body.display_name.trim().is_empty() { body.id.clone() } else { body.display_name },
+        display_name: if body.display_name.trim().is_empty() {
+            body.id.clone()
+        } else {
+            body.display_name
+        },
         base_url: body.base_url,
         api: body.api,
         api_key_env: String::new(),
         key_present: false,
-        models: body.models.into_iter().map(|model| harness_engine::provider_manager::ManagedModel {
-            id: model.id,
-            name: model.name,
-            context_window: model.context_window,
-            max_tokens: model.max_tokens,
-        }).collect(),
+        models: body
+            .models
+            .into_iter()
+            .map(|model| harness_engine::provider_manager::ManagedModel {
+                id: model.id,
+                name: model.name,
+                context_window: model.context_window,
+                max_tokens: model.max_tokens,
+            })
+            .collect(),
     };
-    if let Err(error) = harness_engine::provider_manager::save(&path, &provider, body.key.as_deref()) {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response();
+    if let Err(error) =
+        harness_engine::provider_manager::save(&path, &provider, body.key.as_deref())
+    {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
     }
     match harness_engine::provider_manager::list(&path) {
         Ok(providers) => Json(json!({ "providers": providers })).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -649,13 +781,25 @@ async fn delete_managed_provider(
     Query(query): Query<AuthQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &query, &headers) { return unauthorized(); }
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
     let path = match profile_registry_path() {
         Ok(path) => path,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     if let Err(error) = harness_engine::provider_manager::remove(&path, &id) {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
     }
     Json(json!({ "ok": true })).into_response()
 }
@@ -670,29 +814,61 @@ async fn profiles_status(
     }
     let path = match profile_registry_path() {
         Ok(path) => path,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let loaded = match registry::load(&path) {
         Ok(Some(loaded)) => loaded,
-        Ok(None) => return Json(json!({ "profiles": [], "active": "local", "source": path })).into_response(),
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Ok(None) => {
+            return Json(json!({ "profiles": [], "active": "local", "source": path }))
+                .into_response()
+        }
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let active = current_profile_name(loaded.default.as_ref());
     let hide_remote = hide_remote_providers();
     let mut ordered: Vec<_> = loaded.models.iter().collect();
     if let Ok(path) = profile_registry_path() {
-        ordered.sort_by_key(|(_, profile)| harness_engine::provider_manager::order_rank(&path, profile.provider.as_deref().unwrap_or(""), &profile.model));
+        ordered.sort_by_key(|(_, profile)| {
+            harness_engine::provider_manager::order_rank(
+                &path,
+                profile.provider.as_deref().unwrap_or(""),
+                &profile.model,
+            )
+        });
     }
-    let profiles: Vec<Value> = ordered.into_iter().filter(|(_, profile)| {
-        !hide_remote || profile.provider.as_deref().map(|provider| provider == "local").unwrap_or(true)
-    }).map(|(name, profile)| json!({
-        "name": name,
-        "model": profile.model,
-        "provider": profile.provider,
-        "think": profile.think.unwrap_or(false),
-        "context_limit": profile.context_limit,
-        "max_tokens": profile.max_tokens,
-    })).collect();
+    let profiles: Vec<Value> = ordered
+        .into_iter()
+        .filter(|(_, profile)| {
+            !hide_remote
+                || profile
+                    .provider
+                    .as_deref()
+                    .map(|provider| provider == "local")
+                    .unwrap_or(true)
+        })
+        .map(|(name, profile)| {
+            json!({
+                "name": name,
+                "model": profile.model,
+                "provider": profile.provider,
+                "think": profile.think.unwrap_or(false),
+                "context_limit": profile.context_limit,
+                "max_tokens": profile.max_tokens,
+            })
+        })
+        .collect();
     Json(json!({ "profiles": profiles, "active": active, "source": path })).into_response()
 }
 
@@ -712,26 +888,60 @@ async fn select_profile(
     }
     let path = match profile_registry_path() {
         Ok(path) => path,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let loaded = match registry::load(&path) {
         Ok(Some(loaded)) => loaded,
-        Ok(None) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": "no registry configured" }))).into_response(),
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Ok(None) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": "no registry configured" })),
+            )
+                .into_response()
+        }
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     if !loaded.models.contains_key(&body.name) {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("unknown profile `{}`", body.name) }))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": format!("unknown profile `{}`", body.name) })),
+        )
+            .into_response();
     }
     let Some(file) = profile_file() else {
-        return (StatusCode::CONFLICT, Json(json!({ "error": "HARNESS_PROFILE_FILE is not configured" }))).into_response();
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "HARNESS_PROFILE_FILE is not configured" })),
+        )
+            .into_response();
     };
     if let Some(parent) = file.parent() {
         if let Err(error) = tokio::fs::create_dir_all(parent).await {
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response();
         }
     }
     if let Err(error) = tokio::fs::write(&file, format!("{}\n", body.name)).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
     }
     Json(json!({ "active": body.name, "restart_required": true, "message": "Profile saved. Restart Altair to apply it." })).into_response()
 }
@@ -758,12 +968,20 @@ async fn providers_status(
             .await
             .ok()
             .and_then(|output| serde_json::from_str::<Value>(&output).ok())
-            .and_then(|value| value.get("active").and_then(Value::as_str).map(ToString::to_string))
+            .and_then(|value| {
+                value
+                    .get("active")
+                    .and_then(Value::as_str)
+                    .map(ToString::to_string)
+            })
             .unwrap_or_else(|| state.config.model.clone())
     };
     let list: Vec<Value> = providers::PROVIDERS
         .iter()
-        .filter(|provider| (!hide_remote || provider.id == "local") && (!hide_local_provider() || provider.id != "local"))
+        .filter(|provider| {
+            (!hide_remote || provider.id == "local")
+                && (!hide_local_provider() || provider.id != "local")
+        })
         .map(|provider| {
             json!({
                 "id": provider.id,
@@ -817,8 +1035,7 @@ async fn restart_provider(
     if !authorized(&state, &query, &headers) {
         return unauthorized();
     }
-    let unit = std::env::var("HARNESS_RESTART_UNIT")
-        .unwrap_or_else(|_| "altair".to_string());
+    let unit = std::env::var("HARNESS_RESTART_UNIT").unwrap_or_else(|_| "altair".to_string());
     if unit == "self" {
         return match spawn_self_restart() {
             Ok(_) => {
@@ -829,9 +1046,14 @@ async fn restart_provider(
                 Json(json!({
                     "restarting": true,
                     "message": "Restarting Altair. The window will reconnect.",
-                })).into_response()
+                }))
+                .into_response()
             }
-            Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("starting self restart: {error}") }))).into_response(),
+            Err(error) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("starting self restart: {error}") })),
+            )
+                .into_response(),
         };
     }
     let mut command = tokio::process::Command::new("systemctl");
@@ -842,9 +1064,11 @@ async fn restart_provider(
             "message": "Restarting the application. The window will reconnect.",
         }))
         .into_response(),
-        Err(error) => {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("starting restart: {error}") }))).into_response()
-        }
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("starting restart: {error}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -863,10 +1087,18 @@ async fn select_provider(
         return unauthorized();
     }
     if hide_remote_providers() && body.id != "local" {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "remote providers are disabled for this app" }))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "remote providers are disabled for this app" })),
+        )
+            .into_response();
     }
     if hide_local_provider() && body.id == "local" {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "the local provider is disabled for this app" }))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "the local provider is disabled for this app" })),
+        )
+            .into_response();
     }
     let active = state
         .active_sessions
@@ -874,7 +1106,11 @@ async fn select_provider(
         .map(|active| !active.is_empty())
         .unwrap_or(true);
     if active {
-        return (StatusCode::CONFLICT, Json(json!({ "error": "a chat is running; stop it before switching providers" }))).into_response();
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "a chat is running; stop it before switching providers" })),
+        )
+            .into_response();
     }
     match providers::select(&body.id) {
         Ok(()) => Json(json!({
@@ -883,7 +1119,11 @@ async fn select_provider(
             "message": "Provider saved. Restart Local Harness to apply it.",
         }))
         .into_response(),
-        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -905,16 +1145,27 @@ async fn local_models(
                 value["chat_endpoint"] = json!(state.config.endpoint);
                 if let Some(models) = value.get_mut("models").and_then(Value::as_array_mut) {
                     for model in models {
-                        let path = model.get("path").and_then(Value::as_str).unwrap_or_default();
+                        let path = model
+                            .get("path")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
                         let model_tags = tags.get(path).cloned().unwrap_or_default();
                         model["tags"] = json!(model_tags);
                     }
                 }
                 Json(value).into_response()
             }
-            Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("invalid model helper output: {error}") }))).into_response(),
+            Err(error) => (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("invalid model helper output: {error}") })),
+            )
+                .into_response(),
         },
-        Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -935,7 +1186,11 @@ async fn set_local_model_tags(
     }
     let path = body.path.trim();
     if !path.contains("/.local/share/llama.cpp/models/") || !std::path::Path::new(path).is_file() {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "unknown model path" }))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "unknown model path" })),
+        )
+            .into_response();
     }
     let mut seen = HashSet::new();
     let mut clean = Vec::new();
@@ -956,7 +1211,11 @@ async fn set_local_model_tags(
         tags.insert(path.to_string(), clean.clone());
     }
     if let Err(error) = write_model_tags(&state, &tags) {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("saving tags: {error}") }))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("saving tags: {error}") })),
+        )
+            .into_response();
     }
     Json(json!({ "path": path, "tags": clean })).into_response()
 }
@@ -982,7 +1241,9 @@ fn resolve_model_path(raw: &str) -> Result<std::path::PathBuf> {
 /// can be tested without mutating the process environment.
 fn resolve_model_path_in(home: &std::path::Path, raw: &str) -> Result<std::path::PathBuf> {
     let root = home.join(".local/share/llama.cpp/models");
-    let root = root.canonicalize().context("resolving the models directory")?;
+    let root = root
+        .canonicalize()
+        .context("resolving the models directory")?;
     let resolved = std::path::PathBuf::from(raw.trim())
         .canonicalize()
         .with_context(|| format!("resolving {raw}"))?;
@@ -1006,9 +1267,18 @@ fn model_rename_target(source: &std::path::Path, name: &str) -> Result<std::path
     if name.is_empty() || name.contains('/') || name.contains('\\') || name == "." || name == ".." {
         bail!("invalid name");
     }
-    let parent = source.parent().ok_or_else(|| anyhow::anyhow!("model has no parent directory"))?;
-    let extension = source.extension().map(|value| value.to_string_lossy().to_string()).unwrap_or_default();
-    let file_name = if extension.is_empty() { name.to_string() } else { format!("{name}.{extension}") };
+    let parent = source
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("model has no parent directory"))?;
+    let extension = source
+        .extension()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let file_name = if extension.is_empty() {
+        name.to_string()
+    } else {
+        format!("{name}.{extension}")
+    };
     Ok(parent.join(file_name))
 }
 
@@ -1023,22 +1293,48 @@ async fn rename_local_model(
     }
     let source = match resolve_model_path(&body.path) {
         Ok(path) => path,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let target = match model_rename_target(&source, &body.name) {
         Ok(target) => target,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     if target == source {
         return Json(json!({ "ok": true, "path": source.display().to_string() })).into_response();
     }
-    let file_name = target.file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_default();
+    let file_name = target
+        .file_name()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_default();
     if target.exists() {
-        return (StatusCode::CONFLICT, Json(json!({ "error": format!("{file_name} already exists") }))).into_response();
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": format!("{file_name} already exists") })),
+        )
+            .into_response();
     }
     match tokio::fs::rename(&source, &target).await {
-        Ok(()) => Json(json!({ "ok": true, "path": target.display().to_string(), "name": file_name })).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error}") }))).into_response(),
+        Ok(()) => {
+            Json(json!({ "ok": true, "path": target.display().to_string(), "name": file_name }))
+                .into_response()
+        }
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1053,17 +1349,29 @@ async fn delete_local_model(
     }
     let path = match resolve_model_path(&body.path) {
         Ok(path) => path,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     // llama-server holds the active model open. Unlinking it would leave the
     // service pointing at a file that no longer exists.
-    let active = std::path::Path::new(&state.config.model).canonicalize().ok();
+    let active = std::path::Path::new(&state.config.model)
+        .canonicalize()
+        .ok();
     if active.as_deref() == Some(path.as_path()) {
         return (StatusCode::CONFLICT, Json(json!({ "error": "that model is active; switch to another model before deleting it" }))).into_response();
     }
     match tokio::fs::remove_file(&path).await {
         Ok(()) => Json(json!({ "ok": true })).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error}") }))).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1087,14 +1395,26 @@ async fn select_local_model(
         .map(|active| !active.is_empty())
         .unwrap_or(true);
     if active {
-        return (StatusCode::CONFLICT, Json(json!({ "error": "a chat is running; stop it before switching models" }))).into_response();
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "a chat is running; stop it before switching models" })),
+        )
+            .into_response();
     }
     match modelctl(&["select", &body.path]).await {
         Ok(output) => match serde_json::from_str::<Value>(&output) {
             Ok(value) => Json(value).into_response(),
-            Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("invalid model helper output: {error}") }))).into_response(),
+            Err(error) => (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("invalid model helper output: {error}") })),
+            )
+                .into_response(),
         },
-        Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1116,9 +1436,17 @@ fn catalog_response(result: Result<String>) -> Response {
     match result {
         Ok(output) => match serde_json::from_str::<Value>(&output) {
             Ok(value) => Json(value).into_response(),
-            Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("invalid model helper output: {error}") }))).into_response(),
+            Err(error) => (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("invalid model helper output: {error}") })),
+            )
+                .into_response(),
         },
-        Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1132,7 +1460,11 @@ async fn model_catalog_curated(
     }
     match serde_json::from_str::<Value>(include_str!("model-catalog.json")) {
         Ok(value) => Json(value).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("invalid curated catalog: {error}") }))).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("invalid curated catalog: {error}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1147,7 +1479,11 @@ async fn model_catalog_search(
     }
     let query = catalog.query.unwrap_or_default();
     if query.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "query is required" }))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "query is required" })),
+        )
+            .into_response();
     }
     catalog_response(modelctl(&["search", query.trim()]).await)
 }
@@ -1163,7 +1499,11 @@ async fn model_catalog_files(
     }
     let repo = catalog.repo.unwrap_or_default();
     if repo.trim().is_empty() {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "repo is required" }))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "repo is required" })),
+        )
+            .into_response();
     }
     catalog_response(modelctl(&["files", repo.trim()]).await)
 }
@@ -1244,7 +1584,11 @@ async fn list_workspaces(
     }
     match workspaces::list(&state.data_dir, &state.config.workspace).await {
         Ok(items) => Json(json!({ "workspaces": items })).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1266,7 +1610,11 @@ async fn create_workspace(
     .await
     {
         Ok(workspace) => Json(json!({ "workspace": workspace })).into_response(),
-        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1279,8 +1627,12 @@ struct WorkspaceQuery {
 
 fn workspace_join(root: &std::path::Path, relative: &str) -> Result<std::path::PathBuf> {
     let candidate = root.join(relative);
-    let canonical = candidate.canonicalize().with_context(|| format!("resolving {}", candidate.display()))?;
-    let canonical_root = root.canonicalize().with_context(|| format!("resolving {}", root.display()))?;
+    let canonical = candidate
+        .canonicalize()
+        .with_context(|| format!("resolving {}", candidate.display()))?;
+    let canonical_root = root
+        .canonicalize()
+        .with_context(|| format!("resolving {}", root.display()))?;
     if !canonical.starts_with(&canonical_root) {
         anyhow::bail!("path escapes workspace");
     }
@@ -1300,43 +1652,93 @@ async fn workspace_files(
     Query(query): Query<WorkspaceQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+    if !authorized(
+        &state,
+        &AuthQuery {
+            token: query.token.clone(),
+        },
+        &headers,
+    ) {
         return unauthorized();
     }
     let root = match workspace_root(&state, &id).await {
         Ok(root) => root,
-        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let relative = query.path.clone().unwrap_or_default();
     let target = match workspace_join(&root, &relative) {
         Ok(path) => path,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let root = match root.canonicalize() {
         Ok(root) => root,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let mut entries = Vec::new();
     let mut dir = match tokio::fs::read_dir(&target).await {
         Ok(dir) => dir,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     while let Ok(Some(entry)) = dir.next_entry().await {
-        let metadata = match entry.metadata().await { Ok(metadata) => metadata, Err(_) => continue };
+        let metadata = match entry.metadata().await {
+            Ok(metadata) => metadata,
+            Err(_) => continue,
+        };
         let path = entry.path();
-        let relative = path.strip_prefix(&root).unwrap_or(&path).to_string_lossy().to_string();
+        let relative = path
+            .strip_prefix(&root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .to_string();
         entries.push(json!({
             "name": entry.file_name().to_string_lossy(),
             "path": relative,
             "is_dir": metadata.is_dir(),
             "size": metadata.len(),
         }));
-        if entries.len() >= 500 { break; }
+        if entries.len() >= 500 {
+            break;
+        }
     }
     entries.sort_by(|a, b| {
         let da = a.get("is_dir").and_then(Value::as_bool).unwrap_or(false);
         let db = b.get("is_dir").and_then(Value::as_bool).unwrap_or(false);
-        db.cmp(&da).then_with(|| a.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase().cmp(&b.get("name").and_then(Value::as_str).unwrap_or("").to_lowercase()))
+        db.cmp(&da).then_with(|| {
+            a.get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_lowercase()
+                .cmp(
+                    &b.get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_lowercase(),
+                )
+        })
     });
     Json(json!({ "path": relative, "entries": entries })).into_response()
 }
@@ -1362,23 +1764,51 @@ async fn workspace_create_entry(
     headers: HeaderMap,
     Json(body): Json<WorkspaceCreateBody>,
 ) -> Response {
-    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+    if !authorized(
+        &state,
+        &AuthQuery {
+            token: query.token.clone(),
+        },
+        &headers,
+    ) {
         return unauthorized();
     }
-    if body.name.trim().is_empty() || body.name.contains('/') || body.name == "." || body.name == ".." {
+    if body.name.trim().is_empty()
+        || body.name.contains('/')
+        || body.name == "."
+        || body.name == ".."
+    {
         return (StatusCode::BAD_REQUEST, "invalid name").into_response();
     }
     let root = match workspace_root(&state, &id).await {
         Ok(root) => root,
-        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let root = match root.canonicalize() {
         Ok(root) => root,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let parent = match workspace_join(&root, &body.path) {
         Ok(parent) => parent,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let target = parent.join(body.name.trim());
     if target.exists() {
@@ -1390,8 +1820,15 @@ async fn workspace_create_entry(
         tokio::fs::write(&target, b"").await
     };
     match result {
-        Ok(()) => Json(json!({ "path": target.strip_prefix(&root).unwrap_or(&target).to_string_lossy() })).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Ok(()) => {
+            Json(json!({ "path": target.strip_prefix(&root).unwrap_or(&target).to_string_lossy() }))
+                .into_response()
+        }
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1408,7 +1845,13 @@ async fn workspace_rename_entry(
     headers: HeaderMap,
     Json(body): Json<WorkspaceRenameBody>,
 ) -> Response {
-    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+    if !authorized(
+        &state,
+        &AuthQuery {
+            token: query.token.clone(),
+        },
+        &headers,
+    ) {
         return unauthorized();
     }
     if body.to.trim().is_empty() || body.to.contains('/') || body.to == "." || body.to == ".." {
@@ -1416,11 +1859,23 @@ async fn workspace_rename_entry(
     }
     let root = match workspace_root(&state, &id).await {
         Ok(root) => root,
-        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let from = match workspace_join(&root, &body.from) {
         Ok(from) => from,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     if from == root.canonicalize().unwrap_or_else(|_| root.clone()) {
         return (StatusCode::BAD_REQUEST, "cannot rename workspace root").into_response();
@@ -1434,8 +1889,15 @@ async fn workspace_rename_entry(
         return (StatusCode::CONFLICT, "path already exists").into_response();
     }
     match tokio::fs::rename(&from, &target).await {
-        Ok(()) => Json(json!({ "path": target.strip_prefix(&root).unwrap_or(&target).to_string_lossy() })).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Ok(()) => {
+            Json(json!({ "path": target.strip_prefix(&root).unwrap_or(&target).to_string_lossy() }))
+                .into_response()
+        }
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1445,12 +1907,24 @@ async fn workspace_delete_entry(
     Query(query): Query<WorkspaceQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+    if !authorized(
+        &state,
+        &AuthQuery {
+            token: query.token.clone(),
+        },
+        &headers,
+    ) {
         return unauthorized();
     }
     let root = match workspace_root(&state, &id).await {
         Ok(root) => root,
-        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let relative = query.path.clone().unwrap_or_default();
     if relative.trim().is_empty() {
@@ -1458,16 +1932,30 @@ async fn workspace_delete_entry(
     }
     let target = match workspace_join(&root, &relative) {
         Ok(target) => target,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let metadata = match tokio::fs::metadata(&target).await {
         Ok(metadata) => metadata,
         Err(_) => return (StatusCode::NOT_FOUND, "path not found").into_response(),
     };
-    let result = if metadata.is_dir() { tokio::fs::remove_dir_all(&target).await } else { tokio::fs::remove_file(&target).await };
+    let result = if metadata.is_dir() {
+        tokio::fs::remove_dir_all(&target).await
+    } else {
+        tokio::fs::remove_file(&target).await
+    };
     match result {
         Ok(()) => Json(json!({ "deleted": relative })).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1478,7 +1966,13 @@ async fn workspace_upload(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+    if !authorized(
+        &state,
+        &AuthQuery {
+            token: query.token.clone(),
+        },
+        &headers,
+    ) {
         return unauthorized();
     }
     if body.len() > 25 * 1024 * 1024 {
@@ -1486,11 +1980,23 @@ async fn workspace_upload(
     }
     let root = match workspace_root(&state, &id).await {
         Ok(root) => root,
-        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let root = match root.canonicalize() {
         Ok(root) => root,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let relative = query.path.clone().unwrap_or_default();
     if relative.trim().is_empty() {
@@ -1499,14 +2005,24 @@ async fn workspace_upload(
     let requested = root.join(&relative);
     let parent = match requested.parent().unwrap_or(&root).canonicalize() {
         Ok(parent) => parent,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     if !parent.starts_with(&root) {
         return (StatusCode::FORBIDDEN, "path escapes workspace").into_response();
     }
     match tokio::fs::write(&requested, &body).await {
         Ok(()) => Json(json!({ "path": relative, "bytes": body.len() })).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1516,17 +2032,35 @@ async fn workspace_raw(
     Query(query): Query<WorkspaceQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+    if !authorized(
+        &state,
+        &AuthQuery {
+            token: query.token.clone(),
+        },
+        &headers,
+    ) {
         return unauthorized();
     }
     let root = match workspace_root(&state, &id).await {
         Ok(root) => root,
-        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let relative = query.path.clone().unwrap_or_default();
     let path = match workspace_join(&root, &relative) {
         Ok(path) => path,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let metadata = match tokio::fs::metadata(&path).await {
         Ok(metadata) if metadata.is_file() => metadata,
@@ -1539,7 +2073,10 @@ async fn workspace_raw(
         Ok(bytes) => bytes,
         Err(_) => return (StatusCode::NOT_FOUND, "file not found").into_response(),
     };
-    let extension = path.extension().and_then(|value| value.to_str()).unwrap_or_default();
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default();
     let mime = artifact_mime(extension).unwrap_or("application/octet-stream");
     let mut response_headers = HeaderMap::new();
     response_headers.insert(CONTENT_TYPE, HeaderValue::from_static(mime));
@@ -1558,7 +2095,13 @@ async fn workspace_write_file(
     headers: HeaderMap,
     Json(body): Json<WorkspaceWriteBody>,
 ) -> Response {
-    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+    if !authorized(
+        &state,
+        &AuthQuery {
+            token: query.token.clone(),
+        },
+        &headers,
+    ) {
         return unauthorized();
     }
     if body.content.len() > 2 * 1024 * 1024 {
@@ -1566,7 +2109,13 @@ async fn workspace_write_file(
     }
     let root = match workspace_root(&state, &id).await {
         Ok(root) => root,
-        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let relative = query.path.clone().unwrap_or_default();
     if relative.trim().is_empty() {
@@ -1574,13 +2123,25 @@ async fn workspace_write_file(
     }
     let root = match root.canonicalize() {
         Ok(root) => root,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let requested = root.join(&relative);
     let parent = requested.parent().unwrap_or(&root);
     let parent = match parent.canonicalize() {
         Ok(parent) => parent,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     if !parent.starts_with(&root) {
         return (StatusCode::FORBIDDEN, "path escapes workspace").into_response();
@@ -1591,7 +2152,11 @@ async fn workspace_write_file(
         }
     }
     if let Err(error) = tokio::fs::write(&requested, body.content.as_bytes()).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
     }
     Json(json!({ "path": relative, "bytes": body.content.len() })).into_response()
 }
@@ -1602,24 +2167,46 @@ async fn workspace_file(
     Query(query): Query<WorkspaceQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+    if !authorized(
+        &state,
+        &AuthQuery {
+            token: query.token.clone(),
+        },
+        &headers,
+    ) {
         return unauthorized();
     }
     let root = match workspace_root(&state, &id).await {
         Ok(root) => root,
-        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let relative = query.path.clone().unwrap_or_default();
     let path = match workspace_join(&root, &relative) {
         Ok(path) => path,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let metadata = match tokio::fs::metadata(&path).await {
         Ok(metadata) if metadata.is_file() => metadata,
         _ => return (StatusCode::NOT_FOUND, "file not found").into_response(),
     };
     if metadata.len() > 2 * 1024 * 1024 {
-        return (StatusCode::PAYLOAD_TOO_LARGE, "file is too large to preview").into_response();
+        return (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "file is too large to preview",
+        )
+            .into_response();
     }
     let content = match tokio::fs::read_to_string(&path).await {
         Ok(content) => content,
@@ -1638,10 +2225,18 @@ async fn delete_workspace(
         return unauthorized();
     }
     if id == "home" {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "the Home workspace cannot be deleted" }))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "the Home workspace cannot be deleted" })),
+        )
+            .into_response();
     }
     match workspaces::delete(&state.data_dir, &id).await {
-        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({ "error": "workspace not found" }))).into_response(),
+        Ok(false) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "workspace not found" })),
+        )
+            .into_response(),
         Ok(true) => {
             let home = workspaces::home_workspace(&state.config.workspace);
             let mut moved = 0usize;
@@ -1665,11 +2260,18 @@ async fn delete_workspace(
             }
             Json(json!({ "deleted": true, "moved_sessions": moved })).into_response()
         }
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
-async fn export_parts(data_dir: &std::path::Path, session: &Session) -> Result<(session::SessionSummary, Vec<Message>)> {
+async fn export_parts(
+    data_dir: &std::path::Path,
+    session: &Session,
+) -> Result<(session::SessionSummary, Vec<Message>)> {
     let index = session::SessionIndex::load(data_dir).await?;
     let summary = session.summary(data_dir, &index).await?;
     let messages = session.load_messages().await?;
@@ -1677,19 +2279,35 @@ async fn export_parts(data_dir: &std::path::Path, session: &Session) -> Result<(
 }
 
 fn html_escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn export_markdown(summary: &session::SessionSummary, messages: &[Message]) -> String {
-    let mut out = format!("# {}\n\n- ID: `{}`\n- Model: `{}`\n- Workspace: {} (`{}`)\n\n", summary.title, summary.id, summary.model, summary.workspace_name, summary.workspace);
+    let mut out = format!(
+        "# {}\n\n- ID: `{}`\n- Model: `{}`\n- Workspace: {} (`{}`)\n\n",
+        summary.title, summary.id, summary.model, summary.workspace_name, summary.workspace
+    );
     for message in messages {
-        if message.role == "system" { continue; }
+        if message.role == "system" {
+            continue;
+        }
         let content = message.content.as_deref().unwrap_or("");
-        let heading = match message.role.as_str() { "user" => "User", "assistant" => "Altair", "tool" => "Tool result", other => other };
+        let heading = match message.role.as_str() {
+            "user" => "User",
+            "assistant" => "Altair",
+            "tool" => "Tool result",
+            other => other,
+        };
         out.push_str(&format!("## {heading}\n\n{content}\n\n"));
         if let Some(calls) = &message.tool_calls {
             for call in calls {
-                out.push_str(&format!("> Tool call: `{}` `{}`\n\n", call.function.name, call.function.arguments));
+                out.push_str(&format!(
+                    "> Tool call: `{}` `{}`\n\n",
+                    call.function.name, call.function.arguments
+                ));
             }
         }
     }
@@ -1699,12 +2317,23 @@ fn export_markdown(summary: &session::SessionSummary, messages: &[Message]) -> S
 fn export_html(summary: &session::SessionSummary, messages: &[Message]) -> String {
     let mut body = String::new();
     for message in messages {
-        if message.role == "system" { continue; }
+        if message.role == "system" {
+            continue;
+        }
         let content = message.content.as_deref().unwrap_or("");
-        body.push_str(&format!("<article class=\"{}\" data-role=\"{}\"><p>{}</p>", html_escape(&message.role), html_escape(&message.role), html_escape(content).replace('\n', "<br>")));
+        body.push_str(&format!(
+            "<article class=\"{}\" data-role=\"{}\"><p>{}</p>",
+            html_escape(&message.role),
+            html_escape(&message.role),
+            html_escape(content).replace('\n', "<br>")
+        ));
         if let Some(calls) = &message.tool_calls {
             for call in calls {
-                body.push_str(&format!("<details><summary>Tool call: {}</summary><pre>{}</pre></details>", html_escape(&call.function.name), html_escape(&call.function.arguments)));
+                body.push_str(&format!(
+                    "<details><summary>Tool call: {}</summary><pre>{}</pre></details>",
+                    html_escape(&call.function.name),
+                    html_escape(&call.function.arguments)
+                ));
             }
         }
         body.push_str("</article>");
@@ -1713,25 +2342,46 @@ fn export_html(summary: &session::SessionSummary, messages: &[Message]) -> Strin
 }
 
 fn export_json(summary: &session::SessionSummary, messages: &[Message]) -> String {
-    serde_json::to_string_pretty(&json!({ "session": summary, "messages": messages })).unwrap_or_else(|_| "{}".to_string())
+    serde_json::to_string_pretty(&json!({ "session": summary, "messages": messages }))
+        .unwrap_or_else(|_| "{}".to_string())
 }
 
-fn export_formatted(format: &str, summary: &session::SessionSummary, messages: &[Message]) -> String {
+fn export_formatted(
+    format: &str,
+    summary: &session::SessionSummary,
+    messages: &[Message],
+) -> String {
     match format {
         "md" | "markdown" => export_markdown(summary, messages),
         "html" => export_html(summary, messages),
         "json" => export_json(summary, messages),
         _ => {
-            let mut out = format!("=== {} ({}) ===\nModel: {}\nWorkspace: {} ({})\nCreated: {}\nUpdated: {}\n\n", summary.title, summary.id, summary.model, summary.workspace_name, summary.workspace, summary.created_at, summary.updated_at);
+            let mut out = format!(
+                "=== {} ({}) ===\nModel: {}\nWorkspace: {} ({})\nCreated: {}\nUpdated: {}\n\n",
+                summary.title,
+                summary.id,
+                summary.model,
+                summary.workspace_name,
+                summary.workspace,
+                summary.created_at,
+                summary.updated_at
+            );
             for message in messages {
-                if message.role == "system" { continue; }
+                if message.role == "system" {
+                    continue;
+                }
                 let content = message.content.as_deref().unwrap_or("");
                 match message.role.as_str() {
                     "user" => out.push_str(&format!("--- user ---\n{content}\n\n")),
                     "assistant" => {
                         out.push_str(&format!("--- assistant ---\n{content}\n\n"));
                         if let Some(calls) = &message.tool_calls {
-                            for call in calls { out.push_str(&format!("[tool call] {} {}\n", call.function.name, call.function.arguments)); }
+                            for call in calls {
+                                out.push_str(&format!(
+                                    "[tool call] {} {}\n",
+                                    call.function.name, call.function.arguments
+                                ));
+                            }
                             out.push('\n');
                         }
                     }
@@ -1745,16 +2395,26 @@ fn export_formatted(format: &str, summary: &session::SessionSummary, messages: &
 }
 
 fn formatted_download(text: String, filename: &str, format: &str) -> Response {
-    let mime = match format { "html" => "text/html; charset=utf-8", "json" => "application/json; charset=utf-8", "md" | "markdown" => "text/markdown; charset=utf-8", _ => "text/plain; charset=utf-8" };
+    let mime = match format {
+        "html" => "text/html; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "md" | "markdown" => "text/markdown; charset=utf-8",
+        _ => "text/plain; charset=utf-8",
+    };
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static(mime));
-    if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) { headers.insert(CONTENT_DISPOSITION, value); }
+    if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) {
+        headers.insert(CONTENT_DISPOSITION, value);
+    }
     (headers, text).into_response()
 }
 
 fn text_download(text: String, filename: &str) -> Response {
     let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+    headers.insert(
+        CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
     let disposition = format!("attachment; filename=\"{filename}\"");
     if let Ok(value) = HeaderValue::from_str(&disposition) {
         headers.insert(CONTENT_DISPOSITION, value);
@@ -1768,22 +2428,39 @@ async fn export_session(
     Query(query): Query<ExportQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let auth = AuthQuery { token: query.token.clone() };
+    let auth = AuthQuery {
+        token: query.token.clone(),
+    };
     if !authorized(&state, &auth, &headers) {
         return unauthorized();
     }
     let session = match Session::open(&state.data_dir, &id).await {
         Ok(session) => session,
-        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     let format = query.format.as_deref().unwrap_or("text");
     match export_parts(&state.data_dir, &session).await {
         Ok((summary, messages)) => {
             let text = export_formatted(format, &summary, &messages);
-            let ext = match format { "html" => "html", "json" => "json", "md" | "markdown" => "md", _ => "txt" };
+            let ext = match format {
+                "html" => "html",
+                "json" => "json",
+                "md" | "markdown" => "md",
+                _ => "txt",
+            };
             formatted_download(text, &format!("altair-{}.{}", session.id, ext), format)
         }
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1792,22 +2469,49 @@ async fn export_sessions(
     Query(query): Query<ExportQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let ExportQuery { token, workspace, ids, format } = query;
+    let ExportQuery {
+        token,
+        workspace,
+        ids,
+        format,
+    } = query;
     let auth = AuthQuery { token };
     if !authorized(&state, &auth, &headers) {
         return unauthorized();
     }
     let (sessions, _) = match session::list_sessions(&state.data_dir).await {
         Ok(sessions) => sessions,
-        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
-    let selected: Option<Vec<String>> = ids.map(|ids| ids.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_string).collect());
+    let selected: Option<Vec<String>> = ids.map(|ids| {
+        ids.split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .collect()
+    });
     let format = format.as_deref().unwrap_or("text");
     let mut parts = Vec::new();
     for summary in sessions {
-        if let Some(workspace) = &workspace { if &summary.workspace != workspace { continue; } }
-        if let Some(selected) = &selected { if !selected.iter().any(|id| id == &summary.id) { continue; } }
-        let Ok(session) = Session::open(&state.data_dir, &summary.id).await else { continue };
+        if let Some(workspace) = &workspace {
+            if &summary.workspace != workspace {
+                continue;
+            }
+        }
+        if let Some(selected) = &selected {
+            if !selected.iter().any(|id| id == &summary.id) {
+                continue;
+            }
+        }
+        let Ok(session) = Session::open(&state.data_dir, &summary.id).await else {
+            continue;
+        };
         if let Ok((summary, messages)) = export_parts(&state.data_dir, &session).await {
             parts.push(export_formatted(format, &summary, &messages));
         }
@@ -1821,7 +2525,12 @@ async fn export_sessions(
     } else {
         parts.join("\n\n")
     };
-    let ext = match format { "html" => "html", "json" => "json", "md" | "markdown" => "md", _ => "txt" };
+    let ext = match format {
+        "html" => "html",
+        "json" => "json",
+        "md" | "markdown" => "md",
+        _ => "txt",
+    };
     formatted_download(output, &format!("altair-chats.{ext}"), format)
 }
 
@@ -1873,7 +2582,13 @@ async fn search_sessions(
     Query(query): Query<SessionSearchQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+    if !authorized(
+        &state,
+        &AuthQuery {
+            token: query.token.clone(),
+        },
+        &headers,
+    ) {
         return unauthorized();
     }
     let needle = query.q.trim().to_lowercase();
@@ -1884,7 +2599,11 @@ async fn search_sessions(
     let (sessions, _) = match session::list_sessions(&state.data_dir).await {
         Ok(value) => value,
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
         }
     };
     let mut results = Vec::new();
@@ -1907,7 +2626,12 @@ async fn search_sessions(
             let content = message.content.as_deref()?;
             let lower = content.to_lowercase();
             let index = lower.find(&needle)?;
-            let start = lower[..index].char_indices().rev().nth(60).map(|(offset, _)| offset).unwrap_or(0);
+            let start = lower[..index]
+                .char_indices()
+                .rev()
+                .nth(60)
+                .map(|(offset, _)| offset)
+                .unwrap_or(0);
             let end = (index + needle.len() + 80).min(content.len());
             Some(content[start..end].replace('\n', " "))
         });
@@ -1937,25 +2661,41 @@ async fn get_session(
     let session = match Session::open(&state.data_dir, &id).await {
         Ok(session) => session,
         Err(error) => {
-            return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response()
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
         }
     };
     let index = match session::SessionIndex::load(&state.data_dir).await {
         Ok(index) => index,
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
         }
     };
     let summary = match session.summary(&state.data_dir, &index).await {
         Ok(summary) => summary,
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
         }
     };
     let messages = match session.load_messages().await {
         Ok(messages) => messages,
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
         }
     };
     Json(json!({ "session": summary, "messages": messages })).into_response()
@@ -1975,13 +2715,21 @@ async fn patch_session(
     let session = match Session::open(&state.data_dir, &id).await {
         Ok(session) => session,
         Err(error) => {
-            return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response()
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
         }
     };
     let mut index = match session::SessionIndex::load(&state.data_dir).await {
         Ok(index) => index,
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
         }
     };
     let mut meta = index.sessions.remove(&session.id).unwrap_or_default();
@@ -1994,11 +2742,19 @@ async fn patch_session(
     }
     index.sessions.insert(session.id.clone(), meta);
     if let Err(error) = index.save(&state.data_dir).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
     }
     match session.summary(&state.data_dir, &index).await {
         Ok(summary) => Json(json!({ "session": summary })).into_response(),
-        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -2014,7 +2770,11 @@ async fn delete_session(
     let session = match Session::open(&state.data_dir, &id).await {
         Ok(session) => session,
         Err(error) => {
-            return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response()
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
         }
     };
     let active = state
@@ -2023,21 +2783,37 @@ async fn delete_session(
         .map(|active| active.contains(&session.id))
         .unwrap_or(true);
     if active {
-        return (StatusCode::CONFLICT, Json(json!({ "error": "session is running" }))).into_response();
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "session is running" })),
+        )
+            .into_response();
     }
     let _guard = state.session_lock.lock().await;
     let mut index = match session::SessionIndex::load(&state.data_dir).await {
         Ok(index) => index,
         Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
         }
     };
     if let Err(error) = session.trash(&state.data_dir).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
     }
     index.sessions.remove(&session.id);
     if let Err(error) = index.save(&state.data_dir).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
     }
     StatusCode::NO_CONTENT.into_response()
 }
@@ -2069,7 +2845,10 @@ async fn chat(
     let task_cancel = cancel.clone();
     let task_state = state.clone();
     tokio::spawn(async move {
-        let _ = tx.send(SseEvent::Queued { position, slots: task_state.concurrency });
+        let _ = tx.send(SseEvent::Queued {
+            position,
+            slots: task_state.concurrency,
+        });
         // One permit per model slot; extra chats wait here.
         let _permit = task_state.slots.acquire().await;
         task_state.queued.fetch_sub(1, Ordering::SeqCst);
@@ -2082,21 +2861,27 @@ async fn chat(
                 let session = match Session::open(&task_state.data_dir, id).await {
                     Ok(session) => session,
                     Err(error) => {
-                        let _ = tx.send(SseEvent::Error { message: format!("{error:#}") });
+                        let _ = tx.send(SseEvent::Error {
+                            message: format!("{error:#}"),
+                        });
                         return;
                     }
                 };
                 let history = match session.load_for_model().await {
                     Ok(messages) => messages,
                     Err(error) => {
-                        let _ = tx.send(SseEvent::Error { message: format!("{error:#}") });
+                        let _ = tx.send(SseEvent::Error {
+                            message: format!("{error:#}"),
+                        });
                         return;
                     }
                 };
                 let workspace = match session.workspace().await {
                     Ok(workspace) => workspace,
                     Err(error) => {
-                        let _ = tx.send(SseEvent::Error { message: format!("{error:#}") });
+                        let _ = tx.send(SseEvent::Error {
+                            message: format!("{error:#}"),
+                        });
                         return;
                     }
                 };
@@ -2104,26 +2889,39 @@ async fn chat(
             }
             None => {
                 let workspace = match body.workspace.as_deref() {
-                    Some(id) => match workspaces::get(&task_state.data_dir, &task_state.config.workspace, id).await {
+                    Some(id) => match workspaces::get(
+                        &task_state.data_dir,
+                        &task_state.config.workspace,
+                        id,
+                    )
+                    .await
+                    {
                         Ok(Some(workspace)) => workspace,
                         Ok(None) => {
-                            let _ = tx.send(SseEvent::Error { message: format!("unknown workspace: {id}") });
+                            let _ = tx.send(SseEvent::Error {
+                                message: format!("unknown workspace: {id}"),
+                            });
                             return;
                         }
                         Err(error) => {
-                            let _ = tx.send(SseEvent::Error { message: format!("{error:#}") });
+                            let _ = tx.send(SseEvent::Error {
+                                message: format!("{error:#}"),
+                            });
                             return;
                         }
                     },
                     None => workspaces::home_workspace(&task_state.config.workspace),
                 };
-                let session = match Session::create(&task_state.data_dir, &task_state.config.model).await {
-                    Ok(session) => session,
-                    Err(error) => {
-                        let _ = tx.send(SseEvent::Error { message: format!("{error:#}") });
-                        return;
-                    }
-                };
+                let session =
+                    match Session::create(&task_state.data_dir, &task_state.config.model).await {
+                        Ok(session) => session,
+                        Err(error) => {
+                            let _ = tx.send(SseEvent::Error {
+                                message: format!("{error:#}"),
+                            });
+                            return;
+                        }
+                    };
                 if let Err(error) = session
                     .append(json!({
                         "type": "workspace",
@@ -2133,13 +2931,16 @@ async fn chat(
                     }))
                     .await
                 {
-                    let _ = tx.send(SseEvent::Error { message: format!("{error:#}") });
+                    let _ = tx.send(SseEvent::Error {
+                        message: format!("{error:#}"),
+                    });
                     return;
                 }
                 (session, Vec::new(), Some(workspace.path))
             }
         };
-        let _active = match ActiveSession::acquire(task_state.active_sessions.clone(), &session.id) {
+        let _active = match ActiveSession::acquire(task_state.active_sessions.clone(), &session.id)
+        {
             Some(active) => active,
             None => {
                 let _ = tx.send(SseEvent::Error {
@@ -2214,7 +3015,9 @@ async fn chat(
         }
         if let Some(path) = workspace_path {
             if !std::path::Path::new(&path).is_dir() {
-                let _ = tx.send(SseEvent::Error { message: format!("workspace is not a directory: {path}") });
+                let _ = tx.send(SseEvent::Error {
+                    message: format!("workspace is not a directory: {path}"),
+                });
                 return;
             }
             config.workspace = PathBuf::from(path);
@@ -2266,7 +3069,15 @@ async fn chat(
                 });
             }
         });
-        let outcome = agent::run_with_images(config, &session, body.prompt.as_str(), history, images, &mut sink).await;
+        let outcome = agent::run_with_images(
+            config,
+            &session,
+            body.prompt.as_str(),
+            history,
+            images,
+            &mut sink,
+        )
+        .await;
         subagent_forward.abort();
         match outcome {
             Ok(outcome) => {
@@ -2278,7 +3089,10 @@ async fn chat(
                 let _ = tx.send(SseEvent::Done {
                     session: session.id.clone(),
                     prompt_tokens: usage.as_ref().map(|usage| usage.prompt_tokens).unwrap_or(0),
-                    completion_tokens: usage.as_ref().map(|usage| usage.completion_tokens).unwrap_or(0),
+                    completion_tokens: usage
+                        .as_ref()
+                        .map(|usage| usage.completion_tokens)
+                        .unwrap_or(0),
                     cached_tokens,
                 });
             }
@@ -2311,7 +3125,9 @@ async fn chat(
         axum::http::HeaderName::from_static("x-accel-buffering"),
         HeaderValue::from_static("no"),
     );
-    response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     response
 }
 
@@ -2341,10 +3157,18 @@ async fn mode_set(
         return unauthorized();
     }
     let Some(mode) = harness_engine::agent::AgentMode::parse(&body.mode) else {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid mode; use chat or orchestrator" }))).into_response();
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "invalid mode; use chat or orchestrator" })),
+        )
+            .into_response();
     };
     if let Err(error) = mode.save() {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("saving mode: {error}") }))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("saving mode: {error}") })),
+        )
+            .into_response();
     }
     Json(json!({ "mode": mode.as_str() })).into_response()
 }
@@ -2354,7 +3178,13 @@ async fn orchestrator_tasks(
     Query(query): Query<OrchestratorQuery>,
     headers: HeaderMap,
 ) -> Response {
-    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+    if !authorized(
+        &state,
+        &AuthQuery {
+            token: query.token.clone(),
+        },
+        &headers,
+    ) {
         return unauthorized();
     }
     let registry = harness_engine::orchestrator::AsyncRegistry::global();
@@ -2444,7 +3274,10 @@ fn authorized(state: &AppState, query: &AuthQuery, headers: &HeaderMap) -> bool 
             return true;
         }
     }
-    if let Some(value) = headers.get(AUTHORIZATION).and_then(|value| value.to_str().ok()) {
+    if let Some(value) = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+    {
         if let Some(token) = value.strip_prefix("Bearer ") {
             if token_eq(token, &state.token) {
                 return true;
@@ -2472,7 +3305,11 @@ fn random_token() -> Result<String> {
     std::fs::File::open("/dev/urandom")
         .and_then(|mut file| file.read_exact(&mut bytes))
         .context("reading /dev/urandom")?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect::<Vec<_>>().join(""))
+    Ok(bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>()
+        .join(""))
 }
 
 #[derive(Deserialize)]
@@ -2526,7 +3363,9 @@ async fn artifact(
     };
     let root = match state.config.workspace.canonicalize() {
         Ok(root) => root,
-        Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "workspace unavailable").into_response(),
+        Err(_) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, "workspace unavailable").into_response()
+        }
     };
     let path = match path.canonicalize() {
         Ok(path) => path,
@@ -2542,9 +3381,16 @@ async fn artifact(
     if metadata.len() > 25 * 1024 * 1024 {
         return (StatusCode::PAYLOAD_TOO_LARGE, "artifact is too large").into_response();
     }
-    let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default();
     let Some(mime) = artifact_mime(extension) else {
-        return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported artifact type").into_response();
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "unsupported artifact type",
+        )
+            .into_response();
     };
     let bytes = match tokio::fs::read(&path).await {
         Ok(bytes) => bytes,
@@ -2609,11 +3455,21 @@ async fn create_automation(
         body.kind.unwrap_or_else(|| "prompt".to_string()),
     ) {
         Ok(task) => task,
-        Err(error) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("{error:#}") })),
+            )
+                .into_response()
+        }
     };
     state.automations.lock().await.push(task.clone());
     if let Err(error) = save_automations(&state).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
     }
     Json(json!({ "task": task })).into_response()
 }
@@ -2638,7 +3494,11 @@ async fn update_automation(
     {
         let mut tasks = state.automations.lock().await;
         let Some(task) = tasks.iter_mut().find(|task| task.id == id) else {
-            return (StatusCode::NOT_FOUND, Json(json!({ "error": "automation task not found" }))).into_response();
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": "automation task not found" })),
+            )
+                .into_response();
         };
         match action {
             "pause" => {
@@ -2648,7 +3508,13 @@ async fn update_automation(
             "resume" => {
                 task.paused = false;
                 task.ended = false;
-                task.next_run = automations::next_run_at(&task.frequency, &task.time, task.weekday, Local::now()).ok();
+                task.next_run = automations::next_run_at(
+                    &task.frequency,
+                    &task.time,
+                    task.weekday,
+                    Local::now(),
+                )
+                .ok();
             }
             "end" => {
                 task.ended = true;
@@ -2657,12 +3523,20 @@ async fn update_automation(
             }
             "run" => run_task = Some(task.clone()),
             other => {
-                return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("unknown automation action `{other}`") }))).into_response();
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "error": format!("unknown automation action `{other}`") })),
+                )
+                    .into_response();
             }
         }
     }
     if let Err(error) = save_automations(&state).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
     }
     if let Some(task) = run_task {
         tokio::spawn(run_automation(state.clone(), task));
@@ -2683,11 +3557,19 @@ async fn delete_automation(
     let before = tasks.len();
     tasks.retain(|task| task.id != id);
     if tasks.len() == before {
-        return (StatusCode::NOT_FOUND, Json(json!({ "error": "automation task not found" }))).into_response();
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "automation task not found" })),
+        )
+            .into_response();
     }
     drop(tasks);
     if let Err(error) = save_automations(&state).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response();
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
     }
     Json(json!({ "ok": true })).into_response()
 }
@@ -2886,43 +3768,65 @@ fn to_event(event: SseEvent) -> Event {
         SseEvent::Session(session) => Event::default()
             .event("session")
             .data(json!({ "session": session }).to_string()),
-        SseEvent::Queued { position, slots } => Event::default().event("queued").data(json!({ "position": position, "slots": slots }).to_string()),
-        SseEvent::Token(text) => Event::default().event("token").data(json!({ "text": text }).to_string()),
-        SseEvent::Reasoning(text) => Event::default().event("reasoning").data(json!({ "text": text }).to_string()),
-        SseEvent::Step(step) => Event::default().event("step").data(json!({ "step": step }).to_string()),
+        SseEvent::Queued { position, slots } => Event::default()
+            .event("queued")
+            .data(json!({ "position": position, "slots": slots }).to_string()),
+        SseEvent::Token(text) => Event::default()
+            .event("token")
+            .data(json!({ "text": text }).to_string()),
+        SseEvent::Reasoning(text) => Event::default()
+            .event("reasoning")
+            .data(json!({ "text": text }).to_string()),
+        SseEvent::Step(step) => Event::default()
+            .event("step")
+            .data(json!({ "step": step }).to_string()),
         SseEvent::ToolCall { name, arguments } => Event::default()
             .event("tool_call")
             .data(json!({ "name": name, "arguments": arguments }).to_string()),
         SseEvent::ToolResult { chars, preview } => Event::default()
             .event("tool_result")
             .data(json!({ "chars": chars, "preview": preview }).to_string()),
-        SseEvent::Notice(message) => Event::default().event("notice").data(json!({ "message": message }).to_string()),
-        SseEvent::Subagent { task_id, state, detail } => Event::default()
+        SseEvent::Notice(message) => Event::default()
+            .event("notice")
+            .data(json!({ "message": message }).to_string()),
+        SseEvent::Subagent {
+            task_id,
+            state,
+            detail,
+        } => Event::default()
             .event("subagent")
             .data(json!({ "task_id": task_id, "state": state, "detail": detail }).to_string()),
-        SseEvent::Approval { id, name, arguments, reason } => Event::default()
-            .event("approval")
-            .data(json!({ "id": id, "name": name, "arguments": arguments, "reason": reason }).to_string()),
-        SseEvent::Done { session, prompt_tokens, completion_tokens, cached_tokens } => {
+        SseEvent::Approval {
+            id,
+            name,
+            arguments,
+            reason,
+        } => Event::default().event("approval").data(
+            json!({ "id": id, "name": name, "arguments": arguments, "reason": reason }).to_string(),
+        ),
+        SseEvent::Done {
+            session,
+            prompt_tokens,
+            completion_tokens,
+            cached_tokens,
+        } => {
             let cache_miss_tokens = prompt_tokens.saturating_sub(cached_tokens);
             let cache_hit_rate = if prompt_tokens == 0 {
                 0.0
             } else {
                 cached_tokens as f64 / prompt_tokens as f64
             };
-            Event::default()
-                .event("done")
-                .data(
-                    json!({
-                        "session": session,
-                        "prompt_tokens": prompt_tokens,
-                        "completion_tokens": completion_tokens,
-                        "cached_tokens": cached_tokens,
-                        "cache_miss_tokens": cache_miss_tokens,
-                        "cache_hit_rate": cache_hit_rate,
-                    })
-                    .to_string(),
-                )
+            Event::default().event("done").data(
+                json!({
+                    "session": session,
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "cached_tokens": cached_tokens,
+                    "cache_miss_tokens": cache_miss_tokens,
+                    "cache_hit_rate": cache_hit_rate,
+                })
+                .to_string(),
+            )
         }
         SseEvent::Error { message } => Event::default()
             .event("error")
@@ -2944,7 +3848,10 @@ impl ActiveSession {
         if !inserted {
             return None;
         }
-        Some(Self { id: id.to_string(), set })
+        Some(Self {
+            id: id.to_string(),
+            set,
+        })
     }
 }
 
@@ -3061,11 +3968,16 @@ mod model_path_tests {
     /// Build a home directory containing a models directory and a model file,
     /// plus a sibling secret file for the traversal cases.
     fn fixture(tag: &str) -> std::path::PathBuf {
-        let home = std::env::temp_dir().join(format!("harness-modelpath-{tag}-{}", std::process::id()));
+        let home =
+            std::env::temp_dir().join(format!("harness-modelpath-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(home.join(".local/share/llama.cpp/models/sub")).unwrap();
         std::fs::write(home.join(".local/share/llama.cpp/models/model.gguf"), b"x").unwrap();
-        std::fs::write(home.join(".local/share/llama.cpp/models/sub/nested.gguf"), b"x").unwrap();
+        std::fs::write(
+            home.join(".local/share/llama.cpp/models/sub/nested.gguf"),
+            b"x",
+        )
+        .unwrap();
         std::fs::write(home.join("secret.txt"), b"x").unwrap();
         home
     }
@@ -3100,7 +4012,10 @@ mod model_path_tests {
         // This is the case the old substring check would have accepted: the
         // string contains the models directory, but resolves outside it.
         let home = fixture("traversal");
-        let raw = format!("{}/.local/share/llama.cpp/models/../../../secret.txt", home.display());
+        let raw = format!(
+            "{}/.local/share/llama.cpp/models/../../../secret.txt",
+            home.display()
+        );
         assert!(resolve_model_path_in(&home, &raw).is_err());
         let _ = std::fs::remove_dir_all(&home);
     }
@@ -3146,7 +4061,10 @@ mod model_path_tests {
     fn rename_refuses_separators() {
         let source = std::path::Path::new("/m/model.gguf");
         for name in ["../escape", "a/b", "a\\b", ".", "..", "  "] {
-            assert!(super::model_rename_target(source, name).is_err(), "should refuse {name:?}");
+            assert!(
+                super::model_rename_target(source, name).is_err(),
+                "should refuse {name:?}"
+            );
         }
     }
 }

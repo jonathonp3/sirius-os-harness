@@ -17,12 +17,23 @@ pub struct FeedbackEntry {
 }
 
 impl FeedbackEntry {
-    pub fn new(session: impl Into<String>, message: impl Into<String>, rating: i8, reason: Option<String>) -> Self {
+    pub fn new(
+        session: impl Into<String>,
+        message: impl Into<String>,
+        rating: i8,
+        reason: Option<String>,
+    ) -> Self {
         let created_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_millis() as u64)
             .unwrap_or(0);
-        Self { session: session.into(), message: message.into(), rating, reason, created_at }
+        Self {
+            session: session.into(),
+            message: message.into(),
+            rating,
+            reason,
+            created_at,
+        }
     }
 }
 
@@ -52,14 +63,19 @@ pub fn load(data_dir: &Path) -> Result<Vec<FeedbackEntry>> {
     };
     let mut entries = Vec::new();
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        if let Ok(entry) = serde_json::from_str::<FeedbackEntry>(line) { entries.push(entry); }
+        if let Ok(entry) = serde_json::from_str::<FeedbackEntry>(line) {
+            entries.push(entry);
+        }
     }
     Ok(entries)
 }
 
 /// Latest feedback for a message, if any.
 pub fn latest_for(data_dir: &Path, session: &str, message: &str) -> Result<Option<FeedbackEntry>> {
-    Ok(load(data_dir)?.into_iter().rev().find(|entry| entry.session == session && entry.message == message))
+    Ok(load(data_dir)?
+        .into_iter()
+        .rev()
+        .find(|entry| entry.session == session && entry.message == message))
 }
 
 #[cfg(test)]
@@ -71,11 +87,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "harness-feedback-{}-{}",
             std::process::id(),
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         append(&dir, &FeedbackEntry::new("s1", "m1", 1, None)).unwrap();
-        append(&dir, &FeedbackEntry::new("s1", "m1", -1, Some("wrong".into()))).unwrap();
+        append(
+            &dir,
+            &FeedbackEntry::new("s1", "m1", -1, Some("wrong".into())),
+        )
+        .unwrap();
         let latest = latest_for(&dir, "s1", "m1").unwrap().unwrap();
         assert_eq!(latest.rating, -1);
         assert_eq!(latest.reason.as_deref(), Some("wrong"));

@@ -8,8 +8,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 
 /// Install an overflow button at the end of `host` and move `secondary` into
 /// its popover whenever the window is narrower than `threshold`.

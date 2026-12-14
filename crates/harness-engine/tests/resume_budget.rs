@@ -57,7 +57,9 @@ async fn mock_server() -> (String, Arc<AtomicUsize>) {
     let counter = hits.clone();
     tokio::spawn(async move {
         loop {
-            let Ok((mut socket, _)) = listener.accept().await else { return };
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
             counter.fetch_add(1, Ordering::SeqCst);
             tokio::spawn(async move {
                 let mut buffer = vec![0u8; 65536];
@@ -105,7 +107,12 @@ fn sse_text(content: &str) -> String {
     body
 }
 
-fn config(endpoint: String, data_dir: &std::path::Path, workspace: &std::path::Path, context: usize) -> Config {
+fn config(
+    endpoint: String,
+    data_dir: &std::path::Path,
+    workspace: &std::path::Path,
+    context: usize,
+) -> Config {
     Config {
         endpoint,
         model: "mock".into(),
@@ -127,7 +134,11 @@ fn config(endpoint: String, data_dir: &std::path::Path, workspace: &std::path::P
         disabled_skills: Vec::new(),
         disabled_plugins: Vec::new(),
         governor: Governor::new(
-            ModelInfo { model: "mock".into(), n_ctx: context, slots: 1 },
+            ModelInfo {
+                model: "mock".into(),
+                n_ctx: context,
+                slots: 1,
+            },
             context,
             256,
         ),
@@ -221,8 +232,15 @@ async fn display_view_keeps_every_message_after_compaction() {
     let display = session.load_messages().await.unwrap();
     let model = session.load_for_model().await.unwrap();
 
-    assert_eq!(display.len(), 25, "display view must keep all 12 turns + the latest turn");
-    assert!(model.len() < display.len(), "model view must be the compacted one");
+    assert_eq!(
+        display.len(),
+        25,
+        "display view must keep all 12 turns + the latest turn"
+    );
+    assert!(
+        model.len() < display.len(),
+        "model view must be the compacted one"
+    );
 }
 
 /// A resumed history is `[system, user, ...]`. The old loop bailed at index 1
@@ -230,7 +248,11 @@ async fn display_view_keeps_every_message_after_compaction() {
 #[tokio::test]
 async fn governor_drops_turns_from_a_resumed_history() {
     let governor = Governor::new(
-        ModelInfo { model: "mock".into(), n_ctx: 8_192, slots: 1 },
+        ModelInfo {
+            model: "mock".into(),
+            n_ctx: 8_192,
+            slots: 1,
+        },
         8_192,
         256,
     );
@@ -241,11 +263,20 @@ async fn governor_drops_turns_from_a_resumed_history() {
         messages.push(Message::assistant("ok".into(), Vec::new()));
     }
     let before = governor.estimate(&messages, &[]);
-    assert!(before > governor.prompt_budget(), "test history must start over budget");
+    assert!(
+        before > governor.prompt_budget(),
+        "test history must start over budget"
+    );
 
     let report = governor.fit(&mut messages, &[]);
     assert!(report.dropped_turns > 0, "no turns were dropped");
-    assert!(report.estimate <= report.budget, "still over budget after fit");
+    assert!(
+        report.estimate <= report.budget,
+        "still over budget after fit"
+    );
     assert_eq!(messages[0].role, "system");
-    assert_eq!(messages[1].role, "user", "history must still start with a user turn");
+    assert_eq!(
+        messages[1].role, "user",
+        "history must still start with a user turn"
+    );
 }

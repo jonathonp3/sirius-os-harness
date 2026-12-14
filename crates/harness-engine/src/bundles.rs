@@ -77,23 +77,32 @@ pub fn load() -> Vec<Bundle> {
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
-        && id.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
+        && id.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '-' || character == '_'
+        })
 }
 
 fn valid_relative(path: &str) -> bool {
     let path = Path::new(path);
     !path.is_absolute()
-        && path.components().all(|component| {
-            matches!(component, std::path::Component::Normal(_))
-        })
+        && path
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
 }
 
 pub fn asset(bundle: &Bundle, file: &str) -> Result<PathBuf> {
     if !valid_relative(file) {
         bail!("invalid bundle asset path");
     }
-    let root = bundle.dir.canonicalize().context("resolving bundle directory")?;
-    let candidate = bundle.dir.join(file).canonicalize().context("resolving bundle asset")?;
+    let root = bundle
+        .dir
+        .canonicalize()
+        .context("resolving bundle directory")?;
+    let candidate = bundle
+        .dir
+        .join(file)
+        .canonicalize()
+        .context("resolving bundle asset")?;
     if !candidate.starts_with(&root) {
         bail!("bundle asset escapes its directory");
     }

@@ -54,13 +54,19 @@ pub struct ToolScopes {
 
 impl ToolScopes {
     pub fn permits(&self, name: &str) -> bool {
-        if self.deny.iter().any(|pattern| matches_pattern(pattern, name)) {
+        if self
+            .deny
+            .iter()
+            .any(|pattern| matches_pattern(pattern, name))
+        {
             return false;
         }
         if self.allow.is_empty() {
             return true;
         }
-        self.allow.iter().any(|pattern| matches_pattern(pattern, name))
+        self.allow
+            .iter()
+            .any(|pattern| matches_pattern(pattern, name))
     }
 }
 
@@ -103,7 +109,21 @@ impl ToolSet {
         hide_tool_result_get: bool,
         automation_mode: bool,
     ) -> Self {
-        Self { root, policy, plugins, mcp, scopes, dry_run, web, allow_downloads, hide_tool_result_get, automation_mode, disabled_skills: Vec::new(), session_path: None, history_dir: None }
+        Self {
+            root,
+            policy,
+            plugins,
+            mcp,
+            scopes,
+            dry_run,
+            web,
+            allow_downloads,
+            hide_tool_result_get,
+            automation_mode,
+            disabled_skills: Vec::new(),
+            session_path: None,
+            history_dir: None,
+        }
     }
 
     pub fn set_session_path(&mut self, path: PathBuf) {
@@ -511,6 +531,31 @@ impl ToolSet {
         definitions
     }
 
+    /// Validate a model tool call before any side effect.
+    ///
+    /// The tool must be exposed, the arguments must be one JSON object, required
+    /// properties must be present, known properties must have the declared type,
+    /// and a schema with `additionalProperties: false` rejects extras.
+    pub fn validate_call(&self, name: &str, arguments: &str) -> Result<()> {
+        let value: Value =
+            serde_json::from_str(arguments).context("tool arguments are not valid JSON")?;
+        if value.get(crate::llm::INVALID_ARGUMENTS_KEY).is_some() {
+            bail!("tool arguments contain rejected non-JSON text");
+        }
+        if !self.names().iter().any(|candidate| candidate == name) {
+            bail!("unknown or unavailable tool `{name}`");
+        }
+        let definitions = self.definitions();
+        let Some(function) = definitions.iter().find_map(|definition| {
+            let function = definition.get("function")?;
+            (function.get("name").and_then(Value::as_str) == Some(name)).then_some(function)
+        }) else {
+            bail!("tool `{name}` has no schema");
+        };
+        let schema = function.get("parameters").unwrap_or(&Value::Null);
+        validate_against_schema(&value, schema)
+    }
+
     pub async fn execute(&self, name: &str, arguments: &str) -> Result<String> {
         let arguments: Value =
             serde_json::from_str(arguments).context("tool arguments are not valid JSON")?;
@@ -542,20 +587,32 @@ impl ToolSet {
                 }
                 let path = string_arg(&arguments, "path")?;
                 let content = string_arg(&arguments, "content")?;
-                return Ok(format!("DRY-RUN — NOT EXECUTED. Would write {} bytes to {path}. Nothing was changed.", content.len()));
+                return Ok(format!(
+                    "DRY-RUN — NOT EXECUTED. Would write {} bytes to {path}. Nothing was changed.",
+                    content.len()
+                ));
             }
             if name == "bash" || name == "host_bash" {
                 if !self.policy.allows_shell() {
                     bail!("bash is disabled by the tool policy (use --allow-shell or --tool-policy full)");
                 }
                 let command = string_arg(&arguments, "command")?;
-                return Ok(format!("DRY-RUN — NOT EXECUTED. Would run on {}: {command}. Nothing was run.", if name == "host_bash" { "host" } else { "sandbox" }));
+                return Ok(format!(
+                    "DRY-RUN — NOT EXECUTED. Would run on {}: {command}. Nothing was run.",
+                    if name == "host_bash" {
+                        "host"
+                    } else {
+                        "sandbox"
+                    }
+                ));
             }
             if name.starts_with("plugin__") || name.starts_with("mcp__") {
                 if !self.policy.allows_shell() {
                     bail!("plugin and MCP tools require --tool-policy full (or --allow-shell)");
                 }
-                return Ok(format!("DRY-RUN — NOT EXECUTED. Would call {name} with {arguments}. Nothing was run."));
+                return Ok(format!(
+                    "DRY-RUN — NOT EXECUTED. Would call {name} with {arguments}. Nothing was run."
+                ));
             }
         }
 
@@ -591,13 +648,22 @@ impl ToolSet {
             }
             "date_math" => {
                 let date = string_arg(&arguments, "date")?;
-                let days = arguments.get("days").and_then(Value::as_i64).context("days must be an integer")?;
-                let show = arguments.get("show_weekday").and_then(Value::as_bool).unwrap_or(false);
+                let days = arguments
+                    .get("days")
+                    .and_then(Value::as_i64)
+                    .context("days must be an integer")?;
+                let show = arguments
+                    .get("show_weekday")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 crate::calc::date_math(&date, days, show)
             }
             "weekday_math" => {
                 let weekday = string_arg(&arguments, "weekday")?;
-                let days = arguments.get("days").and_then(Value::as_i64).context("days must be an integer")?;
+                let days = arguments
+                    .get("days")
+                    .and_then(Value::as_i64)
+                    .context("days must be an integer")?;
                 crate::calc::weekday_math(&weekday, days)
             }
             "validate_plan" => validate_plan(&arguments),
@@ -627,10 +693,17 @@ impl ToolSet {
             }
             "skill" => {
                 let name = string_arg(&arguments, "name")?;
-                if !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)) {
+                if !name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+                {
                     bail!("invalid skill name");
                 }
-                if self.disabled_skills.iter().any(|disabled| disabled == &name) {
+                if self
+                    .disabled_skills
+                    .iter()
+                    .any(|disabled| disabled == &name)
+                {
                     bail!("skill `{name}` is disabled in Settings");
                 }
                 let mut roots = Vec::new();
@@ -664,19 +737,30 @@ impl ToolSet {
             }
             "file_history" => {
                 let path = string_arg(&arguments, "path")?;
-                let history = self.history_dir.as_ref().context("file_history has no history directory")?;
+                let history = self
+                    .history_dir
+                    .as_ref()
+                    .context("file_history has no history directory")?;
                 let index = history.join("index.jsonl");
                 let text = tokio::fs::read_to_string(&index).await.unwrap_or_default();
                 let mut entries = Vec::new();
                 for line in text.lines() {
-                    let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
-                    let Some(original) = value.get("path").and_then(Value::as_str) else { continue };
+                    let Ok(value) = serde_json::from_str::<Value>(line) else {
+                        continue;
+                    };
+                    let Some(original) = value.get("path").and_then(Value::as_str) else {
+                        continue;
+                    };
                     if original != path {
                         continue;
                     }
                     entries.push(value);
                 }
-                if arguments.get("restore").and_then(Value::as_bool).unwrap_or(false) {
+                if arguments
+                    .get("restore")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
                     let Some(entry) = entries.last() else {
                         bail!("no history for {path}");
                     };
@@ -693,11 +777,16 @@ impl ToolSet {
                 if entries.is_empty() {
                     return Ok(format!("no history for {path}"));
                 }
-                let lines: Vec<String> = entries.iter().rev().take(10).map(|entry| {
-                    let backup = entry.get("backup").and_then(Value::as_str).unwrap_or("-");
-                    let time = entry.get("time").and_then(Value::as_u64).unwrap_or(0);
-                    format!("{time}: {backup}")
-                }).collect();
+                let lines: Vec<String> = entries
+                    .iter()
+                    .rev()
+                    .take(10)
+                    .map(|entry| {
+                        let backup = entry.get("backup").and_then(Value::as_str).unwrap_or("-");
+                        let time = entry.get("time").and_then(Value::as_u64).unwrap_or(0);
+                        format!("{time}: {backup}")
+                    })
+                    .collect();
                 Ok(lines.join("\n"))
             }
             "session_search" => {
@@ -710,22 +799,35 @@ impl ToolSet {
                     .and_then(Value::as_u64)
                     .unwrap_or(20)
                     .clamp(1, 50) as usize;
-                let path = self.session_path.as_ref().context("session_search has no session path")?;
+                let path = self
+                    .session_path
+                    .as_ref()
+                    .context("session_search has no session path")?;
                 let text = tokio::fs::read_to_string(path).await?;
                 let needle = query.to_lowercase();
                 let mut matches = Vec::new();
                 for line in text.lines() {
-                    let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
+                    let Ok(value) = serde_json::from_str::<Value>(line) else {
+                        continue;
+                    };
                     if value.get("type").and_then(Value::as_str) != Some("message") {
                         continue;
                     }
-                    let Some(message) = value.get("message") else { continue };
-                    let role = message.get("role").and_then(Value::as_str).unwrap_or("unknown");
+                    let Some(message) = value.get("message") else {
+                        continue;
+                    };
+                    let role = message
+                        .get("role")
+                        .and_then(Value::as_str)
+                        .unwrap_or("unknown");
                     let content = message.get("content").and_then(Value::as_str).unwrap_or("");
-                    let Some(position) = content.to_lowercase().find(&needle) else { continue };
+                    let Some(position) = content.to_lowercase().find(&needle) else {
+                        continue;
+                    };
                     let start = position.saturating_sub(160);
                     let end = (position + 500).min(content.len());
-                    let mut snippet: String = content.chars().skip(start).take(end - start).collect();
+                    let mut snippet: String =
+                        content.chars().skip(start).take(end - start).collect();
                     if end < content.len() {
                         snippet.push('…');
                     }
@@ -754,11 +856,15 @@ impl ToolSet {
                     .and_then(|number| number.parse::<usize>().ok());
                 let mut ordinal = 0usize;
                 for line in text.lines() {
-                    let Ok(value) = serde_json::from_str::<Value>(line) else { continue };
+                    let Ok(value) = serde_json::from_str::<Value>(line) else {
+                        continue;
+                    };
                     if value.get("type").and_then(Value::as_str) != Some("message") {
                         continue;
                     }
-                    let Some(message) = value.get("message") else { continue };
+                    let Some(message) = value.get("message") else {
+                        continue;
+                    };
                     if message.get("role").and_then(Value::as_str) != Some("tool") {
                         continue;
                     }
@@ -772,7 +878,8 @@ impl ToolSet {
                         continue;
                     }
                     if let Some(content) = message.get("content").and_then(Value::as_str) {
-                        let offset = arguments.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+                        let offset =
+                            arguments.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
                         let limit = arguments
                             .get("limit")
                             .and_then(Value::as_u64)
@@ -811,7 +918,12 @@ impl ToolSet {
                 if start == 0 && end == chars.len() {
                     Ok(truncate(&slice))
                 } else {
-                    Ok(format!("file {}: chars {start}..{end} of {}\n{}", path.display(), chars.len(), slice))
+                    Ok(format!(
+                        "file {}: chars {start}..{end} of {}\n{}",
+                        path.display(),
+                        chars.len(),
+                        slice
+                    ))
                 }
             }
             "append_file" => {
@@ -830,7 +942,11 @@ impl ToolSet {
                     .await
                     .with_context(|| format!("opening {}", path.display()))?;
                 file.write_all(content.as_bytes()).await?;
-                Ok(format!("appended {} bytes to {}", content.len(), path.display()))
+                Ok(format!(
+                    "appended {} bytes to {}",
+                    content.len(),
+                    path.display()
+                ))
             }
             "write_file" => {
                 if !self.policy.allows_write() {
@@ -855,7 +971,10 @@ impl ToolSet {
                             .duration_since(UNIX_EPOCH)
                             .map(|duration| duration.as_millis())
                             .unwrap_or(0);
-                        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file");
+                        let name = path
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .unwrap_or("file");
                         let backup = history.join(format!("{stamp}-{name}"));
                         if tokio::fs::create_dir_all(history).await.is_ok()
                             && tokio::fs::copy(&path, &backup).await.is_ok()
@@ -879,7 +998,11 @@ impl ToolSet {
                 tokio::fs::write(&path, &content)
                     .await
                     .with_context(|| format!("writing {}", path.display()))?;
-                Ok(format!("wrote {} bytes to {}", content.len(), path.display()))
+                Ok(format!(
+                    "wrote {} bytes to {}",
+                    content.len(),
+                    path.display()
+                ))
             }
             "list_dir" => {
                 let path = self.existing(&string_arg(&arguments, "path")?)?;
@@ -901,8 +1024,9 @@ impl ToolSet {
                 }
                 let host = name == "host_bash";
                 let command = string_arg(&arguments, "command")?;
-                if host && (command.to_ascii_lowercase().contains("llama-server")
-                    || command.to_ascii_lowercase().contains("sirius-harness"))
+                if host
+                    && (command.to_ascii_lowercase().contains("llama-server")
+                        || command.to_ascii_lowercase().contains("sirius-harness"))
                     && (command.contains("systemctl") || command.contains("journalctl"))
                     && !command.contains("--user")
                 {
@@ -927,9 +1051,12 @@ impl ToolSet {
                     }
                 }
                 let timeout = bash_timeout();
-                let output = tokio::time::timeout(timeout, run_bash(&command, &self.root, !host && bash_sandbox_requested()))
-                    .await
-                    .with_context(|| format!("bash timed out after {} s", timeout.as_secs()))??;
+                let output = tokio::time::timeout(
+                    timeout,
+                    run_bash(&command, &self.root, !host && bash_sandbox_requested()),
+                )
+                .await
+                .with_context(|| format!("bash timed out after {} s", timeout.as_secs()))??;
                 Ok(render_output(&output))
             }
             other => bail!("unknown tool `{other}`"),
@@ -938,7 +1065,10 @@ impl ToolSet {
 
     pub fn plugin_permission_reason(&self, name: &str) -> Option<String> {
         let plugin_name = name.strip_prefix("plugin__")?;
-        let plugin = self.plugins.iter().find(|plugin| plugin.name == plugin_name)?;
+        let plugin = self
+            .plugins
+            .iter()
+            .find(|plugin| plugin.name == plugin_name)?;
         if plugin.permissions.host {
             return Some("plugin requests host access".to_string());
         }
@@ -968,14 +1098,27 @@ impl ToolSet {
         let mut process = if use_bwrap {
             let mut sandbox = tokio::process::Command::new("bwrap");
             sandbox
-                .arg("--ro-bind").arg("/usr").arg("/usr")
-                .arg("--symlink").arg("usr/bin").arg("/bin")
-                .arg("--symlink").arg("usr/lib").arg("/lib")
-                .arg("--symlink").arg("usr/lib64").arg("/lib64")
-                .arg("--ro-bind").arg("/etc").arg("/etc")
-                .arg("--dev").arg("/dev")
-                .arg("--proc").arg("/proc")
-                .arg("--tmpfs").arg("/tmp")
+                .arg("--ro-bind")
+                .arg("/usr")
+                .arg("/usr")
+                .arg("--symlink")
+                .arg("usr/bin")
+                .arg("/bin")
+                .arg("--symlink")
+                .arg("usr/lib")
+                .arg("/lib")
+                .arg("--symlink")
+                .arg("usr/lib64")
+                .arg("/lib64")
+                .arg("--ro-bind")
+                .arg("/etc")
+                .arg("/etc")
+                .arg("--dev")
+                .arg("/dev")
+                .arg("--proc")
+                .arg("/proc")
+                .arg("--tmpfs")
+                .arg("/tmp")
                 .arg("--unshare-pid")
                 .arg("--die-with-parent");
             if !plugin.permissions.network {
@@ -986,8 +1129,7 @@ impl ToolSet {
             } else {
                 sandbox.arg("--bind").arg(&self.root).arg(&self.root);
             }
-            sandbox
-                .arg("bash").arg("-lc").arg(&command);
+            sandbox.arg("bash").arg("-lc").arg(&command);
             sandbox
         } else {
             let mut direct = tokio::process::Command::new("bash");
@@ -1040,7 +1182,9 @@ impl ToolSet {
             bail!("path escapes the workspace: {}", normalized.display());
         }
         let name = normalized.file_name().context("path has no file name")?;
-        let parent = normalized.parent().context("path has no parent directory")?;
+        let parent = normalized
+            .parent()
+            .context("path has no parent directory")?;
         Ok(parent.join(name))
     }
 }
@@ -1060,12 +1204,14 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 fn first_command_word(command: &str) -> Option<String> {
     let first = command.split_whitespace().next()?;
-    if first.is_empty() || first.contains([';', '|', '&', '<', '>', '(', ')', '$', '`', '=', '{', '}']) {
+    if first.is_empty()
+        || first.contains([';', '|', '&', '<', '>', '(', ')', '$', '`', '=', '{', '}'])
+    {
         return None;
     }
     const KEYWORDS: &[&str] = &[
-        "for", "while", "if", "then", "do", "case", "function", "fi", "done", "else", "elif",
-        "cd", "export", "source", ".", ":", "true", "false", "echo", "printf", "test", "[", "[[",
+        "for", "while", "if", "then", "do", "case", "function", "fi", "done", "else", "elif", "cd",
+        "export", "source", ".", ":", "true", "false", "echo", "printf", "test", "[", "[[",
     ];
     if KEYWORDS.contains(&first) {
         return None;
@@ -1076,7 +1222,10 @@ fn first_command_word(command: &str) -> Option<String> {
 async fn command_available(word: &str) -> Result<bool> {
     let mut command = tokio::process::Command::new("bash");
     command.arg("-lc");
-    command.arg("command -v -- \"$1\" >/dev/null 2>&1").arg("_").arg(word);
+    command
+        .arg("command -v -- \"$1\" >/dev/null 2>&1")
+        .arg("_")
+        .arg(word);
     let status = command.kill_on_drop(true).status().await?;
     Ok(status.success())
 }
@@ -1088,7 +1237,6 @@ pub(crate) fn bash_sandbox_requested() -> bool {
         Ok("1") | Ok("true") | Ok("required")
     )
 }
-
 
 fn child_root() -> Option<std::path::PathBuf> {
     std::env::var_os("HARNESS_CHILD_WORKSPACES")
@@ -1111,11 +1259,12 @@ pub(crate) fn denied_child_git(command_text: &str) -> Option<&'static str> {
         let tokens: Vec<&str> = segment.split_whitespace().collect();
         let mut index = 0;
         while index < tokens.len() {
-            let token = tokens[index].trim_matches(|c: char| {
-                matches!(c, '\'' | '"' | '(' | ')' | '`')
-            });
-            if matches!(token, "sudo" | "env" | "command" | "nohup" | "time" | "then" | "do" | "!")
-                || (token.contains('=') && !token.starts_with('-'))
+            let token =
+                tokens[index].trim_matches(|c: char| matches!(c, '\'' | '"' | '(' | ')' | '`'));
+            if matches!(
+                token,
+                "sudo" | "env" | "command" | "nohup" | "time" | "then" | "do" | "!"
+            ) || (token.contains('=') && !token.starts_with('-'))
             {
                 index += 1;
                 continue;
@@ -1126,9 +1275,7 @@ pub(crate) fn denied_child_git(command_text: &str) -> Option<&'static str> {
             let mut cursor = index + 1;
             while cursor < tokens.len() {
                 let raw = tokens[cursor];
-                let value = raw.trim_matches(|c: char| {
-                    matches!(c, '\'' | '"' | '(' | ')' | '`')
-                });
+                let value = raw.trim_matches(|c: char| matches!(c, '\'' | '"' | '(' | ')' | '`'));
                 if matches!(value, "-C" | "-c" | "--git-dir" | "--work-tree") {
                     cursor += 2;
                     continue;
@@ -1158,11 +1305,19 @@ pub(crate) fn denied_child_git(command_text: &str) -> Option<&'static str> {
     None
 }
 
-async fn run_bash(command_text: &str, root: &Path, sandboxed: bool) -> Result<std::process::Output> {
+async fn run_bash(
+    command_text: &str,
+    root: &Path,
+    sandboxed: bool,
+) -> Result<std::process::Output> {
     if !sandboxed {
         let mut command = tokio::process::Command::new("bash");
         command.arg("-lc").arg(command_text).current_dir(root);
-        return command.kill_on_drop(true).output().await.context("running bash");
+        return command
+            .kill_on_drop(true)
+            .output()
+            .await
+            .context("running bash");
     }
     if is_child_workspace(root) {
         if let Some(subcommand) = denied_child_git(command_text) {
@@ -1178,14 +1333,27 @@ async fn run_bash(command_text: &str, root: &Path, sandboxed: bool) -> Result<st
     let home = std::env::var("HOME").unwrap_or_default();
     let mut command = tokio::process::Command::new("bwrap");
     command
-        .arg("--ro-bind").arg("/usr").arg("/usr")
-        .arg("--symlink").arg("usr/bin").arg("/bin")
-        .arg("--symlink").arg("usr/lib").arg("/lib")
-        .arg("--symlink").arg("usr/lib64").arg("/lib64")
-        .arg("--ro-bind").arg("/etc").arg("/etc")
-        .arg("--dev").arg("/dev")
-        .arg("--proc").arg("/proc")
-        .arg("--tmpfs").arg("/tmp")
+        .arg("--ro-bind")
+        .arg("/usr")
+        .arg("/usr")
+        .arg("--symlink")
+        .arg("usr/bin")
+        .arg("/bin")
+        .arg("--symlink")
+        .arg("usr/lib")
+        .arg("/lib")
+        .arg("--symlink")
+        .arg("usr/lib64")
+        .arg("/lib64")
+        .arg("--ro-bind")
+        .arg("/etc")
+        .arg("/etc")
+        .arg("--dev")
+        .arg("/dev")
+        .arg("--proc")
+        .arg("/proc")
+        .arg("--tmpfs")
+        .arg("/tmp")
         .arg("--unshare-pid")
         .arg("--die-with-parent");
     if !home.is_empty() && root.starts_with(&home) {
@@ -1196,9 +1364,14 @@ async fn run_bash(command_text: &str, root: &Path, sandboxed: bool) -> Result<st
         }
     }
     command
-        .arg("--bind").arg(root).arg(root)
-        .arg("--chdir").arg(root)
-        .arg("bash").arg("-lc").arg(command_text)
+        .arg("--bind")
+        .arg(root)
+        .arg(root)
+        .arg("--chdir")
+        .arg(root)
+        .arg("bash")
+        .arg("-lc")
+        .arg(command_text)
         .kill_on_drop(true);
     let output = command.output().await.context(
         "running bash under bwrap (set HARNESS_BASH_SANDBOX=0 to disable the repository sandbox)",
@@ -1257,10 +1430,15 @@ fn truncate(text: &str) -> String {
 
 /// Conservative destructive-command detection for the bash tool.
 fn string_array(value: &Value, key: &str) -> Result<Vec<String>> {
-    let items = value.get(key).and_then(Value::as_array).with_context(|| format!("{key} must be an array"))?;
+    let items = value
+        .get(key)
+        .and_then(Value::as_array)
+        .with_context(|| format!("{key} must be an array"))?;
     let mut out = Vec::new();
     for item in items {
-        let text = item.as_str().with_context(|| format!("{key} entries must be strings"))?;
+        let text = item
+            .as_str()
+            .with_context(|| format!("{key} entries must be strings"))?;
         if !text.trim().is_empty() {
             out.push(text.to_string());
         }
@@ -1269,7 +1447,11 @@ fn string_array(value: &Value, key: &str) -> Result<Vec<String>> {
 }
 
 fn validate_plan(value: &Value) -> Result<String> {
-    let goal = value.get("goal").and_then(Value::as_str).context("goal must be a string")?.trim();
+    let goal = value
+        .get("goal")
+        .and_then(Value::as_str)
+        .context("goal must be a string")?
+        .trim();
     if goal.is_empty() {
         bail!("goal must not be empty");
     }
@@ -1287,11 +1469,15 @@ fn validate_plan(value: &Value) -> Result<String> {
         "assumptions": assumptions.len(),
         "tools_needed": tools_needed,
         "risks": risks.len()
-    }).to_string())
+    })
+    .to_string())
 }
 
 fn validate_critique(value: &Value) -> Result<String> {
-    let status = value.get("status").and_then(Value::as_str).context("status must be a string")?;
+    let status = value
+        .get("status")
+        .and_then(Value::as_str)
+        .context("status must be a string")?;
     if !matches!(status, "PASS" | "FAIL" | "NEED_TOOL" | "ASK_USER") {
         bail!("status must be PASS, FAIL, NEED_TOOL, or ASK_USER");
     }
@@ -1303,8 +1489,10 @@ fn validate_critique(value: &Value) -> Result<String> {
 }
 
 pub fn destructive_reason(name: &str, arguments: &str) -> Option<String> {
-    if name == "model_unload" || name == "model_load"
-        || name == "plugin__model_unload" || name == "plugin__model_load"
+    if name == "model_unload"
+        || name == "model_load"
+        || name == "plugin__model_unload"
+        || name == "plugin__model_load"
     {
         return Some(format!("model lifecycle: {name} changes the serving state"));
     }
@@ -1317,20 +1505,30 @@ pub fn destructive_reason(name: &str, arguments: &str) -> Option<String> {
 
     for segment in lower.split([';', '&', '|', '\n']) {
         let words: Vec<&str> = segment.split_whitespace().collect();
-        let Some(first) = words.first().copied() else { continue };
+        let Some(first) = words.first().copied() else {
+            continue;
+        };
         let reason = match first {
             "rm" | "rmdir" | "shred" | "dd" | "wipefs" | "fdisk" | "parted" | "truncate"
-            | "sudo" | "doas" | "pkexec" | "shutdown" | "reboot" | "poweroff"
-            | "systemctl" | "service" | "dnf" | "apt" | "apt-get" | "rpm-ostree"
-            | "snap" | "kill" | "pkill" | "killall" => Some(first.to_string()),
+            | "sudo" | "doas" | "pkexec" | "shutdown" | "reboot" | "poweroff" | "systemctl"
+            | "service" | "dnf" | "apt" | "apt-get" | "rpm-ostree" | "snap" | "kill" | "pkill"
+            | "killall" => Some(first.to_string()),
             "mkfs" => Some("mkfs".to_string()),
             _ if first.starts_with("mkfs.") => Some("mkfs".to_string()),
             "git" => match words.get(1).copied() {
-                Some("clean") if words.iter().any(|word| word.starts_with('-') && word.contains('f')) => {
+                Some("clean")
+                    if words
+                        .iter()
+                        .any(|word| word.starts_with('-') && word.contains('f')) =>
+                {
                     Some("git clean -f".to_string())
                 }
                 Some("reset") if words.contains(&"--hard") => Some("git reset --hard".to_string()),
-                Some("push") if words.iter().any(|word| *word == "-f" || word.starts_with("--force")) => {
+                Some("push")
+                    if words
+                        .iter()
+                        .any(|word| *word == "-f" || word.starts_with("--force")) =>
+                {
                     Some("git push --force".to_string())
                 }
                 Some("checkout") if words.contains(&"--") => Some("git checkout --".to_string()),
@@ -1339,10 +1537,18 @@ pub fn destructive_reason(name: &str, arguments: &str) -> Option<String> {
             },
             "find" if words.contains(&"-delete") => Some("find -delete".to_string()),
             "xargs" if words.contains(&"rm") => Some("xargs rm".to_string()),
-            "chmod" if words.iter().any(|word| *word == "-R" || *word == "--recursive") => {
+            "chmod"
+                if words
+                    .iter()
+                    .any(|word| *word == "-R" || *word == "--recursive") =>
+            {
                 Some("recursive chmod".to_string())
             }
-            "chown" if words.iter().any(|word| *word == "-R" || *word == "--recursive") => {
+            "chown"
+                if words
+                    .iter()
+                    .any(|word| *word == "-R" || *word == "--recursive") =>
+            {
                 Some("recursive chown".to_string())
             }
             _ => None,
@@ -1361,14 +1567,110 @@ pub fn destructive_reason(name: &str, arguments: &str) -> Option<String> {
     None
 }
 
+fn validate_against_schema(value: &Value, schema: &Value) -> Result<()> {
+    if schema.is_null() {
+        return Ok(());
+    }
+    if let Some(kind) = schema.get("type") {
+        let matches = match kind {
+            Value::String(kind) => json_type_matches(value, kind),
+            Value::Array(kinds) => kinds
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|kind| kind == "null" && value.is_null() || json_type_matches(value, kind)),
+            _ => true,
+        };
+        if !matches {
+            bail!("argument has the wrong JSON type");
+        }
+    }
+    if let Some(allowed) = schema.get("enum").and_then(Value::as_array) {
+        if !allowed.iter().any(|candidate| candidate == value) {
+            bail!("argument is not one of the allowed values");
+        }
+    }
+    if let Some(any_of) = schema.get("anyOf").and_then(Value::as_array) {
+        if !any_of
+            .iter()
+            .any(|candidate| validate_against_schema(value, candidate).is_ok())
+        {
+            bail!("argument matches none of the allowed schemas");
+        }
+    }
+    if let Some(one_of) = schema.get("oneOf").and_then(Value::as_array) {
+        let matches = one_of
+            .iter()
+            .filter(|candidate| validate_against_schema(value, candidate).is_ok())
+            .count();
+        if matches != 1 {
+            bail!("argument must match exactly one schema");
+        }
+    }
+    if let Some(object) = value.as_object() {
+        if let Some(required) = schema.get("required").and_then(Value::as_array) {
+            for key in required.iter().filter_map(Value::as_str) {
+                if !object.contains_key(key) {
+                    bail!("missing required argument `{key}`");
+                }
+            }
+        }
+        let properties = schema.get("properties").and_then(Value::as_object);
+        if schema.get("additionalProperties").and_then(Value::as_bool) == Some(false) {
+            if let Some(properties) = properties {
+                for key in object.keys() {
+                    if !properties.contains_key(key) {
+                        bail!("unknown argument `{key}`");
+                    }
+                }
+            }
+        }
+        if let Some(properties) = properties {
+            for (key, child) in object {
+                if let Some(schema) = properties.get(key) {
+                    validate_against_schema(child, schema)?;
+                }
+            }
+        }
+    }
+    if let Some(array) = value.as_array() {
+        if let Some(items) = schema.get("items") {
+            for item in array {
+                validate_against_schema(item, items)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn json_type_matches(value: &Value, kind: &str) -> bool {
+    match kind {
+        "string" => value.is_string(),
+        "integer" => value.is_i64() || value.is_u64(),
+        "number" => value.is_number(),
+        "boolean" => value.is_boolean(),
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        "null" => value.is_null(),
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::destructive_reason;
 
     #[test]
     fn flags_destructive_commands() {
-        for command in ["rm -rf /tmp/x", "sudo dnf install x", "git push --force", "find . -delete"] {
-            assert!(destructive_reason("bash", &format!("{{\"command\":\"{command}\"}}")).is_some(), "{command}");
+        for command in [
+            "rm -rf /tmp/x",
+            "sudo dnf install x",
+            "git push --force",
+            "find . -delete",
+        ] {
+            assert!(
+                destructive_reason("bash", &format!("{{\"command\":\"{command}\"}}")).is_some(),
+                "{command}"
+            );
         }
     }
 
@@ -1381,25 +1683,70 @@ mod tests {
         assert!(super::validate_plan(&plan).is_ok());
         let critique = serde_json::json!({"status":"FAIL","issues":["wrong"]});
         assert!(super::validate_critique(&critique).is_ok());
-        assert!(super::validate_critique(&serde_json::json!({"status":"FAIL","issues":[]})).is_err());
+        assert!(
+            super::validate_critique(&serde_json::json!({"status":"FAIL","issues":[]})).is_err()
+        );
     }
 
     #[test]
     fn allows_read_only_commands() {
         for command in ["ls -l .local", "git status", "cat README.md", "rg TODO src"] {
-            assert!(destructive_reason("bash", &format!("{{\"command\":\"{command}\"}}")).is_none(), "{command}");
+            assert!(
+                destructive_reason("bash", &format!("{{\"command\":\"{command}\"}}")).is_none(),
+                "{command}"
+            );
         }
     }
 
     #[test]
     fn child_guard_blocks_merge_and_push_but_allows_commit() {
-        assert_eq!(super::denied_child_git("git push origin HEAD"), Some("push"));
-        assert_eq!(super::denied_child_git("git -C . merge child-a"), Some("merge"));
-        assert_eq!(super::denied_child_git("git -c user.name=x fetch origin"), Some("fetch"));
-        assert_eq!(super::denied_child_git("git reset --hard HEAD~1"), Some("reset"));
+        assert_eq!(
+            super::denied_child_git("git push origin HEAD"),
+            Some("push")
+        );
+        assert_eq!(
+            super::denied_child_git("git -C . merge child-a"),
+            Some("merge")
+        );
+        assert_eq!(
+            super::denied_child_git("git -c user.name=x fetch origin"),
+            Some("fetch")
+        );
+        assert_eq!(
+            super::denied_child_git("git reset --hard HEAD~1"),
+            Some("reset")
+        );
         assert!(super::denied_child_git("git add . && git commit -m work").is_none());
         assert!(super::denied_child_git("git commit -m 'mention git merge in the body'").is_none());
-        assert_eq!(super::denied_child_git("cd repo && git merge child-a"), Some("merge"));
+        assert_eq!(
+            super::denied_child_git("cd repo && git merge child-a"),
+            Some("merge")
+        );
         assert!(super::denied_child_git("cargo test").is_none());
+    }
+
+    #[test]
+    fn strict_schema_validation_rejects_malformed_arguments() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string" },
+                "offset": { "type": "integer" }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        });
+        assert!(super::validate_against_schema(
+            &serde_json::json!({"path": "/tmp/x", "offset": 2}),
+            &schema
+        )
+        .is_ok());
+        assert!(super::validate_against_schema(&serde_json::json!({}), &schema).is_err());
+        assert!(super::validate_against_schema(&serde_json::json!({"path": 2}), &schema).is_err());
+        assert!(super::validate_against_schema(
+            &serde_json::json!({"path": "/tmp/x", "extra": true}),
+            &schema
+        )
+        .is_err());
     }
 }

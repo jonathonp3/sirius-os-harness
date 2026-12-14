@@ -45,7 +45,10 @@ fn blocked_ip(ip: IpAddr) -> bool {
                 || ip.is_unique_local()
                 || ip.is_unicast_link_local()
                 || ip.is_multicast()
-                || ip.to_ipv4_mapped().map(|ip| blocked_ip(IpAddr::V4(ip))).unwrap_or(false)
+                || ip
+                    .to_ipv4_mapped()
+                    .map(|ip| blocked_ip(IpAddr::V4(ip)))
+                    .unwrap_or(false)
         }
     }
 }
@@ -118,7 +121,10 @@ fn collect_text(node: ElementRef<'_>, output: &mut String) {
             Node::Text(text) => output.push_str(text),
             Node::Element(element) => {
                 let name = element.name();
-                if matches!(name, "script" | "style" | "noscript" | "svg" | "template" | "head") {
+                if matches!(
+                    name,
+                    "script" | "style" | "noscript" | "svg" | "template" | "head"
+                ) {
                     continue;
                 }
                 output.push(' ');
@@ -177,7 +183,11 @@ pub async fn search(query: &str) -> Result<String> {
     let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
     let url = Url::parse(&format!("https://html.duckduckgo.com/html/?q={encoded}"))?;
     validate_url(&url).await?;
-    let response = client()?.get(url).send().await.context("contacting DuckDuckGo")?;
+    let response = client()?
+        .get(url)
+        .send()
+        .await
+        .context("contacting DuckDuckGo")?;
     if !response.status().is_success() {
         bail!("DuckDuckGo returned HTTP {}", response.status());
     }
@@ -210,14 +220,20 @@ pub async fn search(query: &str) -> Result<String> {
     if output.trim().is_empty() {
         bail!("no search results found");
     }
-    Ok(format!("Read-only web search results for \"{query}\":\n\n{output}"))
+    Ok(format!(
+        "Read-only web search results for \"{query}\":\n\n{output}"
+    ))
 }
 
 pub async fn fetch(url: &str) -> Result<String> {
     let mut url = Url::parse(url.trim()).context("invalid URL")?;
     for _ in 0..4 {
         validate_url(&url).await?;
-        let response = client()?.get(url.clone()).send().await.context("fetching URL")?;
+        let response = client()?
+            .get(url.clone())
+            .send()
+            .await
+            .context("fetching URL")?;
         if response.status().is_redirection() {
             let location = response
                 .headers()
@@ -244,7 +260,10 @@ pub async fn fetch(url: &str) -> Result<String> {
         let (title, text) = if content_type.to_ascii_lowercase().contains("html") {
             html_to_text(&text)
         } else {
-            (String::new(), text.split_whitespace().collect::<Vec<_>>().join(" "))
+            (
+                String::new(),
+                text.split_whitespace().collect::<Vec<_>>().join(" "),
+            )
         };
         let mut output = format!("URL: {url}\n");
         if !title.is_empty() {
@@ -260,7 +279,11 @@ pub async fn fetch(url: &str) -> Result<String> {
 const MAX_DOWNLOAD: usize = 50 * 1024 * 1024;
 
 /// Download an HTTPS file into the workspace. Callers must obtain approval first.
-pub async fn download(url: &str, requested_path: Option<&str>, root: &std::path::Path) -> Result<String> {
+pub async fn download(
+    url: &str,
+    requested_path: Option<&str>,
+    root: &std::path::Path,
+) -> Result<String> {
     let url = Url::parse(url.trim()).context("invalid URL")?;
     validate_url(&url).await?;
     let response = client()?
@@ -320,8 +343,12 @@ pub async fn download(url: &str, requested_path: Option<&str>, root: &std::path:
     }
     let target = root.join(&relative);
     let parent = target.parent().context("download path has no parent")?;
-    tokio::fs::create_dir_all(parent).await.context("creating download directory")?;
-    let parent = parent.canonicalize().context("resolving download directory")?;
+    tokio::fs::create_dir_all(parent)
+        .await
+        .context("creating download directory")?;
+    let parent = parent
+        .canonicalize()
+        .context("resolving download directory")?;
     if !parent.starts_with(&root) {
         bail!("download path escapes the workspace");
     }
@@ -333,7 +360,9 @@ pub async fn download(url: &str, requested_path: Option<&str>, root: &std::path:
         bail!("download path has no filename");
     }
     let target = parent.join(filename);
-    tokio::fs::write(&target, &body).await.context("writing download")?;
+    tokio::fs::write(&target, &body)
+        .await
+        .context("writing download")?;
     Ok(format!(
         "Downloaded {}({}) to {} ({} bytes)",
         url,

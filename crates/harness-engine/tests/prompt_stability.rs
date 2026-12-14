@@ -37,7 +37,9 @@ async fn recording_server() -> (String, Arc<Mutex<Vec<Value>>>) {
     let sink = seen.clone();
     tokio::spawn(async move {
         loop {
-            let Ok((mut socket, _)) = listener.accept().await else { return };
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
             let sink = sink.clone();
             tokio::spawn(async move {
                 let mut buffer = vec![0u8; 1 << 20];
@@ -119,7 +121,11 @@ fn config(endpoint: String, data_dir: &std::path::Path, workspace: &std::path::P
         disabled_skills: Vec::new(),
         disabled_plugins: Vec::new(),
         governor: Governor::new(
-            ModelInfo { model: "mock".into(), n_ctx: 32_768, slots: 1 },
+            ModelInfo {
+                model: "mock".into(),
+                n_ctx: 32_768,
+                slots: 1,
+            },
             32_768,
             256,
         ),
@@ -153,7 +159,10 @@ Use this as cached context.
 ";
 
 fn system_message(body: &Value) -> String {
-    body["messages"][0]["content"].as_str().unwrap_or_default().to_string()
+    body["messages"][0]["content"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn use_config_home(path: &std::path::Path) -> MutexGuard<'static, ()> {
@@ -199,7 +208,10 @@ async fn consecutive_turns_send_the_same_system_prefix() {
     std::fs::write(
         profile_dir.join("system-profile.md"),
         LIVE_PROFILE
-            .replace("2026-12-03T02:56:49.433782+00:00", "2026-12-03T09:12:01.000000+00:00")
+            .replace(
+                "2026-12-03T02:56:49.433782+00:00",
+                "2026-12-03T09:12:01.000000+00:00",
+            )
             .replace("11.35 GiB available", "9.02 GiB available")
             .replace("51.9°C", "63.4°C"),
     )
