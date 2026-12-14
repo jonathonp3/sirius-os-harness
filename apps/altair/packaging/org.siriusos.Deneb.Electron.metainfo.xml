@@ -22,6 +22,11 @@
     <binary>deneb-electron</binary>
   </provides>
   <releases>
+    <release version="0.3.81" date="2026-12-14">
+      <description>
+        <p>Harden staged tasks with a test-gated complete_step, near-duplicate read guards, and a deterministic two-step integration test.</p>
+      </description>
+    </release>
     <release version="0.3.80" date="2026-12-14">
       <description>
         <p>Add engine-level staged tasks with explicit complete_step checkpoints and fresh context per step.</p>

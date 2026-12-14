@@ -12,6 +12,9 @@ pub struct TaskStep {
     pub task: String,
     #[serde(default)]
     pub acceptance: Vec<String>,
+    /// Optional command the harness runs before accepting complete_step.
+    #[serde(default)]
+    pub test: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -68,6 +71,10 @@ impl StagedTask {
 
     pub fn total(&self) -> usize {
         self.spec.steps.len()
+    }
+
+    pub fn current_test(&self) -> Option<&str> {
+        self.current_step().and_then(|step| step.test.as_deref())
     }
 
     pub fn complete(&mut self, summary: String) {

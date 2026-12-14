@@ -13,7 +13,8 @@ Add this block to a normal prompt:
     {
       "id": "1",
       "task": "Engine library module",
-      "acceptance": ["roots", "scan", "metadata", "search", "tests"]
+      "acceptance": ["roots", "scan", "metadata", "search", "tests"],
+      "test": "cargo test -p sirius-audio-engine"
     },
     {
       "id": "2",
@@ -44,6 +45,10 @@ When the step is genuinely complete, the model calls:
   "tests": "cargo test --workspace: passed"
 }
 ```
+
+Before accepting the checkpoint, the harness runs the step's optional `test`
+command in the workspace. A non-zero exit rejects `complete_step` and keeps the
+step active; the model receives the test output tail.
 
 The harness then:
 

@@ -710,6 +710,8 @@ pub async fn run_with_images(
     let mut last_tool_key: Option<String> = None;
     let mut repeat_count = 0usize;
     let mut loop_guarded = false;
+    let mut last_family: Option<String> = None;
+    let mut family_count = 0usize;
     let mut last_compaction_step: Option<usize> = None;
     let mut warned_near_budget = false;
     let mut retrieval_streak = 0usize;
@@ -1177,6 +1179,25 @@ pub async fn run_with_images(
                         repeat_count
                     );
                 }
+                if let Some(family) = tool_family(&call.function.name, &call.function.arguments) {
+                    if last_family.as_deref() == Some(family.as_str()) {
+                        family_count += 1;
+                    } else {
+                        last_family = Some(family.clone());
+                        family_count = 1;
+                    }
+                    if family_count == 3 {
+                        sink.notice(&format!(
+                            "near-duplicate read loop: {family} repeated three times; stop scanning and act on what you have"
+                        ));
+                    }
+                    if family_count >= 6 {
+                        bail!("near-duplicate read loop detected: {family} repeated six times");
+                    }
+                } else {
+                    last_family = None;
+                    family_count = 0;
+                }
                 if call.function.name == "complete_step" {
                     if let Some(task) = staged.as_mut() {
                         let value: Value =
@@ -1197,6 +1218,20 @@ pub async fn run_with_images(
                         sink.tool_call(&call.function.name, &call.function.arguments);
                         let files = value.get("files").cloned().unwrap_or(Value::Null);
                         let tests = value.get("tests").and_then(Value::as_str).unwrap_or("");
+                        if let Some(command) = task.current_test().map(ToString::to_string) {
+                            let check = run_staged_test(&config.workspace, &command).await;
+                            if !check.success {
+                                let message = format!(
+                                    "complete_step rejected: step test failed.\ncommand: {command}\n{}",
+                                    check.output
+                                );
+                                sink.tool_result(&message);
+                                messages.push(Message::tool(call.id.clone(), message.clone()));
+                                session.append(serde_json::json!({ "type": "message", "message": Message::tool(call.id.clone(), message) })).await?;
+                                continue;
+                            }
+                            sink.notice("step test passed; accepting complete_step");
+                        }
                         task.complete(summary.clone());
                         let _ = crate::memory::remember(
                             &config.data_dir,
@@ -1247,6 +1282,8 @@ pub async fn run_with_images(
                         forced_tool = None;
                         last_tool_key = None;
                         repeat_count = 0;
+                        last_family = None;
+                        family_count = 0;
                         retrieval_streak = 0;
                         loop_guarded = false;
                         invalid_tool_calls = 0;
@@ -2583,6 +2620,72 @@ async fn handle_subagents_parallel(
         );
     }
     results
+}
+
+struct StepCheck {
+    success: bool,
+    output: String,
+}
+
+async fn run_staged_test(workspace: &std::path::Path, command: &str) -> StepCheck {
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(300),
+        tokio::process::Command::new("bash")
+            .arg("-lc")
+            .arg(command)
+            .current_dir(workspace)
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await;
+    match result {
+        Ok(Ok(output)) => {
+            let mut text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            if !stderr.is_empty() {
+                if !text.is_empty() { text.push('\n'); }
+                text.push_str(&stderr);
+            }
+            let text: String = text.chars().rev().take(2_000).collect::<String>().chars().rev().collect();
+            StepCheck { success: output.status.success(), output: text }
+        }
+        Ok(Err(error)) => StepCheck { success: false, output: format!("could not run test: {error}") },
+        Err(_) => StepCheck { success: false, output: "step test timed out after 300 s".to_string() },
+    }
+}
+
+fn tool_family(name: &str, arguments: &str) -> Option<String> {
+    const READ_PROBES: &[&str] = &["sed", "cat", "head", "tail", "grep", "rg", "ls", "find", "wc", "stat", "nl", "awk"];
+    let value: Value = serde_json::from_str(arguments).ok()?;
+    if name == "bash" || name == "host_bash" {
+        let command = value.get("command").and_then(Value::as_str)?;
+        let mut words = command.split_whitespace();
+        let program = words.next()?;
+        if !READ_PROBES.contains(&program) {
+            return None;
+        }
+        let path = command
+            .split_whitespace()
+            .skip(1)
+            .find(|word| {
+                word.contains('/')
+                    || word.ends_with(".rs")
+                    || word.ends_with(".toml")
+                    || word.ends_with(".md")
+                    || word.ends_with(".sql")
+            })
+            .unwrap_or(command);
+        return Some(format!("{name}:{program}:{path}"));
+    }
+    if matches!(name, "read_file" | "list_dir" | "glob" | "grep") {
+        let path = value
+            .get("path")
+            .or_else(|| value.get("pattern"))
+            .and_then(Value::as_str)
+            .unwrap_or("*");
+        return Some(format!("{name}:{path}"));
+    }
+    None
 }
 
 fn complete_step_definition() -> Value {
