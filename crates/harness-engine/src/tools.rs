@@ -127,6 +127,9 @@ pub struct ToolSet {
     disabled_skills: Vec<String>,
     session_path: Option<PathBuf>,
     history_dir: Option<PathBuf>,
+    memory_db: Option<PathBuf>,
+    memory_scope: String,
+    memory_source: String,
     approver: Option<Arc<dyn Approver>>,
 }
 
@@ -157,6 +160,9 @@ impl ToolSet {
             disabled_skills: Vec::new(),
             session_path: None,
             history_dir: None,
+            memory_db: None,
+            memory_scope: "workspace".to_string(),
+            memory_source: String::new(),
             approver: None,
         }
     }
@@ -173,6 +179,12 @@ impl ToolSet {
         self.history_dir = Some(path);
     }
 
+    pub fn set_memory(&mut self, db: PathBuf, scope: String, source: String) {
+        self.memory_db = Some(db);
+        self.memory_scope = scope;
+        self.memory_source = source;
+    }
+
     pub fn set_disabled_skills(&mut self, skills: Vec<String>) {
         self.disabled_skills = skills;
     }
@@ -187,6 +199,9 @@ impl ToolSet {
             "session_search".to_string(),
             "skill".to_string(),
             "file_history".to_string(),
+            "remember".to_string(),
+            "recall".to_string(),
+            "forget".to_string(),
             "calculate".to_string(),
             "date_math".to_string(),
             "weekday_math".to_string(),
@@ -418,6 +433,50 @@ impl ToolSet {
                             "limit": { "type": "integer", "description": "Maximum matching lines (default 100, max 500)" }
                         },
                         "required": ["pattern"]
+                    }
+                }
+            }),
+            json!({
+                "type": "function",
+                "function": {
+                    "name": "remember",
+                    "description": "Store one durable project fact, decision, preference or verified result in workspace memory. Use this for information that must survive compaction and new chats; do not store raw chat.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "text": { "type": "string", "description": "The fact or decision, concise and self-contained" },
+                            "kind": { "type": "string", "description": "note, decision, preference, result, path or handoff (default note)" },
+                            "tags": { "type": "string", "description": "Optional comma-separated tags" },
+                            "pinned": { "type": "boolean", "description": "Always include in future context" }
+                        },
+                        "required": ["text"]
+                    }
+                }
+            }),
+            json!({
+                "type": "function",
+                "function": {
+                    "name": "recall",
+                    "description": "Search durable workspace and global memory before asking the user or re-deriving an earlier decision.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "query": { "type": "string", "description": "Words or phrase to search" },
+                            "limit": { "type": "integer", "description": "Maximum entries (default 8, max 50)" }
+                        },
+                        "required": ["query"]
+                    }
+                }
+            }),
+            json!({
+                "type": "function",
+                "function": {
+                    "name": "forget",
+                    "description": "Delete one memory entry by id when it is wrong or obsolete.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": { "id": { "type": "integer" } },
+                        "required": ["id"]
                     }
                 }
             }),
@@ -1257,6 +1316,39 @@ impl ToolSet {
                     format_file(&path).await;
                 }
                 Ok(format!("patched {count} file{}", if count == 1 { "" } else { "s" }))
+            }
+            "remember" => {
+                let db = self.memory_db.as_ref().context("memory is not configured")?;
+                let text = string_arg(&arguments, "text")?;
+                let kind = arguments.get("kind").and_then(Value::as_str).unwrap_or("note");
+                let tags = arguments.get("tags").and_then(Value::as_str);
+                let pinned = arguments.get("pinned").and_then(Value::as_bool).unwrap_or(false);
+                let entry = crate::memory::remember(db, &self.memory_scope, kind, &text, tags, &self.memory_source, pinned)?;
+                Ok(format!("remembered #{} [{}]{}", entry.id, entry.kind, if entry.pinned { " pinned" } else { "" }))
+            }
+            "recall" => {
+                let db = self.memory_db.as_ref().context("memory is not configured")?;
+                let query = string_arg(&arguments, "query")?;
+                let limit = arguments.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, 50) as usize;
+                let entries = crate::memory::recall(db, &self.memory_scope, &query, limit)?;
+                if entries.is_empty() {
+                    Ok(format!("no memory matches `{query}`"))
+                } else {
+                    let mut out = String::new();
+                    for entry in entries {
+                        out.push_str(&format!("#{} [{}]{} {}\n", entry.id, entry.kind, if entry.pinned { " pinned" } else { "" }, entry.text.replace('\n', " ")));
+                    }
+                    Ok(truncate(&out))
+                }
+            }
+            "forget" => {
+                let db = self.memory_db.as_ref().context("memory is not configured")?;
+                let id = arguments.get("id").and_then(Value::as_i64).context("id must be an integer")?;
+                if crate::memory::forget(db, id)? {
+                    Ok(format!("forgot memory #{id}"))
+                } else {
+                    bail!("no memory entry #{id}")
+                }
             }
             "append_file" => {
                 if !self.policy.allows_write() {
@@ -2168,5 +2260,30 @@ mod tests {
         assert!(found.contains("a.txt:1"));
         let files = tools.execute("glob", r#"{"pattern":"*.txt"}"#).await.unwrap();
         assert!(files.contains("a.txt") && files.contains("b.txt"));
+    }
+
+    #[tokio::test]
+    async fn remembers_recalls_and_forgets_through_tools() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let mut tools = ToolSet::new(
+            root.path().to_path_buf(),
+            ToolPolicy::Full,
+            Arc::new(Vec::new()),
+            Arc::new(Vec::new()),
+            ToolScopes::default(),
+            false,
+            false,
+            false,
+            true,
+            false,
+        );
+        tools.set_memory(crate::memory::path(data.path()), "ws".into(), "test".into());
+        let remembered = tools.execute("remember", r#"{"text":"Use SQLite FTS5 for memory","kind":"decision","tags":"db","pinned":true}"#).await.unwrap();
+        assert!(remembered.contains("remembered"));
+        let recalled = tools.execute("recall", r#"{"query":"FTS5"}"#).await.unwrap();
+        assert!(recalled.contains("Use SQLite FTS5"));
+        let id = recalled.split('#').nth(1).and_then(|text| text.split_whitespace().next()).unwrap().parse::<i64>().unwrap();
+        assert!(tools.execute("forget", &format!(r#"{{"id":{id}}}"#)).await.unwrap().contains("forgot"));
     }
 }

@@ -1200,6 +1200,7 @@ fn main() -> anyhow::Result<()> {
         let mcp_button = gtk::Button::with_label("MCP");
         let tasks_button = gtk::Button::with_label("Tasks");
         let files_button = gtk::Button::with_label("Files");
+        let memory_button = gtk::Button::with_label("Memory");
         let help_button = gtk::Button::with_label("Help");
         let models_button = gtk::Button::with_label("Models");
         let settings_button = gtk::Button::with_label("Settings");
@@ -1209,10 +1210,75 @@ fn main() -> anyhow::Result<()> {
         header_actions.append(&mcp_button);
         header_actions.append(&tasks_button);
         header_actions.append(&files_button);
+        header_actions.append(&memory_button);
         harness_gtk::overflow::install(&window, &header_actions, vec![
             help_button.clone().upcast(), settings_button.clone().upcast(), models_button.clone().upcast(),
             mcp_button.clone().upcast(), tasks_button.clone().upcast(), files_button.clone().upcast(),
+            memory_button.clone().upcast(),
         ], 1050, None);
+        {
+            let memory_state = state.clone();
+            let memory_window = window.clone();
+            memory_button.connect_clicked(move |_| {
+                let (data, workspace) = {
+                    let st = memory_state.borrow();
+                    (st.data.clone(), st.workspace.clone())
+                };
+                let scope = workspace.to_string_lossy().to_string();
+                let dialog = adw::Window::builder()
+                    .title(format!("Memory — {}", workspace.display()))
+                    .transient_for(&memory_window)
+                    .default_width(650)
+                    .default_height(520)
+                    .build();
+                let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+                content.set_margin_top(12); content.set_margin_bottom(12);
+                content.set_margin_start(12); content.set_margin_end(12);
+                let list = gtk::ListBox::new();
+                list.set_selection_mode(gtk::SelectionMode::None);
+                let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+                let status = gtk::Label::new(Some("Pinned entries are injected into every chat. Delete entries that are wrong or obsolete."));
+                status.set_xalign(0.0);
+                status.add_css_class("dim-label");
+                content.append(&status);
+                content.append(&scroll);
+                let entries = harness_engine::memory::list(&data, &scope).unwrap_or_default();
+                if entries.is_empty() {
+                    let empty = gtk::Label::new(Some("No durable memory for this workspace yet."));
+                    empty.set_margin_top(24);
+                    list.append(&empty);
+                }
+                for entry in entries {
+                    let row = gtk::ListBoxRow::new();
+                    let body = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                    body.set_margin_top(6); body.set_margin_bottom(6);
+                    body.set_margin_start(8); body.set_margin_end(8);
+                    let text = gtk::Label::new(Some(&format!("#{} [{}] {}", entry.id, entry.kind, entry.text)));
+                    text.set_wrap(true);
+                    text.set_xalign(0.0);
+                    text.set_hexpand(true);
+                    let pin = gtk::CheckButton::with_label("Pin");
+                    pin.set_active(entry.pinned);
+                    let pin_data = data.clone(); let pin_scope = scope.clone(); let pin_id = entry.id;
+                    pin.connect_toggled(move |button| {
+                        let _ = harness_engine::memory::set_pinned(&pin_data, pin_id, button.is_active());
+                    });
+                    let delete = gtk::Button::with_label("Delete");
+                    delete.add_css_class("destructive-action");
+                    let delete_data = data.clone(); let delete_scope = scope.clone(); let delete_id = entry.id;
+                    let delete_row = row.clone(); let delete_list = list.clone();
+                    delete.connect_clicked(move |_| {
+                        let _ = harness_engine::memory::forget(&delete_data, delete_id);
+                        delete_list.remove(&delete_row);
+                    });
+                    body.append(&text); body.append(&pin); body.append(&delete);
+                    row.set_child(Some(&body));
+                    list.append(&row);
+                }
+                dialog.set_content(Some(&content));
+                dialog.present();
+            });
+        }
 
 
         let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);

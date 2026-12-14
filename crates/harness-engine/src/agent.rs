@@ -505,6 +505,11 @@ pub async fn run_with_images(
     tools.set_approver(config.approver.clone());
     tools.set_session_path(session.path().to_path_buf());
     tools.set_history_dir(config.data_dir.join("file-history"));
+    tools.set_memory(
+        crate::memory::path(&config.data_dir),
+        config.workspace.to_string_lossy().to_string(),
+        session.id.clone(),
+    );
     tools.set_disabled_skills(config.disabled_skills.clone());
     let orchestrator = config.mode == AgentMode::Orchestrator;
     let ledger = orchestrator.then(crate::orchestrator::Ledger::new);
@@ -585,6 +590,17 @@ pub async fn run_with_images(
         config.mode,
         fresh,
     );
+    if let Ok(memory_context) = crate::memory::context(
+        &config.data_dir,
+        &config.workspace.to_string_lossy(),
+        prompt,
+    ) {
+        if !memory_context.is_empty() {
+            system.push_str("\n");
+            system.push_str(&memory_context);
+            system.push('\n');
+        }
+    }
     if config.dry_run {
         system.push_str(
             "\nDry-run mode is active: tool results beginning with `dry-run:` are previews. Nothing was executed; never claim those actions happened.\n",
@@ -597,6 +613,9 @@ pub async fn run_with_images(
     }
     system.push_str(
         "\nProtocol: if a tool is required, call the tool before writing any final answer. Never emit an ANSWER line before the required tool result.\n",
+    );
+    system.push_str(
+        "\nDurable memory: use `remember` for decisions, verified results and user preferences that must survive compaction. Use `recall` before re-deriving an earlier decision. Never store raw chat or secrets.\n",
     );
     if orchestrator {
         if let Some(journal) = crate::journal::block(&session.id, 4_000) {
@@ -1419,6 +1438,15 @@ pub async fn run_with_images(
                     "message": Message::assistant(content.clone(), Vec::new()),
                 }))
                 .await?;
+            let _ = crate::memory::remember(
+                &config.data_dir,
+                &config.workspace.to_string_lossy(),
+                "handoff",
+                &content.chars().take(4_000).collect::<String>(),
+                Some("step-limit,handoff"),
+                &session.id,
+                false,
+            );
             if let Some(usage) = turn.usage {
                 final_usage = Some(usage);
             }
@@ -1691,6 +1719,15 @@ async fn compact(
             "summary": summary,
         }))
         .await?;
+    let _ = crate::memory::remember(
+        &config.data_dir,
+        &config.workspace.to_string_lossy(),
+        "checkpoint",
+        &summary.chars().take(4_000).collect::<String>(),
+        Some("compaction,handoff"),
+        &session.id,
+        false,
+    );
     Ok(Some(summary))
 }
 

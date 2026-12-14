@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.91" date="2026-12-14">
+      <description>
+        <p>Add durable, searchable workspace memory with remember/recall/forget tools, bounded prompt injection, automatic handoff capture, and a Memory review dialog.</p>
+      </description>
+    </release>
     <release version="0.3.90" date="2026-12-14">
       <description>
         <p>Add Plan mode and ordered permission rules, edit/patch/grep/glob tools, post-edit formatting, Git-backed undo, graceful final-step summaries, and tool-call replay fixtures.</p>

@@ -13,6 +13,7 @@ pub mod snapshot;
 pub mod tunables;
 pub mod governor;
 pub mod mcp;
+pub mod memory;
 pub mod plugins;
 pub mod web;
 pub mod tools;
