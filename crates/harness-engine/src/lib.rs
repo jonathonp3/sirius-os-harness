@@ -25,6 +25,7 @@ pub mod bundles;
 pub mod automations;
 pub mod workspaces;
 pub mod paths;
+pub mod permissions;
 pub mod worker_pool;
 
 /// XDG config root.

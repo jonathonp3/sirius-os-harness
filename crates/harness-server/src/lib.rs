@@ -32,6 +32,7 @@ use harness_engine::session::{self, Session};
 use harness_engine::llm::Message;
 use harness_engine::providers;
 use harness_engine::registry;
+use harness_engine::permissions;
 use harness_engine::workspaces;
 
 #[derive(Clone)]
@@ -74,6 +75,7 @@ struct AppState {
     auto_approve: bool,
     session_lock: Arc<Mutex<()>>,
     active_sessions: Arc<StdMutex<HashSet<String>>>,
+    undoing: Arc<StdMutex<HashSet<String>>>,
     mcp_failures: Arc<Vec<harness_engine::mcp::McpFailure>>,
     automations: Arc<Mutex<Vec<AutomationTask>>>,
     bundles: Arc<Vec<Bundle>>,
@@ -122,6 +124,7 @@ pub async fn run(
         auto_approve,
         session_lock: Arc::new(Mutex::new(())),
         active_sessions: Arc::new(StdMutex::new(HashSet::new())),
+        undoing: Arc::new(StdMutex::new(HashSet::new())),
         mcp_failures,
         automations: Arc::new(Mutex::new(automation_tasks)),
         bundles: Arc::new(bundles::load()),
@@ -178,6 +181,7 @@ pub async fn run(
         )
         .route("/api/chat", post(chat).layer(DefaultBodyLimit::max(40 * 1024 * 1024)))
         .route("/api/mode", get(mode_get).post(mode_set))
+        .route("/api/permission-profile", get(permission_get).post(permission_set))
         .route("/api/memory", get(memory_list))
         .route("/api/memory/pin", post(memory_pin))
         .route("/api/memory/{id}", delete(memory_forget))
@@ -2189,6 +2193,19 @@ async fn chat(
             },
         };
         config.mode = mode;
+        let profile = permissions::active();
+        match profile.sandbox {
+            permissions::SandboxMode::ReadOnly => config.policy = ToolPolicy::ReadOnly,
+            permissions::SandboxMode::WorkspaceWrite => {
+                config.policy = ToolPolicy::Full;
+                for pattern in ["host_bash", "mcp__*", "plugin__*"] {
+                    if !config.scopes.deny.iter().any(|item| item == pattern) {
+                        config.scopes.deny.push(pattern.to_string());
+                    }
+                }
+            }
+            permissions::SandboxMode::DangerFullAccess => config.policy = ToolPolicy::Full,
+        }
         if let Some(permission) = body.permission.as_deref() {
             match permission {
                 "read-only" => config.policy = ToolPolicy::ReadOnly,
@@ -2414,6 +2431,19 @@ async fn undo(
     if !authorized(&state, &query, &headers) {
         return unauthorized();
     }
+    if state.active_sessions.lock().map(|set| set.contains(&body.session)).unwrap_or(true) {
+        return (StatusCode::CONFLICT, Json(json!({"error": "cannot undo while this session is running"}))).into_response();
+    }
+    {
+        let mut undoing = match state.undoing.lock() {
+            Ok(undoing) => undoing,
+            Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "undo lock poisoned"}))).into_response(),
+        };
+        if !undoing.insert(body.session.clone()) {
+            return (StatusCode::CONFLICT, Json(json!({"error": "another undo is already in progress"}))).into_response();
+        }
+    }
+    let response = async {
     let session = match Session::open(&state.data_dir, &body.session).await {
         Ok(session) => session,
         Err(error) => return (StatusCode::NOT_FOUND, Json(json!({"error": format!("{error:#}")}))).into_response(),
@@ -2428,6 +2458,43 @@ async fn undo(
             Ok(prompt) => Json(json!({"message": message, "prompt": prompt})).into_response(),
             Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("files restored, but conversation rewind failed: {error:#}")}))).into_response(),
         },
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+    }.await;
+    if let Ok(mut undoing) = state.undoing.lock() { undoing.remove(&body.session); }
+    response
+}
+
+async fn permission_get(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    Json(json!({
+        "active": permissions::active(),
+        "profiles": permissions::builtins(),
+    })).into_response()
+}
+
+#[derive(Deserialize)]
+struct PermissionBody {
+    name: String,
+}
+
+async fn permission_set(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<PermissionBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match permissions::set(&body.name) {
+        Ok(profile) => Json(json!({"profile": profile})).into_response(),
         Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
     }
 }

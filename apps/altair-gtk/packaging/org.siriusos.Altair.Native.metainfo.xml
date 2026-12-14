@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.96" date="2026-12-14">
+      <description>
+        <p>Add named permission profiles, a guardian reviewer for destructive actions, and rollback locks for running sessions.</p>
+      </description>
+    </release>
     <release version="0.3.95" date="2026-12-14">
       <description>
         <p>Add configurable pre/post tool hooks and conversation rewind on Undo.</p>

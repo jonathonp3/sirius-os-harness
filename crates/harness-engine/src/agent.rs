@@ -1351,7 +1351,30 @@ pub async fn run_with_images(
                         arguments: call.function.arguments.clone(),
                         reason,
                     };
-                    if config.approver.approve(&request).await {
+                    let guardian = !network
+                        && matches!(
+                            crate::permissions::active().reviewer,
+                            crate::permissions::Reviewer::Guardian
+                        );
+                    let approved = if guardian {
+                        match crate::permissions::guardian_review(&client, &request).await {
+                            crate::permissions::GuardianDecision::Allow => {
+                                sink.notice("guardian approved the destructive command");
+                                true
+                            }
+                            crate::permissions::GuardianDecision::Deny(reason) => {
+                                sink.notice(&format!("guardian denied the destructive command: {reason}"));
+                                false
+                            }
+                            crate::permissions::GuardianDecision::Fallback => {
+                                sink.notice("guardian could not decide; asking the user");
+                                config.approver.approve(&request).await
+                            }
+                        }
+                    } else {
+                        config.approver.approve(&request).await
+                    };
+                    if approved {
                         sink.notice(if network {
                             "web access approved"
                         } else {
