@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "altair-gtk"
-version = "0.3.99"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2823,7 +2823,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vega-gtk"
-version = "1.2.32"
+version = "1.2.33"
 dependencies = [
  "anyhow",
  "async-trait",

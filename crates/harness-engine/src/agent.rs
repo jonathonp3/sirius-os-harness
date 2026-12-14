@@ -1191,8 +1191,14 @@ pub async fn run_with_images(
                             "near-duplicate read loop: {family} repeated three times; stop scanning and act on what you have"
                         ));
                     }
-                    if family_count >= 6 {
-                        bail!("near-duplicate read loop detected: {family} repeated six times");
+                    if family_count >= 4 {
+                        let message = format!(
+                            "Read-loop guard: `{family}` has already been read {family_count} times. It was blocked. Do not read the same file/path again; act on the content you have (edit, test, or complete_step)."
+                        );
+                        sink.tool_result(&message);
+                        messages.push(Message::tool(call.id.clone(), message.clone()));
+                        session.append(serde_json::json!({ "type": "message", "message": Message::tool(call.id.clone(), message) })).await?;
+                        continue;
                     }
                 } else {
                     last_family = None;
