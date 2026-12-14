@@ -57,14 +57,10 @@ pub fn list_schemes(dir: &Path) -> Vec<CustomScheme> {
 
     let mut found: Vec<CustomScheme> = Vec::new();
     for id in manager.scheme_ids() {
-        let Some(scheme) = manager.scheme(&id) else {
-            continue;
-        };
+        let Some(scheme) = manager.scheme(&id) else { continue };
         // Only report schemes that actually came from the user's directory;
         // the manager also returns every built-in scheme.
-        let Some(filename) = scheme.filename() else {
-            continue;
-        };
+        let Some(filename) = scheme.filename() else { continue };
         let path = PathBuf::from(filename.to_string());
         if !path.starts_with(dir) {
             continue;
@@ -167,12 +163,8 @@ pub fn scheme_colors(dir: &Path, id: &str) -> Option<SchemeColors> {
 /// The app uses this to pick the Adwaita colour scheme, so the window chrome
 /// matches the chat area instead of fighting it.
 pub fn is_dark(dir: &Path, id: &str) -> bool {
-    let Some(colors) = scheme_colors(dir, id) else {
-        return false;
-    };
-    let Some(bg) = colors.text_bg else {
-        return false;
-    };
+    let Some(colors) = scheme_colors(dir, id) else { return false };
+    let Some(bg) = colors.text_bg else { return false };
     luminance(&bg).map(|value| value < 0.5).unwrap_or(false)
 }
 
@@ -185,11 +177,7 @@ fn luminance(color: &str) -> Option<f64> {
     let channel = |range: std::ops::Range<usize>| -> Option<f64> {
         u8::from_str_radix(&hex[range], 16).ok().map(|value| {
             let c = value as f64 / 255.0;
-            if c <= 0.03928 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
+            if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
         })
     };
     let r = channel(0..2)?;
@@ -249,8 +237,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("harness-scheme-test-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("harness-scheme-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -294,10 +281,7 @@ mod tests {
     #[test]
     fn styles_dir_is_per_app() {
         let home = Path::new("/home/example");
-        assert_eq!(
-            styles_dir(home, "altair"),
-            Path::new("/home/example/.local/share/altair/styles")
-        );
+        assert_eq!(styles_dir(home, "altair"), Path::new("/home/example/.local/share/altair/styles"));
         assert_ne!(styles_dir(home, "altair"), styles_dir(home, "vega"));
     }
 }

@@ -1,8 +1,8 @@
 //! Minimal streaming client for llama.cpp's OpenAI-compatible chat endpoint.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
@@ -39,58 +39,22 @@ pub struct Message {
 
 impl Message {
     pub fn system(text: impl Into<String>) -> Self {
-        Self {
-            role: "system".into(),
-            content: Some(text.into()),
-            tool_calls: None,
-            tool_call_id: None,
-            images: None,
-        }
+        Self { role: "system".into(), content: Some(text.into()), tool_calls: None, tool_call_id: None, images: None }
     }
 
     pub fn user(text: impl Into<String>) -> Self {
-        Self {
-            role: "user".into(),
-            content: Some(text.into()),
-            tool_calls: None,
-            tool_call_id: None,
-            images: None,
-        }
+        Self { role: "user".into(), content: Some(text.into()), tool_calls: None, tool_call_id: None, images: None }
     }
 
     pub fn user_with_images(text: impl Into<String>, images: Vec<String>) -> Self {
-        let images = if images.is_empty() {
-            None
-        } else {
-            Some(images)
-        };
-        Self {
-            role: "user".into(),
-            content: Some(text.into()),
-            tool_calls: None,
-            tool_call_id: None,
-            images,
-        }
+        let images = if images.is_empty() { None } else { Some(images) };
+        Self { role: "user".into(), content: Some(text.into()), tool_calls: None, tool_call_id: None, images }
     }
 
     pub fn assistant(content: String, tool_calls: Vec<ToolCall>) -> Self {
-        let content = if content.is_empty() {
-            None
-        } else {
-            Some(content)
-        };
-        let tool_calls = if tool_calls.is_empty() {
-            None
-        } else {
-            Some(tool_calls)
-        };
-        Self {
-            role: "assistant".into(),
-            content,
-            tool_calls,
-            tool_call_id: None,
-            images: None,
-        }
+        let content = if content.is_empty() { None } else { Some(content) };
+        let tool_calls = if tool_calls.is_empty() { None } else { Some(tool_calls) };
+        Self { role: "assistant".into(), content, tool_calls, tool_call_id: None, images: None }
     }
 
     pub fn to_wire(&self) -> Value {
@@ -117,22 +81,13 @@ impl Message {
     }
 
     pub fn tool(tool_call_id: String, content: String) -> Self {
-        Self {
-            role: "tool".into(),
-            content: Some(content),
-            tool_calls: None,
-            tool_call_id: Some(tool_call_id),
-            images: None,
-        }
+        Self { role: "tool".into(), content: Some(content), tool_calls: None, tool_call_id: Some(tool_call_id), images: None }
     }
 }
 
 fn is_empty_assistant(message: &Message) -> bool {
     message.role == "assistant"
-        && message
-            .content
-            .as_deref()
-            .map_or(true, |content| content.trim().is_empty())
+        && message.content.as_deref().map_or(true, |content| content.trim().is_empty())
         && message.tool_calls.as_ref().map_or(true, Vec::is_empty)
         && message.images.as_ref().map_or(true, Vec::is_empty)
 }
@@ -233,9 +188,7 @@ async fn wait_for_rate_gate(url: &str) {
     loop {
         let wait = {
             let gates = RATE_GATES.get_or_init(|| Mutex::new(HashMap::new()));
-            let gates = gates
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let gates = gates.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             gates
                 .get(url)
                 .map(|until| until.saturating_duration_since(Instant::now()))
@@ -250,9 +203,7 @@ async fn wait_for_rate_gate(url: &str) {
 
 fn set_rate_gate(url: &str, delay: Duration) {
     let gates = RATE_GATES.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut gates = gates
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut gates = gates.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let until = Instant::now() + delay.min(Duration::from_secs(120));
     let entry = gates.entry(url.to_string()).or_insert(until);
     if until > *entry {
@@ -328,9 +279,8 @@ impl Client {
         }
         let root = self.endpoint.trim_end_matches('/').trim_end_matches("/v1");
         let url = format!("{root}/tokenize");
-        let content =
-            serde_json::to_string(&json!({ "messages": wire_messages(messages), "tools": tools }))
-                .context("serializing prompt for tokenize")?;
+        let content = serde_json::to_string(&json!({ "messages": wire_messages(messages), "tools": tools }))
+            .context("serializing prompt for tokenize")?;
         let response = self
             .http
             .post(&url)
@@ -377,16 +327,11 @@ impl Client {
             "stream_options": { "include_usage": true },
         });
         if !self.remote {
-            body["chat_template_kwargs"] =
-                json!({ "enable_thinking": local_thinking(think, effort) });
+            body["chat_template_kwargs"] = json!({ "enable_thinking": local_thinking(think, effort) });
         }
         if let Some(effort) = effort {
             let effort = if self.remote {
-                if effort == "off" {
-                    "none"
-                } else {
-                    effort
-                }
+                if effort == "off" { "none" } else { effort }
             } else {
                 local_reasoning_effort(effort)
             };
@@ -417,10 +362,7 @@ impl Client {
             if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
                 if rate_limit_retries >= 8 {
                     let text = response.text().await.unwrap_or_default();
-                    bail!(
-                        "model server returned 429 Too Many Requests: {}",
-                        truncate(&text, 2000)
-                    );
+                    bail!("model server returned 429 Too Many Requests: {}", truncate(&text, 2000));
                 }
                 let delay = retry_after(&response).unwrap_or_else(|| Duration::from_secs(20));
                 set_rate_gate(&url, delay);
@@ -454,9 +396,7 @@ impl Client {
                 if line.is_empty() || line.starts_with(':') {
                     continue;
                 }
-                let Some(data) = line.strip_prefix("data:") else {
-                    continue;
-                };
+                let Some(data) = line.strip_prefix("data:") else { continue };
                 let data = data.trim();
                 if data == "[DONE]" {
                     continue;
@@ -472,9 +412,7 @@ impl Client {
                     }
                 }
 
-                let Some(choice) = value.get("choices").and_then(|choices| choices.get(0)) else {
-                    continue;
-                };
+                let Some(choice) = value.get("choices").and_then(|choices| choices.get(0)) else { continue };
                 if let Some(delta) = choice.get("delta") {
                     if let Some(text) = delta
                         .get("reasoning_content")
@@ -493,8 +431,7 @@ impl Client {
                     }
                     if let Some(items) = delta.get("tool_calls").and_then(Value::as_array) {
                         for item in items {
-                            let index =
-                                item.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                            let index = item.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
                             while calls.len() <= index {
                                 calls.push(CallAccumulator::default());
                             }
@@ -510,9 +447,7 @@ impl Client {
                                         call.name = name.to_string();
                                     }
                                 }
-                                if let Some(arguments) =
-                                    function.get("arguments").and_then(Value::as_str)
-                                {
+                                if let Some(arguments) = function.get("arguments").and_then(Value::as_str) {
                                     call.arguments.push_str(arguments);
                                 }
                             }
@@ -532,16 +467,9 @@ impl Client {
             .enumerate()
             .filter(|(_, call)| !call.name.is_empty())
             .map(|(index, call)| ToolCall {
-                id: if call.id.is_empty() {
-                    format!("call_{index}")
-                } else {
-                    call.id
-                },
+                id: if call.id.is_empty() { format!("call_{index}") } else { call.id },
                 kind: "function".to_string(),
-                function: FunctionCall {
-                    name: call.name,
-                    arguments: normalize_tool_arguments(&call.arguments),
-                },
+                function: FunctionCall { name: call.name, arguments: normalize_tool_arguments(&call.arguments) },
             })
             .collect();
 
@@ -934,8 +862,7 @@ mod argument_tests {
 
     #[test]
     fn escapes_raw_newlines_inside_strings() {
-        let repaired =
-            normalize_tool_arguments("{\"path\": \"a.txt\", \"content\": \"line one\nline two\"}");
+        let repaired = normalize_tool_arguments("{\"path\": \"a.txt\", \"content\": \"line one\nline two\"}");
         assert_eq!(
             repaired,
             r#"{"path": "a.txt", "content": "line one\nline two"}"#
@@ -959,10 +886,7 @@ mod history_tests {
         ToolCall {
             id: id.into(),
             kind: "function".into(),
-            function: FunctionCall {
-                name: "bash".into(),
-                arguments: "{}".into(),
-            },
+            function: FunctionCall { name: "bash".into(), arguments: "{}".into() },
         }
     }
 
@@ -986,30 +910,19 @@ mod history_tests {
 
     #[test]
     fn fills_in_a_missing_result() {
-        let mut messages = vec![
-            assistant_with(&["a"]),
-            Message::tool("a".into(), "ok".into()),
-            Message::user("hi"),
-        ];
+        let mut messages = vec![assistant_with(&["a"]), Message::tool("a".into(), "ok".into()), Message::user("hi")];
         assert_eq!(repair_tool_pairs(&mut messages), 0);
 
         let mut broken = vec![assistant_with(&["a"]), Message::user("hi")];
         assert_eq!(repair_tool_pairs(&mut broken), 1);
         assert_eq!(broken[1].role, "tool");
         assert_eq!(broken[1].tool_call_id.as_deref(), Some("a"));
-        assert!(broken[1]
-            .content
-            .as_deref()
-            .unwrap()
-            .contains("tool result missing"));
+        assert!(broken[1].content.as_deref().unwrap().contains("tool result missing"));
     }
 
     #[test]
     fn drops_results_whose_call_is_gone() {
-        let mut messages = vec![
-            Message::tool("ghost".into(), "orphan".into()),
-            Message::user("hi"),
-        ];
+        let mut messages = vec![Message::tool("ghost".into(), "orphan".into()), Message::user("hi")];
         assert_eq!(repair_tool_pairs(&mut messages), 1);
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].role, "user");

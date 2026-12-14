@@ -27,9 +27,7 @@ fn store_path(data_dir: &Path) -> PathBuf {
 async fn load(data_dir: &Path) -> Result<Store> {
     let path = store_path(data_dir);
     match tokio::fs::read_to_string(&path).await {
-        Ok(text) => {
-            serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
-        }
+        Ok(text) => serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Store::default()),
         Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
     }
@@ -56,11 +54,7 @@ fn slug(name: &str) -> String {
         }
     }
     let out = out.trim_matches('-').to_string();
-    if out.is_empty() {
-        "workspace".to_string()
-    } else {
-        out
-    }
+    if out.is_empty() { "workspace".to_string() } else { out }
 }
 
 pub fn home_workspace(home: &Path) -> Workspace {
@@ -79,10 +73,7 @@ pub async fn list(data_dir: &Path, home: &Path) -> Result<Vec<Workspace>> {
 }
 
 pub async fn get(data_dir: &Path, home: &Path, id: &str) -> Result<Option<Workspace>> {
-    Ok(list(data_dir, home)
-        .await?
-        .into_iter()
-        .find(|workspace| workspace.id == id))
+    Ok(list(data_dir, home).await?.into_iter().find(|workspace| workspace.id == id))
 }
 
 pub async fn create(data_dir: &Path, home: &Path, name: &str, path: &str) -> Result<Workspace> {
@@ -90,9 +81,7 @@ pub async fn create(data_dir: &Path, home: &Path, name: &str, path: &str) -> Res
     if name.is_empty() {
         bail!("workspace name is empty");
     }
-    let home_canonical = tokio::fs::canonicalize(home)
-        .await
-        .unwrap_or_else(|_| home.to_path_buf());
+    let home_canonical = tokio::fs::canonicalize(home).await.unwrap_or_else(|_| home.to_path_buf());
     let requested = path.trim();
     let candidate = if requested.is_empty() {
         home.join(slug(name))
@@ -100,11 +89,7 @@ pub async fn create(data_dir: &Path, home: &Path, name: &str, path: &str) -> Res
         home.join(rest)
     } else {
         let candidate = PathBuf::from(requested);
-        if candidate.is_absolute() {
-            candidate
-        } else {
-            home.join(candidate)
-        }
+        if candidate.is_absolute() { candidate } else { home.join(candidate) }
     };
     tokio::fs::create_dir_all(&candidate)
         .await
@@ -136,6 +121,7 @@ pub async fn create(data_dir: &Path, home: &Path, name: &str, path: &str) -> Res
     save(data_dir, &store).await?;
     Ok(workspace)
 }
+
 
 pub async fn delete(data_dir: &Path, id: &str) -> Result<bool> {
     if id == "home" {

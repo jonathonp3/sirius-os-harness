@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 fn base_root() -> PathBuf {
     std::env::var_os("HARNESS_AGENT_RUNS")
@@ -22,19 +22,9 @@ fn base_root() -> PathBuf {
 fn safe(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
-                c
-            } else {
-                '-'
-            }
-        })
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') { c } else { '-' })
         .collect();
-    if cleaned.is_empty() {
-        "session".to_string()
-    } else {
-        cleaned
-    }
+    if cleaned.is_empty() { "session".to_string() } else { cleaned }
 }
 
 fn now() -> u64 {
@@ -144,10 +134,7 @@ fn format_block(entries: &[Value], budget: usize) -> String {
             Some("spawn") => tasks.push(format!(
                 "TASK {} [{}] plan={}: {}",
                 entry.get("task_id").and_then(Value::as_str).unwrap_or("?"),
-                entry
-                    .get("state")
-                    .and_then(Value::as_str)
-                    .unwrap_or("running"),
+                entry.get("state").and_then(Value::as_str).unwrap_or("running"),
                 entry.get("plan_id").and_then(Value::as_str).unwrap_or("-"),
                 entry.get("task").and_then(Value::as_str).unwrap_or("")
             )),
@@ -184,9 +171,7 @@ fn format_block(entries: &[Value], budget: usize) -> String {
         }
     }
     let mut lines = Vec::new();
-    lines.push(
-        "=== ORCHESTRATOR JOURNAL (durable, recovered after a context reset) ===".to_string(),
-    );
+    lines.push("=== ORCHESTRATOR JOURNAL (durable, recovered after a context reset) ===".to_string());
     if !plans.is_empty() {
         lines.push("PLANS:".to_string());
         lines.extend(plans);
@@ -195,16 +180,16 @@ fn format_block(entries: &[Value], budget: usize) -> String {
         lines.push("TASKS AND RESULTS (oldest to newest):".to_string());
         lines.extend(tasks);
     }
-    lines.push(
-        "Continue from this state; do not redo completed tasks. The full reports are on disk."
-            .to_string(),
-    );
+    lines.push("Continue from this state; do not redo completed tasks. The full reports are on disk.".to_string());
     lines.push("=== END ORCHESTRATOR JOURNAL ===".to_string());
     let mut text = lines.join("\n");
     if text.chars().count() > budget {
         let chars: Vec<char> = text.chars().collect();
         let tail: String = chars.iter().skip(chars.len() - budget).collect();
-        text = format!("[earlier journal entries omitted]\n{}", tail);
+        text = format!(
+            "[earlier journal entries omitted]\n{}",
+            tail
+        );
     }
     text
 }

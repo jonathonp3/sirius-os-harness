@@ -16,29 +16,19 @@ fn config_root() -> PathBuf {
     PathBuf::from(".config/altair")
 }
 
+
 fn merge_bundled_models(path: &PathBuf, bundled_text: &str) {
-    if !path.is_file() {
-        return;
-    }
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return;
-    };
-    let Ok(mut user) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return;
-    };
-    let Ok(bundled) = serde_json::from_str::<serde_json::Value>(bundled_text) else {
-        return;
-    };
+    if !path.is_file() { return; }
+    let Ok(text) = std::fs::read_to_string(path) else { return; };
+    let Ok(mut user) = serde_json::from_str::<serde_json::Value>(&text) else { return; };
+    let Ok(bundled) = serde_json::from_str::<serde_json::Value>(bundled_text) else { return; };
 
     let mut changed = false;
     {
         let (Some(user_models), Some(bundled_models)) = (
-            user.get_mut("models")
-                .and_then(serde_json::Value::as_object_mut),
+            user.get_mut("models").and_then(serde_json::Value::as_object_mut),
             bundled.get("models").and_then(serde_json::Value::as_object),
-        ) else {
-            return;
-        };
+        ) else { return; };
         for (name, profile) in bundled_models {
             if !user_models.contains_key(name) {
                 user_models.insert(name.clone(), profile.clone());
@@ -105,24 +95,17 @@ async fn main() -> anyhow::Result<()> {
     // beats an inherited shell variable.
     let mut loaded: std::collections::HashMap<String, String> = std::collections::HashMap::new();
     for path in harness_engine::providers::secrets_paths().unwrap_or_default() {
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
         for line in text.lines() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
             let line = line.strip_prefix("export ").unwrap_or(line);
-            let Some((name, value)) = line.split_once('=') else {
-                continue;
-            };
+            let Some((name, value)) = line.split_once('=') else { continue };
             let name = name.trim();
             if name.is_empty()
-                || !name
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                || !name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
                 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
             {
                 continue;
@@ -131,9 +114,7 @@ async fn main() -> anyhow::Result<()> {
             if value.is_empty() {
                 continue;
             }
-            loaded
-                .entry(name.to_string())
-                .or_insert_with(|| value.to_string());
+            loaded.entry(name.to_string()).or_insert_with(|| value.to_string());
         }
     }
     for (name, value) in loaded {
@@ -148,10 +129,7 @@ async fn main() -> anyhow::Result<()> {
             }
         }
     }
-    merge_bundled_models(
-        &root.join("models.json"),
-        include_str!("../config/models.json"),
-    );
+    merge_bundled_models(&root.join("models.json"), include_str!("../config/models.json"));
 
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let installed = PathBuf::from("/usr/share/altair");
@@ -177,9 +155,7 @@ async fn main() -> anyhow::Result<()> {
             .into_iter()
             .chain([installed.join("ui"), manifest.join("ui")])
             .collect::<Vec<_>>();
-        let ui_root = ui_candidates
-            .into_iter()
-            .find(|path| path.is_dir())
+        let ui_root = ui_candidates.into_iter().find(|path| path.is_dir())
             .ok_or_else(|| anyhow::anyhow!("Altair UI directory not found; set ALTAIR_UI_DIR"))?;
         let ui_dir = if ui_root.join("dist/index.html").is_file() {
             ui_root.join("dist")

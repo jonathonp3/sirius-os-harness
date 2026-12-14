@@ -16,10 +16,7 @@ fn main() -> anyhow::Result<()> {
     let workspace = std::path::PathBuf::from(&home);
 
     println!("profile:  {:?}", harness_engine::capabilities::active());
-    println!(
-        "root:     {}",
-        harness_engine::config_root().join("skills").display()
-    );
+    println!("root:     {}", harness_engine::config_root().join("skills").display());
     println!();
 
     // What the system prompt will list: discovered, visible, not disabled.
@@ -27,11 +24,7 @@ fn main() -> anyhow::Result<()> {
     println!("visible to this profile ({}):", skills.len());
     for (name, description) in &skills {
         let short: String = description.chars().take(70).collect();
-        let ellipsis = if description.chars().count() > 70 {
-            "…"
-        } else {
-            ""
-        };
+        let ellipsis = if description.chars().count() > 70 { "…" } else { "" };
         println!("  {name}");
         println!("      {short}{ellipsis}");
     }

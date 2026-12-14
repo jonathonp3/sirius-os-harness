@@ -3,13 +3,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::Mutex;
@@ -93,11 +93,7 @@ impl McpServer {
     /// runtime state here made every idle server display as "not started"
     /// in the settings panel even though it was fully configured and usable.
     pub fn transport_name(&self) -> &'static str {
-        if self.config.url.is_some() {
-            "http"
-        } else {
-            "stdio"
-        }
+        if self.config.url.is_some() { "http" } else { "stdio" }
     }
 
     /// Whether the transport has actually been started.
@@ -115,11 +111,7 @@ impl McpServer {
     /// spawned yet because no tool has been called. `"idle"` is healthy, not an
     /// error: it is the normal state after startup.
     pub fn state(&self) -> &'static str {
-        if self.is_running() {
-            "running"
-        } else {
-            "idle"
-        }
+        if self.is_running() { "running" } else { "idle" }
     }
 
     /// Actively probe the server: start it if needed and re-list its tools.
@@ -133,10 +125,7 @@ impl McpServer {
             .with_context(|| format!("listing tools for MCP server `{}`", self.name))?;
         let tools = parse_tools(&listed, &self.name);
         if let Err(error) = cache::write_tools(&self.name, &tools) {
-            eprintln!(
-                "MCP server `{}` tool cache not written: {error:#}",
-                self.name
-            );
+            eprintln!("MCP server `{}` tool cache not written: {error:#}", self.name);
         }
         Ok(tools.into_iter().map(|tool| tool.call_name).collect())
     }
@@ -221,10 +210,7 @@ pub async fn load(path: &Path) -> Result<McpLoad> {
             }
         };
         if let Err(error) = cache::write(&started) {
-            eprintln!(
-                "MCP server `{}` tool cache not written: {error:#}",
-                started.name
-            );
+            eprintln!("MCP server `{}` tool cache not written: {error:#}", started.name);
         }
         for tool in &started.tools {
             if !call_names.insert(tool.call_name.clone()) {
@@ -242,10 +228,7 @@ impl McpServer {
     async fn connect(config: McpServerConfig) -> Result<Self> {
         let transport = if let Some(url) = config.url.clone() {
             if url.starts_with("https://") {
-                bail!(
-                    "MCP HTTP server `{}` uses https, but this build has no TLS",
-                    config.name
-                );
+                bail!("MCP HTTP server `{}` uses https, but this build has no TLS", config.name);
             }
             Transport::Http(HttpTransport {
                 http: reqwest::Client::builder()
@@ -306,10 +289,7 @@ impl McpServer {
                 tools,
                 config: started.config,
                 transport: tokio::sync::OnceCell::new_with(Some(
-                    started
-                        .transport
-                        .into_inner()
-                        .context("transport vanished")?,
+                    started.transport.into_inner().context("transport vanished")?,
                 )),
             });
         }
@@ -464,10 +444,7 @@ impl HttpTransport {
             .http
             .post(&self.url)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .header(
-                reqwest::header::ACCEPT,
-                "application/json, text/event-stream",
-            )
+            .header(reqwest::header::ACCEPT, "application/json, text/event-stream")
             .json(body);
         if let Some(session) = self.session.lock().await.clone() {
             request = request.header("Mcp-Session-Id", session);
@@ -496,17 +473,14 @@ impl HttpTransport {
             .and_then(|value| value.to_str().ok())
             .unwrap_or("")
             .to_string();
-        let bytes = response
-            .bytes()
-            .await
-            .context("reading MCP HTTP response")?;
+        let bytes = response.bytes().await.context("reading MCP HTTP response")?;
 
         if content_type.contains("text/event-stream") {
             let value = parse_sse(&bytes, expect_id)?;
             Ok(Some(value))
         } else {
-            let value: Value =
-                serde_json::from_slice(&bytes).context("MCP HTTP response is not JSON")?;
+            let value: Value = serde_json::from_slice(&bytes)
+                .context("MCP HTTP response is not JSON")?;
             Ok(Some(value))
         }
     }
@@ -531,7 +505,11 @@ fn parse_tools(listed: &Value, server_name: &str) -> Vec<McpTool> {
                         .cloned()
                         .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
                     Some(McpTool {
-                        call_name: format!("mcp__{}__{}", sanitize(server_name), sanitize(&name)),
+                        call_name: format!(
+                            "mcp__{}__{}",
+                            sanitize(server_name),
+                            sanitize(&name)
+                        ),
                         name,
                         description,
                         input_schema,
@@ -593,13 +571,7 @@ mod cache {
 
     fn sanitize(name: &str) -> String {
         name.chars()
-            .map(|c| {
-                if c.is_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '-'
-                }
-            })
+            .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
             .collect()
     }
 
@@ -611,8 +583,8 @@ mod cache {
         let path = path_for(&server.name);
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("reading {}", path.display()))?;
-        let tools: Vec<McpTool> =
-            serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        let tools: Vec<McpTool> = serde_json::from_str(&text)
+            .with_context(|| format!("parsing {}", path.display()))?;
         Ok(tools)
     }
 

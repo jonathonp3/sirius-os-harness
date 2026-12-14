@@ -7,18 +7,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use base64::Engine;
 use gtk4 as gtk;
+use base64::Engine;
 use harness_engine::agent::{run_with_images, Config, EventSink};
 use harness_engine::approval::{ApprovalRequest, Approver};
-use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::governor::{Governor, ModelInfo};
 use harness_engine::plugins::{self, Plugin};
-use harness_engine::provider_manager::{self, ManagedModel, ManagedProvider};
 use harness_engine::providers;
 use harness_engine::registry::{self, Profile};
+use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::session::{self, Session, SessionIndex, SessionMeta, SessionSummary};
 use harness_engine::tools::{ToolPolicy, ToolScopes};
+use harness_engine::provider_manager::{self, ManagedModel, ManagedProvider};
 use harness_engine::workspaces::{self, Workspace};
 use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, ToolCard, WorkDetail};
 use libadwaita as adw;
@@ -30,54 +30,23 @@ enum UiEvent {
     Session(String),
     Token(String),
     Reasoning(String),
-    ToolCall {
-        name: String,
-        arguments: String,
-    },
+    ToolCall { name: String, arguments: String },
     ToolResult(String),
-    Approval {
-        request: ApprovalRequest,
-        responder: oneshot::Sender<bool>,
-    },
-    Usage {
-        prompt: u64,
-        completion: u64,
-        cached: u64,
-    },
+    Approval { request: ApprovalRequest, responder: oneshot::Sender<bool> },
+    Usage { prompt: u64, completion: u64, cached: u64 },
     Done,
     Error(String),
 }
 
 struct Sink(UnboundedSender<UiEvent>);
 impl EventSink for Sink {
-    fn session(&mut self, id: &str) {
-        let _ = self.0.send(UiEvent::Session(id.to_string()));
-    }
-    fn token(&mut self, text: &str) {
-        let _ = self.0.send(UiEvent::Token(text.to_string()));
-    }
-    fn reasoning(&mut self, text: &str) {
-        let _ = self.0.send(UiEvent::Reasoning(text.to_string()));
-    }
-    fn tool_call(&mut self, name: &str, arguments: &str) {
-        let _ = self.0.send(UiEvent::ToolCall {
-            name: name.to_string(),
-            arguments: arguments.to_string(),
-        });
-    }
-    fn tool_result(&mut self, result: &str) {
-        let _ = self.0.send(UiEvent::ToolResult(result.to_string()));
-    }
-    fn usage(&mut self, prompt: u64, completion: u64, cached: u64) {
-        let _ = self.0.send(UiEvent::Usage {
-            prompt,
-            completion,
-            cached,
-        });
-    }
-    fn finish(&mut self) {
-        let _ = self.0.send(UiEvent::Done);
-    }
+    fn session(&mut self, id: &str) { let _ = self.0.send(UiEvent::Session(id.to_string())); }
+    fn token(&mut self, text: &str) { let _ = self.0.send(UiEvent::Token(text.to_string())); }
+    fn reasoning(&mut self, text: &str) { let _ = self.0.send(UiEvent::Reasoning(text.to_string())); }
+    fn tool_call(&mut self, name: &str, arguments: &str) { let _ = self.0.send(UiEvent::ToolCall { name: name.to_string(), arguments: arguments.to_string() }); }
+    fn tool_result(&mut self, result: &str) { let _ = self.0.send(UiEvent::ToolResult(result.to_string())); }
+    fn usage(&mut self, prompt: u64, completion: u64, cached: u64) { let _ = self.0.send(UiEvent::Usage { prompt, completion, cached }); }
+    fn finish(&mut self) { let _ = self.0.send(UiEvent::Done); }
 }
 
 struct UiApprover(UnboundedSender<UiEvent>);
@@ -85,16 +54,7 @@ struct UiApprover(UnboundedSender<UiEvent>);
 impl Approver for UiApprover {
     async fn approve(&self, request: &ApprovalRequest) -> bool {
         let (responder, receiver) = oneshot::channel();
-        if self
-            .0
-            .send(UiEvent::Approval {
-                request: request.clone(),
-                responder,
-            })
-            .is_err()
-        {
-            return false;
-        }
+        if self.0.send(UiEvent::Approval { request: request.clone(), responder }).is_err() { return false; }
         receiver.await.unwrap_or(false)
     }
 }
@@ -105,21 +65,7 @@ struct ProfileEntry {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Theme {
-    #[default]
-    System,
-    Light,
-    Dark,
-    GoldenSand,
-    Dracula,
-    Nord,
-    CatppuccinFrappe,
-    Everblush,
-    Horizon,
-    IrBlack,
-    Xterm,
-    Custom,
-}
+enum Theme { #[default] System, Light, Dark, GoldenSand, Dracula, Nord, CatppuccinFrappe, Everblush, Horizon, IrBlack, Xterm, Custom }
 
 /// Prefix that marks a saved theme value as a custom scheme id.
 const CUSTOM_PREFIX: &str = "custom:";
@@ -143,16 +89,10 @@ fn parse_theme_value(value: Option<&str>) -> (Theme, Option<String>) {
 
 fn parse_theme(value: Option<&str>) -> Theme {
     match value.unwrap_or("system") {
-        "light" => Theme::Light,
-        "dark" => Theme::Dark,
-        "golden-sand" => Theme::GoldenSand,
-        "dracula" => Theme::Dracula,
-        "nord" => Theme::Nord,
-        "catppuccin-frappe" => Theme::CatppuccinFrappe,
+        "light" => Theme::Light, "dark" => Theme::Dark, "golden-sand" => Theme::GoldenSand, "dracula" => Theme::Dracula,
+        "nord" => Theme::Nord, "catppuccin-frappe" => Theme::CatppuccinFrappe,
         "everblush" => Theme::Everblush,
-        "horizon" => Theme::Horizon,
-        "ir-black" => Theme::IrBlack,
-        "xterm" => Theme::Xterm,
+        "horizon" => Theme::Horizon, "ir-black" => Theme::IrBlack, "xterm" => Theme::Xterm,
         "custom" => Theme::Custom,
         _ => Theme::System,
     }
@@ -160,17 +100,12 @@ fn parse_theme(value: Option<&str>) -> Theme {
 
 fn theme_key(theme: Theme) -> &'static str {
     match theme {
-        Theme::System => "system",
-        Theme::Light => "light",
-        Theme::Dark => "dark",
+        Theme::System => "system", Theme::Light => "light", Theme::Dark => "dark",
         Theme::GoldenSand => "golden-sand",
-        Theme::Dracula => "dracula",
-        Theme::Nord => "nord",
+        Theme::Dracula => "dracula", Theme::Nord => "nord",
         Theme::CatppuccinFrappe => "catppuccin-frappe",
-        Theme::Everblush => "everblush",
-        Theme::Horizon => "horizon",
-        Theme::IrBlack => "ir-black",
-        Theme::Xterm => "xterm",
+        Theme::Everblush => "everblush", Theme::Horizon => "horizon",
+        Theme::IrBlack => "ir-black", Theme::Xterm => "xterm",
         Theme::Custom => "custom",
     }
 }
@@ -202,57 +137,35 @@ thread_local! {
 /// restores the default and removes the override rather than setting 1.0, so
 /// the desktop's own scaling is not pinned.
 /// Path of the saved font choice.
-fn font_path(home: &Path) -> PathBuf {
-    home.join(".config/altair/gtk-font")
-}
+fn font_path(home: &Path) -> PathBuf { home.join(".config/altair/gtk-font") }
 
 /// Read the saved font family and point size, defaulting to System at 12pt.
 fn load_font_settings(home: &Path) -> (String, u32) {
     let text = std::fs::read_to_string(font_path(home)).unwrap_or_default();
     let mut parts = text.trim().split('|');
-    let family = parts
-        .next()
-        .filter(|value| !value.is_empty())
-        .unwrap_or("System")
-        .to_string();
-    let size = parts
-        .next()
-        .and_then(|value| value.parse::<u32>().ok())
-        .unwrap_or(12)
-        .clamp(10, 28);
+    let family = parts.next().filter(|value| !value.is_empty()).unwrap_or("System").to_string();
+    let size = parts.next().and_then(|value| value.parse::<u32>().ok()).unwrap_or(12).clamp(10, 28);
     (family, size)
 }
 
 /// Apply the chosen font family and point size to the whole interface.
 fn apply_font_settings(home: &Path, family: &str, size: u32) {
     let size = size.clamp(10, 28);
-    let family_css = if family == "System" {
-        "inherit".to_string()
-    } else {
-        family.to_string()
-    };
+    let family_css = if family == "System" { "inherit".to_string() } else { family.to_string() };
     let css = format!("* {{ font-family: {family_css}; font-size: {size}pt; }}");
     if let Some(display) = gtk::gdk::Display::default() {
         let css_provider = gtk::CssProvider::new();
         css_provider.load_from_data(&css);
-        gtk::style_context_add_provider_for_display(
-            &display,
-            &css_provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
-        );
+        gtk::style_context_add_provider_for_display(&display, &css_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
     }
     let path = font_path(home);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
+    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     let _ = std::fs::write(path, format!("{family}|{size}"));
 }
 
 fn apply_zoom(percent: u32) {
     let percent = percent.clamp(80, 120);
-    let Some(settings) = gtk::Settings::default() else {
-        return;
-    };
+    let Some(settings) = gtk::Settings::default() else { return };
     if percent == 100 {
         // GTK's default text DPI; setting it explicitly is equivalent to
         // having no override.
@@ -270,9 +183,7 @@ fn apply_zoom(percent: u32) {
 /// lighter themes. A minimum width and an explicit colour keep it findable,
 /// which matters because it is also the click target for jumping to the end.
 fn apply_scrollbar_style() {
-    let Some(display) = gtk::gdk::Display::default() else {
-        return;
-    };
+    let Some(display) = gtk::gdk::Display::default() else { return };
     let provider = gtk::CssProvider::new();
     provider.load_from_data(
         // `currentColor` is the theme's text colour, so these alphas adapt to
@@ -285,9 +196,7 @@ fn apply_scrollbar_style() {
          scrollbar trough { min-width: 12px; background-color: alpha(currentColor, 0.05); }",
     );
     gtk::style_context_add_provider_for_display(
-        &display,
-        &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+        &display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
     );
 }
 
@@ -323,9 +232,7 @@ fn custom_theme_css(home: &Path, id: &str) -> Option<String> {
 /// colour the scheme leaves out.
 fn custom_chat_palette(home: &Path, id: &str, base: SharedPalette) -> SharedPalette {
     let dir = custom_styles_dir(home);
-    let Some(colors) = harness_gtk::scheme::scheme_colors(&dir, id) else {
-        return base;
-    };
+    let Some(colors) = harness_gtk::scheme::scheme_colors(&dir, id) else { return base };
     let pick = |value: Option<String>, fallback: String| value.unwrap_or(fallback);
     SharedPalette {
         role_fg: pick(colors.role_fg, base.role_fg),
@@ -351,11 +258,7 @@ fn apply_theme(theme: Theme, home: &Path, custom_id: Option<&str>) {
             let dark = custom_id
                 .map(|id| harness_gtk::scheme::is_dark(&custom_styles_dir(home), id))
                 .unwrap_or(false);
-            if dark {
-                adw::ColorScheme::ForceDark
-            } else {
-                adw::ColorScheme::ForceLight
-            }
+            if dark { adw::ColorScheme::ForceDark } else { adw::ColorScheme::ForceLight }
         }
         _ => adw::ColorScheme::ForceDark,
     });
@@ -371,11 +274,7 @@ fn apply_theme(theme: Theme, home: &Path, custom_id: Option<&str>) {
             if let Some(css) = css {
                 let provider = gtk::CssProvider::new();
                 provider.load_from_data(&css);
-                gtk::style_context_add_provider_for_display(
-                    &display,
-                    &provider,
-                    gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-                );
+                gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
                 *slot.borrow_mut() = Some(provider);
             }
         });
@@ -391,78 +290,34 @@ fn chat_palette(theme: Theme) -> SharedPalette {
         // The third value is the inline-code background. It is a subtle tint of
         // the chat background rather than a saturated colour, so a code span
         // reads as a highlight without competing with the text.
-        Theme::GoldenSand => (
-            "#F6EFDC", "#FFFFFF", "#FEF7EB", "#1F1F1F", "#FFFFFF", "#268BD2", "#1F1F1F", "#268BD2",
-            "#657B83",
-        ),
-        Theme::Dracula => (
-            "#44475A", "#282A36", "#323443", "#F8F8F2", "#1E1F29", "#8BE9FD", "#BD93F9", "#8BE9FD",
-            "#6272A4",
-        ),
-        Theme::Nord => (
-            "#434C5E", "#2E3440", "#333946", "#D8DEE9", "#2E3440", "#8FBCBB", "#88C0D0", "#88C0D0",
-            "#7B88A1",
-        ),
-        Theme::CatppuccinFrappe => (
-            "#414559", "#303446", "#2E3142", "#C6D0F5", "#292C3C", "#8CAAEE", "#CA9EE6", "#8CAAEE",
-            "#838BA7",
-        ),
-        Theme::Everblush => (
-            "#2A3134", "#141B1E", "#161D20", "#DADADA", "#1B2225", "#67B0E8", "#8CCF7E", "#67B0E8",
-            "#7A8487",
-        ),
-        Theme::Horizon => (
-            "#2E303E", "#1C1E26", "#1A1B22", "#D5D8DA", "#16161C", "#26BBD9", "#E95678", "#26BBD9",
-            "#6C6F93",
-        ),
-        Theme::IrBlack => (
-            "#1A1A1A", "#000000", "#0A0A0A", "#F1F1F1", "#000000", "#A8FF60", "#96CBFE", "#96CBFE",
-            "#8A8A8A",
-        ),
-        Theme::Xterm => (
-            "#1A1A1A", "#000000", "#121200", "#FFFF00", "#050505", "#00FFFF", "#FFFF00", "#5C5CFF",
-            "#B0B0B0",
-        ),
-        Theme::Dark => (
-            "#2B3036", "#1E1E1E", "#282A2D", "#F0F0F0", "#141414", "#9CDCFE", "#F5F5F5", "#6EA8FE",
-            "#AAAAAA",
-        ),
+        Theme::GoldenSand => ("#F6EFDC", "#FFFFFF", "#FEF7EB", "#1F1F1F", "#FFFFFF", "#268BD2", "#1F1F1F", "#268BD2", "#657B83"),
+        Theme::Dracula => ("#44475A", "#282A36", "#323443", "#F8F8F2", "#1E1F29", "#8BE9FD", "#BD93F9", "#8BE9FD", "#6272A4"),
+        Theme::Nord => ("#434C5E", "#2E3440", "#333946", "#D8DEE9", "#2E3440", "#8FBCBB", "#88C0D0", "#88C0D0", "#7B88A1"),
+        Theme::CatppuccinFrappe => ("#414559", "#303446", "#2E3142", "#C6D0F5", "#292C3C", "#8CAAEE", "#CA9EE6", "#8CAAEE", "#838BA7"),
+        Theme::Everblush => ("#2A3134", "#141B1E", "#161D20", "#DADADA", "#1B2225", "#67B0E8", "#8CCF7E", "#67B0E8", "#7A8487"),
+        Theme::Horizon => ("#2E303E", "#1C1E26", "#1A1B22", "#D5D8DA", "#16161C", "#26BBD9", "#E95678", "#26BBD9", "#6C6F93"),
+        Theme::IrBlack => ("#1A1A1A", "#000000", "#0A0A0A", "#F1F1F1", "#000000", "#A8FF60", "#96CBFE", "#96CBFE", "#8A8A8A"),
+        Theme::Xterm => ("#1A1A1A", "#000000", "#121200", "#FFFF00", "#050505", "#00FFFF", "#FFFF00", "#5C5CFF", "#B0B0B0"),
+        Theme::Dark => ("#2B3036", "#1E1E1E", "#282A2D", "#F0F0F0", "#141414", "#9CDCFE", "#F5F5F5", "#6EA8FE", "#AAAAAA"),
         // A custom scheme overrides these in `custom_chat_palette`; the
         // fallback keeps the view readable if the scheme omits a colour.
-        Theme::System | Theme::Light | Theme::Custom => (
-            "#EEF2F7", "#FFFFFF", "#FFFAF1", "#1F1F1F", "#FFFFFF", "#005CC5", "#1F1F1F", "#0969DA",
-            "#6B6B6B",
-        ),
+        Theme::System | Theme::Light | Theme::Custom => ("#EEF2F7", "#FFFFFF", "#FFFAF1", "#1F1F1F", "#FFFFFF", "#005CC5", "#1F1F1F", "#0969DA", "#6B6B6B"),
     };
     // Bold follows the heading colour everywhere except Golden Sand, which
     // sets its own: the body text there is a mid-grey (#586E75), so weight
     // alone left bold reading as light as the surrounding prose.
-    let bold = if matches!(theme, Theme::GoldenSand) {
-        "#3A4A50"
-    } else {
-        heading
-    };
+    let bold = if matches!(theme, Theme::GoldenSand) { "#3A4A50" } else { heading };
     SharedPalette {
-        user_bg: user.into(),
-        agent_bg: agent.into(),
-        inline_bg: inline.into(),
-        inline_fg: fg.into(),
-        code_bg: code_bg.into(),
-        code_fg: code_fg.into(),
-        heading_fg: heading.into(),
-        bold_fg: bold.into(),
-        link_fg: link.into(),
-        role_fg: role.into(),
+        user_bg: user.into(), agent_bg: agent.into(), inline_bg: inline.into(), inline_fg: fg.into(),
+        code_bg: code_bg.into(), code_fg: code_fg.into(), heading_fg: heading.into(),
+        bold_fg: bold.into(), link_fg: link.into(), role_fg: role.into(),
     }
 }
 
 fn register_chat_view(view: &ChatView) {
     ALT_CHAT_VIEWS.with(|views| {
         let mut views = views.borrow_mut();
-        if !views
-            .iter()
-            .any(|existing| existing.text.buffer() == view.text.buffer())
-        {
+        if !views.iter().any(|existing| existing.text.buffer() == view.text.buffer()) {
             views.push(view.clone());
         }
     });
@@ -475,9 +330,7 @@ fn apply_chat_palette(theme: Theme, home: &Path, custom_id: Option<&str>) {
         _ => base,
     };
     ALT_CHAT_VIEWS.with(|views| {
-        for view in views.borrow().iter() {
-            view.apply_palette(palette.clone());
-        }
+        for view in views.borrow().iter() { view.apply_palette(palette.clone()); }
     });
 }
 
@@ -505,26 +358,16 @@ struct GtkSettings {
     composer_height: Option<i32>,
 }
 
-fn settings_path(home: &Path) -> PathBuf {
-    home.join(".config/altair/gtk-settings.json")
-}
+fn settings_path(home: &Path) -> PathBuf { home.join(".config/altair/gtk-settings.json") }
 
 fn load_settings(home: &Path) -> GtkSettings {
-    std::fs::read_to_string(settings_path(home))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    std::fs::read_to_string(settings_path(home)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
-fn last_session_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("last-session")
-}
+fn last_session_path(data_dir: &Path) -> PathBuf { data_dir.join("last-session") }
 
 fn load_last_session(data_dir: &Path) -> Option<String> {
-    std::fs::read_to_string(last_session_path(data_dir))
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
+    std::fs::read_to_string(last_session_path(data_dir)).ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
 }
 
 fn save_last_session(data_dir: &Path, id: &str) {
@@ -549,20 +392,8 @@ fn save_settings(state: &Rc<RefCell<AppState>>) {
             // "all" filter, so the working directory survives a restart.
             workspace: active_workspace(&st).map(|item| item.id),
             reasoning: st.reasoning_override.clone(),
-            policy: if st.workspace_write || st.policy_override == Some(ToolPolicy::Full) {
-                Some("write".to_string())
-            } else {
-                st.policy_override.map(|policy| policy.label().to_string())
-            },
-            work_detail: Some(
-                match st.work_detail {
-                    WorkDetail::Compact => "compact",
-                    WorkDetail::Standard => "standard",
-                    WorkDetail::Detailed => "detailed",
-                    WorkDetail::Verbose => "verbose",
-                }
-                .to_string(),
-            ),
+            policy: if st.workspace_write || st.policy_override == Some(ToolPolicy::Full) { Some("write".to_string()) } else { st.policy_override.map(|policy| policy.label().to_string()) },
+            work_detail: Some(match st.work_detail { WorkDetail::Compact => "compact", WorkDetail::Standard => "standard", WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose" }.to_string()),
             collapse_work: Some(st.collapse_work.clone()),
             disabled_skills: st.disabled_skills.iter().cloned().collect(),
             disabled_plugins: st.disabled_plugins.iter().cloned().collect(),
@@ -571,12 +402,8 @@ fn save_settings(state: &Rc<RefCell<AppState>>) {
         }
     };
     let path = settings_path(&state.borrow().home);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(text) = serde_json::to_string_pretty(&settings) {
-        let _ = std::fs::write(path, text);
-    }
+    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+    if let Ok(text) = serde_json::to_string_pretty(&settings) { let _ = std::fs::write(path, text); }
 }
 
 /// The concrete workspace behind the current selection. The picker may sit on
@@ -586,11 +413,7 @@ fn active_workspace(st: &AppState) -> Option<Workspace> {
     st.workspaces
         .iter()
         .find(|item| item.id == st.workspace_id)
-        .or_else(|| {
-            st.workspaces
-                .iter()
-                .find(|item| Path::new(&item.path) == st.workspace.as_path())
-        })
+        .or_else(|| st.workspaces.iter().find(|item| Path::new(&item.path) == st.workspace.as_path()))
         .cloned()
 }
 
@@ -643,57 +466,26 @@ struct AppState {
 }
 
 fn profile_provider(profile: &Profile) -> providers::Spec {
-    profile
-        .provider
-        .as_deref()
-        .and_then(providers::spec)
-        .or_else(|| {
-            providers::PROVIDERS.iter().copied().find(|spec| {
-                spec.id != "local" && profile.endpoint.as_deref() == Some(spec.endpoint)
-            })
-        })
+    profile.provider.as_deref().and_then(providers::spec)
+        .or_else(|| providers::PROVIDERS.iter().copied().find(|spec| spec.id != "local" && profile.endpoint.as_deref() == Some(spec.endpoint)))
         .unwrap_or(providers::PROVIDERS[1])
 }
 
 /// Keys resolve in the engine, like every other app.
 fn profile_key(profile: &Profile) -> Option<String> {
     let spec = profile_provider(profile);
-    providers::api_key_with(&spec, profile.api_key_env.as_deref())
-        .ok()
-        .flatten()
+    providers::api_key_with(&spec, profile.api_key_env.as_deref()).ok().flatten()
 }
 
-fn build_config(
-    workspace: &Path,
-    data_dir: &Path,
-    profile: &Profile,
-    cancel: Arc<AtomicBool>,
-    approver: Arc<dyn Approver>,
-    mcp: Arc<Vec<Arc<harness_engine::mcp::McpServer>>>,
-    plugins: Arc<Vec<Plugin>>,
-    disabled_skills: &[String],
-    disabled_plugins: &[String],
-    policy_override: Option<ToolPolicy>,
-    workspace_write: bool,
-    reasoning_override: Option<&str>,
-) -> anyhow::Result<Config> {
+fn build_config(workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Arc<AtomicBool>, approver: Arc<dyn Approver>, mcp: Arc<Vec<Arc<harness_engine::mcp::McpServer>>>, plugins: Arc<Vec<Plugin>>, disabled_skills: &[String], disabled_plugins: &[String], policy_override: Option<ToolPolicy>, workspace_write: bool, reasoning_override: Option<&str>) -> anyhow::Result<Config> {
     let spec = profile_provider(profile);
-    let endpoint = profile
-        .endpoint
-        .clone()
-        .unwrap_or_else(|| spec.endpoint.to_string());
-    if endpoint.is_empty() {
-        anyhow::bail!("profile has no endpoint");
-    }
+    let endpoint = profile.endpoint.clone().unwrap_or_else(|| spec.endpoint.to_string());
+    if endpoint.is_empty() { anyhow::bail!("profile has no endpoint"); }
     let api_key = profile_key(profile);
     if spec.key_env.is_some() && api_key.is_none() {
         anyhow::bail!(
             "missing {} — add it to ~/.config/sirius-harness/secrets.env (mode 600)",
-            profile
-                .api_key_env
-                .as_deref()
-                .or(spec.key_env)
-                .unwrap_or("API key")
+            profile.api_key_env.as_deref().or(spec.key_env).unwrap_or("API key")
         );
     }
     // Caps, sampling and the context window come from the provider table in the
@@ -701,9 +493,7 @@ fn build_config(
     let defaults = spec.defaults_with(Some(profile));
     let max_tokens = defaults.max_tokens;
     let context_limit = defaults.context_limit;
-    let policy = policy_override
-        .or_else(|| profile.tool_policy.as_deref().and_then(ToolPolicy::parse))
-        .unwrap_or(ToolPolicy::ReadOnly);
+    let policy = policy_override.or_else(|| profile.tool_policy.as_deref().and_then(ToolPolicy::parse)).unwrap_or(ToolPolicy::ReadOnly);
     Ok(Config {
         endpoint,
         model: profile.model.clone(),
@@ -711,11 +501,7 @@ fn build_config(
         remote: true,
         workspace: workspace.to_path_buf(),
         data_dir: data_dir.to_path_buf(),
-        max_steps: std::env::var("HARNESS_MAX_STEPS")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .filter(|value| *value > 0)
-            .unwrap_or(128),
+        max_steps: std::env::var("HARNESS_MAX_STEPS").ok().and_then(|value| value.parse().ok()).filter(|value| *value > 0).unwrap_or(128),
         max_tokens,
         temperature: defaults.temperature,
         policy,
@@ -732,20 +518,10 @@ fn build_config(
         approver,
         dry_run: false,
         think: profile.think.unwrap_or(false),
-        reasoning_effort: reasoning_override
-            .map(str::to_string)
-            .or_else(|| profile.reasoning_effort.clone()),
+        reasoning_effort: reasoning_override.map(str::to_string).or_else(|| profile.reasoning_effort.clone()),
         disabled_skills: disabled_skills.to_vec(),
         disabled_plugins: disabled_plugins.to_vec(),
-        governor: Governor::new(
-            ModelInfo {
-                model: profile.model.clone(),
-                n_ctx: context_limit,
-                slots: 1,
-            },
-            context_limit,
-            max_tokens,
-        ),
+        governor: Governor::new(ModelInfo { model: profile.model.clone(), n_ctx: context_limit, slots: 1 }, context_limit, max_tokens),
         cancel: Some(cancel),
         depth: 0,
         max_depth: profile.max_depth.unwrap_or(0),
@@ -763,49 +539,25 @@ fn build_config(
 
 fn load_profiles(home: &Path) -> Vec<ProfileEntry> {
     let path = home.join(".config/altair/models.json");
-    let bundled =
-        serde_json::from_str::<registry::Registry>(include_str!("../../altair/config/models.json"))
-            .ok();
-    let registry = registry::load(&path)
-        .ok()
-        .flatten()
-        .or_else(|| bundled.clone());
-    let Some(mut registry) = registry else {
-        return Vec::new();
-    };
+    let bundled = serde_json::from_str::<registry::Registry>(include_str!("../../altair/config/models.json")).ok();
+    let registry = registry::load(&path).ok().flatten().or_else(|| bundled.clone());
+    let Some(mut registry) = registry else { return Vec::new(); };
     if let Some(bundled) = bundled {
         for (name, profile) in bundled.models {
             registry.models.entry(name).or_insert(profile);
         }
     }
     let default = registry.default.clone();
-    let mut entries: Vec<_> = registry
-        .models
-        .into_iter()
-        .map(|(name, profile)| ProfileEntry { name, profile })
-        .collect();
+    let mut entries: Vec<_> = registry.models.into_iter().map(|(name, profile)| ProfileEntry { name, profile }).collect();
     entries.sort_by(|a, b| a.name.cmp(&b.name));
-    entries.sort_by_key(|entry| {
-        provider_manager::order_rank(
-            &path,
-            entry.profile.provider.as_deref().unwrap_or(""),
-            &entry.profile.model,
-        )
-    });
+    entries.sort_by_key(|entry| provider_manager::order_rank(&path, entry.profile.provider.as_deref().unwrap_or(""), &entry.profile.model));
     if let Some(default) = default {
-        if let Some(index) = entries.iter().position(|entry| entry.name == default) {
-            entries.rotate_left(index);
-        }
+        if let Some(index) = entries.iter().position(|entry| entry.name == default) { entries.rotate_left(index); }
     }
     entries
 }
 
-fn prompt_text<F: FnOnce(String) + 'static>(
-    parent: &impl IsA<gtk::Window>,
-    title: &str,
-    initial: &str,
-    callback: F,
-) {
+fn prompt_text<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, title: &str, initial: &str, callback: F) {
     let dialog = adw::MessageDialog::new(Some(parent), Some(title), None);
     let entry = gtk::Entry::new();
     entry.set_text(initial);
@@ -829,26 +581,11 @@ fn prompt_text<F: FnOnce(String) + 'static>(
     dialog.present();
 }
 
-fn update_session_meta(
-    runtime: &Runtime,
-    data: &Path,
-    id: &str,
-    title: Option<String>,
-    pinned: Option<bool>,
-) {
-    let mut index = runtime
-        .block_on(SessionIndex::load(data))
-        .unwrap_or_default();
-    let meta = index
-        .sessions
-        .entry(id.to_string())
-        .or_insert_with(SessionMeta::default);
-    if let Some(title) = title {
-        meta.title = Some(title);
-    }
-    if let Some(pinned) = pinned {
-        meta.pinned = pinned;
-    }
+fn update_session_meta(runtime: &Runtime, data: &Path, id: &str, title: Option<String>, pinned: Option<bool>) {
+    let mut index = runtime.block_on(SessionIndex::load(data)).unwrap_or_default();
+    let meta = index.sessions.entry(id.to_string()).or_insert_with(SessionMeta::default);
+    if let Some(title) = title { meta.title = Some(title); }
+    if let Some(pinned) = pinned { meta.pinned = pinned; }
     let _ = runtime.block_on(index.save(data));
 }
 
@@ -862,101 +599,49 @@ fn add_message_actions(
     list: &gtk::ListBox,
     status: &gtk::Label,
 ) {
-    if session.is_empty() || content.trim().is_empty() {
-        return;
-    }
+    if session.is_empty() || content.trim().is_empty() { return; }
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-    row.set_margin_start(16);
-    row.set_margin_end(16);
-    row.set_margin_top(2);
-    row.set_margin_bottom(8);
-    let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
-    copy.add_css_class("flat");
-    copy.set_tooltip_text(Some("Copy response"));
+    row.set_margin_start(16); row.set_margin_end(16); row.set_margin_top(2); row.set_margin_bottom(8);
+    let copy = gtk::Button::from_icon_name("edit-copy-symbolic"); copy.add_css_class("flat"); copy.set_tooltip_text(Some("Copy response"));
     let text_copy = content.to_string();
-    copy.connect_clicked(move |_| {
-        if let Some(display) = gtk::gdk::Display::default() {
-            display.clipboard().set_text(&text_copy);
-        }
-    });
+    copy.connect_clicked(move |_| { if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&text_copy); } });
     row.append(&copy);
     let message_id = format!("{session}:{message_index}");
-    let up = gtk::Button::with_label("👍");
-    up.add_css_class("flat");
-    up.set_tooltip_text(Some("Good response"));
-    let state_up = state.clone();
-    let status_up = status.clone();
-    let session_up = session.to_string();
-    let id_up = message_id.clone();
+    let up = gtk::Button::with_label("👍"); up.add_css_class("flat"); up.set_tooltip_text(Some("Good response"));
+    let state_up = state.clone(); let status_up = status.clone(); let session_up = session.to_string(); let id_up = message_id.clone();
     up.connect_clicked(move |button| {
         let data = state_up.borrow().data_dir.clone();
-        let _ = feedback::append(
-            &data,
-            &FeedbackEntry::new(session_up.clone(), id_up.clone(), 1, None),
-        );
-        button.add_css_class("accent");
-        status_up.set_text("Feedback saved");
+        let _ = feedback::append(&data, &FeedbackEntry::new(session_up.clone(), id_up.clone(), 1, None));
+        button.add_css_class("accent"); status_up.set_text("Feedback saved");
     });
     row.append(&up);
-    let down = gtk::Button::with_label("👎");
-    down.add_css_class("flat");
-    down.set_tooltip_text(Some("Bad response"));
-    let state_down = state.clone();
-    let status_down = status.clone();
-    let session_down = session.to_string();
-    let id_down = message_id.clone();
-    let window_down = window.clone();
+    let down = gtk::Button::with_label("👎"); down.add_css_class("flat"); down.set_tooltip_text(Some("Bad response"));
+    let state_down = state.clone(); let status_down = status.clone(); let session_down = session.to_string(); let id_down = message_id.clone(); let window_down = window.clone();
     down.connect_clicked(move |button| {
-        let state_reason = state_down.clone();
-        let data = state_reason.borrow().data_dir.clone();
-        let session_reason = session_down.clone();
-        let id_reason = id_down.clone();
-        let status_reason = status_down.clone();
+        let state_reason = state_down.clone(); let data = state_reason.borrow().data_dir.clone();
+        let session_reason = session_down.clone(); let id_reason = id_down.clone(); let status_reason = status_down.clone();
         prompt_text(&window_down, "What was wrong?", "", move |reason| {
             let reason = reason.trim().to_string();
-            let _ = feedback::append(
-                &data,
-                &FeedbackEntry::new(
-                    session_reason.clone(),
-                    id_reason.clone(),
-                    -1,
-                    (!reason.is_empty()).then_some(reason),
-                ),
-            );
+            let _ = feedback::append(&data, &FeedbackEntry::new(session_reason.clone(), id_reason.clone(), -1, (!reason.is_empty()).then_some(reason)));
             status_reason.set_text("Feedback saved");
         });
         button.add_css_class("accent");
     });
     row.append(&down);
-    let branch = gtk::Button::with_label("Branch");
-    branch.add_css_class("flat");
-    branch.set_tooltip_text(Some("Branch from this response"));
-    let state_branch = state.clone();
-    let list_branch = list.clone();
-    let status_branch = status.clone();
-    let session_branch = session.to_string();
+    let branch = gtk::Button::with_label("Branch"); branch.add_css_class("flat"); branch.set_tooltip_text(Some("Branch from this response"));
+    let state_branch = state.clone(); let list_branch = list.clone(); let status_branch = status.clone(); let session_branch = session.to_string();
     branch.connect_clicked(move |_| {
-        let (runtime, data) = {
-            let st = state_branch.borrow();
-            (st.runtime.clone(), st.data_dir.clone())
-        };
+        let (runtime, data) = { let st = state_branch.borrow(); (st.runtime.clone(), st.data_dir.clone()) };
         let result = runtime.block_on(async {
             let source = Session::open(&data, &session_branch).await?;
-            source
-                .fork_at(&data, message_index.saturating_add(1), None)
-                .await
+            source.fork_at(&data, message_index.saturating_add(1), None).await
         });
         match result {
             Ok(fork) => {
                 refresh_sessions(&state_branch, &list_branch);
                 for index in 0.. {
-                    let Some(row) = list_branch.row_at_index(index) else {
-                        break;
-                    };
-                    if row.widget_name() == fork.id {
-                        list_branch.emit_by_name::<()>("row-activated", &[&row]);
-                        break;
-                    }
+                    let Some(row) = list_branch.row_at_index(index) else { break; };
+                    if row.widget_name() == fork.id { list_branch.emit_by_name::<()>("row-activated", &[&row]); break; }
                 }
                 status_branch.set_text("Branch created");
             }
@@ -970,13 +655,7 @@ fn add_message_actions(
     let line = buffer.line_count().saturating_sub(1);
     if let Some(line_start) = buffer.iter_at_line(line) {
         let line_end = buffer.end_iter();
-        for tag in [
-            "assistant-body",
-            "md-code",
-            "md-inline-code",
-            "md-quote",
-            "md-list",
-        ] {
+        for tag in ["assistant-body", "md-code", "md-inline-code", "md-quote", "md-list"] {
             buffer.remove_tag_by_name(tag, &line_start, &line_end);
         }
     }
@@ -986,89 +665,41 @@ fn add_message_actions(
 }
 
 fn html_escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-fn format_session(
-    runtime: &Runtime,
-    data: &Path,
-    id: &str,
-    format: &str,
-) -> Option<(String, String)> {
+fn format_session(runtime: &Runtime, data: &Path, id: &str, format: &str) -> Option<(String, String)> {
     let session = runtime.block_on(Session::open(data, id)).ok()?;
     let messages = runtime.block_on(session.load_messages()).ok()?;
-    let title = runtime
-        .block_on(session::list_sessions(data))
-        .ok()
-        .and_then(|(items, _)| {
-            items
-                .into_iter()
-                .find(|item| item.id == id)
-                .map(|item| item.title)
-        })
+    let title = runtime.block_on(session::list_sessions(data)).ok()
+        .and_then(|(items, _)| items.into_iter().find(|item| item.id == id).map(|item| item.title))
         .unwrap_or_else(|| "Altair chat".to_string());
     let mut text = String::new();
     for message in &messages {
-        if message.role == "system" {
-            continue;
-        }
-        let role = if message.role == "assistant" {
-            "Altair"
-        } else if message.role == "user" {
-            "You"
-        } else {
-            "Tool"
-        };
+        if message.role == "system" { continue; }
+        let role = if message.role == "assistant" { "Altair" } else if message.role == "user" { "You" } else { "Tool" };
         let content = message.content.clone().unwrap_or_default();
         match format {
             "md" => text.push_str(&format!("## {role}\n\n{content}\n\n")),
-            "html" => text.push_str(&format!(
-                "<h3>{role}</h3><pre>{}</pre>",
-                html_escape(&content)
-            )),
+            "html" => text.push_str(&format!("<h3>{role}</h3><pre>{}</pre>", html_escape(&content))),
             "json" => {}
             _ => text.push_str(&format!("{role}:\n{content}\n\n")),
         }
     }
     if format == "json" {
-        text = serde_json::to_string_pretty(
-            &serde_json::json!({"title": title, "session": id, "messages": messages}),
-        )
-        .unwrap_or_default();
+        text = serde_json::to_string_pretty(&serde_json::json!({"title": title, "session": id, "messages": messages})).unwrap_or_default();
     }
-    if format == "html" {
-        text = format!(
-            "<!doctype html><meta charset=\"utf-8\"><title>{}</title><body>{}</body>",
-            html_escape(&title),
-            text
-        );
-    }
+    if format == "html" { text = format!("<!doctype html><meta charset=\"utf-8\"><title>{}</title><body>{}</body>", html_escape(&title), text); }
     Some((title, text))
 }
 
-fn export_session(
-    parent: &impl IsA<gtk::Window>,
-    runtime: &Runtime,
-    data: &Path,
-    id: &str,
-    format: &str,
-) {
-    let Some((title, text)) = format_session(runtime, data, id, format) else {
-        return;
-    };
-    let chooser = gtk::FileChooserNative::builder()
-        .title("Export chat")
-        .transient_for(parent)
-        .action(gtk::FileChooserAction::Save)
-        .build();
+fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &Path, id: &str, format: &str) {
+    let Some((title, text)) = format_session(runtime, data, id, format) else { return; };
+    let chooser = gtk::FileChooserNative::builder().title("Export chat").transient_for(parent).action(gtk::FileChooserAction::Save).build();
     chooser.set_current_name(&format!("{}.{}", title.replace(['/', '\\'], "-"), format));
     chooser.connect_response(move |chooser, response| {
         if response == gtk::ResponseType::Accept {
-            if let Some(path) = chooser.file().and_then(|file| file.path()) {
-                let _ = std::fs::write(path, &text);
-            }
+            if let Some(path) = chooser.file().and_then(|file| file.path()) { let _ = std::fs::write(path, &text); }
         }
         chooser.destroy();
     });
@@ -1092,41 +723,23 @@ fn chat_visible(item: &SessionSummary, workspace_id: &str, query: &str) -> bool 
 }
 
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
-    while let Some(child) = list.first_child() {
-        list.remove(&child);
-    }
+    while let Some(child) = list.first_child() { list.remove(&child); }
     let st = state.borrow();
     let query = st.search.to_lowercase();
-    for item in st
-        .sessions
-        .iter()
-        .filter(|item| chat_visible(item, &st.workspace_id, &query))
-    {
+    for item in st.sessions.iter().filter(|item| chat_visible(item, &st.workspace_id, &query)) {
         let label = gtk::Label::new(Some(&item.title));
-        label.set_xalign(0.0);
-        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        label.set_hexpand(true);
+        label.set_xalign(0.0); label.set_ellipsize(gtk::pango::EllipsizeMode::End); label.set_hexpand(true);
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         let check = gtk::CheckButton::new();
         check.set_active(st.selected.contains(&item.id));
-        let state_select = state.clone();
-        let id_select = item.id.clone();
+        let state_select = state.clone(); let id_select = item.id.clone();
         check.connect_toggled(move |check| {
             let mut st = state_select.borrow_mut();
-            if check.is_active() {
-                st.selected.insert(id_select.clone());
-            } else {
-                st.selected.remove(&id_select);
-            }
+            if check.is_active() { st.selected.insert(id_select.clone()); } else { st.selected.remove(&id_select); }
         });
         content.append(&check);
         content.append(&label);
-        if item.pinned {
-            let pin = gtk::Label::new(Some("PIN"));
-            pin.add_css_class("caption");
-            pin.add_css_class("accent");
-            content.append(&pin);
-        }
+        if item.pinned { let pin = gtk::Label::new(Some("PIN")); pin.add_css_class("caption"); pin.add_css_class("accent"); content.append(&pin); }
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&content));
         row.set_widget_name(&item.id);
@@ -1137,24 +750,16 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
 fn attachments_summary(state: &Rc<RefCell<AppState>>) -> String {
     let st = state.borrow();
     let mut parts = Vec::new();
-    for (name, _) in &st.attachments {
-        parts.push(format!("📄 {name}"));
-    }
-    for (name, _) in &st.images {
-        parts.push(format!("🖼 {name}"));
-    }
+    for (name, _) in &st.attachments { parts.push(format!("📄 {name}")); }
+    for (name, _) in &st.images { parts.push(format!("🖼 {name}")); }
     parts.join("   ")
 }
 
 fn fill_palette(list: &gtk::ListBox, commands: &Rc<Vec<(String, Box<dyn Fn()>)>>, query: &str) {
-    while let Some(child) = list.first_child() {
-        list.remove(&child);
-    }
+    while let Some(child) = list.first_child() { list.remove(&child); }
     let query = query.to_lowercase();
     for (index, (name, _)) in commands.iter().enumerate() {
-        if !query.is_empty() && !name.to_lowercase().contains(&query) {
-            continue;
-        }
+        if !query.is_empty() && !name.to_lowercase().contains(&query) { continue; }
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&gtk::Label::new(Some(name))));
         row.set_widget_name(&index.to_string());
@@ -1163,50 +768,30 @@ fn fill_palette(list: &gtk::ListBox, commands: &Rc<Vec<(String, Box<dyn Fn()>)>>
 }
 
 fn show_command_palette(parent: &impl IsA<gtk::Window>, commands: Vec<(String, Box<dyn Fn()>)>) {
-    let window = gtk::Window::builder()
-        .title("Commands")
-        .transient_for(parent)
-        .modal(true)
-        .default_width(520)
-        .default_height(420)
-        .build();
+    let window = gtk::Window::builder().title("Commands").transient_for(parent).modal(true).default_width(520).default_height(420).build();
     let header = adw::HeaderBar::new();
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some("Type a command…"));
     header.set_title_widget(Some(&search));
     let list = gtk::ListBox::new();
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&list)
-        .vexpand(true)
-        .build();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
     let commands = Rc::new(commands);
     fill_palette(&list, &commands, "");
-    let commands_search = commands.clone();
-    let list_search = list.clone();
-    search.connect_search_changed(move |entry| {
-        fill_palette(&list_search, &commands_search, &entry.text())
-    });
-    let commands_activate = commands.clone();
-    let window_activate = window.clone();
+    let commands_search = commands.clone(); let list_search = list.clone();
+    search.connect_search_changed(move |entry| fill_palette(&list_search, &commands_search, &entry.text()));
+    let commands_activate = commands.clone(); let window_activate = window.clone();
     list.connect_row_activated(move |_, row| {
         if let Ok(index) = row.widget_name().parse::<usize>() {
-            if let Some((_, action)) = commands_activate.get(index) {
-                action();
-            }
+            if let Some((_, action)) = commands_activate.get(index) { action(); }
         }
         window_activate.close();
     });
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&scroll));
+    let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
     window.set_child(Some(&toolbar));
     let key = gtk::EventControllerKey::new();
     let window_key = window.clone();
     key.connect_key_pressed(move |_, key, _, _| {
-        if key == gtk::gdk::Key::Escape {
-            window_key.close();
-            return gtk::glib::Propagation::Stop;
-        }
+        if key == gtk::gdk::Key::Escape { window_key.close(); return gtk::glib::Propagation::Stop; }
         gtk::glib::Propagation::Proceed
     });
     window.add_controller(key);
@@ -1214,220 +799,113 @@ fn show_command_palette(parent: &impl IsA<gtk::Window>, commands: Vec<(String, B
     search.grab_focus();
 }
 
-fn show_file_panel(
-    parent: &impl IsA<gtk::Window>,
-    root: &std::path::Path,
-    title: &str,
-    images: bool,
-) {
-    let window = gtk::Window::builder()
-        .title(title)
-        .transient_for(parent)
-        .modal(true)
-        .default_width(620)
-        .default_height(560)
-        .build();
+fn show_file_panel(parent: &impl IsA<gtk::Window>, root: &std::path::Path, title: &str, images: bool) {
+    let window = gtk::Window::builder().title(title).transient_for(parent).modal(true).default_width(620).default_height(560).build();
     let header = adw::HeaderBar::new();
     let list = gtk::ListBox::new();
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&list)
-        .vexpand(true)
-        .build();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
     let rename_file = gtk::Button::with_label("Rename");
     let delete_file = gtk::Button::with_label("Delete");
-    rename_file.set_sensitive(false);
-    delete_file.set_sensitive(false);
-    header.pack_end(&delete_file);
-    header.pack_end(&rename_file);
-    let selected_file: Rc<RefCell<Option<(PathBuf, gtk::ListBoxRow)>>> =
-        Rc::new(RefCell::new(None));
-    let rename_state = selected_file.clone();
-    let delete_state = selected_file.clone();
-    let button_rename = rename_file.clone();
-    let button_delete = delete_file.clone();
+    rename_file.set_sensitive(false); delete_file.set_sensitive(false);
+    header.pack_end(&delete_file); header.pack_end(&rename_file);
+    let selected_file: Rc<RefCell<Option<(PathBuf, gtk::ListBoxRow)>>> = Rc::new(RefCell::new(None));
+    let rename_state = selected_file.clone(); let delete_state = selected_file.clone();
+    let button_rename = rename_file.clone(); let button_delete = delete_file.clone();
     list.connect_row_selected(move |_, row| {
         let current = row.map(|row| (row.widget_name().to_string(), row.clone()));
         let has = current.is_some();
-        *rename_state.borrow_mut() = current
-            .as_ref()
-            .map(|(path, row)| (PathBuf::from(path), row.clone()));
+        *rename_state.borrow_mut() = current.as_ref().map(|(path, row)| (PathBuf::from(path), row.clone()));
         *delete_state.borrow_mut() = current.map(|(path, row)| (PathBuf::from(path), row));
-        button_rename.set_sensitive(has);
-        button_delete.set_sensitive(has);
+        button_rename.set_sensitive(has); button_delete.set_sensitive(has);
     });
-    let window_rename = window.clone();
-    let list_rename = list.clone();
-    let selected_rename = selected_file.clone();
+    let window_rename = window.clone(); let list_rename = list.clone(); let selected_rename = selected_file.clone();
     rename_file.connect_clicked(move |_| {
-        let Some((path, row)) = selected_rename.borrow().clone() else {
-            return;
-        };
-        let initial = path
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let list_prompt = list_rename.clone();
-        let path_prompt = path.clone();
+        let Some((path, row)) = selected_rename.borrow().clone() else { return; };
+        let initial = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+        let list_prompt = list_rename.clone(); let path_prompt = path.clone();
         prompt_text(&window_rename, "Rename file", &initial, move |name| {
             let name = name.trim();
-            if name.is_empty() {
-                return;
-            }
-            let Some(parent) = path_prompt.parent() else {
-                return;
-            };
+            if name.is_empty() { return; }
+            let Some(parent) = path_prompt.parent() else { return; };
             let target = parent.join(name);
-            if target.exists() {
-                return;
-            }
+            if target.exists() { return; }
             if std::fs::rename(&path_prompt, &target).is_ok() {
                 if let Some(child) = row.child() {
-                    if let Some(label) = child.downcast_ref::<gtk::Label>() {
-                        label.set_text(&target.to_string_lossy());
-                    }
+                    if let Some(label) = child.downcast_ref::<gtk::Label>() { label.set_text(&target.to_string_lossy()); }
                 }
                 row.set_widget_name(&target.to_string_lossy());
                 list_prompt.select_row(None::<&gtk::ListBoxRow>);
             }
         });
     });
-    let window_delete = window.clone();
-    let list_delete = list.clone();
-    let selected_delete = selected_file.clone();
+    let window_delete = window.clone(); let list_delete = list.clone(); let selected_delete = selected_file.clone();
     delete_file.connect_clicked(move |_| {
-        let Some((path, row)) = selected_delete.borrow().clone() else {
-            return;
-        };
-        let dialog = adw::MessageDialog::new(
-            Some(&window_delete),
-            Some("Delete file?"),
-            Some(&format!("Delete {}?", path.display())),
-        );
-        dialog.add_response("cancel", "Cancel");
-        dialog.add_response("delete", "Delete");
+        let Some((path, row)) = selected_delete.borrow().clone() else { return; };
+        let dialog = adw::MessageDialog::new(Some(&window_delete), Some("Delete file?"), Some(&format!("Delete {}?", path.display())));
+        dialog.add_response("cancel", "Cancel"); dialog.add_response("delete", "Delete");
         dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
         let list_after = list_delete.clone();
         dialog.connect_response(None, move |_, response| {
-            if response != "delete" {
-                return;
-            }
-            if std::fs::remove_file(&path).is_ok() {
-                list_after.remove(&row);
-            }
+            if response != "delete" { return; }
+            if std::fs::remove_file(&path).is_ok() { list_after.remove(&row); }
         });
         dialog.present();
     });
     let mut count = 0;
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = stack.pop() {
-        if depth > 3 || count > 300 {
-            continue;
-        }
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
+        if depth > 3 || count > 300 { continue; }
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue; };
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                if !path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().starts_with('.'))
-                    .unwrap_or(false)
-                {
-                    stack.push((path, depth + 1));
-                }
+                if !path.file_name().map(|name| name.to_string_lossy().starts_with('.')).unwrap_or(false) { stack.push((path, depth + 1)); }
                 continue;
             }
-            let ext = path
-                .extension()
-                .and_then(|value| value.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let wanted = if images {
-                matches!(
-                    ext.as_str(),
-                    "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg"
-                )
-            } else {
-                true
-            };
-            if !wanted {
-                continue;
-            }
+            let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+            let wanted = if images { matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg") } else { true };
+            if !wanted { continue; }
             let row = gtk::ListBoxRow::new();
-            let label = gtk::Label::new(Some(
-                &path.strip_prefix(root).unwrap_or(&path).to_string_lossy(),
-            ));
-            label.set_xalign(0.0);
-            label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+            let label = gtk::Label::new(Some(&path.strip_prefix(root).unwrap_or(&path).to_string_lossy()));
+            label.set_xalign(0.0); label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
             row.set_child(Some(&label));
             row.set_widget_name(&path.to_string_lossy());
             let path_open = path.clone();
-            row.connect_activate(move |_| {
-                let _ = std::process::Command::new("xdg-open")
-                    .arg(&path_open)
-                    .spawn();
-            });
+            row.connect_activate(move |_| { let _ = std::process::Command::new("xdg-open").arg(&path_open).spawn(); });
             list.append(&row);
             count += 1;
         }
     }
-    if count == 0 {
-        list.append(&gtk::ListBoxRow::new());
-    }
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&scroll));
+    if count == 0 { list.append(&gtk::ListBoxRow::new()); }
+    let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
     window.set_child(Some(&toolbar));
     window.present();
 }
 
 fn show_tasks_panel(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &std::path::Path) {
-    let window = gtk::Window::builder()
-        .title("Tasks")
-        .transient_for(parent)
-        .modal(true)
-        .default_width(620)
-        .default_height(520)
-        .build();
+    let window = gtk::Window::builder().title("Tasks").transient_for(parent).modal(true).default_width(620).default_height(520).build();
     let header = adw::HeaderBar::new();
     let list = gtk::ListBox::new();
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&list)
-        .vexpand(true)
-        .build();
-    let tasks = runtime
-        .block_on(harness_engine::automations::load(
-            &data.join("automations.json"),
-        ))
-        .unwrap_or_default();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    let tasks = runtime.block_on(harness_engine::automations::load(&data.join("automations.json"))).unwrap_or_default();
     if tasks.is_empty() {
-        let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&gtk::Label::new(Some("No automation tasks"))));
-        list.append(&row);
+        let row = gtk::ListBoxRow::new(); row.set_child(Some(&gtk::Label::new(Some("No automation tasks")))); list.append(&row);
     } else {
         for task in tasks {
             let row = gtk::ListBoxRow::new();
             let box_ = gtk::Box::new(gtk::Orientation::Vertical, 2);
             box_.append(&gtk::Label::new(Some(&task.title)));
-            let detail = gtk::Label::new(Some(&format!("{} at {}", task.frequency, task.time)));
-            detail.add_css_class("dim-label");
-            box_.append(&detail);
-            row.set_child(Some(&box_));
-            list.append(&row);
+            let detail = gtk::Label::new(Some(&format!("{} at {}", task.frequency, task.time))); detail.add_css_class("dim-label"); box_.append(&detail);
+            row.set_child(Some(&box_)); list.append(&row);
         }
     }
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&scroll));
+    let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
     window.set_child(Some(&toolbar));
     window.present();
 }
 
 fn block_combo_scroll(combo: &gtk::ComboBoxText) {
-    let scroll = gtk::EventControllerScroll::new(
-        gtk::EventControllerScrollFlags::VERTICAL | gtk::EventControllerScrollFlags::HORIZONTAL,
-    );
+    let scroll = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL | gtk::EventControllerScrollFlags::HORIZONTAL);
     scroll.set_propagation_phase(gtk::PropagationPhase::Capture);
     scroll.connect_scroll(|_, _, _| gtk::glib::Propagation::Stop);
     combo.add_controller(scroll);
@@ -1436,21 +914,12 @@ fn block_combo_scroll(combo: &gtk::ComboBoxText) {
 fn refresh_profile_picker(state: &Rc<RefCell<AppState>>) {
     let (combo, names, current) = {
         let st = state.borrow();
-        (
-            st.profile_combo.clone(),
-            st.profiles
-                .iter()
-                .map(|entry| entry.name.clone())
-                .collect::<Vec<_>>(),
-            st.current,
-        )
+        (st.profile_combo.clone(), st.profiles.iter().map(|entry| entry.name.clone()).collect::<Vec<_>>(), st.current)
     };
     if let Some(combo) = combo {
         state.borrow_mut().profile_refreshing = true;
         combo.remove_all();
-        for name in names {
-            combo.append_text(&name);
-        }
+        for name in names { combo.append_text(&name); }
         combo.set_active(Some(current as u32));
         state.borrow_mut().profile_refreshing = false;
     }
@@ -1463,36 +932,17 @@ fn parse_provider_models(text: &str) -> Vec<ManagedModel> {
         .filter_map(|line| {
             let mut parts = line.split('|').map(str::trim);
             let id = parts.next()?.to_string();
-            if id.is_empty() {
-                return None;
-            }
+            if id.is_empty() { return None; }
             let name = parts.next().unwrap_or("").to_string();
             let context = parts.next().and_then(|value| value.parse::<usize>().ok());
             let max = parts.next().and_then(|value| value.parse::<u32>().ok());
-            Some(ManagedModel {
-                id,
-                name,
-                context_window: context,
-                max_tokens: max,
-            })
+            Some(ManagedModel { id, name, context_window: context, max_tokens: max })
         })
         .collect()
 }
 
-fn open_provider_form(
-    parent: &impl IsA<gtk::Window>,
-    manager: &impl IsA<gtk::Window>,
-    state: &Rc<RefCell<AppState>>,
-    path: &std::path::Path,
-    existing: Option<ManagedProvider>,
-) {
-    let window = adw::Window::builder()
-        .title("Model provider")
-        .transient_for(manager)
-        .modal(true)
-        .default_width(560)
-        .default_height(500)
-        .build();
+fn open_provider_form(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>, path: &std::path::Path, existing: Option<ManagedProvider>) {
+    let window = adw::Window::builder().title("Model provider").transient_for(manager).modal(true).default_width(560).default_height(500).build();
     let header = adw::HeaderBar::new();
     let cancel = gtk::Button::with_label("Cancel");
     let delete = gtk::Button::with_label("Delete provider");
@@ -1500,92 +950,28 @@ fn open_provider_form(
     save.add_css_class("suggested-action");
     delete.set_visible(existing.is_some());
     delete.add_css_class("destructive-action");
-    header.pack_start(&cancel);
-    header.pack_start(&delete);
-    header.pack_end(&save);
+    header.pack_start(&cancel); header.pack_start(&delete); header.pack_end(&save);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    body.set_margin_top(12);
-    body.set_margin_bottom(12);
-    body.set_margin_start(12);
-    body.set_margin_end(12);
-    let id = gtk::Entry::new();
-    id.set_text(existing.as_ref().map(|p| p.id.as_str()).unwrap_or(""));
+    body.set_margin_top(12); body.set_margin_bottom(12); body.set_margin_start(12); body.set_margin_end(12);
+    let id = gtk::Entry::new(); id.set_text(existing.as_ref().map(|p| p.id.as_str()).unwrap_or(""));
     id.set_editable(existing.is_none());
-    let display = gtk::Entry::new();
-    display.set_text(
-        existing
-            .as_ref()
-            .map(|p| p.display_name.as_str())
-            .unwrap_or(""),
-    );
-    let base = gtk::Entry::new();
-    base.set_text(
-        existing
-            .as_ref()
-            .map(|p| p.base_url.as_str())
-            .unwrap_or("https://"),
-    );
-    let key = gtk::Entry::new();
-    key.set_visibility(false);
-    key.set_placeholder_text(Some("leave blank to keep saved key"));
+    let display = gtk::Entry::new(); display.set_text(existing.as_ref().map(|p| p.display_name.as_str()).unwrap_or(""));
+    let base = gtk::Entry::new(); base.set_text(existing.as_ref().map(|p| p.base_url.as_str()).unwrap_or("https://"));
+    let key = gtk::Entry::new(); key.set_visibility(false); key.set_placeholder_text(Some("leave blank to keep saved key"));
     let models = gtk::TextView::new();
     models.set_wrap_mode(gtk::WrapMode::WordChar);
-    models.buffer().set_text(
-        &existing
-            .as_ref()
-            .map(|p| {
-                p.models
-                    .iter()
-                    .map(|m| {
-                        format!(
-                            "{} | {} | {} | {}",
-                            m.id,
-                            m.name,
-                            m.context_window.unwrap_or(131072),
-                            m.max_tokens.unwrap_or(8192)
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(
-                        "
-",
-                    )
-            })
-            .unwrap_or_default(),
-    );
-    let scroller = gtk::ScrolledWindow::builder()
-        .child(&models)
-        .min_content_height(120)
-        .build();
+    models.buffer().set_text(&existing.as_ref().map(|p| p.models.iter().map(|m| format!("{} | {} | {} | {}", m.id, m.name, m.context_window.unwrap_or(131072), m.max_tokens.unwrap_or(8192))).collect::<Vec<_>>().join("
+")).unwrap_or_default());
+    let scroller = gtk::ScrolledWindow::builder().child(&models).min_content_height(120).build();
     let model_order_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
     let move_up = gtk::Button::with_label("Move model up");
     let move_down = gtk::Button::with_label("Move model down");
-    model_order_row.append(&move_up);
-    model_order_row.append(&move_down);
-    for (label, widget) in [
-        ("Provider ID", id.clone().upcast::<gtk::Widget>()),
-        ("Display name", display.clone().upcast()),
-        ("Base URL", base.clone().upcast()),
-        (
-            "API protocol",
-            gtk::Label::new(Some("OpenAI Chat Completions")).upcast(),
-        ),
-        ("API key", key.clone().upcast()),
-        (
-            "Models · id | name | context | max output",
-            scroller.clone().upcast(),
-        ),
-    ] {
-        let label = gtk::Label::new(Some(label));
-        label.set_xalign(0.0);
-        label.add_css_class("dim-label");
-        body.append(&label);
-        body.append(&widget);
+    model_order_row.append(&move_up); model_order_row.append(&move_down);
+    for (label, widget) in [("Provider ID", id.clone().upcast::<gtk::Widget>()), ("Display name", display.clone().upcast()), ("Base URL", base.clone().upcast()), ("API protocol", gtk::Label::new(Some("OpenAI Chat Completions")).upcast()), ("API key", key.clone().upcast()), ("Models · id | name | context | max output", scroller.clone().upcast())] {
+        let label = gtk::Label::new(Some(label)); label.set_xalign(0.0); label.add_css_class("dim-label");
+        body.append(&label); body.append(&widget);
     }
-    let body_scroll = gtk::ScrolledWindow::builder()
-        .child(&body)
-        .vexpand(true)
-        .build();
+    let body_scroll = gtk::ScrolledWindow::builder().child(&body).vexpand(true).build();
     let fetch = gtk::Button::with_label("Fetch available models");
     body.append(&fetch);
     let discovered_list = gtk::ListBox::new();
@@ -1604,107 +990,49 @@ fn open_provider_form(
             child = widget.next_sibling();
         }
     });
-    let discovered_scroll = gtk::ScrolledWindow::builder()
-        .child(&discovered_list)
-        .min_content_height(100)
-        .max_content_height(180)
-        .build();
+    let discovered_scroll = gtk::ScrolledWindow::builder().child(&discovered_list).min_content_height(100).max_content_height(180).build();
     let apply_discovered = gtk::Button::with_label("Apply selected models");
     apply_discovered.set_sensitive(false);
-    let discovered_checks: Rc<RefCell<Vec<(ManagedModel, gtk::CheckButton)>>> =
-        Rc::new(RefCell::new(Vec::new()));
-    let state_fetch = state.clone();
-    let base_fetch = base.clone();
-    let key_fetch = key.clone();
-    let models_fetch = models.clone();
-    let window_fetch = window.clone();
-    let existing_id = existing.as_ref().map(|provider| provider.id.clone());
-    let list_fetch = discovered_list.clone();
-    let checks_fetch = discovered_checks.clone();
-    let apply_fetch = apply_discovered.clone();
-    let scroll_fetch = body_scroll.clone();
+    let discovered_checks: Rc<RefCell<Vec<(ManagedModel, gtk::CheckButton)>>> = Rc::new(RefCell::new(Vec::new()));
+    let state_fetch = state.clone(); let base_fetch = base.clone(); let key_fetch = key.clone(); let models_fetch = models.clone(); let window_fetch = window.clone(); let existing_id = existing.as_ref().map(|provider| provider.id.clone());
+    let list_fetch = discovered_list.clone(); let checks_fetch = discovered_checks.clone(); let apply_fetch = apply_discovered.clone(); let scroll_fetch = body_scroll.clone();
     fetch.connect_clicked(move |_| {
         let runtime = state_fetch.borrow().runtime.clone();
         let base_url = base_fetch.text().to_string();
         let key_value = key_fetch.text().to_string();
-        let key_value = if key_value.trim().is_empty() {
-            existing_id
-                .as_deref()
-                .and_then(provider_manager::keychain_get)
-                .unwrap_or_default()
-        } else {
-            key_value
-        };
-        match runtime.block_on(provider_manager::discover(
-            &base_url,
-            Some(key_value.as_str()).filter(|value| !value.trim().is_empty()),
-        )) {
+        let key_value = if key_value.trim().is_empty() { existing_id.as_deref().and_then(provider_manager::keychain_get).unwrap_or_default() } else { key_value };
+        match runtime.block_on(provider_manager::discover(&base_url, Some(key_value.as_str()).filter(|value| !value.trim().is_empty()))) {
             Ok(found) => {
-                while let Some(child) = list_fetch.first_child() {
-                    list_fetch.remove(&child);
-                }
-                let mut checks = checks_fetch.borrow_mut();
-                checks.clear();
-                let existing_text = models_fetch
-                    .buffer()
-                    .text(
-                        &models_fetch.buffer().start_iter(),
-                        &models_fetch.buffer().end_iter(),
-                        true,
-                    )
-                    .to_string();
-                let existing_ids: std::collections::HashSet<String> =
-                    parse_provider_models(&existing_text)
-                        .into_iter()
-                        .map(|model| model.id)
-                        .collect();
+                while let Some(child) = list_fetch.first_child() { list_fetch.remove(&child); }
+                let mut checks = checks_fetch.borrow_mut(); checks.clear();
+                let existing_text = models_fetch.buffer().text(&models_fetch.buffer().start_iter(), &models_fetch.buffer().end_iter(), true).to_string();
+                let existing_ids: std::collections::HashSet<String> = parse_provider_models(&existing_text).into_iter().map(|model| model.id).collect();
                 for model in found {
                     let check = gtk::CheckButton::new();
                     check.set_active(existing_ids.contains(&model.id));
                     let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                    row.set_margin_top(4);
-                    row.set_margin_bottom(4);
+                    row.set_margin_top(4); row.set_margin_bottom(4);
                     row.append(&check);
-                    let id = gtk::Label::new(Some(&model.id));
-                    id.set_xalign(0.0);
-                    id.set_hexpand(true);
+                    let id = gtk::Label::new(Some(&model.id)); id.set_xalign(0.0); id.set_hexpand(true);
                     row.append(&id);
-                    let item = gtk::ListBoxRow::new();
-                    item.set_widget_name(&model.id);
-                    item.set_child(Some(&row));
+                    let item = gtk::ListBoxRow::new(); item.set_widget_name(&model.id); item.set_child(Some(&row));
                     list_fetch.append(&item);
-                    checks.push((
-                        ManagedModel {
-                            id: model.id,
-                            name: model.name,
-                            context_window: model.context_window,
-                            max_tokens: model.max_tokens,
-                        },
-                        check,
-                    ));
+                    checks.push((ManagedModel { id: model.id, name: model.name, context_window: model.context_window, max_tokens: model.max_tokens }, check));
                 }
                 apply_fetch.set_sensitive(true);
                 let adjustment = scroll_fetch.vadjustment();
                 adjustment.set_value(adjustment.upper());
             }
             Err(error) => {
-                let dialog = adw::MessageDialog::new(
-                    Some(&window_fetch),
-                    Some("Model discovery failed"),
-                    Some(&format!("{error:#}")),
-                );
-                dialog.add_response("close", "Close");
-                dialog.present();
+                let dialog = adw::MessageDialog::new(Some(&window_fetch), Some("Model discovery failed"), Some(&format!("{error:#}")));
+                dialog.add_response("close", "Close"); dialog.present();
             }
         }
     });
-    let fetch_base = fetch.clone();
-    let fetch_key = fetch.clone();
+    let fetch_base = fetch.clone(); let fetch_key = fetch.clone();
     base.connect_activate(move |_| fetch_base.emit_clicked());
     key.connect_activate(move |_| fetch_key.emit_clicked());
-    let fetch_controller = fetch.clone();
-    let base_controller = base.clone();
-    let key_controller = key.clone();
+    let fetch_controller = fetch.clone(); let base_controller = base.clone(); let key_controller = key.clone();
     let key_events = gtk::EventControllerKey::new();
     key_events.set_propagation_phase(gtk::PropagationPhase::Capture);
     key_events.connect_key_pressed(move |_, key, _, _| {
@@ -1717,142 +1045,72 @@ fn open_provider_form(
         gtk::glib::Propagation::Proceed
     });
     window.add_controller(key_events);
-    let checks_apply = discovered_checks.clone();
-    let models_apply = models.clone();
+    let checks_apply = discovered_checks.clone(); let models_apply = models.clone();
     apply_discovered.connect_clicked(move |_| {
-        let selected: Vec<ManagedModel> = checks_apply
-            .borrow()
-            .iter()
-            .filter(|(_, check)| check.is_active())
-            .map(|(model, _)| model.clone())
-            .collect();
-        let text = selected
-            .iter()
-            .map(|model| {
-                format!(
-                    "{} | {} | {} | {}",
-                    model.id,
-                    model.name,
-                    model.context_window.unwrap_or(131072),
-                    model.max_tokens.unwrap_or(8192)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let selected: Vec<ManagedModel> = checks_apply.borrow().iter().filter(|(_, check)| check.is_active()).map(|(model, _)| model.clone()).collect();
+        let text = selected.iter().map(|model| format!("{} | {} | {} | {}", model.id, model.name, model.context_window.unwrap_or(131072), model.max_tokens.unwrap_or(8192))).collect::<Vec<_>>().join("\n");
         models_apply.buffer().set_text(&text);
     });
-    let discovered_label = gtk::Label::new(Some("Discovered models"));
-    discovered_label.set_xalign(0.0);
-    discovered_label.add_css_class("dim-label");
-    body.append(&discovered_label);
-    body.append(&discovered_search);
-    body.append(&discovered_scroll);
-    body.append(&apply_discovered);
+    let discovered_label = gtk::Label::new(Some("Discovered models")); discovered_label.set_xalign(0.0); discovered_label.add_css_class("dim-label");
+    body.append(&discovered_label); body.append(&discovered_search); body.append(&discovered_scroll); body.append(&apply_discovered);
     let models_up = models.clone();
     move_up.connect_clicked(move |_| {
         let buffer = models_up.buffer();
-        let text = buffer
-            .text(&buffer.start_iter(), &buffer.end_iter(), true)
-            .to_string();
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
         let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
         let iter = buffer.iter_at_mark(&buffer.get_insert());
         let line = iter.line() as usize;
         if line > 0 && line < lines.len() {
             lines.swap(line, line - 1);
             buffer.set_text(&lines.join("\n"));
-            if let Some(next) = buffer.iter_at_line((line - 1) as i32) {
-                buffer.place_cursor(&next);
-            }
+            if let Some(next) = buffer.iter_at_line((line - 1) as i32) { buffer.place_cursor(&next); }
         }
     });
     let models_down = models.clone();
     move_down.connect_clicked(move |_| {
         let buffer = models_down.buffer();
-        let text = buffer
-            .text(&buffer.start_iter(), &buffer.end_iter(), true)
-            .to_string();
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
         let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
         let iter = buffer.iter_at_mark(&buffer.get_insert());
         let line = iter.line() as usize;
         if line + 1 < lines.len() {
             lines.swap(line, line + 1);
             buffer.set_text(&lines.join("\n"));
-            if let Some(next) = buffer.iter_at_line((line + 1) as i32) {
-                buffer.place_cursor(&next);
-            }
+            if let Some(next) = buffer.iter_at_line((line + 1) as i32) { buffer.place_cursor(&next); }
         }
     });
     body.append(&model_order_row);
-    let content = adw::ToolbarView::new();
-    content.add_top_bar(&header);
-    content.set_content(Some(&body_scroll));
+    let content = adw::ToolbarView::new(); content.add_top_bar(&header); content.set_content(Some(&body_scroll));
     window.set_content(Some(&content));
     window.set_resizable(true);
-    let state_save = state.clone();
-    let path_save = path.to_path_buf();
-    let parent_save = parent.clone();
-    let manager_save = manager.clone();
-    let window_save = window.clone();
-    let checks_save = discovered_checks.clone();
+    let state_save = state.clone(); let path_save = path.to_path_buf(); let parent_save = parent.clone(); let manager_save = manager.clone(); let window_save = window.clone(); let checks_save = discovered_checks.clone();
     save.connect_clicked(move |_| {
         let id_value = id.text().to_string();
-        let mut models_value = parse_provider_models(
-            &models
-                .buffer()
-                .text(
-                    &models.buffer().start_iter(),
-                    &models.buffer().end_iter(),
-                    true,
-                )
-                .to_string(),
-        );
+        let mut models_value = parse_provider_models(&models.buffer().text(&models.buffer().start_iter(), &models.buffer().end_iter(), true).to_string());
         for (model, check) in checks_save.borrow().iter() {
             let present = models_value.iter().any(|item| item.id == model.id);
-            if check.is_active() && !present {
-                models_value.push(model.clone());
-            } else if !check.is_active() && present {
-                models_value.retain(|item| item.id != model.id);
-            }
+            if check.is_active() && !present { models_value.push(model.clone()); }
+            else if !check.is_active() && present { models_value.retain(|item| item.id != model.id); }
         }
         let provider = ManagedProvider {
             id: id_value.trim().to_string(),
-            display_name: if display.text().trim().is_empty() {
-                id_value.trim().to_string()
-            } else {
-                display.text().to_string()
-            },
+            display_name: if display.text().trim().is_empty() { id_value.trim().to_string() } else { display.text().to_string() },
             base_url: base.text().to_string(),
             api: "openai-completions".to_string(),
             api_key_env: String::new(),
             key_present: false,
             models: models_value,
         };
-        if let Err(error) = provider_manager::save(
-            &path_save,
-            &provider,
-            Some(key.text().as_str()).filter(|value| !value.trim().is_empty()),
-        ) {
-            let dialog = adw::MessageDialog::new(
-                Some(&window_save),
-                Some("Could not save provider"),
-                Some(&format!("{error:#}")),
-            );
-            dialog.add_response("close", "Close");
-            dialog.present();
-            return;
+        if let Err(error) = provider_manager::save(&path_save, &provider, Some(key.text().as_str()).filter(|value| !value.trim().is_empty())) {
+            let dialog = adw::MessageDialog::new(Some(&window_save), Some("Could not save provider"), Some(&format!("{error:#}")));
+            dialog.add_response("close", "Close"); dialog.present(); return;
         }
         let home_save = state_save.borrow().home.clone();
         let profiles_save = load_profiles(&home_save);
-        {
-            let mut st = state_save.borrow_mut();
-            st.profiles = profiles_save;
-            st.current = 0;
-        }
+        { let mut st = state_save.borrow_mut(); st.profiles = profiles_save; st.current = 0; }
         refresh_profile_picker(&state_save);
         window_save.close();
-        let manager_defer = manager_save.clone();
-        let parent_defer = parent_save.clone();
-        let state_defer = state_save.clone();
+        let manager_defer = manager_save.clone(); let parent_defer = parent_save.clone(); let state_defer = state_save.clone();
         gtk::glib::idle_add_local_once(move || {
             manager_defer.close();
             show_provider_manager(&parent_defer, &state_defer);
@@ -1861,48 +1119,23 @@ fn open_provider_form(
     let window_cancel = window.clone();
     cancel.connect_clicked(move |_| window_cancel.close());
     if let Some(provider_id) = existing.as_ref().map(|provider| provider.id.clone()) {
-        let parent_delete = parent.clone();
-        let manager_delete = manager.clone();
-        let state_delete = state.clone();
-        let path_delete = path.to_path_buf();
-        let window_delete = window.clone();
+        let parent_delete = parent.clone(); let manager_delete = manager.clone(); let state_delete = state.clone(); let path_delete = path.to_path_buf(); let window_delete = window.clone();
         delete.connect_clicked(move |_| {
-            let dialog = adw::MessageDialog::new(
-                Some(&window_delete),
-                Some("Delete provider?"),
-                Some(&format!(
-                    "Delete provider “{provider_id}” and all of its models?"
-                )),
-            );
-            dialog.add_response("cancel", "Cancel");
-            dialog.add_response("delete", "Delete");
+            let dialog = adw::MessageDialog::new(Some(&window_delete), Some("Delete provider?"), Some(&format!("Delete provider “{provider_id}” and all of its models?")));
+            dialog.add_response("cancel", "Cancel"); dialog.add_response("delete", "Delete");
             dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
-            let provider_id = provider_id.clone();
-            let state_after = state_delete.clone();
-            let parent_after = parent_delete.clone();
-            let manager_after = manager_delete.clone();
-            let path_after = path_delete.clone();
-            let window_after = window_delete.clone();
+            let provider_id = provider_id.clone(); let state_after = state_delete.clone(); let parent_after = parent_delete.clone(); let manager_after = manager_delete.clone(); let path_after = path_delete.clone(); let window_after = window_delete.clone();
             dialog.connect_response(None, move |_, response| {
-                if response != "delete" {
-                    return;
-                }
+                if response != "delete" { return; }
                 let _ = provider_manager::remove(&path_after, &provider_id);
                 let home = state_after.borrow().home.clone();
                 let profiles = load_profiles(&home);
-                {
-                    let mut st = state_after.borrow_mut();
-                    st.profiles = profiles;
-                    st.current = 0;
-                }
+                { let mut st = state_after.borrow_mut(); st.profiles = profiles; st.current = 0; }
                 refresh_profile_picker(&state_after);
                 window_after.close();
                 manager_after.close();
-                let parent_defer = parent_after.clone();
-                let state_defer = state_after.clone();
-                gtk::glib::idle_add_local_once(move || {
-                    show_provider_manager(&parent_defer, &state_defer)
-                });
+                let parent_defer = parent_after.clone(); let state_defer = state_after.clone();
+                gtk::glib::idle_add_local_once(move || show_provider_manager(&parent_defer, &state_defer));
             });
             dialog.present();
         });
@@ -1910,212 +1143,82 @@ fn open_provider_form(
     window.present();
 }
 
-fn move_managed_provider(
-    parent: &impl IsA<gtk::Window>,
-    manager: &impl IsA<gtk::Window>,
-    state: &Rc<RefCell<AppState>>,
-    path: &std::path::Path,
-    id: &str,
-    delta: i32,
-) {
+fn move_managed_provider(parent: &impl IsA<gtk::Window>, manager: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>, path: &std::path::Path, id: &str, delta: i32) {
     let mut providers = provider_manager::list(path).unwrap_or_default();
-    let Some(position) = providers.iter().position(|provider| provider.id == id) else {
-        return;
-    };
+    let Some(position) = providers.iter().position(|provider| provider.id == id) else { return; };
     let target = position as i32 + delta;
-    if target < 0 || target as usize >= providers.len() {
-        return;
-    }
+    if target < 0 || target as usize >= providers.len() { return; }
     providers.swap(position, target as usize);
-    let order: Vec<(String, Vec<String>)> = providers
-        .iter()
-        .map(|provider| {
-            (
-                provider.id.clone(),
-                provider
-                    .models
-                    .iter()
-                    .map(|model| model.id.clone())
-                    .collect(),
-            )
-        })
-        .collect();
+    let order: Vec<(String, Vec<String>)> = providers.iter().map(|provider| (provider.id.clone(), provider.models.iter().map(|model| model.id.clone()).collect())).collect();
     let _ = provider_manager::set_order(path, &order);
-    let parent_defer = parent.clone();
-    let state_defer = state.clone();
+    let parent_defer = parent.clone(); let state_defer = state.clone();
     manager.close();
     gtk::glib::idle_add_local_once(move || show_provider_manager(&parent_defer, &state_defer));
 }
 
 fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
-    let window = adw::Window::builder()
-        .title("Model providers")
-        .transient_for(parent)
-        .modal(true)
-        .default_width(620)
-        .default_height(560)
-        .resizable(true)
-        .build();
+    let window = adw::Window::builder().title("Model providers").transient_for(parent).modal(true).default_width(620).default_height(560).resizable(true).build();
     let header = adw::HeaderBar::new();
     let add = gtk::Button::with_label("Add provider");
     let gateway = gtk::Button::with_label("Add OpenRouter");
-    header.pack_end(&add);
-    header.pack_end(&gateway);
+    header.pack_end(&add); header.pack_end(&gateway);
     let list = gtk::ListBox::new();
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&list)
-        .vexpand(true)
-        .build();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
     let path = state.borrow().home.join(".config/altair/models.json");
     let providers = provider_manager::list(&path).unwrap_or_default();
-    if providers.is_empty() {
-        let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&gtk::Label::new(Some("No custom providers yet"))));
-        list.append(&row);
-    }
+    if providers.is_empty() { let row = gtk::ListBoxRow::new(); row.set_child(Some(&gtk::Label::new(Some("No custom providers yet")))); list.append(&row); }
     for provider in providers {
         let row = gtk::ListBoxRow::new();
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        content.set_margin_top(6);
-        content.set_margin_bottom(6);
-        content.set_margin_start(8);
-        content.set_margin_end(8);
-        let label = gtk::Label::new(Some(&format!(
-            "{} · {} · {} model(s) · key {}",
-            provider.display_name,
-            provider.id,
-            provider.models.len(),
-            if provider.key_present {
-                "saved"
-            } else {
-                "missing"
-            }
-        )));
-        label.set_xalign(0.0);
-        label.set_hexpand(true);
+        content.set_margin_top(6); content.set_margin_bottom(6); content.set_margin_start(8); content.set_margin_end(8);
+        let label = gtk::Label::new(Some(&format!("{} · {} · {} model(s) · key {}", provider.display_name, provider.id, provider.models.len(), if provider.key_present { "saved" } else { "missing" })));
+        label.set_xalign(0.0); label.set_hexpand(true);
         let up = gtk::Button::with_label("↑");
         let down = gtk::Button::with_label("↓");
         let edit = gtk::Button::with_label("Edit");
         let remove = gtk::Button::with_label("Remove");
-        content.append(&label);
-        content.append(&up);
-        content.append(&down);
-        content.append(&edit);
-        content.append(&remove);
-        row.set_child(Some(&content));
-        list.append(&row);
-        let parent_edit = parent.clone();
-        let state_edit = state.clone();
-        let path_edit = path.clone();
-        let manager_edit = window.clone();
-        let provider_edit = provider.clone();
-        edit.connect_clicked(move |_| {
-            open_provider_form(
-                &parent_edit,
-                &manager_edit,
-                &state_edit,
-                &path_edit,
-                Some(provider_edit.clone()),
-            )
-        });
+        content.append(&label); content.append(&up); content.append(&down); content.append(&edit); content.append(&remove);
+        row.set_child(Some(&content)); list.append(&row);
+        let parent_edit = parent.clone(); let state_edit = state.clone(); let path_edit = path.clone(); let manager_edit = window.clone(); let provider_edit = provider.clone();
+        edit.connect_clicked(move |_| open_provider_form(&parent_edit, &manager_edit, &state_edit, &path_edit, Some(provider_edit.clone())));
         for (button, delta) in [(&up, -1), (&down, 1)] {
-            let parent_move = parent.clone();
-            let state_move = state.clone();
-            let path_move = path.clone();
-            let manager_move = window.clone();
-            let id_move = provider.id.clone();
-            button.connect_clicked(move |_| {
-                move_managed_provider(
-                    &parent_move,
-                    &manager_move,
-                    &state_move,
-                    &path_move,
-                    &id_move,
-                    delta,
-                )
-            });
+            let parent_move = parent.clone(); let state_move = state.clone(); let path_move = path.clone(); let manager_move = window.clone(); let id_move = provider.id.clone();
+            button.connect_clicked(move |_| move_managed_provider(&parent_move, &manager_move, &state_move, &path_move, &id_move, delta));
         }
-        let state_remove = state.clone();
-        let parent_remove = parent.clone();
-        let manager_remove = window.clone();
-        let path_remove = path.clone();
-        let id_remove = provider.id.clone();
+        let state_remove = state.clone(); let parent_remove = parent.clone(); let manager_remove = window.clone(); let path_remove = path.clone(); let id_remove = provider.id.clone();
         remove.connect_clicked(move |_| {
-            let dialog = adw::MessageDialog::new(
-                Some(&manager_remove),
-                Some("Remove provider?"),
-                Some(&format!("Remove {} and its models?", id_remove)),
-            );
-            dialog.add_response("cancel", "Cancel");
-            dialog.add_response("remove", "Remove");
+            let dialog = adw::MessageDialog::new(Some(&manager_remove), Some("Remove provider?"), Some(&format!("Remove {} and its models?", id_remove)));
+            dialog.add_response("cancel", "Cancel"); dialog.add_response("remove", "Remove");
             dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
-            let state_after = state_remove.clone();
-            let parent_after = parent_remove.clone();
-            let path_after = path_remove.clone();
-            let manager_after = manager_remove.clone();
-            let id_after = id_remove.clone();
+            let state_after = state_remove.clone(); let parent_after = parent_remove.clone(); let path_after = path_remove.clone(); let manager_after = manager_remove.clone(); let id_after = id_remove.clone();
             dialog.connect_response(None, move |_, response| {
-                if response != "remove" {
-                    return;
-                }
+                if response != "remove" { return; }
                 let _ = provider_manager::remove(&path_after, &id_after);
                 let home_after = state_after.borrow().home.clone();
                 let profiles_after = load_profiles(&home_after);
-                {
-                    let mut st = state_after.borrow_mut();
-                    st.profiles = profiles_after;
-                    st.current = 0;
-                }
+                { let mut st = state_after.borrow_mut(); st.profiles = profiles_after; st.current = 0; }
                 refresh_profile_picker(&state_after);
                 manager_after.close();
-                let parent_defer = parent_after.clone();
-                let state_defer = state_after.clone();
-                gtk::glib::idle_add_local_once(move || {
-                    show_provider_manager(&parent_defer, &state_defer)
-                });
+                let parent_defer = parent_after.clone(); let state_defer = state_after.clone();
+                gtk::glib::idle_add_local_once(move || show_provider_manager(&parent_defer, &state_defer));
             });
             dialog.present();
         });
     }
-    let state_add = state.clone();
-    let path_add = path.clone();
-    let parent_add = parent.clone();
-    let manager_add = window.clone();
-    add.connect_clicked(move |_| {
-        open_provider_form(&parent_add, &manager_add, &state_add, &path_add, None)
-    });
-    let state_gateway = state.clone();
-    let path_gateway = path.clone();
-    let parent_gateway = parent.clone();
-    let manager_gateway = window.clone();
+    let state_add = state.clone(); let path_add = path.clone(); let parent_add = parent.clone(); let manager_add = window.clone();
+    add.connect_clicked(move |_| open_provider_form(&parent_add, &manager_add, &state_add, &path_add, None));
+    let state_gateway = state.clone(); let path_gateway = path.clone(); let parent_gateway = parent.clone(); let manager_gateway = window.clone();
     gateway.connect_clicked(move |_| {
         let preset = ManagedProvider {
-            id: "openrouter".into(),
-            display_name: "OpenRouter gateway".into(),
-            base_url: "https://openrouter.ai/api/v1".into(),
-            api: "openai-completions".into(),
-            api_key_env: String::new(),
-            key_present: false,
-            models: vec![ManagedModel {
-                id: "openrouter/auto".into(),
-                name: "OpenRouter Auto".into(),
-                context_window: Some(200000),
-                max_tokens: Some(8192),
-            }],
+            id: "openrouter".into(), display_name: "OpenRouter gateway".into(),
+            base_url: "https://openrouter.ai/api/v1".into(), api: "openai-completions".into(),
+            api_key_env: String::new(), key_present: false,
+            models: vec![ManagedModel { id: "openrouter/auto".into(), name: "OpenRouter Auto".into(), context_window: Some(200000), max_tokens: Some(8192) }],
         };
-        open_provider_form(
-            &parent_gateway,
-            &manager_gateway,
-            &state_gateway,
-            &path_gateway,
-            Some(preset),
-        );
+        open_provider_form(&parent_gateway, &manager_gateway, &state_gateway, &path_gateway, Some(preset));
     });
-    let content = adw::ToolbarView::new();
-    content.add_top_bar(&header);
-    content.set_content(Some(&scroll));
-    window.set_content(Some(&content));
-    window.present();
+    let content = adw::ToolbarView::new(); content.add_top_bar(&header); content.set_content(Some(&scroll));
+    window.set_content(Some(&content)); window.present();
 }
 
 fn show_about(parent: &impl IsA<gtk::Window>) {
@@ -2126,35 +1229,22 @@ fn show_about(parent: &impl IsA<gtk::Window>) {
 }
 
 fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
-    let window = gtk::Window::builder()
-        .title("Altair settings")
-        .transient_for(parent)
-        .modal(true)
-        .default_width(680)
-        .default_height(680)
-        .build();
+    let window = gtk::Window::builder().title("Altair settings").transient_for(parent).modal(true).default_width(680).default_height(680).build();
     let header = adw::HeaderBar::new();
     let close = gtk::Button::with_label("Close");
     header.pack_end(&close);
     let page = adw::PreferencesPage::new();
 
-    let appearance = adw::PreferencesGroup::new();
-    appearance.set_title("Appearance");
+    let appearance = adw::PreferencesGroup::new(); appearance.set_title("Appearance");
     {
         // Built-in themes first, then whatever custom schemes are on disk.
         // The two are kept in one list so the row stays a single control.
         const BUILTINS: [(&str, Theme); 11] = [
-            ("System", Theme::System),
-            ("Light", Theme::Light),
-            ("Dark", Theme::Dark),
-            ("Golden Sand", Theme::GoldenSand),
-            ("Xterm", Theme::Xterm),
-            ("Dracula", Theme::Dracula),
-            ("Nord", Theme::Nord),
-            ("Catppuccin Frappe", Theme::CatppuccinFrappe),
+            ("System", Theme::System), ("Light", Theme::Light), ("Dark", Theme::Dark),
+            ("Golden Sand", Theme::GoldenSand), ("Xterm", Theme::Xterm), ("Dracula", Theme::Dracula),
+            ("Nord", Theme::Nord), ("Catppuccin Frappe", Theme::CatppuccinFrappe),
             ("Everblush", Theme::Everblush),
-            ("Horizon", Theme::Horizon),
-            ("IR Black", Theme::IrBlack),
+            ("Horizon", Theme::Horizon), ("IR Black", Theme::IrBlack),
         ];
         let home = state.borrow().home.clone();
         let custom = harness_gtk::scheme::list_schemes(&custom_styles_dir(&home));
@@ -2162,22 +1252,15 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         let custom_names: Vec<String> = custom.iter().map(|scheme| scheme.name.clone()).collect();
         labels.extend(custom_names.iter().map(String::as_str));
         let model = gtk::StringList::new(&labels);
-        let row = adw::ComboRow::new();
-        row.set_title("Theme");
-        row.set_model(Some(&model));
+        let row = adw::ComboRow::new(); row.set_title("Theme"); row.set_model(Some(&model));
         let selected = match state.borrow().theme {
             Theme::Custom => {
                 let active = state.borrow().custom_theme.clone();
-                custom
-                    .iter()
-                    .position(|scheme| Some(&scheme.id) == active.as_ref())
+                custom.iter().position(|scheme| Some(&scheme.id) == active.as_ref())
                     .map(|index| BUILTINS.len() + index)
                     .unwrap_or(0)
             }
-            other => BUILTINS
-                .iter()
-                .position(|(_, theme)| *theme == other)
-                .unwrap_or(0),
+            other => BUILTINS.iter().position(|(_, theme)| *theme == other).unwrap_or(0),
         };
         row.set_selected(selected as u32);
         let state_theme = state.clone();
@@ -2248,8 +1331,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
             let dir = custom_styles_dir(&home_folder);
             let _ = std::fs::create_dir_all(&dir);
             let uri = format!("file://{}", dir.display());
-            let _ =
-                gtk::gio::AppInfo::launch_default_for_uri(&uri, gtk::gio::AppLaunchContext::NONE);
+            let _ = gtk::gio::AppInfo::launch_default_for_uri(&uri, gtk::gio::AppLaunchContext::NONE);
         });
         appearance.add(&folder_row);
 
@@ -2261,10 +1343,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         let home_font = state.borrow().home.clone();
         let saved_font = load_font_settings(&home_font);
         font_row.set_selected(match saved_font.0.as_str() {
-            "Sans" => 1,
-            "Serif" => 2,
-            "Monospace" => 3,
-            _ => 0,
+            "Sans" => 1, "Serif" => 2, "Monospace" => 3, _ => 0,
         });
         let size_spin = gtk::SpinButton::with_range(10.0, 28.0, 1.0);
         size_spin.set_value(saved_font.1 as f64);
@@ -2273,12 +1352,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         size_row.set_title("Font size");
         size_row.set_subtitle("Point size for the chosen font");
         size_row.add_suffix(&size_spin);
-        let family_of = |index: u32| match index {
-            1 => "Sans",
-            2 => "Serif",
-            3 => "Monospace",
-            _ => "System",
-        };
+        let family_of = |index: u32| match index { 1 => "Sans", 2 => "Serif", 3 => "Monospace", _ => "System" };
         let font_row_clone = font_row.clone();
         let home_size = home_font.clone();
         size_spin.connect_value_changed(move |spin| {
@@ -2289,11 +1363,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         let home_font_row = home_font.clone();
         font_row.connect_selected_notify(move |row| {
             let family = family_of(row.selected());
-            apply_font_settings(
-                &home_font_row,
-                family,
-                size_spin_clone.value().round() as u32,
-            );
+            apply_font_settings(&home_font_row, family, size_spin_clone.value().round() as u32);
         });
         appearance.add(&font_row);
         appearance.add(&size_row);
@@ -2305,22 +1375,10 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         zoom_row.set_subtitle("Scale text in this app");
         zoom_row.set_model(Some(&zoom_model));
         let current_zoom = state.borrow().zoom;
-        zoom_row.set_selected(match current_zoom {
-            80 => 0,
-            90 => 1,
-            110 => 3,
-            120 => 4,
-            _ => 2,
-        });
+        zoom_row.set_selected(match current_zoom { 80 => 0, 90 => 1, 110 => 3, 120 => 4, _ => 2 });
         let state_zoom = state.clone();
         zoom_row.connect_selected_notify(move |row| {
-            let percent = match row.selected() {
-                0 => 80,
-                1 => 90,
-                3 => 110,
-                4 => 120,
-                _ => 100,
-            };
+            let percent = match row.selected() { 0 => 80, 1 => 90, 3 => 110, 4 => 120, _ => 100 };
             state_zoom.borrow_mut().zoom = percent;
             apply_zoom(percent);
             save_settings(&state_zoom);
@@ -2328,21 +1386,14 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         appearance.add(&zoom_row);
     }
 
-    let account = adw::PreferencesGroup::new();
-    account.set_title("Account");
+    let account = adw::PreferencesGroup::new(); account.set_title("Account");
     {
         let st = state.borrow();
         let entry = &st.profiles[st.current.min(st.profiles.len() - 1)];
         let spec = profile_provider(&entry.profile);
-        let row = adw::ActionRow::new();
-        row.set_title("Profile");
-        row.set_subtitle(&format!(
-            "{} · {} · {}",
-            entry.name, spec.label, entry.profile.model
-        ));
+        let row = adw::ActionRow::new(); row.set_title("Profile"); row.set_subtitle(&format!("{} · {} · {}", entry.name, spec.label, entry.profile.model));
         account.add(&row);
-        let key = adw::ActionRow::new();
-        key.set_title("API key");
+        let key = adw::ActionRow::new(); key.set_title("API key");
         let key_required = entry.profile.api_key_env.is_some() || spec.key_env.is_some();
         key.set_subtitle(if !key_required {
             "not required"
@@ -2354,69 +1405,30 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         account.add(&key);
     }
 
-    let behavior = adw::PreferencesGroup::new();
-    behavior.set_title("Behavior");
+    let behavior = adw::PreferencesGroup::new(); behavior.set_title("Behavior");
     {
         let st = state.borrow();
-        let current = st
-            .reasoning_override
-            .clone()
-            .or_else(|| st.profiles[st.current].profile.reasoning_effort.clone())
-            .unwrap_or_else(|| "default".into());
-        let reasoning = adw::ActionRow::new();
-        reasoning.set_title("Reasoning effort");
+        let current = st.reasoning_override.clone().or_else(|| st.profiles[st.current].profile.reasoning_effort.clone()).unwrap_or_else(|| "default".into());
+        let reasoning = adw::ActionRow::new(); reasoning.set_title("Reasoning effort");
         let combo = gtk::ComboBoxText::new();
-        for (id, label) in [
-            ("default", "Default"),
-            ("low", "Low"),
-            ("high", "High"),
-            ("max", "Max"),
-        ] {
-            combo.append(Some(id), label);
-        }
+        for (id, label) in [("default", "Default"), ("low", "Low"), ("high", "High"), ("max", "Max")] { combo.append(Some(id), label); }
         combo.set_active_id(Some(&current));
         combo.set_valign(gtk::Align::Center);
         let state_reasoning = state.clone();
         combo.connect_changed(move |combo| {
             let id = combo.active_id().unwrap_or_else(|| "default".into());
-            state_reasoning.borrow_mut().reasoning_override = if id == "default" {
-                None
-            } else {
-                Some(id.to_string())
-            };
+            state_reasoning.borrow_mut().reasoning_override = if id == "default" { None } else { Some(id.to_string()) };
             save_settings(&state_reasoning);
         });
-        reasoning.add_suffix(&combo);
-        behavior.add(&reasoning);
+        reasoning.add_suffix(&combo); behavior.add(&reasoning);
 
-        let policy = adw::ActionRow::new();
-        policy.set_title("Default session permission");
+        let policy = adw::ActionRow::new(); policy.set_title("Default session permission");
         policy.set_subtitle("Read Only inspects; Workspace write edits here; Full Access uses host tools after confirmation.");
         let combo = gtk::ComboBoxText::new();
-        for (id, label) in [
-            ("read-only", "Read Only"),
-            ("write", "Workspace write (default)"),
-            ("full", "Full Access"),
-        ] {
-            combo.append(Some(id), label);
-        }
+        for (id, label) in [("read-only", "Read Only"), ("write", "Workspace write (default)"), ("full", "Full Access")] { combo.append(Some(id), label); }
         let full_active = st.policy_override == Some(ToolPolicy::Full) && !st.workspace_write;
-        let current = if st.workspace_write || full_active {
-            "write"
-        } else {
-            st.policy_override
-                .map(|value| value.label())
-                .unwrap_or_else(|| {
-                    st.profiles[st.current]
-                        .profile
-                        .tool_policy
-                        .as_deref()
-                        .unwrap_or("read-only")
-                })
-        };
-        combo.set_active_id(Some(current));
-        combo.set_valign(gtk::Align::Center);
-        block_combo_scroll(&combo);
+        let current = if st.workspace_write || full_active { "write" } else { st.policy_override.map(|value| value.label()).unwrap_or_else(|| st.profiles[st.current].profile.tool_policy.as_deref().unwrap_or("read-only")) };
+        combo.set_active_id(Some(current)); combo.set_valign(gtk::Align::Center); block_combo_scroll(&combo);
         let state_policy = state.clone();
         let previous = current.to_string();
         let dialog_window = window.clone();
@@ -2456,69 +1468,38 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
             drop(st);
             save_settings(&state_policy);
         });
-        policy.add_suffix(&combo);
-        behavior.add(&policy);
+        policy.add_suffix(&combo); behavior.add(&policy);
         if full_active {
             let note = adw::ActionRow::new();
             note.set_title("Full Access is active for this session");
-            note.set_subtitle(
-                "It is not saved as the default. Choose Full Access again to re-enable it.",
-            );
+            note.set_subtitle("It is not saved as the default. Choose Full Access again to re-enable it.");
             behavior.add(&note);
         }
 
-        let work_row = adw::ActionRow::new();
-        work_row.set_title("Work details");
+        let work_row = adw::ActionRow::new(); work_row.set_title("Work details");
         work_row.set_subtitle("Compact hides work; Standard collapses it; Detailed shows steps; Verbose shows full tool I/O.");
         let work_combo = gtk::ComboBoxText::new();
-        for (id, label) in [
-            ("compact", "Compact"),
-            ("standard", "Standard"),
-            ("detailed", "Detailed (default)"),
-            ("verbose", "Verbose"),
-        ] {
-            work_combo.append(Some(id), label);
-        }
-        work_combo.set_active_id(Some(match st.work_detail {
-            WorkDetail::Compact => "compact",
-            WorkDetail::Standard => "standard",
-            WorkDetail::Detailed => "detailed",
-            WorkDetail::Verbose => "verbose",
-        }));
-        work_combo.set_valign(gtk::Align::Center);
-        block_combo_scroll(&work_combo);
+        for (id, label) in [("compact", "Compact"), ("standard", "Standard"), ("detailed", "Detailed (default)"), ("verbose", "Verbose")] { work_combo.append(Some(id), label); }
+        work_combo.set_active_id(Some(match st.work_detail { WorkDetail::Compact => "compact", WorkDetail::Standard => "standard", WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose" }));
+        work_combo.set_valign(gtk::Align::Center); block_combo_scroll(&work_combo);
         let state_work = state.clone();
         work_combo.connect_changed(move |combo| {
-            state_work.borrow_mut().work_detail = combo
-                .active_id()
-                .as_deref()
-                .and_then(WorkDetail::parse)
-                .unwrap_or_default();
+            state_work.borrow_mut().work_detail = combo.active_id().as_deref().and_then(WorkDetail::parse).unwrap_or_default();
             save_settings(&state_work);
         });
-        work_row.add_suffix(&work_combo);
-        behavior.add(&work_row);
+        work_row.add_suffix(&work_combo); behavior.add(&work_row);
 
-        let collapse_row = adw::ActionRow::new();
-        collapse_row.set_title("Collapse work details");
+        let collapse_row = adw::ActionRow::new(); collapse_row.set_title("Collapse work details");
         collapse_row.set_subtitle("On completion closes work when the answer finishes; On next message keeps it open until you send again.");
         let collapse_combo = gtk::ComboBoxText::new();
-        for (id, label) in [("completion", "On completion"), ("next", "On next message")] {
-            collapse_combo.append(Some(id), label);
-        }
-        collapse_combo.set_active_id(Some(&st.collapse_work));
-        collapse_combo.set_valign(gtk::Align::Center);
-        block_combo_scroll(&collapse_combo);
+        for (id, label) in [("completion", "On completion"), ("next", "On next message")] { collapse_combo.append(Some(id), label); }
+        collapse_combo.set_active_id(Some(&st.collapse_work)); collapse_combo.set_valign(gtk::Align::Center); block_combo_scroll(&collapse_combo);
         let state_collapse = state.clone();
         collapse_combo.connect_changed(move |combo| {
-            state_collapse.borrow_mut().collapse_work = combo
-                .active_id()
-                .unwrap_or_else(|| "completion".into())
-                .to_string();
+            state_collapse.borrow_mut().collapse_work = combo.active_id().unwrap_or_else(|| "completion".into()).to_string();
             save_settings(&state_collapse);
         });
-        collapse_row.add_suffix(&collapse_combo);
-        behavior.add(&collapse_row);
+        collapse_row.add_suffix(&collapse_combo); behavior.add(&collapse_row);
 
         let help = adw::ExpanderRow::new();
         help.set_title("What these mean");
@@ -2541,142 +1522,70 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         behavior.add(&help);
     }
 
-    let skills = adw::PreferencesGroup::new();
-    skills.set_title("Skills");
+    let skills = adw::PreferencesGroup::new(); skills.set_title("Skills");
     let state_skills = state.clone();
     for (name, _) in state_skills.borrow().skills.clone() {
-        let row = adw::ActionRow::new();
-        row.set_title(&name);
-        let toggle = gtk::Switch::new();
-        toggle.set_active(!state_skills.borrow().disabled_skills.contains(&name));
-        toggle.set_valign(gtk::Align::Center);
-        let state_toggle = state_skills.clone();
-        let skill_name = name.clone();
+        let row = adw::ActionRow::new(); row.set_title(&name);
+        let toggle = gtk::Switch::new(); toggle.set_active(!state_skills.borrow().disabled_skills.contains(&name)); toggle.set_valign(gtk::Align::Center);
+        let state_toggle = state_skills.clone(); let skill_name = name.clone();
         toggle.connect_active_notify(move |toggle| {
             let mut st = state_toggle.borrow_mut();
-            if toggle.is_active() {
-                st.disabled_skills.remove(&skill_name);
-            } else {
-                st.disabled_skills.insert(skill_name.clone());
-            }
+            if toggle.is_active() { st.disabled_skills.remove(&skill_name); } else { st.disabled_skills.insert(skill_name.clone()); }
             drop(st);
             save_settings(&state_toggle);
         });
-        row.add_suffix(&toggle);
-        row.set_activatable_widget(Some(&toggle));
-        skills.add(&row);
+        row.add_suffix(&toggle); row.set_activatable_widget(Some(&toggle)); skills.add(&row);
     }
-    if state_skills.borrow().skills.is_empty() {
-        let row = adw::ActionRow::new();
-        row.set_title("No skills found");
-        skills.add(&row);
-    }
+    if state_skills.borrow().skills.is_empty() { let row = adw::ActionRow::new(); row.set_title("No skills found"); skills.add(&row); }
 
-    let plugins_group = adw::PreferencesGroup::new();
-    plugins_group.set_title("Plugins");
+    let plugins_group = adw::PreferencesGroup::new(); plugins_group.set_title("Plugins");
     let state_plugins = state.clone();
     let plugin_list: Vec<Plugin> = state_plugins.borrow().plugins.as_ref().clone();
     for plugin in plugin_list {
-        let row = adw::ActionRow::new();
-        row.set_title(&plugin.name);
-        row.set_subtitle(&plugin.description);
-        let toggle = gtk::Switch::new();
-        toggle.set_active(
-            !state_plugins
-                .borrow()
-                .disabled_plugins
-                .contains(&plugin.name),
-        );
-        toggle.set_valign(gtk::Align::Center);
-        let state_toggle = state_plugins.clone();
-        let plugin_name = plugin.name.clone();
+        let row = adw::ActionRow::new(); row.set_title(&plugin.name); row.set_subtitle(&plugin.description);
+        let toggle = gtk::Switch::new(); toggle.set_active(!state_plugins.borrow().disabled_plugins.contains(&plugin.name)); toggle.set_valign(gtk::Align::Center);
+        let state_toggle = state_plugins.clone(); let plugin_name = plugin.name.clone();
         toggle.connect_active_notify(move |toggle| {
             let mut st = state_toggle.borrow_mut();
-            if toggle.is_active() {
-                st.disabled_plugins.remove(&plugin_name);
-            } else {
-                st.disabled_plugins.insert(plugin_name.clone());
-            }
+            if toggle.is_active() { st.disabled_plugins.remove(&plugin_name); } else { st.disabled_plugins.insert(plugin_name.clone()); }
             drop(st);
             save_settings(&state_toggle);
         });
-        row.add_suffix(&toggle);
-        row.set_activatable_widget(Some(&toggle));
-        plugins_group.add(&row);
+        row.add_suffix(&toggle); row.set_activatable_widget(Some(&toggle)); plugins_group.add(&row);
     }
-    if state_plugins.borrow().plugins.is_empty() {
-        let row = adw::ActionRow::new();
-        row.set_title("No installed plugins");
-        plugins_group.add(&row);
-    }
+    if state_plugins.borrow().plugins.is_empty() { let row = adw::ActionRow::new(); row.set_title("No installed plugins"); plugins_group.add(&row); }
 
-    let mcp = adw::PreferencesGroup::new();
-    mcp.set_title("MCP servers");
+    let mcp = adw::PreferencesGroup::new(); mcp.set_title("MCP servers");
     {
         let st = state.borrow();
         for server in st.mcp_servers.iter() {
-            let row = adw::ActionRow::new();
-            row.set_title(&server.name);
-            row.set_subtitle(&format!(
-                "{} · {} tools · {}",
-                server.transport_name(),
-                server.tools.len(),
-                server.state()
-            ));
+            let row = adw::ActionRow::new(); row.set_title(&server.name);
+            row.set_subtitle(&format!("{} · {} tools · {}", server.transport_name(), server.tools.len(), server.state()));
             mcp.add(&row);
         }
         for failure in &st.mcp_failures {
-            let row = adw::ActionRow::new();
-            row.set_title(&failure.name);
-            row.set_subtitle(&failure.error);
-            mcp.add(&row);
+            let row = adw::ActionRow::new(); row.set_title(&failure.name); row.set_subtitle(&failure.error); mcp.add(&row);
         }
         if st.mcp_servers.is_empty() && st.mcp_failures.is_empty() {
-            let row = adw::ActionRow::new();
-            row.set_title("No MCP servers");
-            row.set_subtitle("~/.config/altair/mcp.json");
-            mcp.add(&row);
+            let row = adw::ActionRow::new(); row.set_title("No MCP servers"); row.set_subtitle("~/.config/altair/mcp.json"); mcp.add(&row);
         }
     }
 
-    let about_group = adw::PreferencesGroup::new();
-    about_group.set_title("About");
-    let about = adw::ActionRow::new();
-    about.set_title("Altair");
-    about.set_subtitle(&format!(
-        "Version {}\nApplication ID: org.siriusos.Altair.Native",
-        env!("CARGO_PKG_VERSION")
-    ));
-    about.set_subtitle_selectable(true);
-    about_group.add(&about);
-    page.add(&about_group);
+    let about_group = adw::PreferencesGroup::new(); about_group.set_title("About");
+    let about = adw::ActionRow::new(); about.set_title("Altair");
+    about.set_subtitle(&format!("Version {}\nApplication ID: org.siriusos.Altair.Native", env!("CARGO_PKG_VERSION")));
+    about.set_subtitle_selectable(true); about_group.add(&about); page.add(&about_group);
 
-    let providers_group = adw::PreferencesGroup::new();
-    providers_group.set_title("Model providers");
-    let provider_row = adw::ActionRow::new();
-    provider_row.set_title("Custom providers");
-    provider_row.set_subtitle("Add OpenAI-compatible endpoints, models, and API keys. Keys are stored in the desktop keychain.");
+    let providers_group = adw::PreferencesGroup::new(); providers_group.set_title("Model providers");
+    let provider_row = adw::ActionRow::new(); provider_row.set_title("Custom providers"); provider_row.set_subtitle("Add OpenAI-compatible endpoints, models, and API keys. Keys are stored in the desktop keychain.");
     let manage_providers = gtk::Button::with_label("Manage");
-    provider_row.add_suffix(&manage_providers);
-    providers_group.add(&provider_row);
-    let window_providers = window.clone();
-    let state_providers = state.clone();
-    manage_providers
-        .connect_clicked(move |_| show_provider_manager(&window_providers, &state_providers));
+    provider_row.add_suffix(&manage_providers); providers_group.add(&provider_row);
+    let window_providers = window.clone(); let state_providers = state.clone();
+    manage_providers.connect_clicked(move |_| show_provider_manager(&window_providers, &state_providers));
     page.add(&providers_group);
-    page.add(&account);
-    page.add(&appearance);
-    page.add(&behavior);
-    page.add(&skills);
-    page.add(&plugins_group);
-    page.add(&mcp);
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&page)
-        .vexpand(true)
-        .build();
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&scroll));
+    page.add(&account); page.add(&appearance); page.add(&behavior); page.add(&skills); page.add(&plugins_group); page.add(&mcp);
+    let scroll = gtk::ScrolledWindow::builder().child(&page).vexpand(true).build();
+    let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
     window.set_child(Some(&toolbar));
     let close_window = window.clone();
     close.connect_clicked(move |_| close_window.close());
@@ -2685,9 +1594,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
 
 fn main() -> anyhow::Result<()> {
     std::env::set_var("HARNESS_APP_PROFILE", "altair");
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     let home_start = home.clone();
     // "Home" must mean the user's home, not whatever directory the app was
     // launched from. Using current_dir made the built-in workspace disappear
@@ -2695,19 +1602,11 @@ fn main() -> anyhow::Result<()> {
     let base = home.clone();
     let data_dir = harness_engine::data_root();
     let profiles = load_profiles(&home);
-    if profiles.is_empty() {
-        anyhow::bail!("no Altair profiles found");
-    }
+    if profiles.is_empty() { anyhow::bail!("no Altair profiles found"); }
     let saved = load_settings(&home);
-    let current = saved
-        .profile
-        .as_ref()
-        .and_then(|name| profiles.iter().position(|entry| entry.name == *name))
-        .unwrap_or(0);
+    let current = saved.profile.as_ref().and_then(|name| profiles.iter().position(|entry| entry.name == *name)).unwrap_or(0);
     let runtime = Arc::new(Runtime::new()?);
-    let workspaces = runtime
-        .block_on(workspaces::list(&data_dir, &base))
-        .unwrap_or_else(|_| vec![workspaces::home_workspace(&base)]);
+    let workspaces = runtime.block_on(workspaces::list(&data_dir, &base)).unwrap_or_else(|_| vec![workspaces::home_workspace(&base)]);
     let home_workspace = workspaces::home_workspace(&base);
     // Altair always opens on "All workspaces". The picker filters chats that are
     // already on disk, and restoring a saved filter is what made history look
@@ -2715,12 +1614,7 @@ fn main() -> anyhow::Result<()> {
     // chat tagged with any other workspace (or one whose id no longer resolves)
     // was invisible on launch. The saved workspace is still honoured as the
     // working directory, so new chats keep going where the user left off.
-    let workspace = saved
-        .workspace
-        .as_deref()
-        .and_then(|id| workspaces.iter().find(|item| item.id == id))
-        .cloned()
-        .unwrap_or_else(|| home_workspace.clone());
+    let workspace = saved.workspace.as_deref().and_then(|id| workspaces.iter().find(|item| item.id == id)).cloned().unwrap_or_else(|| home_workspace.clone());
     // Restore the concrete workspace when it still exists. "All workspaces"
     // remains a choice, and a stale id falls back to it rather than hiding the
     // whole history.
@@ -2729,56 +1623,20 @@ fn main() -> anyhow::Result<()> {
     } else {
         ALL_WORKSPACES.to_string()
     };
-    let sessions = runtime
-        .block_on(session::list_sessions(&data_dir))
-        .map(|(items, _)| items)
-        .unwrap_or_default();
+    let sessions = runtime.block_on(session::list_sessions(&data_dir)).map(|(items, _)| items).unwrap_or_default();
     let mcp_path = home.join(".config/altair/mcp.json");
-    let mcp = if mcp_path.is_file() {
-        runtime
-            .block_on(harness_engine::mcp::load(&mcp_path))
-            .unwrap_or_default()
-    } else {
-        harness_engine::mcp::McpLoad::default()
-    };
+    let mcp = if mcp_path.is_file() { runtime.block_on(harness_engine::mcp::load(&mcp_path)).unwrap_or_default() } else { harness_engine::mcp::McpLoad::default() };
     let skills = harness_engine::agent::load_skills(Path::new(&workspace.path));
     let installed_plugins = Arc::new(plugins::load_installed().unwrap_or_default());
     let (tx, rx) = unbounded_channel();
     let state = Rc::new(RefCell::new(AppState {
-        runtime: runtime.clone(),
-        home: home.clone(),
-        base: base.clone(),
-        data_dir,
-        profiles,
-        current,
-        profile_combo: None,
-        profile_refreshing: false,
-        workspaces,
-        workspace_id,
-        workspace: PathBuf::from(&workspace.path),
-        sessions,
-        session: None,
-        search: String::new(),
-        busy: false,
-        cancel: None,
-        task: None,
-        tx,
-        rx: Some(rx),
-        tool_rows: Vec::new(),
-        tool_names: Vec::new(),
-        reasoning_row: None,
-        response_start: None,
-        approval_session: false,
-        attachments: Vec::new(),
-        images: Vec::new(),
-        selected: HashSet::new(),
-        mcp_servers: Arc::new(mcp.servers),
-        mcp_failures: mcp.failures,
-        plugins: installed_plugins,
-        skills,
-        disabled_skills: saved.disabled_skills.into_iter().collect(),
-        disabled_plugins: saved.disabled_plugins.into_iter().collect(),
-        last_usage: None,
+        runtime: runtime.clone(), home: home.clone(), base: base.clone(), data_dir,
+        profiles, current, profile_combo: None, profile_refreshing: false, workspaces, workspace_id, workspace: PathBuf::from(&workspace.path),
+        sessions, session: None, search: String::new(), busy: false, cancel: None, task: None,
+        tx, rx: Some(rx), tool_rows: Vec::new(), tool_names: Vec::new(), reasoning_row: None, response_start: None,
+        approval_session: false, attachments: Vec::new(), images: Vec::new(), selected: HashSet::new(),
+        mcp_servers: Arc::new(mcp.servers), mcp_failures: mcp.failures,
+        plugins: installed_plugins, skills, disabled_skills: saved.disabled_skills.into_iter().collect(), disabled_plugins: saved.disabled_plugins.into_iter().collect(), last_usage: None,
         reasoning_override: saved.reasoning.clone(),
         policy_override: match saved.policy.as_deref() {
             Some("write") | Some("full") => Some(ToolPolicy::Full),
@@ -2786,19 +1644,9 @@ fn main() -> anyhow::Result<()> {
             Some(other) => ToolPolicy::parse(other),
             None => Some(ToolPolicy::Full),
         },
-        workspace_write: saved
-            .policy
-            .as_deref()
-            .map(|value| value == "write")
-            .unwrap_or(true),
-        work_detail: saved
-            .work_detail
-            .as_deref()
-            .and_then(WorkDetail::parse)
-            .unwrap_or_default(),
-        collapse_work: saved
-            .collapse_work
-            .unwrap_or_else(|| "completion".to_string()),
+        workspace_write: saved.policy.as_deref().map(|value| value == "write").unwrap_or(true),
+        work_detail: saved.work_detail.as_deref().and_then(WorkDetail::parse).unwrap_or_default(),
+        collapse_work: saved.collapse_work.unwrap_or_else(|| "completion".to_string()),
         theme: parse_theme_value(saved.theme.as_deref()).0,
         custom_theme: parse_theme_value(saved.theme.as_deref()).1,
         zoom: saved.zoom.unwrap_or(100).clamp(80, 120),
@@ -2807,9 +1655,7 @@ fn main() -> anyhow::Result<()> {
 
     gtk::glib::set_application_name("Altair");
     gtk::glib::set_prgname(Some("altair-native"));
-    let app = adw::Application::builder()
-        .application_id("org.siriusos.Altair.Native")
-        .build();
+    let app = adw::Application::builder().application_id("org.siriusos.Altair.Native").build();
     app.connect_activate(move |app| {
         // GTK is only initialised once the application runs, so the zoom has
         // to be applied here rather than before `app.run()`.
@@ -3942,45 +2788,23 @@ mod tests {
     use harness_engine::llm::Message;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "altair-gtk-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let path = std::env::temp_dir().join(format!("altair-gtk-{tag}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&path).unwrap();
         path
     }
 
     fn summary(id: &str, workspace: &str, pinned: bool) -> SessionSummary {
         SessionSummary {
-            id: id.into(),
-            title: format!("chat {id}"),
-            model: "m".into(),
-            created_at: 0,
-            updated_at: 0,
-            pinned,
-            message_count: 1,
-            workspace: workspace.into(),
-            workspace_name: workspace.into(),
+            id: id.into(), title: format!("chat {id}"), model: "m".into(), created_at: 0, updated_at: 0,
+            pinned, message_count: 1, workspace: workspace.into(), workspace_name: workspace.into(),
         }
     }
 
     #[test]
     fn all_workspaces_shows_every_chat() {
-        let chats = vec![
-            summary("a", "home", false),
-            summary("b", "ws-2", false),
-            summary("c", "", false),
-        ];
+        let chats = vec![summary("a", "home", false), summary("b", "ws-2", false), summary("c", "", false)];
         for chat in &chats {
-            assert!(
-                chat_visible(chat, ALL_WORKSPACES, ""),
-                "{} hidden under all",
-                chat.id
-            );
+            assert!(chat_visible(chat, ALL_WORKSPACES, ""), "{} hidden under all", chat.id);
         }
     }
 
@@ -3996,34 +2820,15 @@ mod tests {
     fn untagged_chats_belong_to_home_and_search_still_narrows() {
         assert!(!chat_visible(&summary("legacy", "", false), "ws-1", ""));
         assert!(chat_visible(&summary("legacy", "", false), "home", ""));
-        assert!(chat_visible(
-            &summary("p", "ws-1", true),
-            ALL_WORKSPACES,
-            "chat p"
-        ));
-        assert!(!chat_visible(
-            &summary("p", "ws-1", true),
-            ALL_WORKSPACES,
-            "no-such-chat"
-        ));
+        assert!(chat_visible(&summary("p", "ws-1", true), ALL_WORKSPACES, "chat p"));
+        assert!(!chat_visible(&summary("p", "ws-1", true), ALL_WORKSPACES, "no-such-chat"));
     }
 
     fn profile(provider: &str, model: &str, env: &str) -> Profile {
         Profile {
-            model: model.into(),
-            endpoint: None,
-            provider: Some(provider.into()),
-            api_key_env: Some(env.into()),
-            context_limit: None,
-            max_tokens: None,
-            temperature: None,
-            think: None,
-            reasoning_effort: None,
-            max_depth: None,
-            max_children: None,
-            tool_policy: None,
-            allow_tools: None,
-            deny_tools: None,
+            model: model.into(), endpoint: None, provider: Some(provider.into()), api_key_env: Some(env.into()),
+            context_limit: None, max_tokens: None, temperature: None, think: None, reasoning_effort: None,
+            max_depth: None, max_children: None, tool_policy: None, allow_tools: None, deny_tools: None,
         }
     }
 
@@ -4038,64 +2843,33 @@ mod tests {
         let exported = std::env::var("DEEPSEEK_API_KEY").ok();
         std::env::remove_var("DEEPSEEK_API_KEY");
         let result = build_config(
-            &home,
-            &home.join("data"),
-            &profile("deepseek", "deepseek-chat", "DEEPSEEK_API_KEY"),
-            Arc::new(AtomicBool::new(false)),
-            harness_engine::approval::deny(),
-            Arc::new(Vec::new()),
-            Arc::new(Vec::new()),
-            &[],
-            &[],
-            None,
-            false,
-            None,
+            &home, &home.join("data"), &profile("deepseek", "deepseek-chat", "DEEPSEEK_API_KEY"),
+            Arc::new(AtomicBool::new(false)), harness_engine::approval::deny(), Arc::new(Vec::new()), Arc::new(Vec::new()),
+            &[], &[], None, false, None,
         );
-        let error = match result {
-            Ok(_) => panic!("missing key unexpectedly built a config"),
-            Err(error) => error,
-        };
+        let error = match result { Ok(_) => panic!("missing key unexpectedly built a config"), Err(error) => error };
         std::env::remove_var("HARNESS_SECRETS");
-        if let Some(value) = exported {
-            std::env::set_var("DEEPSEEK_API_KEY", value);
-        }
-        assert!(
-            error.to_string().contains("missing DEEPSEEK_API_KEY"),
-            "{error}"
-        );
+        if let Some(value) = exported { std::env::set_var("DEEPSEEK_API_KEY", value); }
+        assert!(error.to_string().contains("missing DEEPSEEK_API_KEY"), "{error}");
     }
 
     #[test]
     fn markdown_json_html_and_text_exports_contain_messages() {
         let data = temp_dir("exports");
         let runtime = Runtime::new().unwrap();
-        let session = runtime
-            .block_on(Session::create(&data, "deepseek-chat"))
-            .unwrap();
-        runtime
-            .block_on(session.append(serde_json::json!({
-                "type": "message",
-                "message": Message::user("hello from qa"),
-            })))
-            .unwrap();
-        runtime
-            .block_on(session.append(serde_json::json!({
-                "type": "message",
-                "message": Message::assistant("world from qa".into(), Vec::new()),
-            })))
-            .unwrap();
-        let md = format_session(&runtime, &data, &session.id, "md")
-            .unwrap()
-            .1;
-        let json = format_session(&runtime, &data, &session.id, "json")
-            .unwrap()
-            .1;
-        let html = format_session(&runtime, &data, &session.id, "html")
-            .unwrap()
-            .1;
-        let txt = format_session(&runtime, &data, &session.id, "txt")
-            .unwrap()
-            .1;
+        let session = runtime.block_on(Session::create(&data, "deepseek-chat")).unwrap();
+        runtime.block_on(session.append(serde_json::json!({
+            "type": "message",
+            "message": Message::user("hello from qa"),
+        }))).unwrap();
+        runtime.block_on(session.append(serde_json::json!({
+            "type": "message",
+            "message": Message::assistant("world from qa".into(), Vec::new()),
+        }))).unwrap();
+        let md = format_session(&runtime, &data, &session.id, "md").unwrap().1;
+        let json = format_session(&runtime, &data, &session.id, "json").unwrap().1;
+        let html = format_session(&runtime, &data, &session.id, "html").unwrap().1;
+        let txt = format_session(&runtime, &data, &session.id, "txt").unwrap().1;
         assert!(md.contains("## You") && md.contains("hello from qa"));
         assert!(json.contains("\"messages\"") && json.contains("world from qa"));
         assert!(html.contains("<pre>hello from qa</pre>"));

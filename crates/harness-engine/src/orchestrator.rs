@@ -8,8 +8,8 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -17,8 +17,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
+use tokio::sync::broadcast;
 
 static TASK_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -96,19 +96,9 @@ impl AsyncRegistry {
         GLOBAL.get_or_init(AsyncRegistry::default)
     }
 
-    pub fn register(
-        &self,
-        task_id: &str,
-        parent_session: &str,
-        plan_id: &str,
-        model: &str,
-        machine: &str,
-    ) -> Arc<AtomicBool> {
+    pub fn register(&self, task_id: &str, parent_session: &str, plan_id: &str, model: &str, machine: &str) -> Arc<AtomicBool> {
         let cancel = Arc::new(AtomicBool::new(false));
-        let mut entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         entries.insert(
             task_id.to_string(),
             AsyncEntry {
@@ -129,23 +119,13 @@ impl AsyncRegistry {
     }
 
     pub fn attach(&self, task_id: &str, handle: JoinHandle<()>) {
-        if let Some(entry) = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get_mut(task_id)
-        {
+        if let Some(entry) = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(task_id) {
             entry.handle = Some(handle);
         }
     }
 
     pub fn set_running(&self, task_id: &str, detail: &str) {
-        if let Some(entry) = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get_mut(task_id)
-        {
+        if let Some(entry) = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(task_id) {
             entry.state = "running".to_string();
             entry.detail = detail.to_string();
         }
@@ -153,12 +133,7 @@ impl AsyncRegistry {
     }
 
     pub fn set_target(&self, task_id: &str, model: &str, machine: &str) {
-        if let Some(entry) = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get_mut(task_id)
-        {
+        if let Some(entry) = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(task_id) {
             entry.model = model.to_string();
             entry.machine = machine.to_string();
         }
@@ -166,18 +141,8 @@ impl AsyncRegistry {
     }
 
     pub fn finish(&self, task_id: &str, result: &str) {
-        if let Some(entry) = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get_mut(task_id)
-        {
-            entry.state = if result.starts_with("subagent error:") {
-                "failed"
-            } else {
-                "complete"
-            }
-            .to_string();
+        if let Some(entry) = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(task_id) {
+            entry.state = if result.starts_with("subagent error:") { "failed" } else { "complete" }.to_string();
             entry.detail = summary(result, 240);
             entry.result = Some(result.to_string());
         }
@@ -185,13 +150,8 @@ impl AsyncRegistry {
     }
 
     pub fn terminate(&self, task_id: &str) -> bool {
-        let mut entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Some(entry) = entries.get_mut(task_id) else {
-            return false;
-        };
+        let mut entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(entry) = entries.get_mut(task_id) else { return false };
         entry.cancel.store(true, Ordering::Relaxed);
         if let Some(handle) = entry.handle.take() {
             handle.abort();
@@ -204,10 +164,7 @@ impl AsyncRegistry {
     }
 
     pub fn snapshot(&self) -> Vec<AsyncTaskSnapshot> {
-        let entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut result = entries
             .iter()
             .map(|(task_id, entry)| AsyncTaskSnapshot {
@@ -226,10 +183,7 @@ impl AsyncRegistry {
     }
 
     pub fn active_count(&self) -> usize {
-        let entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         entries
             .values()
             .filter(|entry| matches!(entry.state.as_str(), "queued" | "running"))
@@ -278,10 +232,7 @@ impl AsyncRegistry {
 
     fn emit(&self, task_id: &str) {
         let snapshot = {
-            let entries = self
-                .entries
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let entries = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             entries.get(task_id).map(|entry| AsyncTaskSnapshot {
                 task_id: task_id.to_string(),
                 parent_session: entry.parent_session.clone(),
@@ -346,23 +297,14 @@ impl SpawnSpec {
             .unwrap_or_default();
         Some(Self {
             task,
-            task_id: value
-                .get("task_id")
-                .and_then(Value::as_str)
-                .map(ToString::to_string),
+            task_id: value.get("task_id").and_then(Value::as_str).map(ToString::to_string),
             role: value
                 .get("role")
                 .and_then(Value::as_str)
                 .unwrap_or("reasoning")
                 .to_string(),
-            model: value
-                .get("model")
-                .and_then(Value::as_str)
-                .map(ToString::to_string),
-            machine: value
-                .get("machine")
-                .and_then(Value::as_str)
-                .map(ToString::to_string),
+            model: value.get("model").and_then(Value::as_str).map(ToString::to_string),
+            machine: value.get("machine").and_then(Value::as_str).map(ToString::to_string),
             context_ref: value
                 .get("context_ref")
                 .and_then(Value::as_str)
@@ -425,15 +367,8 @@ impl Ledger {
     }
 
     pub fn create_plan(&self, objective: &str) -> Result<Plan> {
-        let _guard = self
-            .lock
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let plan_id = format!(
-            "plan-{}-{}",
-            timestamp_millis(),
-            TASK_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        );
+        let _guard = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let plan_id = format!("plan-{}-{}", timestamp_millis(), TASK_SEQUENCE.fetch_add(1, Ordering::Relaxed));
         let plan = Plan {
             plan_id: plan_id.clone(),
             objective: objective.trim().to_string(),
@@ -444,23 +379,17 @@ impl Ledger {
         fs::create_dir_all(dir.join("reports"))
             .with_context(|| format!("create plan directory {}", dir.display()))?;
         write_json(&dir.join("plan.json"), &plan)?;
-        append_line(
-            &dir.join("tasks.jsonl"),
-            &serde_json::json!({
-                "type": "plan_created",
-                "plan_id": plan_id,
-                "timestamp": timestamp_secs(),
-            }),
-        )?;
-        append_line(
-            &dir.join("decisions.jsonl"),
-            &serde_json::json!({
-                "type": "plan_created",
-                "plan_id": plan_id,
-                "objective": plan.objective,
-                "timestamp": timestamp_secs(),
-            }),
-        )?;
+        append_line(&dir.join("tasks.jsonl"), &serde_json::json!({
+            "type": "plan_created",
+            "plan_id": plan_id,
+            "timestamp": timestamp_secs(),
+        }))?;
+        append_line(&dir.join("decisions.jsonl"), &serde_json::json!({
+            "type": "plan_created",
+            "plan_id": plan_id,
+            "objective": plan.objective,
+            "timestamp": timestamp_secs(),
+        }))?;
         Ok(plan)
     }
 
@@ -474,21 +403,12 @@ impl Ledger {
     ) -> Result<TaskRecord> {
         let parsed = SpawnSpec::parse(&spec.to_string())
             .ok_or_else(|| anyhow::anyhow!("missing or empty `task`"))?;
-        let _guard = self
-            .lock
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let task_id = parsed.task_id.clone().unwrap_or_else(|| {
-            format!(
-                "task-{}-{}",
-                timestamp_millis(),
-                TASK_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-            )
-        });
-        let context = parsed
-            .context_ref
+        let _guard = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let task_id = parsed
+            .task_id
             .clone()
-            .unwrap_or_else(|| parsed.task.clone());
+            .unwrap_or_else(|| format!("task-{}-{}", timestamp_millis(), TASK_SEQUENCE.fetch_add(1, Ordering::Relaxed)));
+        let context = parsed.context_ref.clone().unwrap_or_else(|| parsed.task.clone());
         let context_hash = hex::encode(Sha256::digest(context.as_bytes()));
         let record = TaskRecord {
             task_id: task_id.clone(),
@@ -511,103 +431,64 @@ impl Ledger {
             created_at: timestamp_secs(),
         };
         self.ensure_plan(plan_id)?;
-        append_line(
-            &self.plan_dir(plan_id).join("tasks.jsonl"),
-            &serde_json::json!({
-                "type": "task_spawned",
-                "timestamp": timestamp_secs(),
-                "task": record,
-            }),
-        )?;
+        append_line(&self.plan_dir(plan_id).join("tasks.jsonl"), &serde_json::json!({
+            "type": "task_spawned",
+            "timestamp": timestamp_secs(),
+            "task": record,
+        }))?;
         Ok(record)
     }
 
-    pub fn state(
-        &self,
-        plan_id: &str,
-        task_id: &str,
-        state: &str,
-        reason: Option<&str>,
-    ) -> Result<()> {
-        let _guard = self
-            .lock
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        append_line(
-            &self.plan_dir(plan_id).join("tasks.jsonl"),
-            &serde_json::json!({
-                "type": "task_state",
-                "timestamp": timestamp_secs(),
-                "task_id": task_id,
-                "state": state,
-                "reason": reason,
-            }),
-        )?;
-        append_line(
-            &self.plan_dir(plan_id).join("decisions.jsonl"),
-            &serde_json::json!({
-                "type": "task_state",
-                "timestamp": timestamp_secs(),
-                "task_id": task_id,
-                "state": state,
-                "reason": reason,
-            }),
-        )
+    pub fn state(&self, plan_id: &str, task_id: &str, state: &str, reason: Option<&str>) -> Result<()> {
+        let _guard = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        append_line(&self.plan_dir(plan_id).join("tasks.jsonl"), &serde_json::json!({
+            "type": "task_state",
+            "timestamp": timestamp_secs(),
+            "task_id": task_id,
+            "state": state,
+            "reason": reason,
+        }))?;
+        append_line(&self.plan_dir(plan_id).join("decisions.jsonl"), &serde_json::json!({
+            "type": "task_state",
+            "timestamp": timestamp_secs(),
+            "task_id": task_id,
+            "state": state,
+            "reason": reason,
+        }))
     }
 
     pub fn report(&self, plan_id: &str, task_id: &str, report: &Value) -> Result<()> {
-        let _guard = self
-            .lock
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        write_json(
-            &self
-                .plan_dir(plan_id)
-                .join("reports")
-                .join(format!("{task_id}.json")),
-            report,
-        )
+        let _guard = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        write_json(&self.plan_dir(plan_id).join("reports").join(format!("{task_id}.json")), report)
     }
 
     pub fn load_plan(&self, plan_id: &str) -> Result<Plan> {
         let path = self.plan_dir(plan_id).join("plan.json");
-        let text =
-            fs::read_to_string(&path).with_context(|| format!("read plan {}", path.display()))?;
+        let text = fs::read_to_string(&path)
+            .with_context(|| format!("read plan {}", path.display()))?;
         serde_json::from_str(&text).with_context(|| format!("parse plan {}", path.display()))
     }
 
     pub fn finish_plan(&self, plan_id: &str, status: &str) -> Result<()> {
-        let _guard = self
-            .lock
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut plan = self.load_plan(plan_id)?;
         plan.status = status.to_string();
         write_json(&self.plan_dir(plan_id).join("plan.json"), &plan)?;
-        append_line(
-            &self.plan_dir(plan_id).join("decisions.jsonl"),
-            &serde_json::json!({
-                "type": "plan_finished",
-                "timestamp": timestamp_secs(),
-                "plan_id": plan_id,
-                "status": status,
-            }),
-        )
+        append_line(&self.plan_dir(plan_id).join("decisions.jsonl"), &serde_json::json!({
+            "type": "plan_finished",
+            "timestamp": timestamp_secs(),
+            "plan_id": plan_id,
+            "status": status,
+        }))
     }
 
     pub fn incomplete_plan_ids(&self) -> Result<Vec<String>> {
         let mut result = Vec::new();
-        let Ok(entries) = fs::read_dir(&self.root) else {
-            return Ok(result);
-        };
+        let Ok(entries) = fs::read_dir(&self.root) else { return Ok(result) };
         for entry in entries.flatten() {
             let path = entry.path().join("plan.json");
-            let Ok(text) = fs::read_to_string(path) else {
-                continue;
-            };
-            let Ok(plan) = serde_json::from_str::<Plan>(&text) else {
-                continue;
-            };
+            let Ok(text) = fs::read_to_string(path) else { continue };
+            let Ok(plan) = serde_json::from_str::<Plan>(&text) else { continue };
             if plan.status != "complete" {
                 result.push(plan.plan_id);
             }
@@ -618,9 +499,7 @@ impl Ledger {
 
     pub fn all_plan_ids(&self) -> Result<Vec<String>> {
         let mut result = Vec::new();
-        let Ok(entries) = fs::read_dir(&self.root) else {
-            return Ok(result);
-        };
+        let Ok(entries) = fs::read_dir(&self.root) else { return Ok(result) };
         for entry in entries.flatten() {
             if entry.path().join("plan.json").is_file() {
                 if let Some(name) = entry.file_name().to_str() {
@@ -735,16 +614,11 @@ mod tests {
                 "pc2",
             )
             .unwrap();
-        ledger
-            .state(&plan.plan_id, &record.task_id, "complete", None)
-            .unwrap();
+        ledger.state(&plan.plan_id, &record.task_id, "complete", None).unwrap();
         let text = fs::read_to_string(root.join(&plan.plan_id).join("tasks.jsonl")).unwrap();
         assert!(text.contains("task_spawned"));
         assert!(text.contains("complete"));
-        assert_eq!(
-            ledger.load_plan(&plan.plan_id).unwrap().objective,
-            "test plan"
-        );
+        assert_eq!(ledger.load_plan(&plan.plan_id).unwrap().objective, "test plan");
         let _ = fs::remove_dir_all(root);
     }
 }

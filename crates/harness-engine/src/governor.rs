@@ -23,9 +23,7 @@ impl Hardware {
         let (ram_total_mb, ram_available_mb) = read_meminfo();
         let (vram_total_mb, vram_used_mb) = read_vram();
         Self {
-            cpus: std::thread::available_parallelism()
-                .map(|value| value.get())
-                .unwrap_or(0),
+            cpus: std::thread::available_parallelism().map(|value| value.get()).unwrap_or(0),
             ram_total_mb,
             ram_available_mb,
             vram_total_mb,
@@ -66,9 +64,7 @@ fn read_vram() -> (Option<u64>, Option<u64>) {
             let name = entry.file_name().to_string_lossy().to_string();
             let is_card = name
                 .strip_prefix("card")
-                .map(|rest| {
-                    !rest.is_empty() && rest.chars().all(|character| character.is_ascii_digit())
-                })
+                .map(|rest| !rest.is_empty() && rest.chars().all(|character| character.is_ascii_digit()))
                 .unwrap_or(false);
             if !is_card {
                 continue;
@@ -82,10 +78,7 @@ fn read_vram() -> (Option<u64>, Option<u64>) {
                     .ok()
                     .and_then(|value| value.trim().parse::<u64>().ok())
                     .unwrap_or(0);
-                if best
-                    .map(|(best_total, _)| total > best_total)
-                    .unwrap_or(true)
-                {
+                if best.map(|(best_total, _)| total > best_total).unwrap_or(true) {
                     best = Some((total, used));
                 }
             }
@@ -106,11 +99,7 @@ pub struct ModelInfo {
 
 impl Default for ModelInfo {
     fn default() -> Self {
-        Self {
-            model: String::new(),
-            n_ctx: 32_768,
-            slots: 1,
-        }
+        Self { model: String::new(), n_ctx: 32_768, slots: 1 }
     }
 }
 
@@ -141,11 +130,7 @@ pub async fn probe_model(endpoint: &str, model: &str) -> Result<ModelInfo> {
         .and_then(Value::as_str)
         .unwrap_or(model)
         .to_string();
-    Ok(ModelInfo {
-        model: alias,
-        n_ctx,
-        slots,
-    })
+    Ok(ModelInfo { model: alias, n_ctx, slots })
 }
 
 #[derive(Debug, Clone)]
@@ -169,10 +154,7 @@ pub struct FitReport {
 
 impl FitReport {
     pub fn changed(&self) -> bool {
-        self.dropped_turns > 0
-            || self.truncated_tools > 0
-            || self.truncated_user
-            || self.truncated_system
+        self.dropped_turns > 0 || self.truncated_tools > 0 || self.truncated_user || self.truncated_system
     }
 
     pub fn summary(&self) -> String {
@@ -189,10 +171,7 @@ impl FitReport {
         if self.truncated_system {
             parts.push("shortened system instructions to fit".to_string());
         }
-        parts.push(format!(
-            "~{} / {} prompt tokens",
-            self.estimate, self.budget
-        ));
+        parts.push(format!("~{} / {} prompt tokens", self.estimate, self.budget));
         parts.join(", ")
     }
 }
@@ -213,9 +192,7 @@ impl Governor {
     /// usable output and large windows do not hand the whole budget away.
     pub fn auto_max_tokens(&self) -> usize {
         let window = self.context_limit.min(self.model_ctx);
-        (window / 8)
-            .clamp(256, 2_048)
-            .min(window.saturating_sub(256).max(256))
+        (window / 8).clamp(256, 2_048).min(window.saturating_sub(256).max(256))
     }
 
     pub fn prompt_budget(&self) -> usize {
@@ -275,17 +252,9 @@ impl Governor {
     /// nothing about whether the prompt fits. Trimming on that basis rewrites the
     /// prompt prefix as well, and prompt caching only pays off while that prefix
     /// stays byte-identical between turns.
-    pub fn fit_stage(
-        &self,
-        messages: &mut Vec<Message>,
-        tools: &[Value],
-        final_trim: bool,
-    ) -> FitReport {
+    pub fn fit_stage(&self, messages: &mut Vec<Message>, tools: &[Value], final_trim: bool) -> FitReport {
         let budget = self.prompt_budget();
-        let mut report = FitReport {
-            budget,
-            ..FitReport::default()
-        };
+        let mut report = FitReport { budget, ..FitReport::default() };
 
         // A single tool result can be larger than the whole useful context.
         // Keep the full result in the UI/session, but always cap what is sent
@@ -355,10 +324,7 @@ impl Governor {
                         let head_len = keep / 2;
                         let tail_len = keep - head_len;
                         let head: String = chars.iter().take(head_len).collect();
-                        let tail: String = chars
-                            .iter()
-                            .skip(chars.len().saturating_sub(tail_len))
-                            .collect();
+                        let tail: String = chars.iter().skip(chars.len().saturating_sub(tail_len)).collect();
                         messages[index].content = Some(format!(
                             "{head}\n\n...[current input shortened to fit the context; full text remains in this session]...\n\n{tail}"
                         ));
@@ -372,10 +338,7 @@ impl Governor {
         // can be trimmed when the core rules and current request still fit.
         let system_over = self.estimate(messages, tools).saturating_sub(budget);
         if final_trim && system_over > 0 {
-            if let Some(system) = messages
-                .first_mut()
-                .filter(|message| message.role == "system")
-            {
+            if let Some(system) = messages.first_mut().filter(|message| message.role == "system") {
                 if let Some(content) = system.content.clone() {
                     let over = system_over;
                     let chars: Vec<char> = content.chars().collect();
@@ -388,10 +351,7 @@ impl Governor {
                         let head_len = keep * 3 / 4;
                         let tail_len = keep - head_len;
                         let head: String = chars.iter().take(head_len).collect();
-                        let tail: String = chars
-                            .iter()
-                            .skip(chars.len().saturating_sub(tail_len))
-                            .collect();
+                        let tail: String = chars.iter().skip(chars.len().saturating_sub(tail_len)).collect();
                         system.content = Some(format!(
                             "{head}\n\n...[system instructions shortened to fit the context; core rules remain]...\n\n{tail}"
                         ));
@@ -424,9 +384,7 @@ fn truncate_tool_result(text: &str, limit: usize) -> String {
     let tail_len = limit - head_len;
     let head: String = chars.iter().take(head_len).collect();
     let tail: String = chars.iter().skip(chars.len() - tail_len).collect();
-    format!(
-        "{head}\n...[middle of tool output omitted; full output remains in the session]...\n{tail}"
-    )
+    format!("{head}\n...[middle of tool output omitted; full output remains in the session]...\n{tail}")
 }
 
 #[cfg(test)]
@@ -441,11 +399,7 @@ mod tests {
             Message::tool("t1".to_string(), "x".repeat(20_000)),
         ];
         let governor = Governor::new(
-            ModelInfo {
-                model: "test".to_string(),
-                n_ctx: 4096,
-                slots: 1,
-            },
+            ModelInfo { model: "test".to_string(), n_ctx: 4096, slots: 1 },
             4096,
             256,
         );
@@ -469,36 +423,21 @@ mod tests {
             messages.push(Message::assistant("ok".into(), Vec::new()));
         }
         let governor = Governor::new(
-            ModelInfo {
-                model: "test".to_string(),
-                n_ctx: 8_192,
-                slots: 1,
-            },
+            ModelInfo { model: "test".to_string(), n_ctx: 8_192, slots: 1 },
             8_192,
             256,
         );
         let report = governor.fit(&mut messages, &[]);
         assert!(report.dropped_turns > 0, "expected old turns to be dropped");
-        assert!(
-            report.estimate <= report.budget,
-            "estimate {} budget {}",
-            report.estimate,
-            report.budget
-        );
+        assert!(report.estimate <= report.budget, "estimate {} budget {}", report.estimate, report.budget);
         // The surviving history must still be well formed: system, then a user
         // message, and no tool result left without its call.
         assert_eq!(messages[0].role, "system");
         assert_eq!(messages[1].role, "user");
         assert!(messages.iter().all(|message| message.role != "tool"));
         // It stops as soon as the prompt fits, so several turns survive.
-        let turns = messages
-            .iter()
-            .filter(|message| message.role == "user")
-            .count();
-        assert!(
-            turns >= 1 && turns < 12,
-            "expected a partial history, got {turns} turns"
-        );
+        let turns = messages.iter().filter(|message| message.role == "user").count();
+        assert!(turns >= 1 && turns < 12, "expected a partial history, got {turns} turns");
     }
 
     /// The estimator must not reject a prompt the server would accept. The old
@@ -506,39 +445,22 @@ mod tests {
     #[test]
     fn estimate_tracks_real_token_density() {
         let governor = Governor::new(
-            ModelInfo {
-                model: "test".to_string(),
-                n_ctx: 32_768,
-                slots: 1,
-            },
+            ModelInfo { model: "test".to_string(), n_ctx: 32_768, slots: 1 },
             32_768,
             256,
         );
         // Measured chars/token for this corpus is ~3.2; 3_000 chars of mixed
         // text must land near 1_000 tokens, not 1_500.
-        let messages = vec![
-            Message::system("system"),
-            Message::user("abcdefghij".repeat(300)),
-        ];
+        let messages = vec![Message::system("system"), Message::user("abcdefghij".repeat(300))];
         let estimate = governor.estimate(&messages, &[]);
-        assert!(
-            estimate < 1_200,
-            "estimate {estimate} too high for 3_000 chars"
-        );
-        assert!(
-            estimate > 900,
-            "estimate {estimate} too low for 3_000 chars"
-        );
+        assert!(estimate < 1_200, "estimate {estimate} too high for 3_000 chars");
+        assert!(estimate > 900, "estimate {estimate} too low for 3_000 chars");
     }
 
     #[test]
     fn auto_token_reserve_tracks_the_server_window() {
         let mut small = Governor::new(
-            ModelInfo {
-                model: "test".to_string(),
-                n_ctx: 12_288,
-                slots: 2,
-            },
+            ModelInfo { model: "test".to_string(), n_ctx: 12_288, slots: 2 },
             12_288,
             0,
         );
@@ -547,11 +469,7 @@ mod tests {
         assert_eq!(small.prompt_budget(), 9_984);
 
         let mut tiny = Governor::new(
-            ModelInfo {
-                model: "test".to_string(),
-                n_ctx: 4_096,
-                slots: 1,
-            },
+            ModelInfo { model: "test".to_string(), n_ctx: 4_096, slots: 1 },
             4_096,
             0,
         );
@@ -567,11 +485,7 @@ mod tests {
             Message::user("x".repeat(100_000)),
         ];
         let governor = Governor::new(
-            ModelInfo {
-                model: "test".to_string(),
-                n_ctx: 4096,
-                slots: 1,
-            },
+            ModelInfo { model: "test".to_string(), n_ctx: 4096, slots: 1 },
             4096,
             256,
         );

@@ -16,6 +16,9 @@ pub fn data_root() -> PathBuf {
 fn data_home() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(|home| PathBuf::from(home).join(".local/share"))
+        })
         .unwrap_or_else(|| PathBuf::from(".local/share"))
 }
