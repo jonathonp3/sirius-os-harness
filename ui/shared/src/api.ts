@@ -1,6 +1,6 @@
 import { readSse } from "./sse";
 import type { SkillInfo, PluginInfo, McpStatus, McpVerifyResult, AutomationTask } from "./types";
-import type { ChatRequest, DiscoveredModel, HarnessEvent, ManagedModel, ManagedProvider, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
+import type { ChatRequest, DiscoveredModel, HarnessEvent, ManagedModel, ManagedProvider, MemoryEntry, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 /// Read an error response, preferring the server's `error` field over raw JSON.
 async function errorText(response: Response): Promise<string> {
@@ -440,6 +440,42 @@ export class HarnessClient {
     });
     if (!response.ok) throw new Error(await errorText(response));
     return response.json() as Promise<{ mode: string }>;
+  }
+
+  async memory(workspace: string): Promise<MemoryEntry[]> {
+    const url = new URL(this.url("/api/memory"));
+    url.searchParams.set("workspace", workspace);
+    const response = await fetch(url.toString(), { headers: this.headers() });
+    if (!response.ok) throw new Error(await errorText(response));
+    const data = (await response.json()) as { entries?: MemoryEntry[] };
+    return data.entries ?? [];
+  }
+
+  async pinMemory(id: number, pinned: boolean): Promise<void> {
+    const response = await fetch(this.url("/api/memory/pin"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ id, pinned }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+  }
+
+  async forgetMemory(id: number): Promise<void> {
+    const response = await fetch(this.url(`/api/memory/${id}`), {
+      method: "DELETE",
+      headers: this.headers(),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+  }
+
+  async undo(session: string): Promise<{ message: string }> {
+    const response = await fetch(this.url("/api/undo"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ session }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json() as Promise<{ message: string }>;
   }
 
   async terminateSubagent(taskId: string): Promise<void> {

@@ -178,6 +178,10 @@ pub async fn run(
         )
         .route("/api/chat", post(chat).layer(DefaultBodyLimit::max(40 * 1024 * 1024)))
         .route("/api/mode", get(mode_get).post(mode_set))
+        .route("/api/memory", get(memory_list))
+        .route("/api/memory/pin", post(memory_pin))
+        .route("/api/memory/{id}", delete(memory_forget))
+        .route("/api/undo", post(undo))
         .route("/api/orchestrator/plans", get(orchestrator_plans))
         .route("/api/orchestrator/tasks", get(orchestrator_tasks))
         .route("/api/orchestrator/tasks/{id}/terminate", post(orchestrator_terminate))
@@ -2212,6 +2216,13 @@ async fn chat(
             config.max_depth = config.max_depth.max(2);
             config.max_children = config.max_children.max(4);
         }
+        let plan_mode = body.plan.unwrap_or(false);
+        if plan_mode {
+            config.policy = ToolPolicy::ReadOnly;
+            config.mode = harness_engine::agent::AgentMode::Chat;
+            config.max_children = 0;
+            config.max_depth = 0;
+        }
         if let Some(path) = workspace_path {
             if !std::path::Path::new(&path).is_dir() {
                 let _ = tx.send(SseEvent::Error { message: format!("workspace is not a directory: {path}") });
@@ -2266,7 +2277,12 @@ async fn chat(
                 });
             }
         });
-        let outcome = agent::run_with_images(config, &session, body.prompt.as_str(), history, images, &mut sink).await;
+        let prompt = if plan_mode {
+            format!("[Plan mode: read-only. Do not edit files or run shell commands. Explore, inspect, and produce a concrete plan with risks and next steps.]\n\n{}", body.prompt)
+        } else {
+            body.prompt.clone()
+        };
+        let outcome = agent::run_with_images(config, &session, &prompt, history, images, &mut sink).await;
         subagent_forward.abort();
         match outcome {
             Ok(outcome) => {
@@ -2313,6 +2329,98 @@ async fn chat(
     );
     response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     response
+}
+
+#[derive(Deserialize)]
+struct MemoryQuery {
+    token: Option<String>,
+    workspace: String,
+}
+
+async fn memory_list(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<MemoryQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    let workspace = match workspaces::get(&state.data_dir, &state.config.workspace, &query.workspace).await {
+        Ok(Some(workspace)) => workspace,
+        Ok(None) => return (StatusCode::NOT_FOUND, Json(json!({"error": "unknown workspace"}))).into_response(),
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": error.to_string()}))).into_response(),
+    };
+    match harness_engine::memory::list(&state.data_dir, &workspace.path) {
+        Ok(entries) => Json(json!({"entries": entries})).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct MemoryPinBody {
+    id: i64,
+    pinned: bool,
+}
+
+async fn memory_pin(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<MemoryPinBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::memory::set_pinned(&state.data_dir, body.id, body.pinned) {
+        Ok(true) => Json(json!({"ok": true})).into_response(),
+        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error": "memory entry not found"}))).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+}
+
+async fn memory_forget(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<i64>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::memory::forget(&state.data_dir, id) {
+        Ok(true) => Json(json!({"ok": true})).into_response(),
+        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error": "memory entry not found"}))).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct UndoBody {
+    session: String,
+}
+
+async fn undo(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<UndoBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let session = match Session::open(&state.data_dir, &body.session).await {
+        Ok(session) => session,
+        Err(error) => return (StatusCode::NOT_FOUND, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    };
+    let workspace = match session.workspace().await {
+        Ok(Some(workspace)) => workspace,
+        Ok(None) => return (StatusCode::BAD_REQUEST, Json(json!({"error": "session has no workspace"}))).into_response(),
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    };
+    match harness_engine::snapshot::restore_last(std::path::Path::new(&workspace.path), &state.data_dir, &session.id).await {
+        Ok(message) => Json(json!({"message": message})).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
 }
 
 async fn mode_get(
@@ -2857,6 +2965,8 @@ struct ChatBody {
     max_output_tokens: Option<u32>,
     #[serde(default)]
     mode: Option<String>,
+    #[serde(default)]
+    plan: Option<bool>,
     #[serde(default)]
     teamwork: Option<bool>,
     #[serde(default)]

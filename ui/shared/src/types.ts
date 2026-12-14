@@ -26,11 +26,23 @@ export type ChatRequest = {
   effort?: "off" | "low" | "high" | "max";
   teamwork?: boolean;
   mode?: "chat" | "orchestrator";
+  plan?: boolean;
   permission?: "read-only" | "workspace-write" | "full-access";
   disabledSkills?: string[];
   disabled_skills?: string[];
   disabledPlugins?: string[];
   disabled_plugins?: string[];
+};
+
+export type MemoryEntry = {
+  id: number;
+  scope: string;
+  kind: string;
+  text: string;
+  tags: string;
+  source: string;
+  created_at: number;
+  pinned: boolean;
 };
 
 export type SessionSummary = {

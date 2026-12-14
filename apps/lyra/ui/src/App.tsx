@@ -11,6 +11,7 @@ import { TasksPanel } from "./TasksPanel";
 import { ToolPanel } from "./ToolPanel";
 import { ModelSettings } from "./ModelSettings";
 import { TunablesSettings } from "./TunablesSettings";
+import { MemoryPanel } from "./MemoryPanel";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
@@ -96,6 +97,8 @@ export function App() {
   const [exportFormat, setExportFormat] = useState(() => localStorage.getItem("altair-export-format") ?? "md");
   const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
   const [orchestrator, setOrchestrator] = useState(() => localStorage.getItem("altair-orchestrator") ?? "off");
+  const [plan, setPlan] = useState(() => localStorage.getItem("altair-plan") ?? "off");
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -215,6 +218,7 @@ export function App() {
     localStorage.setItem("altair-effort", effort);
     localStorage.setItem("altair-teamwork", teamwork);
     localStorage.setItem("altair-orchestrator", orchestrator);
+    localStorage.setItem("altair-plan", plan);
     localStorage.setItem("altair-spell", spellEnabled ? "on" : "off");
     localStorage.setItem("altair-screen-size", screenSize);
     localStorage.setItem("altair-export-format", exportFormat);
@@ -224,7 +228,7 @@ export function App() {
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, orchestrator, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
+  }, [effort, teamwork, orchestrator, plan, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
 
   // Orchestrator mode is shared with Vega and Deneb: the server holds it, the
   // local value is only a cache for the first paint.
@@ -493,6 +497,7 @@ export function App() {
         effort: effort as "off" | "low" | "high" | "max",
         teamwork: teamwork === "on",
         mode: orchestrator === "on" ? "orchestrator" : "chat",
+        plan: plan === "on",
         disabledSkills,
         disabledPlugins,
       }, (event) => handleEvent(assistant.id, event), controller.signal);
@@ -856,6 +861,7 @@ export function App() {
             <button className="ghost" onClick={() => setImagesOpen(true)}>Images</button>
             <button className="ghost" onClick={() => setMcpOpen(true)}>MCP</button>
             <button className="ghost" onClick={() => setTasksOpen(true)}>Tasks</button>
+            <button className="ghost" onClick={() => setMemoryOpen(true)}>Memory</button>
             <button className="ghost" onClick={() => setToolsOpen(true)}>Tools</button>
             <button className="ghost" onClick={() => setSettingsOpen(true)}>Settings</button>
             <button className="ghost" onClick={() => setPaletteOpen(true)}>⌘K</button>
@@ -1008,6 +1014,7 @@ export function App() {
           <div className="composer-actions">
             <span className="composer-tools">
               <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
+              <button className="ghost" onClick={() => setMemoryOpen(true)}>Memory</button>
               <button className="ghost" onClick={() => attachInput.current?.click()}>Attach</button>
               <button className="ghost" onClick={() => imageInput.current?.click()}>Image</button>
               <input
@@ -1035,6 +1042,14 @@ export function App() {
             >
               {spellEnabled ? "Spell ✓" : "Spell"}
             </button>
+            <button
+              className="ghost"
+              onClick={() => {
+                const current = session.current;
+                if (!current) { setError("Undo: no active session"); return; }
+                void client().undo(current).then((result) => setError(result.message)).catch((err) => setError(String(err)));
+              }}
+            >Undo</button>
             <button onClick={() => abort.current?.abort()} disabled={!busy}>Stop</button>
             <button className="primary" onClick={() => void send()} disabled={busy}>Send</button>
           </div>
@@ -1067,6 +1082,7 @@ export function App() {
       />
 
       <McpPanel open={mcpOpen} onClose={() => setMcpOpen(false)} />
+      <MemoryPanel open={memoryOpen} workspace={workspace} onClose={() => setMemoryOpen(false)} />
       <TasksPanel open={tasksOpen} onClose={() => setTasksOpen(false)} />
 
       <ImagePanel
@@ -1273,6 +1289,13 @@ export function App() {
                 <select className="profile-select" value={orchestrator} onChange={(event) => changeOrchestrator(event.target.value)}>
                   <option value="off">Off</option>
                   <option value="on">On</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Plan mode</span>
+                <select className="profile-select" value={plan} onChange={(event) => setPlan(event.target.value)}>
+                  <option value="off">Off</option>
+                  <option value="on">Read-only planning</option>
                 </select>
               </label>
               <div className="setting-note">Effort is sent as reasoning_effort. Orchestrator exposes only the subagent tool; it plans and delegates instead of editing files.</div>
