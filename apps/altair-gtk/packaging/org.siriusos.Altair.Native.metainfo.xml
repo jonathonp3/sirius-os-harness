@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.92" date="2026-12-14">
+      <description>
+        <p>Keep injected memory small enough to preserve prompt headroom on 24k local slots.</p>
+      </description>
+    </release>
     <release version="0.3.91" date="2026-12-14">
       <description>
         <p>Add durable, searchable workspace memory with remember/recall/forget tools, bounded prompt injection, automatic handoff capture, and a Memory review dialog.</p>

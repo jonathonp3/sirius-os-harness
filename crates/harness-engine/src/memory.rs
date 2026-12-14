@@ -244,7 +244,7 @@ pub fn context(data_dir: &Path, scope: &str, query: &str) -> Result<String> {
             if entry.pinned { " (pinned)" } else { "" }
         ));
     }
-    Ok(out.chars().take(600).collect())
+    Ok(out.chars().take(400).collect())
 }
 
 #[cfg(test)]
