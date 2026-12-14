@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.25" date="2026-12-14">
+      <description>
+        <p>Allow memory entries to be stored in the shared global scope for user preferences.</p>
+      </description>
+    </release>
     <release version="1.2.24" date="2026-12-14">
       <description>
         <p>Keep injected memory small enough to preserve prompt headroom on 24k local slots.</p>

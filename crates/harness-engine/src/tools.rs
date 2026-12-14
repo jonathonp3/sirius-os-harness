@@ -447,6 +447,7 @@ impl ToolSet {
                             "text": { "type": "string", "description": "The fact or decision, concise and self-contained" },
                             "kind": { "type": "string", "description": "note, decision, preference, result, path or handoff (default note)" },
                             "tags": { "type": "string", "description": "Optional comma-separated tags" },
+                            "scope": { "type": "string", "enum": ["workspace", "global"], "description": "workspace (default) or global for user preferences" },
                             "pinned": { "type": "boolean", "description": "Always include in future context" }
                         },
                         "required": ["text"]
@@ -1323,7 +1324,12 @@ impl ToolSet {
                 let kind = arguments.get("kind").and_then(Value::as_str).unwrap_or("note");
                 let tags = arguments.get("tags").and_then(Value::as_str);
                 let pinned = arguments.get("pinned").and_then(Value::as_bool).unwrap_or(false);
-                let entry = crate::memory::remember(db, &self.memory_scope, kind, &text, tags, &self.memory_source, pinned)?;
+                let scope = if arguments.get("scope").and_then(Value::as_str) == Some("global") {
+                    crate::memory::GLOBAL_SCOPE
+                } else {
+                    self.memory_scope.as_str()
+                };
+                let entry = crate::memory::remember(db, scope, kind, &text, tags, &self.memory_source, pinned)?;
                 Ok(format!("remembered #{} [{}]{}", entry.id, entry.kind, if entry.pinned { " pinned" } else { "" }))
             }
             "recall" => {

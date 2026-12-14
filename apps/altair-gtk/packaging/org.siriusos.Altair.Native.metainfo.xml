@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.93" date="2026-12-14">
+      <description>
+        <p>Allow memory entries to be stored in the shared global scope for user preferences.</p>
+      </description>
+    </release>
     <release version="0.3.92" date="2026-12-14">
       <description>
         <p>Keep injected memory small enough to preserve prompt headroom on 24k local slots.</p>
