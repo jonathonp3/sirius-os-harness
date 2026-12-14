@@ -182,11 +182,11 @@ candidate, measures a warm completion with `bench_once`, and records every run
 in `~/.local/share/sirius-harness/llama-tune.jsonl`.
 
 ```bash
-# Default: n_cpu_moe around the current value, 6/8/10/12 threads, flash on/off
+# Default: all-GPU plus n_cpu_moe 26/30/34, 6/8/10/12 threads, flash on/off
 sirius-harness-modelctl tune
 
-# Narrow or extend the candidate lists
-sirius-harness-modelctl tune --moe-values 28,30,32,35 --thread-values 6,8,10,12
+# Narrow or extend the candidate lists; 'all' means all experts on GPU
+sirius-harness-modelctl tune --moe-values all,26,30,34 --thread-values 6,8,10,12
 
 # Inspect without restarting anything
 sirius-harness-modelctl tune --dry-run
@@ -195,8 +195,10 @@ sirius-harness-modelctl tune --dry-run
 It backs up the selected model first, restores the last good settings if a
 candidate will not become healthy, stops after two stages without a >2% decode
 gain, and leaves the winning `n_cpu_moe`, `threads` and `flash_attn` in place.
-The search currently targets MoE models (35B/A3B) for the `n_cpu_moe` stage;
-other models still get the threads and flash stages.
+The `n_cpu_moe` stage always includes **all experts on GPU** (no key / `all`)
+as well as CPU-offload values. On a 16 GB host with a 24k slot, all-GPU can be
+substantially faster; the tuner now tests that baseline instead of assuming an
+offload is required. Other models still get the threads and flash stages.
 
 ## Models split across files
 

@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.16" date="2026-12-14">
+      <description>
+        <p>Tuner now tests all experts on GPU as well as CPU-offload values. On the host, all-GPU measured 67.9 decode / 812 prefill versus 29.9 / 258 with n_cpu_moe 26.</p>
+      </description>
+    </release>
     <release version="1.2.15" date="2026-12-14">
       <description>
         <p>Add sirius-harness-modelctl tune: benchmark n_cpu_moe, threads and flash attention candidates, record every run, and save the winning launch settings back to selected-model.json.</p>

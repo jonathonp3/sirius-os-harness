@@ -978,7 +978,11 @@ def cmd_select(args):
 
 def tune_apply(updates):
     data = read_selected()
-    data.update(updates)
+    for key, value in updates.items():
+        if value is None:
+            data.pop(key, None)
+        else:
+            data[key] = value
     CONFIG.mkdir(parents=True, exist_ok=True)
     temp = SELECTED.with_suffix(".json.tmp")
     temp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -1032,9 +1036,9 @@ def cmd_tune(args):
     name = str(selected.get("name") or selected.get("alias") or "").lower()
     current_moe = selected.get("n_cpu_moe")
     try:
-        current_moe = int(current_moe) if current_moe is not None else 30
+        current_moe = int(current_moe) if current_moe is not None else None
     except (TypeError, ValueError):
-        current_moe = 30
+        current_moe = None
     try:
         current_threads = int(selected.get("threads") or 8)
     except (TypeError, ValueError):
@@ -1042,9 +1046,20 @@ def cmd_tune(args):
     current_flash = str(selected.get("flash_attn") or "on")
 
     if args.moe_values:
-        moe_values = sorted({int(value.strip()) for value in args.moe_values.split(",") if value.strip()})
+        moe_values = []
+        for value in args.moe_values.split(","):
+            value = value.strip().lower()
+            if not value:
+                continue
+            moe_values.append(None if value in ("all", "gpu", "none") else int(value))
+        moe_values = sorted(set(moe_values), key=lambda value: -1 if value is None else value)
     else:
-        moe_values = sorted({max(0, current_moe - 4), current_moe, min(64, current_moe + 4)})
+        moe_values = [None]
+        if current_moe is None:
+            moe_values.extend([26, 30, 34])
+        else:
+            moe_values.extend([max(0, current_moe - 4), current_moe, min(64, current_moe + 4)])
+        moe_values = sorted(set(moe_values), key=lambda value: -1 if value is None else value)
     if args.thread_values:
         thread_values = sorted({int(value.strip()) for value in args.thread_values.split(",") if value.strip()})
     else:
@@ -1149,7 +1164,7 @@ def main():
     tune = sub.add_parser("tune", help="benchmark n_cpu_moe, threads and flash attention, and save the winner")
     tune.add_argument("--tokens", type=int, default=64)
     tune.add_argument("--rounds", type=int, default=3)
-    tune.add_argument("--moe-values", default=None, help="comma-separated n_cpu_moe candidates")
+    tune.add_argument("--moe-values", default=None, help="comma-separated n_cpu_moe candidates; 'all' means all experts on GPU")
     tune.add_argument("--thread-values", default=None, help="comma-separated thread counts")
     tune.add_argument("--dry-run", action="store_true")
     sub.add_parser("download-status")
