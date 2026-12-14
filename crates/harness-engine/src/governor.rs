@@ -373,7 +373,7 @@ fn truncate_chars(text: &str, limit: usize) -> String {
 }
 
 /// Cap for one tool result sent back to the model.
-const TOOL_RESULT_CHARS: usize = 4_000;
+const TOOL_RESULT_CHARS: usize = 8_192;
 
 fn truncate_tool_result(text: &str, limit: usize) -> String {
     let chars: Vec<char> = text.chars().collect();

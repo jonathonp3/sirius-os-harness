@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.88" date="2026-12-14">
+      <description>
+        <p>Adopt DeepSeek Harness-style context maintenance: 80% trigger, head/tail tool-result pruning at 8k/4k/1k, a token-sized recent tail, and a structured checkpoint summary preserving the first task.</p>
+      </description>
+    </release>
     <release version="0.3.87" date="2026-12-14">
       <description>
         <p>Adopt observation-window masking for old tool results, preserve the first task and last two turns during summarization, and stop repeated assistant output or consecutive tool_result_get retrieval loops.</p>

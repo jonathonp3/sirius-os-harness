@@ -624,8 +624,13 @@ pub async fn run_with_images(
         let compaction_due = last_compaction_step
             .map(|last| step.saturating_sub(last) >= 6)
             .unwrap_or(true);
+        // Prune first: it makes no model call and may relieve enough pressure
+        // to skip summarization entirely (the DSH ordering).
+        if config.governor.estimate(&messages, &definitions) >= compact_budget * 4 / 5 {
+            stage_tool_results(&mut messages);
+        }
         if compaction_due
-            && config.governor.estimate(&messages, &definitions) >= compact_budget * 3 / 4
+            && config.governor.estimate(&messages, &definitions) >= compact_budget * 4 / 5
         {
             if let Some(summary) = compact(&config, &client, &mut messages, session).await? {
                 last_compaction_step = Some(step);
@@ -634,13 +639,6 @@ pub async fn run_with_images(
                     summary.chars().count()
                 ));
             }
-        }
-
-        // Eviction is a budget measure, not something to do on every step.
-        // Unconditional staging destroyed large tool results while the prompt
-        // was only ~40% full, forcing the model to fetch them again and again.
-        if config.governor.estimate(&messages, &definitions) >= compact_budget * 3 / 4 {
-            stage_tool_results(&mut messages);
         }
         let budget = config.governor.prompt_budget();
         let mut report = config.governor.fit_stage(&mut messages, &definitions, false);
@@ -769,6 +767,7 @@ pub async fn run_with_images(
                             && error.to_string().contains("exceeds the available context size") =>
                     {
                         context_retry = true;
+                        stage_tool_results(&mut messages);
                         if let Some(summary) = compact(&config, &client, &mut messages, session).await? {
                             last_compaction_step = Some(step);
                             sink.notice(&format!(
@@ -1335,36 +1334,27 @@ impl RepetitionGuard {
     }
 }
 
-const TOOL_ATTENTION_WINDOW: usize = 6;
+const TOOL_PRUNE_THRESHOLD: usize = 8_192;
+const TOOL_PRUNE_HEAD: usize = 4_096;
+const TOOL_PRUNE_TAIL: usize = 1_024;
+const TOOL_PRUNE_MARKER: &str = "\n\n[... tool result middle pruned ...]\n\n";
 
-/// Mask old tool output while preserving the action/tool-result structure.
-///
-/// The newest `TOOL_ATTENTION_WINDOW` results stay intact. Older large
-/// observations are replaced with a short marker and are not retrievable:
-/// re-running the tool is cheaper and safer than making the model chase
-/// handles that compaction may have moved.
+/// DSH-style tool-result pruner. It runs only at pressure and keeps a bounded
+/// head and tail so command output, compiler errors and the invocation remain
+/// visible without handing the model a retrieval handle.
 fn stage_tool_results(messages: &mut [Message]) {
-    let indices: Vec<usize> = messages
-        .iter()
-        .enumerate()
-        .filter(|(_, message)| message.role == "tool")
-        .map(|(index, _)| index)
-        .collect();
-    let keep_from = indices.len().saturating_sub(TOOL_ATTENTION_WINDOW);
-    for index in indices.into_iter().take(keep_from) {
-        let Some(content_len) = messages[index]
-            .content
-            .as_ref()
-            .map(|content| content.chars().count())
-        else {
-            continue;
-        };
-        if content_len <= 4_000 {
+    for message in messages.iter_mut().filter(|message| message.role == "tool") {
+        let Some(content) = message.content.as_ref() else { continue };
+        let chars: Vec<char> = content.chars().collect();
+        if chars.len() <= TOOL_PRUNE_THRESHOLD {
             continue;
         }
-        messages[index].content = Some(format!(
-            "[older tool output omitted: {content_len} chars; re-run the tool if needed]"
-        ));
+        let head: String = chars.iter().take(TOOL_PRUNE_HEAD).collect();
+        let tail: String = chars
+            .iter()
+            .skip(chars.len().saturating_sub(TOOL_PRUNE_TAIL))
+            .collect();
+        message.content = Some(format!("{head}{TOOL_PRUNE_MARKER}{tail}"));
     }
 }
 
@@ -1385,12 +1375,24 @@ fn degraded_wording(text: &str) -> String {
     out
 }
 
-/// Summarize all turns before the latest user message, then replace them with
-/// one summary message. Returns the summary when compaction happened.
-/// Index where the preserved tail starts: the second-to-last user turn.
-/// We keep the first user task and the last two turns, and summarize what is
-/// between them so a long coding session retains its current direction.
-fn compaction_boundary(messages: &[Message]) -> Option<usize> {
+fn message_tokens(message: &Message) -> usize {
+    let mut tokens = 16usize;
+    if let Some(content) = &message.content {
+        tokens += content.chars().count() / 4;
+    }
+    if let Some(calls) = &message.tool_calls {
+        for call in calls {
+            tokens += 8 + call.function.arguments.chars().count() / 4;
+        }
+    }
+    tokens
+}
+
+/// Pick the user-turn boundary for the tail that should stay verbatim.
+///
+/// The tail target is 16% of the usable window, following DSH's retention
+/// ratio. We keep the first user task separately and never split a turn.
+fn compaction_boundary(messages: &[Message], retain_tokens: usize) -> Option<usize> {
     let users: Vec<usize> = messages
         .iter()
         .enumerate()
@@ -1400,9 +1402,18 @@ fn compaction_boundary(messages: &[Message]) -> Option<usize> {
     if users.len() < 3 {
         return None;
     }
-    let first = *users.first()?;
-    let keep_start = users[users.len() - 2];
-    (keep_start > first + 1).then_some(keep_start)
+    let first = users[0];
+    let last = *users.last()?;
+    let mut suffix = 0usize;
+    let mut boundary = None;
+    for index in (first..messages.len()).rev() {
+        suffix += message_tokens(&messages[index]);
+        if messages[index].role == "user" && index > first && suffix <= retain_tokens {
+            boundary = Some(index);
+        }
+    }
+    let boundary = boundary.or_else(|| (last > first + 1).then_some(last))?;
+    (boundary > first + 1).then_some(boundary)
 }
 
 async fn compact(
@@ -1411,7 +1422,9 @@ async fn compact(
     messages: &mut Vec<Message>,
     session: &Session,
 ) -> Result<Option<String>> {
-    let Some(keep_start) = compaction_boundary(messages) else {
+    let window = config.governor.context_limit.min(config.governor.model_ctx);
+    let retain_tokens = ((window.saturating_sub(config.governor.max_tokens)) * 16 / 100).max(1_024);
+    let Some(keep_start) = compaction_boundary(messages, retain_tokens) else {
         return Ok(None);
     };
     let first = messages
@@ -1438,18 +1451,18 @@ async fn compact(
         return Ok(None);
     }
 
-    let system = "You compress conversation history for a local coding agent. You are given the work between the original task (which is preserved separately) and the last two turns. Summarize it. Preserve facts, numbers, file paths, decisions, failed attempts, and unresolved tasks. Write at most 160 words. Output only the summary.";
+    let system = "You are a compaction engine for a local coding assistant. Condense the history into a structured checkpoint that lets another model resume with no loss of essential context. Output exactly these Markdown sections, in order, using terse bullets and writing (none) for an empty section:\n\n## Primary Request and Intent\n## Key Technical Concepts\n## Files and Code\n## Errors and Fixes\n## Pending Jobs\n## Current Work\n## Next Step\n## Critical Context\n\nPreserve exact paths, commands, error strings, identifiers, numbers and user corrections. Do not mention compaction. Output only the checkpoint.";
     let request = vec![
         Message::system(system),
         Message::user(format!(
-            "Original task:\n{}\n\nHistory to summarize:\n{}",
+            "Original task (preserved separately):\n{}\n\nHistory to condense:\n{}",
             first_user.content.as_deref().unwrap_or(""),
             transcript
         )),
     ];
     let mut ignore = |_reasoning: bool, _text: &str| {};
     let turn = client
-        .complete(&request, &[], 300, 0.0, false, None, config.cancel.as_ref(), None, &mut ignore)
+        .complete(&request, &[], 800, 0.0, false, None, config.cancel.as_ref(), None, &mut ignore)
         .await?;
     let summary = turn.content.trim().to_string();
     if summary.is_empty() {
@@ -1460,7 +1473,7 @@ async fn compact(
     messages.splice(
         first..keep_start,
         std::iter::once(first_user).chain(std::iter::once(Message::user(format!(
-            "[Historical summary — may be stale; do not treat as current state]\n{summary}"
+            "[Compacted checkpoint — established background]\n<compacted-summary>\n{summary}\n</compacted-summary>\nContinue directly from the messages that follow without acknowledging this checkpoint."
         )))),
     );
     session
@@ -3137,7 +3150,22 @@ mod tool_masking_tests {
             Message::assistant("last work".into(), Vec::new()),
             Message::user("fourth turn"),
         ];
-        assert_eq!(compaction_boundary(&messages), Some(6));
+        assert_eq!(compaction_boundary(&messages, 60), Some(6));
+    }
+
+    #[test]
+    fn compaction_tail_can_include_more_than_two_turns() {
+        let messages = vec![
+            Message::system("system"),
+            Message::user("task"),
+            Message::assistant("work".into(), Vec::new()),
+            Message::user("second turn"),
+            Message::assistant("more work".into(), Vec::new()),
+            Message::user("third turn"),
+            Message::assistant("last work".into(), Vec::new()),
+            Message::user("fourth turn"),
+        ];
+        assert_eq!(compaction_boundary(&messages, 1_000), Some(3));
     }
 
     #[test]
@@ -3148,23 +3176,21 @@ mod tool_masking_tests {
             Message::assistant("work".into(), Vec::new()),
             Message::user("second turn"),
         ];
-        assert_eq!(compaction_boundary(&messages), None);
+        assert_eq!(compaction_boundary(&messages, 60), None);
     }
 
     #[test]
-    fn keeps_attention_window_and_masks_older_output() {
-        let long = "x".repeat(5_000);
+    fn prunes_oversized_tool_results_to_head_and_tail() {
+        let long = "x".repeat(9_000);
         let mut messages: Vec<Message> = (0..8)
             .map(|index| Message::tool(format!("call-{index}"), long.clone()))
             .collect();
         stage_tool_results(&mut messages);
-        for message in &messages[..2] {
+        for message in &messages {
             let content = message.content.as_deref().unwrap_or("");
-            assert!(content.contains("older tool output omitted"), "old result should be masked: {content}");
-            assert!(!content.contains("tool_result_get"), "masking must not hand out a retrieval handle");
-        }
-        for message in &messages[2..] {
-            assert_eq!(message.content.as_deref().unwrap_or("").chars().count(), 5_000);
+            assert!(content.contains("tool result middle pruned"), "result should be pruned");
+            assert!(!content.contains("tool_result_get"), "pruning must not hand out a retrieval handle");
+            assert!(content.chars().count() <= 8_192);
         }
     }
 }
