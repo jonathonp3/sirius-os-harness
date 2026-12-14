@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.29" date="2026-12-14">
+      <description>
+        <p>Aggressively prune oversized tool results when a one-turn chat exceeds the prompt budget.</p>
+      </description>
+    </release>
     <release version="1.2.28" date="2026-12-14">
       <description>
         <p>Add named permission profiles, a guardian reviewer for destructive actions, and rollback locks for running sessions.</p>

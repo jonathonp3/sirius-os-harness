@@ -770,6 +770,9 @@ pub async fn run_with_images(
         };
         let over = measured.map_or(report.estimate > budget, |exact| exact > budget);
         if over {
+            // A one-turn chat cannot be compacted into a middle summary. Prune
+            // oversized tool results hard before deciding the prompt is impossible.
+            stage_tool_results_aggressive(&mut messages);
             // The server agrees the prompt does not fit, or there is no way to
             // ask it. Only now shorten the current input, then the system prompt.
             report = config.governor.fit_stage(&mut messages, &definitions, true);
@@ -1609,6 +1612,22 @@ fn stage_tool_results(messages: &mut [Message]) {
         let tail: String = chars
             .iter()
             .skip(chars.len().saturating_sub(TOOL_PRUNE_TAIL))
+            .collect();
+        message.content = Some(format!("{head}{TOOL_PRUNE_MARKER}{tail}"));
+    }
+}
+
+fn stage_tool_results_aggressive(messages: &mut [Message]) {
+    for message in messages.iter_mut().filter(|message| message.role == "tool") {
+        let Some(content) = message.content.as_ref() else { continue };
+        let chars: Vec<char> = content.chars().collect();
+        if chars.len() <= 1_500 {
+            continue;
+        }
+        let head: String = chars.iter().take(1_200).collect();
+        let tail: String = chars
+            .iter()
+            .skip(chars.len().saturating_sub(400))
             .collect();
         message.content = Some(format!("{head}{TOOL_PRUNE_MARKER}{tail}"));
     }

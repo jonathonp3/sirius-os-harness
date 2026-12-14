@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.97" date="2026-12-14">
+      <description>
+        <p>Aggressively prune oversized tool results when a one-turn chat exceeds the prompt budget.</p>
+      </description>
+    </release>
     <release version="0.3.96" date="2026-12-14">
       <description>
         <p>Add named permission profiles, a guardian reviewer for destructive actions, and rollback locks for running sessions.</p>
