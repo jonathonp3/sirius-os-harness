@@ -1,7 +1,7 @@
 //! Feeds realistic assistant output through the in-place styler and checks
 //! that no character is lost or replaced.
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use harness_gtk::view::ChatView;
 
 fn render(md: &str) -> String {
@@ -13,7 +13,9 @@ fn render(md: &str) -> String {
     }
     view.finish_assistant_with(&mark, md);
     let buffer = view.text.buffer();
-    buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string()
+    buffer
+        .text(&buffer.start_iter(), &buffer.end_iter(), false)
+        .to_string()
 }
 
 /// What the text should look like: markers removed, bullets substituted.
@@ -22,17 +24,33 @@ fn expected(md: &str) -> String {
     let mut in_code = false;
     for line in md.trim_start_matches('\n').lines() {
         let t = line.trim_start();
-        if t.starts_with("```") { in_code = !in_code; continue; }
-        if in_code { out.push_str(line); out.push('\n'); continue; }
+        if t.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
         let lead = &line[..line.len() - t.len()];
-        let (bullet, body) = if let Some(v) = t.strip_prefix("### ") { (false, v) }
-            else if let Some(v) = t.strip_prefix("## ") { (false, v) }
-            else if let Some(v) = t.strip_prefix("# ") { (false, v) }
-            else if let Some(v) = t.strip_prefix("> ") { (false, v) }
-            else if let Some(v) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) { (true, v) }
-            else { (false, t) };
+        let (bullet, body) = if let Some(v) = t.strip_prefix("### ") {
+            (false, v)
+        } else if let Some(v) = t.strip_prefix("## ") {
+            (false, v)
+        } else if let Some(v) = t.strip_prefix("# ") {
+            (false, v)
+        } else if let Some(v) = t.strip_prefix("> ") {
+            (false, v)
+        } else if let Some(v) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+            (true, v)
+        } else {
+            (false, t)
+        };
         out.push_str(lead);
-        if bullet { out.push_str("\u{2022} "); }
+        if bullet {
+            out.push_str("\u{2022} ");
+        }
         out.push_str(&body.replace("**", "").replace('`', ""));
         out.push('\n');
     }

@@ -10,8 +10,8 @@
 //! Forcing `invalidate_all()` once the paste has landed makes the whole buffer
 //! get checked, which is what a user expects after pasting.
 
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 
 /// Attach a paste handler that re-checks the whole buffer.
 ///
@@ -27,7 +27,11 @@ pub fn recheck_after_paste(
         let adapter = adapter.clone();
         let buffer = buffer.clone();
         gtk::glib::idle_add_local_once(move || {
-            if buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).trim().is_empty() {
+            if buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), true)
+                .trim()
+                .is_empty()
+            {
                 return;
             }
             adapter.invalidate_all();

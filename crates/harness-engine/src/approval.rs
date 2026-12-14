@@ -40,7 +40,12 @@ pub struct AutomationApprover;
 fn safe_automation_command(arguments: &str) -> bool {
     let command = serde_json::from_str::<serde_json::Value>(arguments)
         .ok()
-        .and_then(|value| value.get("command").and_then(|value| value.as_str()).map(str::to_string))
+        .and_then(|value| {
+            value
+                .get("command")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+        })
         .unwrap_or_default();
     let command = command.trim();
     if command.is_empty()
@@ -71,7 +76,8 @@ fn safe_automation_command(arguments: &str) -> bool {
         "/var/home/jonathon/.local/bin/sirius-harness-health",
         "/home/jonathon/.local/bin/sirius-harness-health",
     ];
-    SAFE.iter().any(|prefix| base == *prefix || base.starts_with(&format!("{prefix} ")))
+    SAFE.iter()
+        .any(|prefix| base == *prefix || base.starts_with(&format!("{prefix} ")))
 }
 
 #[async_trait]

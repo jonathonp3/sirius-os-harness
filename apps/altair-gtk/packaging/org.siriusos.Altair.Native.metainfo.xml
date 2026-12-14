@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.98" date="2026-12-14">
+      <description>
+        <p>Add engine-level staged tasks with explicit complete_step checkpoints and fresh context per step.</p>
+      </description>
+    </release>
     <release version="0.3.97" date="2026-12-14">
       <description>
         <p>Aggressively prune oversized tool results when a one-turn chat exceeds the prompt budget.</p>

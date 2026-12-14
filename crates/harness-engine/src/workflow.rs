@@ -35,7 +35,10 @@ pub async fn run(config: Config, path: &Path, workflow_session: &Session) -> Res
         bail!("workflow has no steps");
     }
     if workflow.steps.len() > MAX_STEPS {
-        bail!("workflow has {} steps; max is {MAX_STEPS}", workflow.steps.len());
+        bail!(
+            "workflow has {} steps; max is {MAX_STEPS}",
+            workflow.steps.len()
+        );
     }
     if config.max_depth == 0 {
         bail!("workflows need --max-depth >= 1");
@@ -54,7 +57,11 @@ pub async fn run(config: Config, path: &Path, workflow_session: &Session) -> Res
         }
 
         let prompt = substitute(&step.prompt, &outputs, &previous);
-        eprintln!("[workflow] step {}/{}: {name}", index + 1, workflow.steps.len());
+        eprintln!(
+            "[workflow] step {}/{}: {name}",
+            index + 1,
+            workflow.steps.len()
+        );
 
         let child = Session::create(&config.data_dir, &config.model).await?;
         child

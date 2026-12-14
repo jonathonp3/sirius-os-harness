@@ -73,7 +73,12 @@ fn weekday_from_number(value: u32) -> Option<Weekday> {
     }
 }
 
-pub fn next_run_at(frequency: &str, time: &str, weekday: Option<u32>, after: chrono::DateTime<Local>) -> Result<i64> {
+pub fn next_run_at(
+    frequency: &str,
+    time: &str,
+    weekday: Option<u32>,
+    after: chrono::DateTime<Local>,
+) -> Result<i64> {
     let time = parse_time(time)?;
     let candidate = |date: chrono::NaiveDate| -> Option<chrono::DateTime<Local>> {
         match Local.from_local_datetime(&date.and_time(time)) {
@@ -118,12 +123,20 @@ pub fn validate(frequency: &str, time: &str, weekday: Option<u32>) -> Result<()>
     Ok(())
 }
 
-pub fn create(title: String, prompt: String, frequency: String, time: String, weekday: Option<u32>, kind: String) -> Result<AutomationTask> {
+pub fn create(
+    title: String,
+    prompt: String,
+    frequency: String,
+    time: String,
+    weekday: Option<u32>,
+    kind: String,
+) -> Result<AutomationTask> {
     let title = title.trim().to_string();
     let mut prompt = prompt.trim().to_string();
     if kind == "health" {
         if prompt.is_empty() {
-            prompt = "Run the sirius-harness-health snapshot and report a deterministic verdict.".to_string();
+            prompt = "Run the sirius-harness-health snapshot and report a deterministic verdict."
+                .to_string();
         }
     } else if title.is_empty() || prompt.is_empty() {
         bail!("title and prompt are required");

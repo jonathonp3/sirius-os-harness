@@ -70,7 +70,9 @@ async fn mock_server(exact: usize) -> (String, Arc<AtomicUsize>, Arc<AtomicUsize
 
     tokio::spawn(async move {
         loop {
-            let Ok((mut socket, _)) = listener.accept().await else { return };
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
             let (turn_counter, token_counter) = (turn_counter.clone(), token_counter.clone());
             tokio::spawn(async move {
                 let path = read_request(&mut socket).await;
@@ -193,7 +195,11 @@ fn config(endpoint: String, data_dir: &std::path::Path, workspace: &std::path::P
         disabled_skills: Vec::new(),
         disabled_plugins: Vec::new(),
         governor: Governor::new(
-            ModelInfo { model: "mock".into(), n_ctx: CONTEXT, slots: 1 },
+            ModelInfo {
+                model: "mock".into(),
+                n_ctx: CONTEXT,
+                slots: 1,
+            },
             CONTEXT,
             256,
         ),
@@ -231,7 +237,10 @@ async fn estimate_over_budget_but_measured_fits_runs_untouched() {
     let history = vec![Message::system("placeholder")];
     // The premise: the estimator alone would have refused this turn.
     let estimate = governor.estimate(
-        &[Message::system("you are a careful engineer"), Message::user(pasted.clone())],
+        &[
+            Message::system("you are a careful engineer"),
+            Message::user(pasted.clone()),
+        ],
         &[],
     );
     assert!(
@@ -244,22 +253,32 @@ async fn estimate_over_budget_but_measured_fits_runs_untouched() {
 
     let outcome = outcome.expect("a prompt the server can fit must not be refused");
     assert_eq!(outcome.content, "fits");
-    assert_eq!(turns.load(Ordering::SeqCst), 1, "the model must be called once");
+    assert_eq!(
+        turns.load(Ordering::SeqCst),
+        1,
+        "the model must be called once"
+    );
     assert!(
         tokenize_calls.load(Ordering::SeqCst) >= 1,
         "the agent must consult the server instead of refusing on the estimate"
     );
     let notices = sink.notices();
     assert!(
-        notices.iter().any(|notice| notice.contains("measured tokens")),
+        notices
+            .iter()
+            .any(|notice| notice.contains("measured tokens")),
         "the rescue must be visible in the transcript, saw {notices:?}"
     );
     assert!(
-        !notices.iter().any(|notice| notice.contains("shortened the current input")),
+        !notices
+            .iter()
+            .any(|notice| notice.contains("shortened the current input")),
         "content must not be trimmed when the measured count fits, saw {notices:?}"
     );
     assert!(
-        !notices.iter().any(|notice| notice.contains("shortened system instructions")),
+        !notices
+            .iter()
+            .any(|notice| notice.contains("shortened system instructions")),
         "the system prompt must not be trimmed when the measured count fits, saw {notices:?}"
     );
 }
@@ -300,9 +319,15 @@ async fn measured_over_budget_trims_then_refuses_with_the_real_count() {
         message.contains(&format!("prompt ({} tokens)", BUDGET * 2)),
         "the refusal must quote the measured count, got: {message}"
     );
-    assert_eq!(turns.load(Ordering::SeqCst), 0, "an over-budget prompt must not reach the model");
+    assert_eq!(
+        turns.load(Ordering::SeqCst),
+        0,
+        "an over-budget prompt must not reach the model"
+    );
     assert!(
-        sink.notices().iter().any(|notice| notice.contains("shortened the current input")),
+        sink.notices()
+            .iter()
+            .any(|notice| notice.contains("shortened the current input")),
         "the current input should be shortened before giving up"
     );
 }

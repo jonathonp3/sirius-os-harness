@@ -428,6 +428,19 @@ pub async fn run_with_images(
     images: Vec<String>,
     sink: &mut dyn EventSink,
 ) -> Result<Outcome> {
+    let (mut staged, prompt_text) = match crate::staged::parse(prompt) {
+        Some((spec, visible)) => {
+            let mut task = crate::staged::StagedTask::new(spec);
+            let initial = if visible.trim().is_empty() {
+                task.prompt()
+            } else {
+                format!("{visible}\n\n{}", task.prompt())
+            };
+            (Some(task), initial)
+        }
+        None => (None, prompt.to_string()),
+    };
+    let prompt = prompt_text.as_str();
     // A sandboxed repository run has one writable workspace. Parallel children
     // would race for the same files, so serialize them until each child can be
     // given its own workspace.
@@ -578,6 +591,10 @@ pub async fn run_with_images(
             )
         });
     }
+    if staged.is_some() {
+        definitions.push(complete_step_definition());
+        names.push("complete_step".to_string());
+    }
     // A fresh session is the only point where the frozen prefix may be built;
     // resuming must reuse it so the cached prefix survives.
     let fresh = history.is_empty();
@@ -618,6 +635,12 @@ pub async fn run_with_images(
     system.push_str(
         "\nDurable memory: use `remember` for decisions, verified results and user preferences that must survive compaction. Use `recall` before re-deriving an earlier decision. Never store raw chat or secrets.\n",
     );
+    if staged.is_some() {
+        system.push_str(
+            "\nStaged task: you are working on one step only. Do not start future steps and do not ask to see them. When the current step is genuinely complete and verified, call `complete_step` with a concise summary, changed files and the test result. The harness will then provide the next step in a fresh context.\n",
+        );
+    }
+    let system_for_steps = system.clone();
     if orchestrator {
         if let Some(journal) = crate::journal::block(&session.id, 4_000) {
             system.push_str("\n");
@@ -970,6 +993,17 @@ pub async fn run_with_images(
                 .await?;
 
             if turn.tool_calls.is_empty() {
+                if staged.is_some() {
+                    let message = Message::user(
+                        "[Step not complete] You have not called `complete_step`. Continue working on this step, or call `complete_step` with the summary, files and test result when it is genuinely verified. Do not start a future step.",
+                    );
+                    messages.push(message.clone());
+                    session
+                        .append(serde_json::json!({ "type": "message", "message": message }))
+                        .await?;
+                    sink.notice("staged step is not complete; tools remain available");
+                    continue;
+                }
                 if turn.finish_reason.as_deref() == Some("length") {
                     sink.notice(&format!(
                         "output truncated at the {} token limit; raise --max-tokens (or HARNESS_MAX_TOKENS) and ask to continue",
@@ -1143,33 +1177,122 @@ pub async fn run_with_images(
                         repeat_count
                     );
                 }
+                if call.function.name == "complete_step" {
+                    if let Some(task) = staged.as_mut() {
+                        let value: Value =
+                            serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
+                        let summary = value
+                            .get("summary")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        if summary.is_empty() {
+                            let message = "complete_step requires a non-empty summary; the step was not advanced".to_string();
+                            sink.tool_result(&message);
+                            messages.push(Message::tool(call.id.clone(), message.clone()));
+                            session.append(serde_json::json!({ "type": "message", "message": Message::tool(call.id.clone(), message) })).await?;
+                            continue;
+                        }
+                        sink.tool_call(&call.function.name, &call.function.arguments);
+                        let files = value.get("files").cloned().unwrap_or(Value::Null);
+                        let tests = value.get("tests").and_then(Value::as_str).unwrap_or("");
+                        task.complete(summary.clone());
+                        let _ = crate::memory::remember(
+                            &config.data_dir,
+                            &config.workspace.to_string_lossy(),
+                            "step",
+                            &summary.chars().take(1_200).collect::<String>(),
+                            Some("staged,step"),
+                            &session.id,
+                            false,
+                        );
+                        sink.tool_result(&format!(
+                            "step complete: {}",
+                            &summary.chars().take(200).collect::<String>()
+                        ));
+                        session
+                            .append(serde_json::json!({
+                                "type": "step_complete",
+                                "step": task.current,
+                                "summary": summary,
+                                "files": files,
+                                "tests": tests,
+                            }))
+                            .await?;
+                        if task.finished() {
+                            let content =
+                                format!("Completed staged task.\n\n{}", task.ledger.join("\n"));
+                            sink.token(&content);
+                            let message = Message::assistant(content.clone(), Vec::new());
+                            messages.push(message.clone());
+                            session
+                                .append(
+                                    serde_json::json!({ "type": "message", "message": message }),
+                                )
+                                .await?;
+                            return Ok(Outcome {
+                                content,
+                                usage: final_usage,
+                            });
+                        }
+                        let next = task.prompt();
+                        messages.clear();
+                        messages.push(Message::system(system_for_steps.clone()));
+                        let user = Message::user(next.clone());
+                        messages.push(user.clone());
+                        session
+                            .append(serde_json::json!({ "type": "message", "message": user }))
+                            .await?;
+                        forced_tool = None;
+                        last_tool_key = None;
+                        repeat_count = 0;
+                        retrieval_streak = 0;
+                        loop_guarded = false;
+                        invalid_tool_calls = 0;
+                        sink.notice(&format!(
+                            "step checkpointed; starting step {}/{} in a fresh context",
+                            task.current + 1,
+                            task.total()
+                        ));
+                        continue;
+                    }
+                }
                 let orchestrator_tool = matches!(
                     call.function.name.as_str(),
-                    "subagent" | "create_plan" | "merge_child" | "ask_user" | "run_tests" | "needs_input"
+                    "subagent"
+                        | "create_plan"
+                        | "merge_child"
+                        | "ask_user"
+                        | "run_tests"
+                        | "needs_input"
+                        | "complete_step"
                 );
                 if !orchestrator_tool {
-                if let Err(error) =
-                    tools.validate_call(&call.function.name, &call.function.arguments)
-                {
-                    invalid_tool_calls += 1;
-                    let message = format!(
+                    if let Err(error) =
+                        tools.validate_call(&call.function.name, &call.function.arguments)
+                    {
+                        invalid_tool_calls += 1;
+                        let message = format!(
                         "tool `{}` was not run: {error}. Nothing was executed. Correct the arguments and retry once.",
                         call.function.name
                     );
-                    sink.tool_call(&call.function.name, &call.function.arguments);
-                    sink.tool_result(&message);
-                    let tool_message = Message::tool(call.id.clone(), message.clone());
-                    messages.push(tool_message.clone());
-                    session
-                        .append(serde_json::json!({ "type": "message", "message": tool_message }))
-                        .await?;
-                    if invalid_tool_calls > 1 {
-                        bail!(
+                        sink.tool_call(&call.function.name, &call.function.arguments);
+                        sink.tool_result(&message);
+                        let tool_message = Message::tool(call.id.clone(), message.clone());
+                        messages.push(tool_message.clone());
+                        session
+                            .append(
+                                serde_json::json!({ "type": "message", "message": tool_message }),
+                            )
+                            .await?;
+                        if invalid_tool_calls > 1 {
+                            bail!(
                             "tool-call validation failed twice; stopped before running another malformed call. Last error: {error}"
                         );
+                        }
+                        continue;
                     }
-                    continue;
-                }
                 }
                 sink.tool_call(&call.function.name, &call.function.arguments);
                 let result = if orchestrator && call.function.name == "ask_user" {
@@ -1366,7 +1489,9 @@ pub async fn run_with_images(
                                 true
                             }
                             crate::permissions::GuardianDecision::Deny(reason) => {
-                                sink.notice(&format!("guardian denied the destructive command: {reason}"));
+                                sink.notice(&format!(
+                                    "guardian denied the destructive command: {reason}"
+                                ));
                                 false
                             }
                             crate::permissions::GuardianDecision::Fallback => {
@@ -1619,16 +1744,15 @@ fn stage_tool_results(messages: &mut [Message]) {
 
 fn stage_tool_results_aggressive(messages: &mut [Message]) {
     for message in messages.iter_mut().filter(|message| message.role == "tool") {
-        let Some(content) = message.content.as_ref() else { continue };
+        let Some(content) = message.content.as_ref() else {
+            continue;
+        };
         let chars: Vec<char> = content.chars().collect();
         if chars.len() <= 1_500 {
             continue;
         }
         let head: String = chars.iter().take(1_200).collect();
-        let tail: String = chars
-            .iter()
-            .skip(chars.len().saturating_sub(400))
-            .collect();
+        let tail: String = chars.iter().skip(chars.len().saturating_sub(400)).collect();
         message.content = Some(format!("{head}{TOOL_PRUNE_MARKER}{tail}"));
     }
 }
@@ -2222,7 +2346,7 @@ async fn handle_subagent(
             "search_files".into(),
         ],
         deny: Vec::new(),
-            rules: Vec::new(),
+        rules: Vec::new(),
     };
     if matches!(role, "review" | "verify") {
         child_config.policy = crate::tools::ToolPolicy::ReadOnly;
@@ -2459,6 +2583,26 @@ async fn handle_subagents_parallel(
         );
     }
     results
+}
+
+fn complete_step_definition() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "complete_step",
+            "description": "Mark the current staged step complete. The harness will checkpoint it and replace this context with the next step. Only call after the acceptance criteria are verified.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "summary": { "type": "string", "description": "What changed and why" },
+                    "files": { "type": "array", "items": { "type": "string" }, "description": "Files changed or created" },
+                    "tests": { "type": "string", "description": "Exact test/verification result" },
+                    "next": { "type": "string", "description": "Optional note for the next step" }
+                },
+                "required": ["summary"]
+            }
+        }
+    })
 }
 
 fn subagent_definition() -> Value {

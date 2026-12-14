@@ -140,16 +140,14 @@ pub fn remember(
 }
 
 fn like_query(query: &str) -> String {
-    let escaped = query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+    let escaped = query
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
     format!("%{escaped}%")
 }
 
-pub fn recall(
-    data_dir: &Path,
-    scope: &str,
-    query: &str,
-    limit: usize,
-) -> Result<Vec<MemoryEntry>> {
+pub fn recall(data_dir: &Path, scope: &str, query: &str, limit: usize) -> Result<Vec<MemoryEntry>> {
     let conn = open(data_dir)?;
     let limit = limit.clamp(1, 50) as i64;
     let query = query.trim();
@@ -205,7 +203,9 @@ pub fn import_project_files(data_dir: &Path, workspace: &Path) -> Result<usize> 
     let mut imported = 0usize;
     for relative in ["AGENTS.md", "MEMORY.md", "docs/HANDOFF.md"] {
         let path = workspace.join(relative);
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
         let text = text.trim();
         if text.is_empty() {
             continue;
@@ -217,8 +217,20 @@ pub fn import_project_files(data_dir: &Path, workspace: &Path) -> Result<usize> 
             params![scope, source],
         )?;
         let text: String = text.chars().take(MAX_TEXT).collect();
-        let tags = if relative.ends_with("HANDOFF.md") { "project,handoff" } else { "project,rules" };
-        remember(data_dir, &scope, "project", &text, Some(tags), &source, true)?;
+        let tags = if relative.ends_with("HANDOFF.md") {
+            "project,handoff"
+        } else {
+            "project,rules"
+        };
+        remember(
+            data_dir,
+            &scope,
+            "project",
+            &text,
+            Some(tags),
+            &source,
+            true,
+        )?;
         imported += 1;
     }
     Ok(imported)
@@ -260,7 +272,9 @@ pub fn context(data_dir: &Path, scope: &str, query: &str) -> Result<String> {
     if selected.is_empty() {
         return Ok(String::new());
     }
-    let mut out = String::from("Durable memory (verified project facts and handoffs; use recall for more):\n");
+    let mut out = String::from(
+        "Durable memory (verified project facts and handoffs; use recall for more):\n",
+    );
     for entry in selected {
         let text: String = entry.text.chars().take(400).collect();
         out.push_str(&format!(
@@ -280,14 +294,34 @@ mod tests {
     #[test]
     fn remembers_recalls_deduplicates_and_forgets() {
         let data = tempfile::tempdir().unwrap();
-        let first = remember(data.path(), "ws", "decision", "Use FTS5 for memory", Some("db,design"), "s1", true).unwrap();
-        let again = remember(data.path(), "ws", "decision", "Use FTS5 for memory", Some("db"), "s2", false).unwrap();
+        let first = remember(
+            data.path(),
+            "ws",
+            "decision",
+            "Use FTS5 for memory",
+            Some("db,design"),
+            "s1",
+            true,
+        )
+        .unwrap();
+        let again = remember(
+            data.path(),
+            "ws",
+            "decision",
+            "Use FTS5 for memory",
+            Some("db"),
+            "s2",
+            false,
+        )
+        .unwrap();
         assert_eq!(first.id, again.id);
         assert!(first.pinned);
         let hits = recall(data.path(), "ws", "FTS5", 10).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].text, "Use FTS5 for memory");
-        assert!(context(data.path(), "ws", "FTS5").unwrap().contains("pinned"));
+        assert!(context(data.path(), "ws", "FTS5")
+            .unwrap()
+            .contains("pinned"));
         assert!(forget(data.path(), first.id).unwrap());
         assert!(list(data.path(), "ws").unwrap().is_empty());
     }
@@ -297,9 +331,15 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let workspace = tempfile::tempdir().unwrap();
         std::fs::write(workspace.path().join("AGENTS.md"), "Rule one").unwrap();
-        assert_eq!(import_project_files(data.path(), workspace.path()).unwrap(), 1);
+        assert_eq!(
+            import_project_files(data.path(), workspace.path()).unwrap(),
+            1
+        );
         std::fs::write(workspace.path().join("AGENTS.md"), "Rule two").unwrap();
-        assert_eq!(import_project_files(data.path(), workspace.path()).unwrap(), 1);
+        assert_eq!(
+            import_project_files(data.path(), workspace.path()).unwrap(),
+            1
+        );
         let entries = list(data.path(), &workspace.path().to_string_lossy()).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].text, "Rule two");

@@ -5,30 +5,37 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use libadwaita as adw;
 use adw::prelude::*;
-use gtk4 as gtk;
 use gtk::prelude::*;
+use gtk4 as gtk;
 use harness_engine::agent::{self, Config, EventSink};
-use harness_engine::feedback::{self, FeedbackEntry};
-use harness_engine::plugins::{self, Plugin};
 use harness_engine::approval::{ApprovalRequest, Approver};
-use harness_engine::governor::ModelInfo;
-use harness_engine::session::{self, Session, SessionSummary};
-use harness_engine::mcp::{self, McpFailure, McpServer};
 use harness_engine::automations::{self, AutomationTask};
+use harness_engine::feedback::{self, FeedbackEntry};
+use harness_engine::governor::ModelInfo;
+use harness_engine::mcp::{self, McpFailure, McpServer};
+use harness_engine::plugins::{self, Plugin};
+use harness_engine::session::{self, Session, SessionSummary};
 use harness_engine::tools::{ToolPolicy, ToolScopes};
 use harness_engine::workspaces::{self, Workspace};
-use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, MessageActions, ToolCard, WorkDetail};
+use harness_gtk::view::{
+    ChatPalette as SharedPalette, ChatView, MessageActions, ToolCard, WorkDetail,
+};
+use libadwaita as adw;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-fn last_session_path(data_dir: &Path) -> PathBuf { data_dir.join("last-session") }
+fn last_session_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("last-session")
+}
 
 fn load_last_session(data_dir: &Path) -> Option<String> {
-    std::fs::read_to_string(last_session_path(data_dir)).ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
+    std::fs::read_to_string(last_session_path(data_dir))
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 fn save_last_session(data_dir: &Path, id: &str) {
@@ -44,9 +51,15 @@ enum UiEvent {
     Session(String),
     Token(String),
     Reasoning(String),
-    ToolCall { name: String, arguments: String },
+    ToolCall {
+        name: String,
+        arguments: String,
+    },
     ToolResult(String),
-    Approval { request: ApprovalRequest, responder: oneshot::Sender<bool> },
+    Approval {
+        request: ApprovalRequest,
+        responder: oneshot::Sender<bool>,
+    },
     ModelReady(String),
     ModelFailed(String),
     Done,
@@ -55,12 +68,27 @@ enum UiEvent {
 
 struct Sink(UnboundedSender<UiEvent>);
 impl EventSink for Sink {
-    fn session(&mut self, id: &str) { let _ = self.0.send(UiEvent::Session(id.to_string())); }
-    fn token(&mut self, text: &str) { let _ = self.0.send(UiEvent::Token(text.to_string())); }
-    fn reasoning(&mut self, text: &str) { let _ = self.0.send(UiEvent::Reasoning(text.to_string())); }
-    fn tool_call(&mut self, name: &str, arguments: &str) { let _ = self.0.send(UiEvent::ToolCall { name: name.to_string(), arguments: arguments.to_string() }); }
-    fn tool_result(&mut self, result: &str) { let _ = self.0.send(UiEvent::ToolResult(result.to_string())); }
-    fn finish(&mut self) { let _ = self.0.send(UiEvent::Done); }
+    fn session(&mut self, id: &str) {
+        let _ = self.0.send(UiEvent::Session(id.to_string()));
+    }
+    fn token(&mut self, text: &str) {
+        let _ = self.0.send(UiEvent::Token(text.to_string()));
+    }
+    fn reasoning(&mut self, text: &str) {
+        let _ = self.0.send(UiEvent::Reasoning(text.to_string()));
+    }
+    fn tool_call(&mut self, name: &str, arguments: &str) {
+        let _ = self.0.send(UiEvent::ToolCall {
+            name: name.to_string(),
+            arguments: arguments.to_string(),
+        });
+    }
+    fn tool_result(&mut self, result: &str) {
+        let _ = self.0.send(UiEvent::ToolResult(result.to_string()));
+    }
+    fn finish(&mut self) {
+        let _ = self.0.send(UiEvent::Done);
+    }
 }
 
 struct UiApprover(UnboundedSender<UiEvent>);
@@ -68,7 +96,16 @@ struct UiApprover(UnboundedSender<UiEvent>);
 impl Approver for UiApprover {
     async fn approve(&self, request: &ApprovalRequest) -> bool {
         let (responder, receiver) = oneshot::channel();
-        if self.0.send(UiEvent::Approval { request: request.clone(), responder }).is_err() { return false; }
+        if self
+            .0
+            .send(UiEvent::Approval {
+                request: request.clone(),
+                responder,
+            })
+            .is_err()
+        {
+            return false;
+        }
         receiver.await.unwrap_or(false)
     }
 }
@@ -122,7 +159,12 @@ struct AppState {
 }
 
 /// Ask for a single line of text. Used by the model panel to rename a file.
-fn prompt_text<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, title: &str, initial: &str, callback: F) {
+fn prompt_text<F: FnOnce(String) + 'static>(
+    parent: &impl IsA<gtk::Window>,
+    title: &str,
+    initial: &str,
+    callback: F,
+) {
     let dialog = adw::MessageDialog::new(Some(parent), Some(title), None);
     let entry = gtk::Entry::new();
     entry.set_text(initial);
@@ -155,8 +197,12 @@ fn is_later_shard(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
         return false;
     };
-    let Some(stem) = name.strip_suffix(".gguf") else { return false };
-    split_shard_index(stem).map(|index| index != 1).unwrap_or(false)
+    let Some(stem) = name.strip_suffix(".gguf") else {
+        return false;
+    };
+    split_shard_index(stem)
+        .map(|index| index != 1)
+        .unwrap_or(false)
 }
 
 /// Parses the shard index out of `NAME-00001-of-00002`.
@@ -179,7 +225,9 @@ fn collect_models(dir: &Path, models: &mut Vec<PathBuf>, vocab: &mut Vec<PathBuf
     if depth > 3 {
         return;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
@@ -189,7 +237,11 @@ fn collect_models(dir: &Path, models: &mut Vec<PathBuf>, vocab: &mut Vec<PathBuf
         if path.extension().and_then(|value| value.to_str()) != Some("gguf") {
             continue;
         }
-        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
         if name.starts_with("mmproj") {
             continue;
         }
@@ -209,8 +261,16 @@ fn is_active_model(current: &str, path: &Path) -> bool {
         return false;
     }
     path.to_string_lossy() == current
-        || path.file_name().map(|value| value.to_string_lossy().to_string()).as_deref() == Some(current)
-        || path.file_stem().map(|value| value.to_string_lossy().to_string()).as_deref() == Some(current)
+        || path
+            .file_name()
+            .map(|value| value.to_string_lossy().to_string())
+            .as_deref()
+            == Some(current)
+        || path
+            .file_stem()
+            .map(|value| value.to_string_lossy().to_string())
+            .as_deref()
+            == Some(current)
 }
 
 fn switch_model(
@@ -230,17 +290,27 @@ fn switch_model(
     let wait_auto_close = wait_dialog.clone();
     gtk::glib::timeout_add_local_once(Duration::from_secs(8), move || wait_auto_close.close());
 
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    let alias = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let alias = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
     status.set_text(&format!("Switching to {alias}… waiting for llama-server"));
     let modelctl = home.join(".local/bin/sirius-harness-modelctl");
     let path_string = path.to_string_lossy().to_string();
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let output = if modelctl.is_file() {
-            std::process::Command::new(&modelctl).args(["select", &path_string]).output()
+            std::process::Command::new(&modelctl)
+                .args(["select", &path_string])
+                .output()
         } else {
-            std::process::Command::new("systemctl").args(["--user", "restart", "llama-server"]).output()
+            std::process::Command::new("systemctl")
+                .args(["--user", "restart", "llama-server"])
+                .output()
         };
         let result = match output {
             Ok(result) if result.status.success() => Ok(()),
@@ -266,10 +336,18 @@ fn switch_model(
                 gtk::glib::ControlFlow::Break
             }
             Ok(Err(error)) => {
-                let message = if error.is_empty() { "llama-server did not restart".to_string() } else { error };
+                let message = if error.is_empty() {
+                    "llama-server did not restart".to_string()
+                } else {
+                    error
+                };
                 status_poll.set_text(&format!("Switch failed: {message}"));
                 wait_poll.close();
-                let dialog = adw::MessageDialog::new(Some(&panel_poll), Some("Model switch failed"), Some(&message));
+                let dialog = adw::MessageDialog::new(
+                    Some(&panel_poll),
+                    Some("Model switch failed"),
+                    Some(&message),
+                );
                 dialog.add_response("close", "Close");
                 dialog.present();
                 gtk::glib::ControlFlow::Break
@@ -282,7 +360,9 @@ fn switch_model(
 
 fn input_text(view: &sourceview5::View) -> String {
     let buffer = view.buffer();
-    buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string()
+    buffer
+        .text(&buffer.start_iter(), &buffer.end_iter(), true)
+        .to_string()
 }
 
 fn input_clear(view: &sourceview5::View) {
@@ -290,8 +370,13 @@ fn input_clear(view: &sourceview5::View) {
 }
 
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
-    while let Some(child) = list.first_child() { list.remove(&child); }
-    let (query, workspace_id) = { let st = state.borrow(); (st.search.to_lowercase(), st.workspace_id.clone()) };
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let (query, workspace_id) = {
+        let st = state.borrow();
+        (st.search.to_lowercase(), st.workspace_id.clone())
+    };
     let mut sessions = state.borrow().sessions.clone();
     sessions.sort_by_key(|session| (!session.pinned, std::cmp::Reverse(session.updated_at)));
     for summary in sessions.into_iter().filter(|session| {
@@ -311,12 +396,25 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
         let id_check = summary.id.clone();
         check.connect_toggled(move |check| {
             let mut st = state_check.borrow_mut();
-            if check.is_active() { st.selected.insert(id_check.clone()); } else { st.selected.remove(&id_check); }
+            if check.is_active() {
+                st.selected.insert(id_check.clone());
+            } else {
+                st.selected.remove(&id_check);
+            }
         });
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        content.set_margin_top(5); content.set_margin_bottom(5); content.set_margin_start(8); content.set_margin_end(8);
-        content.append(&check); content.append(&label);
-        if summary.pinned { let pin = gtk::Label::new(Some("PIN")); pin.add_css_class("accent"); pin.add_css_class("caption"); content.append(&pin); }
+        content.set_margin_top(5);
+        content.set_margin_bottom(5);
+        content.set_margin_start(8);
+        content.set_margin_end(8);
+        content.append(&check);
+        content.append(&label);
+        if summary.pinned {
+            let pin = gtk::Label::new(Some("PIN"));
+            pin.add_css_class("accent");
+            pin.add_css_class("caption");
+            content.append(&pin);
+        }
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&content));
         row.set_widget_name(&summary.id);
@@ -325,7 +423,21 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Theme { System, Light, Dark, Sepia, SolarizedLight, Xterm, Dracula, Nord, CatppuccinFrappe, Everblush, Horizon, IrBlack, Custom }
+enum Theme {
+    System,
+    Light,
+    Dark,
+    Sepia,
+    SolarizedLight,
+    Xterm,
+    Dracula,
+    Nord,
+    CatppuccinFrappe,
+    Everblush,
+    Horizon,
+    IrBlack,
+    Custom,
+}
 
 struct ChatPalette {
     user_bg: &'static str,
@@ -343,50 +455,138 @@ struct ChatPalette {
 fn chat_palette(theme: Theme) -> ChatPalette {
     match theme {
         Theme::SolarizedLight => ChatPalette {
-            user_bg: "#F6EFDC", agent_bg: "#FFFFFF", inline_bg: "#FEF7EB", inline_fg: "#1f1f1f",
-            code_bg: "#FFFFFF", code_fg: "#268BD2", heading_fg: "#1f1f1f", bold_fg: "#3A4A50", link_fg: "#268BD2", role_fg: "#657B83",
+            user_bg: "#F6EFDC",
+            agent_bg: "#FFFFFF",
+            inline_bg: "#FEF7EB",
+            inline_fg: "#1f1f1f",
+            code_bg: "#FFFFFF",
+            code_fg: "#268BD2",
+            heading_fg: "#1f1f1f",
+            bold_fg: "#3A4A50",
+            link_fg: "#268BD2",
+            role_fg: "#657B83",
         },
         Theme::Xterm => ChatPalette {
-            user_bg: "#1A1A1A", agent_bg: "#000000", inline_bg: "#121200", inline_fg: "#FFFF00",
-            code_bg: "#050505", code_fg: "#00FFFF", heading_fg: "#FFFF00", bold_fg: "#FFFF00", link_fg: "#5C5CFF", role_fg: "#B0B0B0",
+            user_bg: "#1A1A1A",
+            agent_bg: "#000000",
+            inline_bg: "#121200",
+            inline_fg: "#FFFF00",
+            code_bg: "#050505",
+            code_fg: "#00FFFF",
+            heading_fg: "#FFFF00",
+            bold_fg: "#FFFF00",
+            link_fg: "#5C5CFF",
+            role_fg: "#B0B0B0",
         },
         Theme::Dracula => ChatPalette {
-            user_bg: "#44475A", agent_bg: "#282A36", inline_bg: "#323443", inline_fg: "#F8F8F2",
-            code_bg: "#1E1F29", code_fg: "#8BE9FD", heading_fg: "#BD93F9", bold_fg: "#BD93F9", link_fg: "#8BE9FD", role_fg: "#6272A4",
+            user_bg: "#44475A",
+            agent_bg: "#282A36",
+            inline_bg: "#323443",
+            inline_fg: "#F8F8F2",
+            code_bg: "#1E1F29",
+            code_fg: "#8BE9FD",
+            heading_fg: "#BD93F9",
+            bold_fg: "#BD93F9",
+            link_fg: "#8BE9FD",
+            role_fg: "#6272A4",
         },
         Theme::Nord => ChatPalette {
-            user_bg: "#434C5E", agent_bg: "#2E3440", inline_bg: "#333946", inline_fg: "#D8DEE9",
-            code_bg: "#2E3440", code_fg: "#8FBCBB", heading_fg: "#88C0D0", bold_fg: "#88C0D0", link_fg: "#88C0D0", role_fg: "#7B88A1",
+            user_bg: "#434C5E",
+            agent_bg: "#2E3440",
+            inline_bg: "#333946",
+            inline_fg: "#D8DEE9",
+            code_bg: "#2E3440",
+            code_fg: "#8FBCBB",
+            heading_fg: "#88C0D0",
+            bold_fg: "#88C0D0",
+            link_fg: "#88C0D0",
+            role_fg: "#7B88A1",
         },
         Theme::CatppuccinFrappe => ChatPalette {
-            user_bg: "#414559", agent_bg: "#303446", inline_bg: "#2E3142", inline_fg: "#C6D0F5",
-            code_bg: "#292C3C", code_fg: "#8CAAEE", heading_fg: "#CA9EE6", bold_fg: "#CA9EE6", link_fg: "#8CAAEE", role_fg: "#838BA7",
+            user_bg: "#414559",
+            agent_bg: "#303446",
+            inline_bg: "#2E3142",
+            inline_fg: "#C6D0F5",
+            code_bg: "#292C3C",
+            code_fg: "#8CAAEE",
+            heading_fg: "#CA9EE6",
+            bold_fg: "#CA9EE6",
+            link_fg: "#8CAAEE",
+            role_fg: "#838BA7",
         },
         Theme::Everblush => ChatPalette {
-            user_bg: "#2A3134", agent_bg: "#141B1E", inline_bg: "#161D20", inline_fg: "#DADADA",
-            code_bg: "#1B2225", code_fg: "#67B0E8", heading_fg: "#8CCF7E", bold_fg: "#8CCF7E", link_fg: "#67B0E8", role_fg: "#7A8487",
+            user_bg: "#2A3134",
+            agent_bg: "#141B1E",
+            inline_bg: "#161D20",
+            inline_fg: "#DADADA",
+            code_bg: "#1B2225",
+            code_fg: "#67B0E8",
+            heading_fg: "#8CCF7E",
+            bold_fg: "#8CCF7E",
+            link_fg: "#67B0E8",
+            role_fg: "#7A8487",
         },
         Theme::Horizon => ChatPalette {
-            user_bg: "#2E303E", agent_bg: "#1C1E26", inline_bg: "#1A1B22", inline_fg: "#D5D8DA",
-            code_bg: "#16161C", code_fg: "#26BBD9", heading_fg: "#E95678", bold_fg: "#E95678", link_fg: "#26BBD9", role_fg: "#6C6F93",
+            user_bg: "#2E303E",
+            agent_bg: "#1C1E26",
+            inline_bg: "#1A1B22",
+            inline_fg: "#D5D8DA",
+            code_bg: "#16161C",
+            code_fg: "#26BBD9",
+            heading_fg: "#E95678",
+            bold_fg: "#E95678",
+            link_fg: "#26BBD9",
+            role_fg: "#6C6F93",
         },
         Theme::IrBlack => ChatPalette {
-            user_bg: "#1A1A1A", agent_bg: "#000000", inline_bg: "#000000", inline_fg: "#F1F1F1",
-            code_bg: "#000000", code_fg: "#A8FF60", heading_fg: "#96CBFE", bold_fg: "#96CBFE", link_fg: "#96CBFE", role_fg: "#8A8A8A",
+            user_bg: "#1A1A1A",
+            agent_bg: "#000000",
+            inline_bg: "#000000",
+            inline_fg: "#F1F1F1",
+            code_bg: "#000000",
+            code_fg: "#A8FF60",
+            heading_fg: "#96CBFE",
+            bold_fg: "#96CBFE",
+            link_fg: "#96CBFE",
+            role_fg: "#8A8A8A",
         },
         Theme::Sepia => ChatPalette {
-            user_bg: "#EFE2C8", agent_bg: "#FFFAF0", inline_bg: "#FBF3E4", inline_fg: "#3b2f2f",
-            code_bg: "#FFFAF0", code_fg: "#8A5A00", heading_fg: "#3b2f2f", bold_fg: "#3b2f2f", link_fg: "#8A5A00", role_fg: "#6b5a45",
+            user_bg: "#EFE2C8",
+            agent_bg: "#FFFAF0",
+            inline_bg: "#FBF3E4",
+            inline_fg: "#3b2f2f",
+            code_bg: "#FFFAF0",
+            code_fg: "#8A5A00",
+            heading_fg: "#3b2f2f",
+            bold_fg: "#3b2f2f",
+            link_fg: "#8A5A00",
+            role_fg: "#6b5a45",
         },
         Theme::Dark => ChatPalette {
-            user_bg: "#2B3036", agent_bg: "#1E1E1E", inline_bg: "#282A2D", inline_fg: "#F0F0F0",
-            code_bg: "#141414", code_fg: "#9CDCFE", heading_fg: "#F5F5F5", bold_fg: "#F5F5F5", link_fg: "#6EA8FE", role_fg: "#AAAAAA",
+            user_bg: "#2B3036",
+            agent_bg: "#1E1E1E",
+            inline_bg: "#282A2D",
+            inline_fg: "#F0F0F0",
+            code_bg: "#141414",
+            code_fg: "#9CDCFE",
+            heading_fg: "#F5F5F5",
+            bold_fg: "#F5F5F5",
+            link_fg: "#6EA8FE",
+            role_fg: "#AAAAAA",
         },
         // A custom scheme overrides these in `custom_chat_palette`; the
         // fallback keeps the view readable if the scheme omits a colour.
         Theme::System | Theme::Light | Theme::Custom => ChatPalette {
-            user_bg: "#EEF2F7", agent_bg: "#FFFFFF", inline_bg: "#FFFAF1", inline_fg: "#1f1f1f",
-            code_bg: "#FFFFFF", code_fg: "#005CC5", heading_fg: "#1f1f1f", bold_fg: "#1f1f1f", link_fg: "#0969DA", role_fg: "#6B6B6B",
+            user_bg: "#EEF2F7",
+            agent_bg: "#FFFFFF",
+            inline_bg: "#FFFAF1",
+            inline_fg: "#1f1f1f",
+            code_bg: "#FFFFFF",
+            code_fg: "#005CC5",
+            heading_fg: "#1f1f1f",
+            bold_fg: "#1f1f1f",
+            link_fg: "#0969DA",
+            role_fg: "#6B6B6B",
         },
     }
 }
@@ -405,7 +605,12 @@ fn shared_palette(theme: Theme) -> SharedPalette {
         heading_fg: palette.heading_fg.into(),
         // Vega's Solarized Light is the same palette as Altair's Golden Sand,
         // so it takes the same darker bold.
-        bold_fg: if matches!(theme, Theme::SolarizedLight) { "#3A4A50" } else { palette.heading_fg }.into(),
+        bold_fg: if matches!(theme, Theme::SolarizedLight) {
+            "#3A4A50"
+        } else {
+            palette.heading_fg
+        }
+        .into(),
         code_fg: palette.code_fg.into(),
         code_bg: palette.code_bg.into(),
         inline_fg: palette.inline_fg.into(),
@@ -417,7 +622,12 @@ fn shared_palette(theme: Theme) -> SharedPalette {
 fn register_chat_view(view: &ChatView) {
     CHAT_VIEWS.with(|views| {
         let mut views = views.borrow_mut();
-        if !views.iter().any(|existing| existing.text.buffer() == view.text.buffer()) { views.push(view.clone()); }
+        if !views
+            .iter()
+            .any(|existing| existing.text.buffer() == view.text.buffer())
+        {
+            views.push(view.clone());
+        }
     });
 }
 
@@ -429,7 +639,9 @@ fn apply_chat_palette(theme: Theme, home: &Path, custom_id: Option<&str>) {
         _ => base,
     };
     CHAT_VIEWS.with(|views| {
-        for view in views.borrow().iter() { view.apply_palette(palette.clone()); }
+        for view in views.borrow().iter() {
+            view.apply_palette(palette.clone());
+        }
     });
 }
 
@@ -477,7 +689,9 @@ fn custom_theme_css(home: &Path, id: &str) -> Option<String> {
 /// Map a custom scheme onto the chat palette, falling back to `base`.
 fn custom_chat_palette(home: &Path, id: &str, base: SharedPalette) -> SharedPalette {
     let dir = custom_styles_dir(home);
-    let Some(colors) = harness_gtk::scheme::scheme_colors(&dir, id) else { return base };
+    let Some(colors) = harness_gtk::scheme::scheme_colors(&dir, id) else {
+        return base;
+    };
     let pick = |value: Option<String>, fallback: String| value.unwrap_or(fallback);
     SharedPalette {
         role_fg: pick(colors.role_fg, base.role_fg),
@@ -493,7 +707,12 @@ fn custom_chat_palette(home: &Path, id: &str, base: SharedPalette) -> SharedPale
     }
 }
 
-fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>, home: &Path, custom_id: Option<&str>) {
+fn apply_theme(
+    theme: Theme,
+    provider: &Rc<RefCell<Option<gtk::CssProvider>>>,
+    home: &Path,
+    custom_id: Option<&str>,
+) {
     apply_chat_palette(theme, home, custom_id);
     let display = gtk::gdk::Display::default();
     if let Some(display) = &display {
@@ -503,14 +722,31 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>, h
     }
     let manager = adw::StyleManager::default();
     match theme {
-        Theme::System => { manager.set_color_scheme(adw::ColorScheme::Default); }
-        Theme::Light | Theme::Sepia | Theme::SolarizedLight => { manager.set_color_scheme(adw::ColorScheme::ForceLight); }
-        Theme::Dark | Theme::Xterm | Theme::Dracula | Theme::Nord | Theme::CatppuccinFrappe | Theme::Everblush | Theme::Horizon | Theme::IrBlack => { manager.set_color_scheme(adw::ColorScheme::ForceDark); }
+        Theme::System => {
+            manager.set_color_scheme(adw::ColorScheme::Default);
+        }
+        Theme::Light | Theme::Sepia | Theme::SolarizedLight => {
+            manager.set_color_scheme(adw::ColorScheme::ForceLight);
+        }
+        Theme::Dark
+        | Theme::Xterm
+        | Theme::Dracula
+        | Theme::Nord
+        | Theme::CatppuccinFrappe
+        | Theme::Everblush
+        | Theme::Horizon
+        | Theme::IrBlack => {
+            manager.set_color_scheme(adw::ColorScheme::ForceDark);
+        }
         Theme::Custom => {
             let dark = custom_id
                 .map(|id| harness_gtk::scheme::is_dark(&custom_styles_dir(home), id))
                 .unwrap_or(false);
-            manager.set_color_scheme(if dark { adw::ColorScheme::ForceDark } else { adw::ColorScheme::ForceLight });
+            manager.set_color_scheme(if dark {
+                adw::ColorScheme::ForceDark
+            } else {
+                adw::ColorScheme::ForceLight
+            });
         }
     }
     let css = match theme {
@@ -520,67 +756,126 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>, h
     if let (Some(css), Some(display)) = (css, display) {
         let css_provider = gtk::CssProvider::new();
         css_provider.load_from_data(&css);
-        gtk::style_context_add_provider_for_display(&display, &css_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &css_provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
         *provider.borrow_mut() = Some(css_provider);
     }
 }
 
 fn selected_session_ids(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) -> Vec<String> {
     let selected: Vec<String> = state.borrow().selected.iter().cloned().collect();
-    if !selected.is_empty() { return selected; }
-    let selected_rows: Vec<String> = list.selected_rows().iter().map(|row| row.widget_name().to_string()).collect();
-    if !selected_rows.is_empty() { return selected_rows; }
+    if !selected.is_empty() {
+        return selected;
+    }
+    let selected_rows: Vec<String> = list
+        .selected_rows()
+        .iter()
+        .map(|row| row.widget_name().to_string())
+        .collect();
+    if !selected_rows.is_empty() {
+        return selected_rows;
+    }
     state.borrow().session.iter().cloned().collect()
 }
 
 fn fill_mcp(list: &gtk::ListBox, servers: &[Arc<McpServer>], failures: &[McpFailure]) {
-    while let Some(child) = list.first_child() { list.remove(&child); }
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
     for server in servers {
         let frame = gtk::Frame::new(None);
         frame.add_css_class("card");
-        frame.set_margin_top(8); frame.set_margin_bottom(8); frame.set_margin_start(12); frame.set_margin_end(12);
+        frame.set_margin_top(8);
+        frame.set_margin_bottom(8);
+        frame.set_margin_start(12);
+        frame.set_margin_end(12);
         let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        content.set_margin_top(12); content.set_margin_bottom(12); content.set_margin_start(14); content.set_margin_end(14);
-        let title = gtk::Label::new(Some(&server.name)); title.set_xalign(0.0); title.add_css_class("title-3"); content.append(&title);
-        let transport = gtk::Label::new(Some(server.transport_name())); transport.set_xalign(0.0); transport.add_css_class("dim-label"); content.append(&transport);
+        content.set_margin_top(12);
+        content.set_margin_bottom(12);
+        content.set_margin_start(14);
+        content.set_margin_end(14);
+        let title = gtk::Label::new(Some(&server.name));
+        title.set_xalign(0.0);
+        title.add_css_class("title-3");
+        content.append(&title);
+        let transport = gtk::Label::new(Some(server.transport_name()));
+        transport.set_xalign(0.0);
+        transport.add_css_class("dim-label");
+        content.append(&transport);
         for tool in &server.tools {
             let line = gtk::Label::new(Some(&format!("{} — {}", tool.call_name, tool.description)));
-            line.set_xalign(0.0); line.set_wrap(true); line.set_selectable(true); line.set_margin_top(4); content.append(&line);
+            line.set_xalign(0.0);
+            line.set_wrap(true);
+            line.set_selectable(true);
+            line.set_margin_top(4);
+            content.append(&line);
         }
         frame.set_child(Some(&content));
         list.append(&frame);
     }
     if !failures.is_empty() {
-        let heading = gtk::Label::new(Some("Failures")); heading.set_xalign(0.0); heading.add_css_class("title-3");
-        heading.set_margin_top(16); heading.set_margin_bottom(4); heading.set_margin_start(14);
+        let heading = gtk::Label::new(Some("Failures"));
+        heading.set_xalign(0.0);
+        heading.add_css_class("title-3");
+        heading.set_margin_top(16);
+        heading.set_margin_bottom(4);
+        heading.set_margin_start(14);
         list.append(&heading);
     }
     for failure in failures {
         let frame = gtk::Frame::new(None);
         frame.add_css_class("card");
-        frame.set_margin_top(6); frame.set_margin_bottom(6); frame.set_margin_start(12); frame.set_margin_end(12);
+        frame.set_margin_top(6);
+        frame.set_margin_bottom(6);
+        frame.set_margin_start(12);
+        frame.set_margin_end(12);
         let error = gtk::Label::new(Some(&format!("{}: {}", failure.name, failure.error)));
-        error.set_xalign(0.0); error.set_wrap(true); error.set_selectable(true); error.add_css_class("error");
-        error.set_margin_top(10); error.set_margin_bottom(10); error.set_margin_start(14); error.set_margin_end(14);
+        error.set_xalign(0.0);
+        error.set_wrap(true);
+        error.set_selectable(true);
+        error.add_css_class("error");
+        error.set_margin_top(10);
+        error.set_margin_bottom(10);
+        error.set_margin_start(14);
+        error.set_margin_end(14);
         frame.set_child(Some(&error));
         list.append(&frame);
     }
 }
 
-
 fn refresh_file_rows(list: &gtk::ListBox, dir: &std::path::Path) {
-    while let Some(child) = list.first_child() { list.remove(&child); }
-    let mut entries: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten()
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
         .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
         .collect();
-    entries.sort_by_key(|entry| (!entry.path().is_dir(), entry.file_name().to_string_lossy().to_lowercase()));
+    entries.sort_by_key(|entry| {
+        (
+            !entry.path().is_dir(),
+            entry.file_name().to_string_lossy().to_lowercase(),
+        )
+    });
     for entry in entries {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
-        let label_text = if path.is_dir() { format!("▸ {name}") } else { name.clone() };
+        let label_text = if path.is_dir() {
+            format!("▸ {name}")
+        } else {
+            name.clone()
+        };
         let label = gtk::Label::new(Some(&label_text));
         label.set_xalign(0.0);
-        label.set_margin_top(5); label.set_margin_bottom(5); label.set_margin_start(10); label.set_margin_end(10);
+        label.set_margin_top(5);
+        label.set_margin_bottom(5);
+        label.set_margin_start(10);
+        label.set_margin_end(10);
         let row = gtk::ListBoxRow::new();
         row.set_widget_name(&path.to_string_lossy());
         row.set_child(Some(&label));
@@ -588,15 +883,31 @@ fn refresh_file_rows(list: &gtk::ListBox, dir: &std::path::Path) {
     }
 }
 
-fn prompt_name<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, title: &str, initial: &str, callback: F) {
-    let dialog = gtk::Window::builder().title(title).transient_for(parent).modal(true).default_width(380).build();
+fn prompt_name<F: FnOnce(String) + 'static>(
+    parent: &impl IsA<gtk::Window>,
+    title: &str,
+    initial: &str,
+    callback: F,
+) {
+    let dialog = gtk::Window::builder()
+        .title(title)
+        .transient_for(parent)
+        .modal(true)
+        .default_width(380)
+        .build();
     let bar = gtk::HeaderBar::new();
     dialog.set_titlebar(Some(&bar));
     let entry = gtk::Entry::new();
     entry.set_text(initial);
-    entry.set_margin_top(12); entry.set_margin_bottom(12); entry.set_margin_start(12); entry.set_margin_end(12);
+    entry.set_margin_top(12);
+    entry.set_margin_bottom(12);
+    entry.set_margin_start(12);
+    entry.set_margin_end(12);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    content.set_margin_top(12); content.set_margin_bottom(12); content.set_margin_start(12); content.set_margin_end(12);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
     content.append(&entry);
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     buttons.set_halign(gtk::Align::End);
@@ -611,10 +922,14 @@ fn prompt_name<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, titl
     let callback = Rc::new(RefCell::new(Some(callback)));
     apply.connect_clicked(move |_| {
         let name = entry_apply.text().to_string();
-        if let Some(callback) = callback.borrow_mut().take() { callback(name); }
+        if let Some(callback) = callback.borrow_mut().take() {
+            callback(name);
+        }
         dialog_apply.close();
     });
-    entry.connect_activate(move |_| { apply_clone.emit_clicked(); });
+    entry.connect_activate(move |_| {
+        apply_clone.emit_clicked();
+    });
     buttons.append(&cancel);
     buttons.append(&apply);
     content.append(&buttons);
@@ -624,11 +939,24 @@ fn prompt_name<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, titl
 }
 
 fn show_preview(parent: &impl IsA<gtk::Window>, path: std::path::PathBuf) {
-    let title = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-    let panel = adw::Window::builder().title(&title).transient_for(parent).default_width(800).default_height(600).build();
+    let title = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    let panel = adw::Window::builder()
+        .title(&title)
+        .transient_for(parent)
+        .default_width(800)
+        .default_height(600)
+        .build();
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
-    let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
     if ["png", "jpg", "jpeg", "gif", "webp"].contains(&ext.as_str()) {
         let picture = gtk::Picture::for_filename(&path);
         picture.set_can_shrink(true);
@@ -636,10 +964,13 @@ fn show_preview(parent: &impl IsA<gtk::Window>, path: std::path::PathBuf) {
     } else {
         let view = gtk::TextView::new();
         view.set_monospace(true);
-        if let Ok(text) = std::fs::read_to_string(&path) { view.buffer().set_text(&text); }
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            view.buffer().set_text(&text);
+        }
         let save = gtk::Button::with_label("Save");
         save.add_css_class("suggested-action");
-        let path_save = path.clone(); let view_save = view.clone();
+        let path_save = path.clone();
+        let view_save = view.clone();
         save.connect_clicked(move |_| {
             let buffer = view_save.buffer();
             let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
@@ -647,16 +978,28 @@ fn show_preview(parent: &impl IsA<gtk::Window>, path: std::path::PathBuf) {
         });
         let boxed = gtk::Box::new(gtk::Orientation::Vertical, 0);
         boxed.append(&save);
-        boxed.append(&gtk::ScrolledWindow::builder().child(&view).vexpand(true).build());
+        boxed.append(
+            &gtk::ScrolledWindow::builder()
+                .child(&view)
+                .vexpand(true)
+                .build(),
+        );
         toolbar.set_content(Some(&boxed));
     }
     panel.set_content(Some(&toolbar));
     panel.present();
 }
 
-
-fn update_session_meta(state: &Rc<RefCell<AppState>>, id: &str, title: Option<String>, pinned: Option<bool>) {
-    let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
+fn update_session_meta(
+    state: &Rc<RefCell<AppState>>,
+    id: &str,
+    title: Option<String>,
+    pinned: Option<bool>,
+) {
+    let (runtime, data) = {
+        let st = state.borrow();
+        (st.runtime.clone(), st.data.clone())
+    };
     let _ = runtime.block_on(async {
         let mut index = session::SessionIndex::load(&data).await?;
         let mut meta = index.sessions.remove(id).unwrap_or_default();
@@ -664,7 +1007,9 @@ fn update_session_meta(state: &Rc<RefCell<AppState>>, id: &str, title: Option<St
             let title: String = title.trim().chars().take(120).collect();
             meta.title = if title.is_empty() { None } else { Some(title) };
         }
-        if let Some(pinned) = pinned { meta.pinned = pinned; }
+        if let Some(pinned) = pinned {
+            meta.pinned = pinned;
+        }
         index.sessions.insert(id.to_string(), meta);
         index.save(&data).await
     });
@@ -674,10 +1019,18 @@ fn update_session_meta(state: &Rc<RefCell<AppState>>, id: &str, title: Option<St
 }
 
 fn delete_session_file(state: &Rc<RefCell<AppState>>, id: &str) {
-    let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
+    let (runtime, data) = {
+        let st = state.borrow();
+        (st.runtime.clone(), st.data.clone())
+    };
     let _ = runtime.block_on(async {
-        if let Ok(session) = Session::open(&data, id).await { let _ = session.trash(&data).await; }
-        if let Ok(mut index) = session::SessionIndex::load(&data).await { index.sessions.remove(id); let _ = index.save(&data).await; }
+        if let Ok(session) = Session::open(&data, id).await {
+            let _ = session.trash(&data).await;
+        }
+        if let Ok(mut index) = session::SessionIndex::load(&data).await {
+            index.sessions.remove(id);
+            let _ = index.save(&data).await;
+        }
     });
     if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
         state.borrow_mut().sessions = sessions;
@@ -685,11 +1038,14 @@ fn delete_session_file(state: &Rc<RefCell<AppState>>, id: &str) {
 }
 
 fn urlencoding(value: &str) -> String {
-    value.chars().map(|character| match character {
-        'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' => character.to_string(),
-        ' ' => "+".to_string(),
-        other => format!("%{:02X}", other as u32),
-    }).collect()
+    value
+        .chars()
+        .map(|character| match character {
+            'A'..='Z' | 'a'..='z' | '0'..='9' | '-' | '_' | '.' | '~' => character.to_string(),
+            ' ' => "+".to_string(),
+            other => format!("%{:02X}", other as u32),
+        })
+        .collect()
 }
 
 fn copy_button(text: &str) -> gtk::Button {
@@ -715,40 +1071,74 @@ fn add_message_actions(
     list: &gtk::ListBox,
     status: &gtk::Label,
 ) {
-    if session.is_empty() || content.trim().is_empty() { return; }
+    if session.is_empty() || content.trim().is_empty() {
+        return;
+    }
     let message_id = format!("{session}:{message_index}");
     let text_copy = content.to_string();
     let copy = Rc::new(move || {
-        if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&text_copy); }
+        if let Some(display) = gtk::gdk::Display::default() {
+            display.clipboard().set_text(&text_copy);
+        }
     });
-    let state_up = state.clone(); let status_up = status.clone(); let session_up = session.to_string(); let id_up = message_id.clone();
+    let state_up = state.clone();
+    let status_up = status.clone();
+    let session_up = session.to_string();
+    let id_up = message_id.clone();
     let thumbs_up = Rc::new(move || {
         let data = state_up.borrow().data.clone();
-        let _ = feedback::append(&data, &FeedbackEntry::new(session_up.clone(), id_up.clone(), 1, None));
+        let _ = feedback::append(
+            &data,
+            &FeedbackEntry::new(session_up.clone(), id_up.clone(), 1, None),
+        );
         status_up.set_text("Feedback saved");
     });
-    let state_down = state.clone(); let status_down = status.clone(); let session_down = session.to_string(); let id_down = message_id.clone(); let window_down = window.clone();
+    let state_down = state.clone();
+    let status_down = status.clone();
+    let session_down = session.to_string();
+    let id_down = message_id.clone();
+    let window_down = window.clone();
     let thumbs_down = Rc::new(move || {
         let data = state_down.borrow().data.clone();
-        let session_reason = session_down.clone(); let id_reason = id_down.clone(); let status_reason = status_down.clone();
+        let session_reason = session_down.clone();
+        let id_reason = id_down.clone();
+        let status_reason = status_down.clone();
         prompt_name(&window_down, "What was wrong?", "", move |reason| {
             let reason = reason.trim().to_string();
-            let _ = feedback::append(&data, &FeedbackEntry::new(session_reason.clone(), id_reason.clone(), -1, (!reason.is_empty()).then_some(reason)));
+            let _ = feedback::append(
+                &data,
+                &FeedbackEntry::new(
+                    session_reason.clone(),
+                    id_reason.clone(),
+                    -1,
+                    (!reason.is_empty()).then_some(reason),
+                ),
+            );
             status_reason.set_text("Feedback saved");
         });
     });
-    let state_branch = state.clone(); let list_branch = list.clone(); let status_branch = status.clone(); let session_branch = session.to_string();
+    let state_branch = state.clone();
+    let list_branch = list.clone();
+    let status_branch = status.clone();
+    let session_branch = session.to_string();
     let branch = Rc::new(move || {
-        let (runtime, data) = { let st = state_branch.borrow(); (st.runtime.clone(), st.data.clone()) };
+        let (runtime, data) = {
+            let st = state_branch.borrow();
+            (st.runtime.clone(), st.data.clone())
+        };
         let result = runtime.block_on(async {
             let source = Session::open(&data, &session_branch).await?;
-            source.fork_at(&data, message_index.saturating_add(1), None).await
+            source
+                .fork_at(&data, message_index.saturating_add(1), None)
+                .await
         });
         match result {
             Ok(fork) => {
                 refresh_sessions(&state_branch, &list_branch);
                 for index in 0.. {
-                    let Some(row) = list_branch.row_at_index(index) else { break; };
+                    let Some(row) = list_branch.row_at_index(index) else {
+                        break;
+                    };
                     if row.widget_name() == fork.id {
                         list_branch.emit_by_name::<()>("row-activated", &[&row]);
                         break;
@@ -770,10 +1160,20 @@ fn add_message_actions(
 fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
     let (skills, plugins, path) = {
         let st = state.borrow();
-        (st.disabled_skills.iter().cloned().collect::<Vec<_>>(), st.disabled_plugins.iter().cloned().collect::<Vec<_>>(), st.disabled_file.clone())
+        (
+            st.disabled_skills.iter().cloned().collect::<Vec<_>>(),
+            st.disabled_plugins.iter().cloned().collect::<Vec<_>>(),
+            st.disabled_file.clone(),
+        )
     };
-    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
-    let _ = std::fs::write(path, serde_json::to_string_pretty(&serde_json::json!({"skills": skills, "plugins": plugins})).unwrap_or_default());
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(
+        path,
+        serde_json::to_string_pretty(&serde_json::json!({"skills": skills, "plugins": plugins}))
+            .unwrap_or_default(),
+    );
 }
 
 /// Persist the work-detail level and collapse behaviour, matching Altair.
@@ -781,28 +1181,57 @@ fn save_work_settings(state: &Rc<RefCell<AppState>>) {
     let (detail, collapse, path, workspace, composer_height) = {
         let st = state.borrow();
         let detail = match st.work_detail {
-            WorkDetail::Compact => "compact", WorkDetail::Standard => "standard",
-            WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose",
+            WorkDetail::Compact => "compact",
+            WorkDetail::Standard => "standard",
+            WorkDetail::Detailed => "detailed",
+            WorkDetail::Verbose => "verbose",
         };
-        (detail.to_string(), st.collapse_work.clone(), st.work_file.clone(), st.workspace_id.clone(), st.composer_height)
+        (
+            detail.to_string(),
+            st.collapse_work.clone(),
+            st.work_file.clone(),
+            st.workspace_id.clone(),
+            st.composer_height,
+        )
     };
-    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
-    let _ = std::fs::write(path, serde_json::to_string_pretty(&serde_json::json!({
-        "detail": detail,
-        "collapse": collapse,
-        "workspace": workspace,
-        "composer_height": composer_height,
-    })).unwrap_or_default());
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(
+        path,
+        serde_json::to_string_pretty(&serde_json::json!({
+            "detail": detail,
+            "collapse": collapse,
+            "workspace": workspace,
+            "composer_height": composer_height,
+        }))
+        .unwrap_or_default(),
+    );
 }
 
 /// Read the saved work settings, falling back to Altair's defaults.
 fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<String>, i32) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let value: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
-    let detail = value.get("detail").and_then(|v| v.as_str()).and_then(WorkDetail::parse).unwrap_or_default();
-    let collapse = value.get("collapse").and_then(|v| v.as_str()).unwrap_or("completion").to_string();
-    let workspace = value.get("workspace").and_then(|v| v.as_str()).map(str::to_string);
-    let composer = value.get("composer_height").and_then(|v| v.as_i64()).unwrap_or(110).clamp(96, 1200) as i32;
+    let detail = value
+        .get("detail")
+        .and_then(|v| v.as_str())
+        .and_then(WorkDetail::parse)
+        .unwrap_or_default();
+    let collapse = value
+        .get("collapse")
+        .and_then(|v| v.as_str())
+        .unwrap_or("completion")
+        .to_string();
+    let workspace = value
+        .get("workspace")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let composer = value
+        .get("composer_height")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(110)
+        .clamp(96, 1200) as i32;
     (detail, collapse, workspace, composer)
 }
 
@@ -813,51 +1242,113 @@ fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<Str
 /// restores the default text DPI rather than pinning the desktop's own scale.
 fn apply_zoom(percent: u32) {
     let percent = percent.clamp(80, 120);
-    let Some(settings) = gtk::Settings::default() else { return };
+    let Some(settings) = gtk::Settings::default() else {
+        return;
+    };
     let dpi = (96.0 * (percent as f64 / 100.0) * 1024.0).round() as i32;
     settings.set_property("gtk-xft-dpi", dpi);
 }
 
-fn apply_font_settings(provider: &Rc<RefCell<Option<gtk::CssProvider>>>, file: &std::path::Path, family: &str, size: u32) {
+fn apply_font_settings(
+    provider: &Rc<RefCell<Option<gtk::CssProvider>>>,
+    file: &std::path::Path,
+    family: &str,
+    size: u32,
+) {
     let size = size.clamp(10, 28);
-    let family_css = if family == "System" { "inherit".to_string() } else { family.to_string() };
+    let family_css = if family == "System" {
+        "inherit".to_string()
+    } else {
+        family.to_string()
+    };
     let css = format!("* {{ font-family: {family_css}; font-size: {size}pt; }}");
     if let Some(display) = gtk::gdk::Display::default() {
-        if let Some(old) = provider.borrow_mut().take() { gtk::style_context_remove_provider_for_display(&display, &old); }
+        if let Some(old) = provider.borrow_mut().take() {
+            gtk::style_context_remove_provider_for_display(&display, &old);
+        }
         let css_provider = gtk::CssProvider::new();
         css_provider.load_from_data(&css);
-        gtk::style_context_add_provider_for_display(&display, &css_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &css_provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+        );
         *provider.borrow_mut() = Some(css_provider);
     }
-    if let Some(parent) = file.parent() { let _ = std::fs::create_dir_all(parent); }
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
     let _ = std::fs::write(file, format!("{family}|{size}"));
 }
 
-fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &std::path::Path, id: &str, markdown: bool) {
-    let session = match runtime.block_on(Session::open(data, id)) { Ok(session) => session, Err(_) => return };
-    let messages = match runtime.block_on(session.load_messages()) { Ok(messages) => messages, Err(_) => return };
+fn export_session(
+    parent: &impl IsA<gtk::Window>,
+    runtime: &Runtime,
+    data: &std::path::Path,
+    id: &str,
+    markdown: bool,
+) {
+    let session = match runtime.block_on(Session::open(data, id)) {
+        Ok(session) => session,
+        Err(_) => return,
+    };
+    let messages = match runtime.block_on(session.load_messages()) {
+        Ok(messages) => messages,
+        Err(_) => return,
+    };
     let mut body = String::new();
     let mut title = "Chat".to_string();
     for message in &messages {
-        if message.role == "system" { continue; }
-        let role = if message.role == "assistant" { "Agent" } else { "You" };
-        if title == "Chat" && message.role == "user" {
-            if let Some(content) = &message.content { title = content.lines().next().unwrap_or("Chat").chars().take(60).collect(); }
+        if message.role == "system" {
+            continue;
         }
-        body.push_str(&format!("{role}:\n{}\n\n", message.content.clone().unwrap_or_default()));
+        let role = if message.role == "assistant" {
+            "Agent"
+        } else {
+            "You"
+        };
+        if title == "Chat" && message.role == "user" {
+            if let Some(content) = &message.content {
+                title = content
+                    .lines()
+                    .next()
+                    .unwrap_or("Chat")
+                    .chars()
+                    .take(60)
+                    .collect();
+            }
+        }
+        body.push_str(&format!(
+            "{role}:\n{}\n\n",
+            message.content.clone().unwrap_or_default()
+        ));
     }
-    let content = if markdown { format!("# {title}\n\n{body}") } else { format!("{title}\n\n{body}") };
+    let content = if markdown {
+        format!("# {title}\n\n{body}")
+    } else {
+        format!("{title}\n\n{body}")
+    };
     let chooser = gtk::FileChooserNative::builder()
-        .title(if markdown { "Export chat as Markdown" } else { "Export chat as text" })
+        .title(if markdown {
+            "Export chat as Markdown"
+        } else {
+            "Export chat as text"
+        })
         .transient_for(parent)
         .action(gtk::FileChooserAction::Save)
         .build();
-    let suggested = format!("{}.{}", title.replace(['/', '\\'], "-"), if markdown { "md" } else { "txt" });
+    let suggested = format!(
+        "{}.{}",
+        title.replace(['/', '\\'], "-"),
+        if markdown { "md" } else { "txt" }
+    );
     chooser.set_current_name(&suggested);
     chooser.connect_response(move |chooser, response| {
         if response == gtk::ResponseType::Accept {
             if let Some(file) = chooser.file() {
-                if let Some(path) = file.path() { let _ = std::fs::write(path, &content); }
+                if let Some(path) = file.path() {
+                    let _ = std::fs::write(path, &content);
+                }
             }
         }
         chooser.destroy();
@@ -865,14 +1356,18 @@ fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &std:
     chooser.show();
 }
 
-
 fn modelctl_json(args: &[&str]) -> Result<serde_json::Value, String> {
-    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from("."));
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
     let modelctl = home.join(".local/bin/sirius-harness-modelctl");
     if !modelctl.is_file() {
         return Err("sirius-harness-modelctl is not installed".to_string());
     }
-    let output = std::process::Command::new(modelctl).args(args).output().map_err(|error| error.to_string())?;
+    let output = std::process::Command::new(modelctl)
+        .args(args)
+        .output()
+        .map_err(|error| error.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
@@ -886,23 +1381,47 @@ fn start_download_monitor(
     cancel: gtk::Button,
 ) {
     gtk::glib::timeout_add_seconds_local(1, move || {
-        if !dialog.is_visible() { return gtk::glib::ControlFlow::Break; }
+        if !dialog.is_visible() {
+            return gtk::glib::ControlFlow::Break;
+        }
         match modelctl_json(&["download-status"]) {
             Ok(data) => {
-                let state = data.get("state").and_then(|value| value.as_str()).unwrap_or("idle");
-                let downloaded = data.get("downloaded").and_then(|value| value.as_u64()).unwrap_or(0);
-                let total = data.get("total").and_then(|value| value.as_u64()).unwrap_or(0);
-                let file = data.get("file").and_then(|value| value.as_str()).unwrap_or("model");
-                let fraction = if total > 0 { downloaded as f64 / total as f64 } else { 0.0 };
+                let state = data
+                    .get("state")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("idle");
+                let downloaded = data
+                    .get("downloaded")
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or(0);
+                let total = data
+                    .get("total")
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or(0);
+                let file = data
+                    .get("file")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("model");
+                let fraction = if total > 0 {
+                    downloaded as f64 / total as f64
+                } else {
+                    0.0
+                };
                 progress.set_fraction(fraction.clamp(0.0, 1.0));
                 progress.set_text(Some(&format!("{:.1}%", fraction * 100.0)));
                 match state {
                     "downloading" => {
-                        status.set_text(&format!("Downloading {file} — {:.2} GB / {:.2} GB", downloaded as f64 / 1_073_741_824.0, total as f64 / 1_073_741_824.0));
+                        status.set_text(&format!(
+                            "Downloading {file} — {:.2} GB / {:.2} GB",
+                            downloaded as f64 / 1_073_741_824.0,
+                            total as f64 / 1_073_741_824.0
+                        ));
                         gtk::glib::ControlFlow::Continue
                     }
                     "complete" => {
-                        status.set_text(&format!("Installed {file}. It is not loaded automatically."));
+                        status.set_text(&format!(
+                            "Installed {file}. It is not loaded automatically."
+                        ));
                         progress.set_fraction(1.0);
                         progress.set_text(Some("100%"));
                         cancel.set_visible(false);
@@ -915,7 +1434,10 @@ fn start_download_monitor(
                         gtk::glib::ControlFlow::Break
                     }
                     "error" => {
-                        let error = data.get("error").and_then(|value| value.as_str()).unwrap_or("download failed");
+                        let error = data
+                            .get("error")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("download failed");
                         status.set_text(&format!("Download failed: {error}"));
                         cancel.set_visible(false);
                         gtk::glib::ControlFlow::Break
@@ -932,12 +1454,22 @@ fn start_download_monitor(
 }
 
 fn show_hf_files(parent: &impl IsA<gtk::Window>, repo: &str) {
-    let dialog = adw::Window::builder().title(format!("Files — {repo}")).transient_for(parent).default_width(650).default_height(540).build();
+    let dialog = adw::Window::builder()
+        .title(format!("Files — {repo}"))
+        .transient_for(parent)
+        .default_width(650)
+        .default_height(540)
+        .build();
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    content.set_margin_top(10); content.set_margin_bottom(10); content.set_margin_start(12); content.set_margin_end(12);
-    let status = gtk::Label::new(Some("Loading files…")); status.set_xalign(0.0); content.append(&status);
+    content.set_margin_top(10);
+    content.set_margin_bottom(10);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let status = gtk::Label::new(Some("Loading files…"));
+    status.set_xalign(0.0);
+    content.append(&status);
     let progress = gtk::ProgressBar::new();
     progress.set_show_text(true);
     progress.set_visible(false);
@@ -958,7 +1490,10 @@ fn show_hf_files(parent: &impl IsA<gtk::Window>, repo: &str) {
         cancel_clone.set_visible(false);
     });
     let list = gtk::ListBox::new();
-    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&list)
+        .vexpand(true)
+        .build();
     content.append(&scroll);
     toolbar.set_content(Some(&content));
     dialog.set_content(Some(&toolbar));
@@ -966,13 +1501,30 @@ fn show_hf_files(parent: &impl IsA<gtk::Window>, repo: &str) {
     match modelctl_json(&["files", repo]) {
         Ok(data) => {
             status.set_text("Choose a GGUF file, then click Download.");
-            for file in data.get("files").and_then(|value| value.as_array()).into_iter().flatten() {
-                let name = file.get("name").and_then(|value| value.as_str()).unwrap_or("").to_string();
-                let size = file.get("size").and_then(|value| value.as_u64()).unwrap_or(0);
+            for file in data
+                .get("files")
+                .and_then(|value| value.as_array())
+                .into_iter()
+                .flatten()
+            {
+                let name = file
+                    .get("name")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let size = file
+                    .get("size")
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or(0);
                 let row = gtk::ListBoxRow::new();
                 let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                let label = gtk::Label::new(Some(&format!("{name}  ·  {:.1} GB", size as f64 / 1_073_741_824.0)));
-                label.set_xalign(0.0); label.set_hexpand(true); label.set_selectable(true);
+                let label = gtk::Label::new(Some(&format!(
+                    "{name}  ·  {:.1} GB",
+                    size as f64 / 1_073_741_824.0
+                )));
+                label.set_xalign(0.0);
+                label.set_hexpand(true);
+                label.set_selectable(true);
                 let install = gtk::Button::with_label("Download");
                 install.add_css_class("suggested-action");
                 let repo_name = repo.to_string();
@@ -990,13 +1542,20 @@ fn show_hf_files(parent: &impl IsA<gtk::Window>, repo: &str) {
                             progress_install.set_text(Some("0%"));
                             cancel_install.set_visible(true);
                             status_install.set_text("Download started.");
-                            start_download_monitor(dialog_install.clone(), status_install.clone(), progress_install.clone(), cancel_install.clone());
+                            start_download_monitor(
+                                dialog_install.clone(),
+                                status_install.clone(),
+                                progress_install.clone(),
+                                cancel_install.clone(),
+                            );
                         }
                         Err(error) => status_install.set_text(&format!("Install failed: {error}")),
                     }
                 });
-                line.append(&label); line.append(&install);
-                row.set_child(Some(&line)); list.append(&row);
+                line.append(&label);
+                line.append(&install);
+                row.set_child(Some(&line));
+                list.append(&row);
             }
         }
         Err(error) => status.set_text(&format!("Files error: {error}")),
@@ -1004,25 +1563,49 @@ fn show_hf_files(parent: &impl IsA<gtk::Window>, repo: &str) {
 }
 
 fn show_hf_search(parent: &impl IsA<gtk::Window>, data: &serde_json::Value) {
-    let dialog = adw::Window::builder().title("Hugging Face GGUF").transient_for(parent).default_width(700).default_height(560).build();
+    let dialog = adw::Window::builder()
+        .title("Hugging Face GGUF")
+        .transient_for(parent)
+        .default_width(700)
+        .default_height(560)
+        .build();
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
     let list = gtk::ListBox::new();
-    for item in data.get("results").and_then(|value| value.as_array()).into_iter().flatten() {
-        let repo = item.get("id").and_then(|value| value.as_str()).unwrap_or("").to_string();
-        let downloads = item.get("downloads").and_then(|value| value.as_u64()).unwrap_or(0);
+    for item in data
+        .get("results")
+        .and_then(|value| value.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let repo = item
+            .get("id")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string();
+        let downloads = item
+            .get("downloads")
+            .and_then(|value| value.as_u64())
+            .unwrap_or(0);
         let row = gtk::ListBoxRow::new();
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         let label = gtk::Label::new(Some(&format!("{repo}  ·  {downloads} downloads")));
-        label.set_xalign(0.0); label.set_hexpand(true); label.set_selectable(true);
+        label.set_xalign(0.0);
+        label.set_hexpand(true);
+        label.set_selectable(true);
         let files = gtk::Button::with_label("Files");
         let dialog_files = dialog.clone();
         let repo_files = repo.clone();
         files.connect_clicked(move |_| show_hf_files(&dialog_files, &repo_files));
-        line.append(&label); line.append(&files);
-        row.set_child(Some(&line)); list.append(&row);
+        line.append(&label);
+        line.append(&files);
+        row.set_child(Some(&line));
+        list.append(&row);
     }
-    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&list)
+        .vexpand(true)
+        .build();
     toolbar.set_content(Some(&scroll));
     dialog.set_content(Some(&toolbar));
     dialog.present();
@@ -1033,15 +1616,21 @@ fn main() -> anyhow::Result<()> {
     std::env::set_var("HARNESS_DATA_NAMESPACE", "sirius-harness/vega");
     std::env::set_var("HARNESS_APP_PROFILE", "vega");
     let runtime = Arc::new(Runtime::new()?);
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
     // Home is the user's home, not the launch directory.
     let base = home.clone();
     let data = harness_engine::data_root();
     let work_file = harness_engine::config_home().join("sirius-harness/gtk-work.json");
-    let (initial_work, initial_collapse, saved_workspace, initial_composer) = load_work_settings(&work_file);
-    let ws_list = runtime.block_on(workspaces::list(&data, &base)).unwrap_or_default();
+    let (initial_work, initial_collapse, saved_workspace, initial_composer) =
+        load_work_settings(&work_file);
+    let ws_list = runtime
+        .block_on(workspaces::list(&data, &base))
+        .unwrap_or_default();
     let home_ws = workspaces::home_workspace(&base);
-    let workspace = saved_workspace.as_deref()
+    let workspace = saved_workspace
+        .as_deref()
         .and_then(|id| ws_list.iter().find(|item| item.id == id))
         .cloned()
         .unwrap_or(home_ws);
@@ -1051,7 +1640,10 @@ fn main() -> anyhow::Result<()> {
     let _ = plugins::bootstrap_bundled();
     let update_report = match runtime.block_on(plugins::auto_update()) {
         Ok(report) => Some(report),
-        Err(error) => { eprintln!("startup update check failed: {error:#}"); None }
+        Err(error) => {
+            eprintln!("startup update check failed: {error:#}");
+            None
+        }
     };
     let mcp_path = std::env::var_os("HARNESS_MCP_CONFIG")
         .map(PathBuf::from)
@@ -1062,72 +1654,170 @@ fn main() -> anyhow::Result<()> {
         }
         let _ = std::fs::write(&mcp_path, "{\"servers\":[]}\n");
     }
-    let loaded_mcp = if mcp_path.is_file() { runtime.block_on(mcp::load(&mcp_path)).ok() } else { None };
-    let (mcp_servers, mcp_failures) = match loaded_mcp { Some(load) => (Arc::new(load.servers), load.failures), None => (Arc::new(Vec::new()), Vec::new()) };
-    let tasks = runtime.block_on(automations::load(&data.join("automations.json"))).unwrap_or_default();
+    let loaded_mcp = if mcp_path.is_file() {
+        runtime.block_on(mcp::load(&mcp_path)).ok()
+    } else {
+        None
+    };
+    let (mcp_servers, mcp_failures) = match loaded_mcp {
+        Some(load) => (Arc::new(load.servers), load.failures),
+        None => (Arc::new(Vec::new()), Vec::new()),
+    };
+    let tasks = runtime
+        .block_on(automations::load(&data.join("automations.json")))
+        .unwrap_or_default();
     let skills = agent::load_skills(&workspace);
     let plugins = Arc::new(plugins::load_installed().unwrap_or_default());
     let disabled_file = config_home.join("sirius-harness/gtk-disabled.json");
-    let disabled_value = std::fs::read_to_string(&disabled_file).ok()
+    let disabled_value = std::fs::read_to_string(&disabled_file)
+        .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .unwrap_or_else(|| serde_json::json!({}));
-    let disabled_skills: HashSet<String> = disabled_value.get("skills").and_then(|value| value.as_array()).into_iter().flatten().filter_map(|value| value.as_str().map(str::to_string)).collect();
-    let disabled_plugins: HashSet<String> = disabled_value.get("plugins").and_then(|value| value.as_array()).into_iter().flatten().filter_map(|value| value.as_str().map(str::to_string)).collect();
-    let orchestrator = harness_engine::agent::AgentMode::load() == harness_engine::agent::AgentMode::Orchestrator;
+    let disabled_skills: HashSet<String> = disabled_value
+        .get("skills")
+        .and_then(|value| value.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|value| value.as_str().map(str::to_string))
+        .collect();
+    let disabled_plugins: HashSet<String> = disabled_value
+        .get("plugins")
+        .and_then(|value| value.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|value| value.as_str().map(str::to_string))
+        .collect();
+    let orchestrator =
+        harness_engine::agent::AgentMode::load() == harness_engine::agent::AgentMode::Orchestrator;
     let (tx, rx) = unbounded_channel();
-    let endpoint = std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into());
+    let endpoint =
+        std::env::var("HARNESS_ENDPOINT").unwrap_or_else(|_| "http://127.0.0.1:8080".into());
     let configured_model = std::env::var("HARNESS_MODEL").unwrap_or_default();
     // The model service starts on demand, so on a cold start it is not up yet
     // when the window is built. Probe, and when that fails fall back to the
     // selected model's alias so Send waits for the service instead of claiming
     // no model exists. The acquire thread below reports readiness.
     let probed = runtime
-        .block_on(harness_engine::governor::probe_model(&endpoint, &configured_model))
+        .block_on(harness_engine::governor::probe_model(
+            &endpoint,
+            &configured_model,
+        ))
         .ok()
         .map(|info| info.model);
-    let selected_alias = std::fs::read_to_string(config_home.join("sirius-harness/selected-model.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|value| value.get("alias").and_then(|alias| alias.as_str()).map(str::to_string));
+    let selected_alias =
+        std::fs::read_to_string(config_home.join("sirius-harness/selected-model.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|value| {
+                value
+                    .get("alias")
+                    .and_then(|alias| alias.as_str())
+                    .map(str::to_string)
+            });
     let (model, model_pending) = match probed {
         Some(name) => (name, false),
-        None => (selected_alias.unwrap_or_else(|| configured_model.clone()), true),
+        None => (
+            selected_alias.unwrap_or_else(|| configured_model.clone()),
+            true,
+        ),
     };
     let state = Rc::new(RefCell::new(AppState {
-        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, composer_height: initial_composer, theme: Theme::System, custom_theme: None,
+        runtime,
+        data,
+        base: base.clone(),
+        workspace,
+        workspace_id,
+        workspaces: ws_list,
+        composer_height: initial_composer,
+        theme: Theme::System,
+        custom_theme: None,
         endpoint,
         model,
         model_pending,
-        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
-        mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
-        plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator, plan_mode: false,
+        session: None,
+        sessions: Vec::new(),
+        rx: Some(rx),
+        tx,
+        busy: false,
+        tool_rows: Vec::new(),
+        pending: None,
+        approval_session: false,
+        reasoning_row: None,
+        work_detail: initial_work,
+        collapse_work: initial_collapse,
+        work_file: work_file.clone(),
+        response_start: None,
+        response_text: String::new(),
+        mcp_path,
+        mcp_servers,
+        mcp_failures,
+        tasks,
+        search: String::new(),
+        cancel: None,
+        task: None,
+        selected: HashSet::new(),
+        plugins,
+        skills,
+        disabled_skills,
+        disabled_plugins,
+        disabled_file,
+        orchestrator,
+        plan_mode: false,
     }));
     let tx_ready = state.borrow().tx.clone();
     {
-        let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
+        let (runtime, data) = {
+            let st = state.borrow();
+            (st.runtime.clone(), st.data.clone())
+        };
         if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
             state.borrow_mut().sessions = sessions;
         }
     }
 
     let theme_file = config_home.join("sirius-harness/gtk-theme");
-    let saved_theme = std::fs::read_to_string(&theme_file).ok().map(|value| value.trim().to_string());
+    let saved_theme = std::fs::read_to_string(&theme_file)
+        .ok()
+        .map(|value| value.trim().to_string());
     // A custom scheme is saved as "custom:<id>"; anything else names a built-in.
     let (initial_theme, initial_custom) = match saved_theme.as_deref() {
         Some(value) if value.starts_with("custom:") => {
             let id = value.trim_start_matches("custom:").to_string();
-            if id.is_empty() { (Theme::System, None) } else { (Theme::Custom, Some(id)) }
+            if id.is_empty() {
+                (Theme::System, None)
+            } else {
+                (Theme::Custom, Some(id))
+            }
         }
-        other => (other.and_then(|value| match value {
-            "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Xterm), "solarized-light" | "golden-sand" | "golden_sand" => Some(Theme::SolarizedLight), "xterm" => Some(Theme::Xterm),
-            "dracula" => Some(Theme::Dracula), "nord" => Some(Theme::Nord), "catppuccin-frappe" | "catppuccin" => Some(Theme::CatppuccinFrappe),
-            "everblush" => Some(Theme::Everblush), "horizon" => Some(Theme::Horizon), "ir-black" => Some(Theme::IrBlack), "system" => Some(Theme::System), _ => None,
-        }).unwrap_or(Theme::System), None),
+        other => (
+            other
+                .and_then(|value| match value {
+                    "light" => Some(Theme::Light),
+                    "dark" => Some(Theme::Dark),
+                    "sepia" => Some(Theme::Sepia),
+                    "solarized" => Some(Theme::Xterm),
+                    "solarized-light" | "golden-sand" | "golden_sand" => {
+                        Some(Theme::SolarizedLight)
+                    }
+                    "xterm" => Some(Theme::Xterm),
+                    "dracula" => Some(Theme::Dracula),
+                    "nord" => Some(Theme::Nord),
+                    "catppuccin-frappe" | "catppuccin" => Some(Theme::CatppuccinFrappe),
+                    "everblush" => Some(Theme::Everblush),
+                    "horizon" => Some(Theme::Horizon),
+                    "ir-black" => Some(Theme::IrBlack),
+                    "system" => Some(Theme::System),
+                    _ => None,
+                })
+                .unwrap_or(Theme::System),
+            None,
+        ),
     };
     state.borrow_mut().theme = initial_theme;
     state.borrow_mut().custom_theme = initial_custom.clone();
     let zoom_file = config_home.join("sirius-harness/gtk-zoom");
-    let initial_zoom = std::fs::read_to_string(&zoom_file).ok()
+    let initial_zoom = std::fs::read_to_string(&zoom_file)
+        .ok()
         .and_then(|value| value.trim().parse::<u32>().ok())
         .map(|value| value.clamp(80, 120))
         .unwrap_or(100);
@@ -1136,7 +1826,9 @@ fn main() -> anyhow::Result<()> {
     let font_provider_start = font_provider.clone();
 
     let update_notice = update_report.clone();
-    let app = adw::Application::builder().application_id("org.jonathonp3.Vega.Gtk").build();
+    let app = adw::Application::builder()
+        .application_id("org.jonathonp3.Vega.Gtk")
+        .build();
     app.connect_activate(move |app| {
         // GTK is only initialised once the application runs, so the zoom has
         // to be applied here rather than before `app.run()`.
@@ -3322,15 +4014,26 @@ fn main() -> anyhow::Result<()> {
                 Ok(output) if output.status.success() => {
                     let name = serde_json::from_slice::<serde_json::Value>(&output.stdout)
                         .ok()
-                        .and_then(|value| value.get("model").and_then(|model| model.as_str()).map(str::to_string))
+                        .and_then(|value| {
+                            value
+                                .get("model")
+                                .and_then(|model| model.as_str())
+                                .map(str::to_string)
+                        })
                         .unwrap_or_default();
                     let _ = tx_lease.send(UiEvent::ModelReady(name));
                 }
                 Ok(output) => {
                     let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                    let _ = tx_lease.send(UiEvent::ModelFailed(if message.is_empty() { "llama-server did not start".to_string() } else { message }));
+                    let _ = tx_lease.send(UiEvent::ModelFailed(if message.is_empty() {
+                        "llama-server did not start".to_string()
+                    } else {
+                        message
+                    }));
                 }
-                Err(error) => { let _ = tx_lease.send(UiEvent::ModelFailed(error.to_string())); }
+                Err(error) => {
+                    let _ = tx_lease.send(UiEvent::ModelFailed(error.to_string()));
+                }
             }
         });
     }
@@ -3356,8 +4059,14 @@ mod shard_tests {
 
     #[test]
     fn reads_the_shard_index() {
-        assert_eq!(split_shard_index("Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002"), Some(1));
-        assert_eq!(split_shard_index("Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002"), Some(2));
+        assert_eq!(
+            split_shard_index("Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002"),
+            Some(1)
+        );
+        assert_eq!(
+            split_shard_index("Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002"),
+            Some(2)
+        );
         assert_eq!(split_shard_index("Llama-3-00003-of-00007"), Some(3));
     }
 

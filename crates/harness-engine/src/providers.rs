@@ -206,10 +206,10 @@ pub fn active() -> Result<String> {
     if !path.exists() {
         return Ok("local".to_string());
     }
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("reading {}", path.display()))?;
-    let selection: Selection = serde_json::from_str(&text)
-        .with_context(|| format!("parsing {}", path.display()))?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let selection: Selection =
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
     if spec(&selection.active).is_some() {
         Ok(selection.active)
     } else {
@@ -224,7 +224,9 @@ pub fn select(id: &str) -> Result<()> {
     let dir = config_dir()?;
     std::fs::create_dir_all(&dir)?;
     let path = selection_path()?;
-    let selection = Selection { active: provider.id.to_string() };
+    let selection = Selection {
+        active: provider.id.to_string(),
+    };
     let text = serde_json::to_string_pretty(&selection)?;
     std::fs::write(&path, format!("{text}\n"))?;
     Ok(())
@@ -239,11 +241,14 @@ fn read_secret_path(path: &Path, key: &str) -> Result<Option<String>> {
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(path)?.permissions().mode();
         if mode & 0o077 != 0 {
-            bail!("{} must not be readable by group or others; use chmod 600", path.display());
+            bail!(
+                "{} must not be readable by group or others; use chmod 600",
+                path.display()
+            );
         }
     }
-    let text = std::fs::read_to_string(path)
-        .with_context(|| format!("reading {}", path.display()))?;
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -342,7 +347,11 @@ mod temperature_tests {
     fn other_providers_stay_deterministic() {
         for id in ["local", "deepseek", "openai"] {
             if let Some(provider) = spec(id) {
-                assert_eq!(provider.temperature(), crate::agent::DEFAULT_TEMPERATURE, "{id}");
+                assert_eq!(
+                    provider.temperature(),
+                    crate::agent::DEFAULT_TEMPERATURE,
+                    "{id}"
+                );
             }
         }
     }
@@ -360,7 +369,9 @@ mod defaults_tests {
                 "temperature":0.7,"context_limit":9000}"#,
         )
         .expect("profile");
-        let defaults = spec("deepseek").expect("spec").defaults_with(Some(&profile));
+        let defaults = spec("deepseek")
+            .expect("spec")
+            .defaults_with(Some(&profile));
         assert_eq!(defaults.max_tokens, 1234);
         assert_eq!(defaults.temperature, 0.7);
         assert_eq!(defaults.context_limit, 9000);

@@ -35,7 +35,9 @@ fn default_tool() -> String {
 }
 
 fn path() -> std::path::PathBuf {
-    crate::config_root().join("sirius-harness").join("hooks.json")
+    crate::config_root()
+        .join("sirius-harness")
+        .join("hooks.json")
 }
 
 impl HookConfig {
@@ -52,21 +54,32 @@ impl HookConfig {
 }
 
 fn tool_matches(pattern: &str, tool: &str) -> bool {
-    pattern == "*" || pattern == tool || pattern.strip_suffix('*').is_some_and(|prefix| tool.starts_with(prefix))
+    pattern == "*"
+        || pattern == tool
+        || pattern
+            .strip_suffix('*')
+            .is_some_and(|prefix| tool.starts_with(prefix))
 }
 
 fn extension_matches(hook: &Hook, path: Option<&Path>) -> bool {
     if hook.extensions.is_empty() {
         return true;
     }
-    let Some(extension) = path.and_then(Path::extension).and_then(|value| value.to_str()) else {
+    let Some(extension) = path
+        .and_then(Path::extension)
+        .and_then(|value| value.to_str())
+    else {
         return false;
     };
-    hook.extensions.iter().any(|candidate| candidate.trim_start_matches('.') == extension)
+    hook.extensions
+        .iter()
+        .any(|candidate| candidate.trim_start_matches('.') == extension)
 }
 
 fn command_for(hook: &Hook, tool: &str, path: Option<&Path>, workspace: &Path) -> Vec<String> {
-    let path_text = path.map(|value| value.to_string_lossy().to_string()).unwrap_or_default();
+    let path_text = path
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_default();
     hook.command
         .iter()
         .map(|part| {
@@ -77,10 +90,20 @@ fn command_for(hook: &Hook, tool: &str, path: Option<&Path>, workspace: &Path) -
         .collect()
 }
 
-async fn run(hook: &Hook, tool: &str, arguments: &str, path: Option<&Path>, workspace: &Path) -> Result<std::process::Output> {
+async fn run(
+    hook: &Hook,
+    tool: &str,
+    arguments: &str,
+    path: Option<&Path>,
+    workspace: &Path,
+) -> Result<std::process::Output> {
     let command = command_for(hook, tool, path, workspace);
     let Some(program) = command.first() else {
-        return Ok(std::process::Output { status: Default::default(), stdout: Vec::new(), stderr: Vec::new() });
+        return Ok(std::process::Output {
+            status: Default::default(),
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+        });
     };
     let output = tokio::time::timeout(
         Duration::from_secs(10),
@@ -88,7 +111,11 @@ async fn run(hook: &Hook, tool: &str, arguments: &str, path: Option<&Path>, work
             .args(&command[1..])
             .env("HOOK_TOOL", tool)
             .env("HOOK_ARGUMENTS", arguments)
-            .env("HOOK_PATH", path.map(|value| value.to_string_lossy().to_string()).unwrap_or_default())
+            .env(
+                "HOOK_PATH",
+                path.map(|value| value.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+            )
             .env("HOOK_WORKSPACE", workspace.to_string_lossy().to_string())
             .current_dir(workspace)
             .kill_on_drop(true)
@@ -101,9 +128,18 @@ async fn run(hook: &Hook, tool: &str, arguments: &str, path: Option<&Path>, work
 
 impl HookConfig {
     /// Run matching pre-hooks. Returns a denial reason, or rewrites arguments.
-    pub async fn before(&self, tool: &str, arguments: &mut String, path: Option<&Path>, workspace: &Path) -> Result<Option<String>> {
+    pub async fn before(
+        &self,
+        tool: &str,
+        arguments: &mut String,
+        path: Option<&Path>,
+        workspace: &Path,
+    ) -> Result<Option<String>> {
         for hook in &self.pre {
-            if !tool_matches(&hook.tool, tool) || !extension_matches(hook, path) || hook.command.is_empty() {
+            if !tool_matches(&hook.tool, tool)
+                || !extension_matches(hook, path)
+                || hook.command.is_empty()
+            {
                 continue;
             }
             let output = run(hook, tool, arguments, path, workspace).await?;
@@ -112,8 +148,10 @@ impl HookConfig {
                     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
                     if !stdout.is_empty() {
                         if let Ok(value) = serde_json::from_str::<Value>(&stdout) {
-                            if let Some(rewritten) = value.get("arguments").and_then(Value::as_str) {
-                                serde_json::from_str::<Value>(rewritten).context("pre-hook returned invalid JSON arguments")?;
+                            if let Some(rewritten) = value.get("arguments").and_then(Value::as_str)
+                            {
+                                serde_json::from_str::<Value>(rewritten)
+                                    .context("pre-hook returned invalid JSON arguments")?;
                                 *arguments = rewritten.to_string();
                             }
                         }
@@ -134,9 +172,19 @@ impl HookConfig {
 
     /// Run matching post-hooks. A failure is reported in the tool result but
     /// does not discard a successful tool output.
-    pub async fn after(&self, tool: &str, arguments: &str, path: Option<&Path>, workspace: &Path, result: &mut String) -> Result<()> {
+    pub async fn after(
+        &self,
+        tool: &str,
+        arguments: &str,
+        path: Option<&Path>,
+        workspace: &Path,
+        result: &mut String,
+    ) -> Result<()> {
         for hook in &self.post {
-            if !tool_matches(&hook.tool, tool) || !extension_matches(hook, path) || hook.command.is_empty() {
+            if !tool_matches(&hook.tool, tool)
+                || !extension_matches(hook, path)
+                || hook.command.is_empty()
+            {
                 continue;
             }
             let output = run(hook, tool, arguments, path, workspace).await?;
@@ -163,7 +211,11 @@ mod tests {
         assert!(tool_matches("*", "bash"));
         assert!(tool_matches("write_*", "write_file"));
         assert!(!tool_matches("read_*", "write_file"));
-        let hook = Hook { tool: "write_file".into(), extensions: vec!["rs".into()], command: vec!["true".into()] };
+        let hook = Hook {
+            tool: "write_file".into(),
+            extensions: vec!["rs".into()],
+            command: vec!["true".into()],
+        };
         assert!(extension_matches(&hook, Some(Path::new("src/main.rs"))));
         assert!(!extension_matches(&hook, Some(Path::new("README.md"))));
     }
@@ -180,12 +232,19 @@ mod tests {
             pre: vec![Hook {
                 tool: "bash".into(),
                 extensions: Vec::new(),
-                command: vec!["sh".into(), "-c".into(), "printf 'blocked by hook' >&2; exit 2".into()],
+                command: vec![
+                    "sh".into(),
+                    "-c".into(),
+                    "printf 'blocked by hook' >&2; exit 2".into(),
+                ],
             }],
             post: Vec::new(),
         };
         let mut arguments = r#"{"command":"ls"}"#.to_string();
-        let denial = config.before("bash", &mut arguments, None, workspace.path()).await.unwrap();
+        let denial = config
+            .before("bash", &mut arguments, None, workspace.path())
+            .await
+            .unwrap();
         assert_eq!(denial.as_deref(), Some("blocked by hook"));
     }
 }

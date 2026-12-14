@@ -64,8 +64,7 @@ pub async fn select_worker(classes: &[&str]) -> Result<Option<RemoteWorker>> {
         return Ok(None);
     }
     let file: WorkerFile = serde_json::from_str(
-        &std::fs::read_to_string(&path)
-            .with_context(|| format!("reading {}", path.display()))?,
+        &std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?,
     )
     .with_context(|| format!("parsing {}", path.display()))?;
     let client = client()?;
@@ -89,7 +88,10 @@ pub async fn select_worker(classes: &[&str]) -> Result<Option<RemoteWorker>> {
         let Some(class) = matched_class else {
             continue;
         };
-        let mut request = client.get(format!("{}/v1/capacity", agent_endpoint.trim_end_matches('/')));
+        let mut request = client.get(format!(
+            "{}/v1/capacity",
+            agent_endpoint.trim_end_matches('/')
+        ));
         if let Some(token) = worker.agent_token.as_deref() {
             request = request.bearer_auth(token);
         }
@@ -102,7 +104,10 @@ pub async fn select_worker(classes: &[&str]) -> Result<Option<RemoteWorker>> {
         let Ok(value) = response.json::<serde_json::Value>().await else {
             continue;
         };
-        let accepting = value.get("accepting").and_then(serde_json::Value::as_bool).unwrap_or(false);
+        let accepting = value
+            .get("accepting")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
         if !accepting {
             continue;
         }
@@ -126,7 +131,11 @@ pub async fn select_worker(classes: &[&str]) -> Result<Option<RemoteWorker>> {
             class,
             total_slots,
         };
-        if best.as_ref().map(|(_, current)| ratio < *current).unwrap_or(true) {
+        if best
+            .as_ref()
+            .map(|(_, current)| ratio < *current)
+            .unwrap_or(true)
+        {
             best = Some((candidate, ratio));
         }
     }
@@ -160,7 +169,12 @@ impl RemoteWorker {
 
     pub async fn release(&self, lease_id: &str) {
         let Ok(client) = client() else { return };
-        let mut request = client.post(format!("{}/v1/lease/{lease_id}/release", self.agent_endpoint)).json(&serde_json::json!({}));
+        let mut request = client
+            .post(format!(
+                "{}/v1/lease/{lease_id}/release",
+                self.agent_endpoint
+            ))
+            .json(&serde_json::json!({}));
         if let Some(token) = self.agent_token.as_deref() {
             request = request.bearer_auth(token);
         }

@@ -1,11 +1,11 @@
 //! Explicit, command-backed plugin tools loaded from a JSON file.
 
-use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use serde::{Deserialize, Serialize};
 use ed25519_dalek::Verifier;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -76,8 +76,10 @@ const PLUGIN_API: &str = "1";
 
 const BUNDLED_LINUX_OPS_JSON: &[u8] = include_bytes!("../plugins/linux-ops/plugin.json");
 const BUNDLED_LINUX_OPS_PY: &[u8] = include_bytes!("../plugins/linux-ops/bin/linux_ops.py");
-const BUNDLED_SYSTEM_PROFILE_PY: &[u8] = include_bytes!("../plugins/linux-ops/bin/system_profile.py");
-const BUNDLED_JOURNAL_SKILL: &[u8] = include_bytes!("../plugins/linux-ops/skills/journal-check/SKILL.md");
+const BUNDLED_SYSTEM_PROFILE_PY: &[u8] =
+    include_bytes!("../plugins/linux-ops/bin/system_profile.py");
+const BUNDLED_JOURNAL_SKILL: &[u8] =
+    include_bytes!("../plugins/linux-ops/skills/journal-check/SKILL.md");
 
 fn version_tuple(value: &str) -> (u64, u64, u64) {
     let mut parts = value.trim_start_matches('v').split('.');
@@ -164,7 +166,10 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn verify_signature(path: &Path, bytes: &[u8]) -> Result<()> {
-    let file_name = path.file_name().and_then(|name| name.to_str()).context("signature path")?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .context("signature path")?;
     let signature_path = path.with_file_name(format!("{file_name}.sig"));
     if !signature_path.is_file() {
         return Ok(());
@@ -172,13 +177,18 @@ fn verify_signature(path: &Path, bytes: &[u8]) -> Result<()> {
     let key_hex = std::env::var("HARNESS_PLUGIN_PUBKEY")
         .context("signed plugin requires HARNESS_PLUGIN_PUBKEY")?;
     let key_bytes = hex::decode(key_hex.trim()).context("decoding HARNESS_PLUGIN_PUBKEY")?;
-    let key_bytes: [u8; 32] = key_bytes.try_into().map_err(|_| anyhow::anyhow!("plugin public key must be 32 bytes"))?;
-    let key = ed25519_dalek::VerifyingKey::from_bytes(&key_bytes).context("invalid plugin public key")?;
+    let key_bytes: [u8; 32] = key_bytes
+        .try_into()
+        .map_err(|_| anyhow::anyhow!("plugin public key must be 32 bytes"))?;
+    let key =
+        ed25519_dalek::VerifyingKey::from_bytes(&key_bytes).context("invalid plugin public key")?;
     let signature_hex = std::fs::read_to_string(&signature_path)
         .with_context(|| format!("reading {}", signature_path.display()))?;
     let signature = hex::decode(signature_hex.trim()).context("decoding plugin signature")?;
-    let signature = ed25519_dalek::Signature::from_slice(&signature).context("invalid plugin signature length")?;
-    key.verify(bytes, &signature).map_err(|_| anyhow::anyhow!("plugin signature verification failed"))?;
+    let signature = ed25519_dalek::Signature::from_slice(&signature)
+        .context("invalid plugin signature length")?;
+    key.verify(bytes, &signature)
+        .map_err(|_| anyhow::anyhow!("plugin signature verification failed"))?;
     Ok(())
 }
 
@@ -190,12 +200,14 @@ fn read_signed(path: &Path) -> Result<Vec<u8>> {
 
 fn validate(plugin: &Plugin, names: &mut std::collections::HashSet<String>) -> Result<()> {
     let valid = !plugin.name.is_empty()
-        && plugin
-            .name
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-');
+        && plugin.name.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '_' || character == '-'
+        });
     if !valid {
-        bail!("invalid plugin name `{}` (use letters, digits, _ or -)", plugin.name);
+        bail!(
+            "invalid plugin name `{}` (use letters, digits, _ or -)",
+            plugin.name
+        );
     }
     if !names.insert(plugin.name.clone()) {
         bail!("duplicate plugin name `{}`", plugin.name);
@@ -204,7 +216,12 @@ fn validate(plugin: &Plugin, names: &mut std::collections::HashSet<String>) -> R
         bail!("plugin `{}` has an empty command", plugin.name);
     }
     if plugin.api != PLUGIN_API {
-        bail!("plugin `{}` requires plugin API {}, this harness supports {}", plugin.name, plugin.api, PLUGIN_API);
+        bail!(
+            "plugin `{}` requires plugin API {}, this harness supports {}",
+            plugin.name,
+            plugin.api,
+            PLUGIN_API
+        );
     }
     if !plugin.min_harness.is_empty()
         && version_tuple(&plugin.min_harness) > version_tuple(env!("CARGO_PKG_VERSION"))
@@ -248,12 +265,14 @@ pub fn load(path: &Path) -> Result<Vec<Plugin>> {
     let mut names = std::collections::HashSet::new();
     for plugin in &file.plugins {
         let valid = !plugin.name.is_empty()
-            && plugin
-                .name
-                .chars()
-                .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-');
+            && plugin.name.chars().all(|character| {
+                character.is_ascii_alphanumeric() || character == '_' || character == '-'
+            });
         if !valid {
-            bail!("invalid plugin name `{}` (use letters, digits, _ or -)", plugin.name);
+            bail!(
+                "invalid plugin name `{}` (use letters, digits, _ or -)",
+                plugin.name
+            );
         }
         if !names.insert(plugin.name.clone()) {
             bail!("duplicate plugin name `{}`", plugin.name);
@@ -264,7 +283,6 @@ pub fn load(path: &Path) -> Result<Vec<Plugin>> {
     }
     Ok(file.plugins)
 }
-
 
 fn load_package_file(path: &Path, package_dir: &Path) -> Result<Vec<Plugin>> {
     let package: PackageFile = serde_json::from_str(
@@ -301,7 +319,8 @@ fn load_packages(root: &Path) -> Result<Vec<Plugin>> {
     let mut plugins = Vec::new();
     let mut names = std::collections::HashSet::new();
     if manifest_path.is_file() {
-        let raw = String::from_utf8(read_signed(&manifest_path)?).context("manifest is not UTF-8")?;
+        let raw =
+            String::from_utf8(read_signed(&manifest_path)?).context("manifest is not UTF-8")?;
         let manifest: Manifest = serde_json::from_str(&raw)
             .with_context(|| format!("parsing {}", manifest_path.display()))?;
         for package in manifest.packages {
@@ -309,7 +328,10 @@ fn load_packages(root: &Path) -> Result<Vec<Plugin>> {
             let bytes = read_signed(&plugin_path)?;
             let actual = sha256_hex(&bytes);
             if actual != package.sha256 {
-                bail!("plugin package `{}` failed SHA-256 verification", package.name);
+                bail!(
+                    "plugin package `{}` failed SHA-256 verification",
+                    package.name
+                );
             }
             let mut plugin: Plugin = serde_json::from_slice(&bytes)
                 .with_context(|| format!("parsing {}", plugin_path.display()))?;
@@ -335,7 +357,8 @@ fn load_packages(root: &Path) -> Result<Vec<Plugin>> {
         if !plugin_path.is_file() {
             continue;
         }
-        let text = String::from_utf8(read_signed(&plugin_path)?).context("plugin.json is not UTF-8")?;
+        let text =
+            String::from_utf8(read_signed(&plugin_path)?).context("plugin.json is not UTF-8")?;
         let value: serde_json::Value = serde_json::from_str(&text)
             .with_context(|| format!("parsing {}", plugin_path.display()))?;
         if value.get("tools").is_some() || value.get("mcp").is_some() {
@@ -354,7 +377,6 @@ fn load_packages(root: &Path) -> Result<Vec<Plugin>> {
     }
     Ok(plugins)
 }
-
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Installed {
@@ -393,16 +415,26 @@ pub fn registry_dir() -> PathBuf {
 pub fn bootstrap_bundled() -> Result<()> {
     let destination = registry_dir().join("linux-ops");
     let mut registry = load_registry()?;
-    if registry.plugins.iter().any(|entry| entry.name == "linux-ops") {
+    if registry
+        .plugins
+        .iter()
+        .any(|entry| entry.name == "linux-ops")
+    {
         return Ok(());
     }
     if !destination.join("plugin.json").is_file() {
         std::fs::create_dir_all(destination.join("bin"))?;
         std::fs::write(destination.join("plugin.json"), BUNDLED_LINUX_OPS_JSON)?;
         std::fs::write(destination.join("bin/linux_ops.py"), BUNDLED_LINUX_OPS_PY)?;
-        std::fs::write(destination.join("bin/system_profile.py"), BUNDLED_SYSTEM_PROFILE_PY)?;
+        std::fs::write(
+            destination.join("bin/system_profile.py"),
+            BUNDLED_SYSTEM_PROFILE_PY,
+        )?;
         std::fs::create_dir_all(destination.join("skills/journal-check"))?;
-        std::fs::write(destination.join("skills/journal-check/SKILL.md"), BUNDLED_JOURNAL_SKILL)?;
+        std::fs::write(
+            destination.join("skills/journal-check/SKILL.md"),
+            BUNDLED_JOURNAL_SKILL,
+        )?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -445,7 +477,9 @@ fn registry_path() -> PathBuf {
 fn load_registry() -> Result<Registry> {
     let path = registry_path();
     match std::fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display())),
+        Ok(text) => {
+            serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Registry::default()),
         Err(error) => Err(error).with_context(|| format!("reading {}", path.display())),
     }
@@ -471,7 +505,11 @@ fn hydrate_registry_mcp(registry: &mut Registry) -> bool {
             .ok()
             .and_then(|text| serde_json::from_str::<PackageFile>(&text).ok());
         if entry.mcp.is_empty() {
-            if let Some(name) = package.as_ref().and_then(|package| package.mcp.as_ref()).map(|bundle| bundle.name.clone()) {
+            if let Some(name) = package
+                .as_ref()
+                .and_then(|package| package.mcp.as_ref())
+                .map(|bundle| bundle.name.clone())
+            {
                 entry.mcp.push(name);
             }
         }
@@ -495,7 +533,11 @@ pub fn load_installed() -> Result<Vec<Plugin>> {
     hydrate_registry_mcp(&mut registry);
     save_registry(&registry)?;
     let mut plugins = Vec::new();
-    for entry in registry.plugins.into_iter().filter(|entry| entry.enabled && crate::capabilities::plugin_visible(&entry.name)) {
+    for entry in registry
+        .plugins
+        .into_iter()
+        .filter(|entry| entry.enabled && crate::capabilities::plugin_visible(&entry.name))
+    {
         let path = registry_dir().join(&entry.path);
         for plugin in load(&path)? {
             if crate::capabilities::tool_visible(&plugin.package, &plugin.name) {
@@ -512,15 +554,25 @@ fn install_archive(source: &Path) -> Result<Installed> {
         std::fs::remove_dir_all(&temp)?;
     }
     std::fs::create_dir_all(&temp)?;
-    let file = std::fs::File::open(source)
-        .with_context(|| format!("opening {}", source.display()))?;
+    let file =
+        std::fs::File::open(source).with_context(|| format!("opening {}", source.display()))?;
     let decoder = flate2::read::GzDecoder::new(file);
     let mut archive = tar::Archive::new(decoder);
     for entry in archive.entries()? {
         let mut entry = entry?;
         let path = entry.path()?;
-        if path.is_absolute() || path.components().any(|component| matches!(component, std::path::Component::ParentDir | std::path::Component::RootDir)) {
-            bail!("archive entry escapes the install directory: {}", path.display());
+        if path.is_absolute()
+            || path.components().any(|component| {
+                matches!(
+                    component,
+                    std::path::Component::ParentDir | std::path::Component::RootDir
+                )
+            })
+        {
+            bail!(
+                "archive entry escapes the install directory: {}",
+                path.display()
+            );
         }
         entry.unpack_in(&temp)?;
     }
@@ -575,7 +627,10 @@ async fn download_plugin(url: &str) -> Result<Vec<u8>> {
 }
 
 fn install_archive_bytes(bytes: &[u8]) -> Result<Installed> {
-    let temp = std::env::temp_dir().join(format!("sirius-harness-download-{}.tar.gz", std::process::id()));
+    let temp = std::env::temp_dir().join(format!(
+        "sirius-harness-download-{}.tar.gz",
+        std::process::id()
+    ));
     std::fs::write(&temp, bytes).with_context(|| format!("writing {}", temp.display()))?;
     let result = install_archive(&temp);
     let _ = std::fs::remove_file(&temp);
@@ -586,7 +641,8 @@ pub async fn install_url(url: &str) -> Result<Installed> {
     install_archive_bytes(&download_plugin(url).await?)
 }
 
-pub const CATALOG_URL: &str = "https://raw.githubusercontent.com/jonathonp3/sirius-os-localharness/main/plugins.json";
+pub const CATALOG_URL: &str =
+    "https://raw.githubusercontent.com/jonathonp3/sirius-os-localharness/main/plugins.json";
 
 pub const UPDATE_MANIFEST_URL: &str =
     "https://github.com/jonathonp3/sirius-os-harness/releases/download/latest-updates/updates.json";
@@ -596,7 +652,9 @@ const UPDATE_PUBLIC_KEY_HEX: &str =
 
 pub async fn catalog(url: Option<&str>) -> Result<serde_json::Value> {
     let url = url.unwrap_or(CATALOG_URL);
-    let response = reqwest::get(url).await.context("downloading plugin catalog")?;
+    let response = reqwest::get(url)
+        .await
+        .context("downloading plugin catalog")?;
     if !response.status().is_success() {
         bail!("catalog: HTTP {}", response.status());
     }
@@ -604,7 +662,11 @@ pub async fn catalog(url: Option<&str>) -> Result<serde_json::Value> {
     Ok(value)
 }
 
-pub async fn install_from_catalog(name: &str, version: Option<&str>, url: Option<&str>) -> Result<Installed> {
+pub async fn install_from_catalog(
+    name: &str,
+    version: Option<&str>,
+    url: Option<&str>,
+) -> Result<Installed> {
     let catalog = catalog(url).await?;
     let entry = catalog
         .get("plugins")
@@ -612,7 +674,12 @@ pub async fn install_from_catalog(name: &str, version: Option<&str>, url: Option
         .with_context(|| format!("plugin `{name}` is not in the catalog"))?;
     let version = version
         .map(ToString::to_string)
-        .or_else(|| entry.get("latest").and_then(serde_json::Value::as_str).map(ToString::to_string))
+        .or_else(|| {
+            entry
+                .get("latest")
+                .and_then(serde_json::Value::as_str)
+                .map(ToString::to_string)
+        })
         .context("catalog entry has no latest version")?;
     let package = entry
         .get("versions")
@@ -667,18 +734,28 @@ pub fn installed_skill_names(skills: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn install_skill_files(package_dir: &Path, skills: &[String], fallback_name: &str) -> Result<Vec<String>> {
+fn install_skill_files(
+    package_dir: &Path,
+    skills: &[String],
+    fallback_name: &str,
+) -> Result<Vec<String>> {
     let mut installed = Vec::new();
     for relative in skills {
         let relative = Path::new(relative);
-        if relative.is_absolute() || relative.components().any(|part| matches!(part, std::path::Component::ParentDir)) {
+        if relative.is_absolute()
+            || relative
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir))
+        {
             bail!("invalid skill path `{}`", relative.display());
         }
         let source = package_dir.join(relative);
         if !source.is_file() {
             bail!("skill file `{}` is missing", source.display());
         }
-        let source = source.canonicalize().with_context(|| format!("resolving {}", source.display()))?;
+        let source = source
+            .canonicalize()
+            .with_context(|| format!("resolving {}", source.display()))?;
         if !source.starts_with(package_dir) {
             bail!("skill path escapes package: {}", source.display());
         }
@@ -694,7 +771,11 @@ fn install_skill_files(package_dir: &Path, skills: &[String], fallback_name: &st
 fn install_skills(package_dir: &Path, plugins: &[Plugin]) -> Result<Vec<String>> {
     let mut installed = Vec::new();
     for plugin in plugins {
-        installed.extend(install_skill_files(package_dir, &plugin.skills, &plugin.name)?);
+        installed.extend(install_skill_files(
+            package_dir,
+            &plugin.skills,
+            &plugin.name,
+        )?);
     }
     Ok(installed)
 }
@@ -717,7 +798,9 @@ fn merge_mcp_config(bundle: &McpBundle) -> Result<PathBuf> {
         .get_mut("servers")
         .and_then(serde_json::Value::as_array_mut)
         .context("mcp.json has no servers array")?;
-    servers.retain(|server| server.get("name").and_then(serde_json::Value::as_str) != Some(&bundle.name));
+    servers.retain(|server| {
+        server.get("name").and_then(serde_json::Value::as_str) != Some(&bundle.name)
+    });
     let home = std::env::var("HOME").context("HOME is not set")?;
     let host_home = std::env::var("HARNESS_HOST_HOME").unwrap_or_else(|_| home.clone());
     let expand = |value: &str| value.replace("%h", &host_home);
@@ -742,8 +825,8 @@ fn install_mcp_bundle(source: &Path) -> Result<Installed> {
     let direct = source.join("plugin.json");
     let text = std::fs::read_to_string(&direct)
         .with_context(|| format!("reading {}", direct.display()))?;
-    let package: PackageFile = serde_json::from_str(&text)
-        .with_context(|| format!("parsing {}", direct.display()))?;
+    let package: PackageFile =
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", direct.display()))?;
     let bundle = package.mcp.context("plugin has no mcp bundle")?;
     let destination = registry_dir().join(&package.name);
     if destination.exists() {
@@ -791,7 +874,10 @@ fn install_from_dir(source: &Path) -> Result<Installed> {
         .map(|entry| entry.version.clone());
     if destination.exists() {
         if let Some(old_version) = previous.as_deref() {
-            let backup = registry_dir().join("versions").join(&package_name).join(old_version);
+            let backup = registry_dir()
+                .join("versions")
+                .join(&package_name)
+                .join(old_version);
             if backup.exists() {
                 std::fs::remove_dir_all(&backup)?;
             }
@@ -836,7 +922,10 @@ pub fn rollback(name: &str) -> Result<bool> {
     }
     let current_version = entry.version.clone();
     if current.exists() {
-        let save = registry_dir().join("versions").join(name).join(&current_version);
+        let save = registry_dir()
+            .join("versions")
+            .join(name)
+            .join(&current_version);
         if save.exists() {
             std::fs::remove_dir_all(&save)?;
         }
@@ -897,7 +986,9 @@ fn set_skills_disabled(skills: &[String], disabled: bool) -> Result<()> {
     if !value.is_object() {
         value = serde_json::json!({ "plugins": [], "skills": [] });
     }
-    let root = value.as_object_mut().context("settings root is not an object")?;
+    let root = value
+        .as_object_mut()
+        .context("settings root is not an object")?;
     let items = root
         .entry("skills")
         .or_insert_with(|| serde_json::json!([]));
@@ -906,7 +997,9 @@ fn set_skills_disabled(skills: &[String], disabled: bool) -> Result<()> {
     }
     let list = items.as_array_mut().context("skills is not an array")?;
     for skill in skills {
-        let present = list.iter().any(|item| item.as_str() == Some(skill.as_str()));
+        let present = list
+            .iter()
+            .any(|item| item.as_str() == Some(skill.as_str()));
         if disabled && !present {
             list.push(serde_json::Value::String(skill.clone()));
         } else if !disabled && present {
@@ -1085,7 +1178,9 @@ fn remove_managed_plugin(name: &str) -> Result<()> {
 }
 
 fn remove_mcp_entry(name: &str) -> Result<()> {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
     let mut paths = vec![
         home.join(".harness/mcp.json"),
         crate::config_home().join("lyra/mcp.json"),
@@ -1100,11 +1195,21 @@ fn remove_mcp_entry(name: &str) -> Result<()> {
         if !path.is_file() {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(&path) else { continue; };
-        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else { continue; };
-        let Some(servers) = value.get_mut("servers").and_then(serde_json::Value::as_array_mut) else { continue; };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else {
+            continue;
+        };
+        let Some(servers) = value
+            .get_mut("servers")
+            .and_then(serde_json::Value::as_array_mut)
+        else {
+            continue;
+        };
         let before = servers.len();
-        servers.retain(|server| server.get("name").and_then(serde_json::Value::as_str) != Some(name));
+        servers
+            .retain(|server| server.get("name").and_then(serde_json::Value::as_str) != Some(name));
         if servers.len() != before {
             std::fs::write(&path, serde_json::to_string_pretty(&value)? + "\n")?;
         }
@@ -1122,11 +1227,19 @@ fn remove_managed_skill(name: &str) -> Result<()> {
 
 fn clear_managed_disabled(plugins: &[String], skills: &[String]) -> Result<()> {
     let path = crate::config_root().join("gtk-disabled.json");
-    let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()); };
-    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else { return Ok(()); };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return Ok(());
+    };
     for (key, names) in [("plugins", plugins), ("skills", skills)] {
         if let Some(items) = value.get_mut(key).and_then(serde_json::Value::as_array_mut) {
-            items.retain(|item| item.as_str().map(|name| !names.iter().any(|managed| managed == name)).unwrap_or(true));
+            items.retain(|item| {
+                item.as_str()
+                    .map(|name| !names.iter().any(|managed| managed == name))
+                    .unwrap_or(true)
+            });
         }
     }
     std::fs::write(&path, serde_json::to_string_pretty(&value)? + "\n")?;
@@ -1226,9 +1339,8 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
         bail!("update manifest has no version");
     }
     let state = load_update_state();
-    let needs_managed_sync = !manifest.plugins.is_empty()
-        && state.plugins.is_empty()
-        && state.skills.is_empty();
+    let needs_managed_sync =
+        !manifest.plugins.is_empty() && state.plugins.is_empty() && state.skills.is_empty();
     if state.version == manifest.version && !needs_managed_sync {
         return Ok(UpdateReport {
             version: manifest.version,
@@ -1269,16 +1381,28 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
     };
     let previous = state;
     if !manifest.plugins.is_empty() {
-        for name in previous.plugins.iter().filter(|name| !manifest.plugins.iter().any(|next| next == *name)) {
+        for name in previous
+            .plugins
+            .iter()
+            .filter(|name| !manifest.plugins.iter().any(|next| next == *name))
+        {
             if let Err(error) = remove_managed_plugin(name) {
-                report.errors.push(format!("removing plugin {name}: {error:#}"));
+                report
+                    .errors
+                    .push(format!("removing plugin {name}: {error:#}"));
             }
         }
     }
     if !manifest.skills.is_empty() {
-        for name in previous.skills.iter().filter(|name| !manifest.skills.iter().any(|next| next == *name)) {
+        for name in previous
+            .skills
+            .iter()
+            .filter(|name| !manifest.skills.iter().any(|next| next == *name))
+        {
             if let Err(error) = remove_managed_skill(name) {
-                report.errors.push(format!("removing skill {name}: {error:#}"));
+                report
+                    .errors
+                    .push(format!("removing skill {name}: {error:#}"));
             }
         }
     }
@@ -1319,7 +1443,9 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
     }
     if report.errors.is_empty() {
         if let Err(error) = clear_managed_disabled(&manifest.plugins, &manifest.skills) {
-            report.errors.push(format!("enabling managed items: {error:#}"));
+            report
+                .errors
+                .push(format!("enabling managed items: {error:#}"));
         }
     }
     if report.errors.is_empty() {
