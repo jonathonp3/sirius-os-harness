@@ -581,6 +581,7 @@ pub async fn run_with_images(
     // A fresh session is the only point where the frozen prefix may be built;
     // resuming must reuse it so the cached prefix survives.
     let fresh = history.is_empty();
+    let _ = crate::memory::import_project_files(&config.data_dir, &config.workspace);
     let mut system = system_prompt(
         &config.workspace,
         &names,
@@ -1139,6 +1140,11 @@ pub async fn run_with_images(
                         repeat_count
                     );
                 }
+                let orchestrator_tool = matches!(
+                    call.function.name.as_str(),
+                    "subagent" | "create_plan" | "merge_child" | "ask_user" | "run_tests" | "needs_input"
+                );
+                if !orchestrator_tool {
                 if let Err(error) =
                     tools.validate_call(&call.function.name, &call.function.arguments)
                 {
@@ -1160,6 +1166,7 @@ pub async fn run_with_images(
                         );
                     }
                     continue;
+                }
                 }
                 sink.tool_call(&call.function.name, &call.function.arguments);
                 let result = if orchestrator && call.function.name == "ask_user" {
@@ -2175,6 +2182,18 @@ async fn handle_subagent(
         deny: Vec::new(),
             rules: Vec::new(),
     };
+    if matches!(role, "review" | "verify") {
+        child_config.policy = crate::tools::ToolPolicy::ReadOnly;
+        child_config.scopes.allow = vec![
+            "read_file".into(),
+            "list_dir".into(),
+            "glob".into(),
+            "grep".into(),
+            "file_history".into(),
+            "tool_result_get".into(),
+            "session_search".into(),
+        ];
+    }
     child_config.governor.max_tokens = child_config.max_tokens as usize;
     if let Some((path, _)) = &child_workspace {
         child_config.workspace = path.clone();

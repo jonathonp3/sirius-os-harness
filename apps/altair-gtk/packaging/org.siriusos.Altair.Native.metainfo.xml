@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.94" date="2026-12-14">
+      <description>
+        <p>Import AGENTS/MEMORY/HANDOFF files into pinned project memory, add accept-edits permissions, and restrict review/verify subagents to read-only tools.</p>
+      </description>
+    </release>
     <release version="0.3.93" date="2026-12-14">
       <description>
         <p>Allow memory entries to be stored in the shared global scope for user preferences.</p>

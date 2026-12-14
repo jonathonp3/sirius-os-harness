@@ -98,6 +98,7 @@ export function App() {
   const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
   const [orchestrator, setOrchestrator] = useState(() => localStorage.getItem("altair-orchestrator") ?? "off");
   const [plan, setPlan] = useState(() => localStorage.getItem("altair-plan") ?? "off");
+  const [permissionMode, setPermissionMode] = useState(() => localStorage.getItem("altair-permission") ?? "full-access");
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
@@ -219,6 +220,7 @@ export function App() {
     localStorage.setItem("altair-teamwork", teamwork);
     localStorage.setItem("altair-orchestrator", orchestrator);
     localStorage.setItem("altair-plan", plan);
+    localStorage.setItem("altair-permission", permissionMode);
     localStorage.setItem("altair-spell", spellEnabled ? "on" : "off");
     localStorage.setItem("altair-screen-size", screenSize);
     localStorage.setItem("altair-export-format", exportFormat);
@@ -228,7 +230,7 @@ export function App() {
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, orchestrator, plan, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
+  }, [effort, teamwork, orchestrator, plan, permissionMode, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
 
   // Orchestrator mode is shared with Vega and Deneb: the server holds it, the
   // local value is only a cache for the first paint.
@@ -498,6 +500,7 @@ export function App() {
         teamwork: teamwork === "on",
         mode: orchestrator === "on" ? "orchestrator" : "chat",
         plan: plan === "on",
+        permission: permissionMode as "read-only" | "workspace-write" | "full-access" | "accept-edits",
         disabledSkills,
         disabledPlugins,
       }, (event) => handleEvent(assistant.id, event), controller.signal);
@@ -1296,6 +1299,15 @@ export function App() {
                 <select className="profile-select" value={plan} onChange={(event) => setPlan(event.target.value)}>
                   <option value="off">Off</option>
                   <option value="on">Read-only planning</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Edit permissions</span>
+                <select className="profile-select" value={permissionMode} onChange={(event) => setPermissionMode(event.target.value)}>
+                  <option value="full-access">Full access</option>
+                  <option value="accept-edits">Accept edits, ask for shell</option>
+                  <option value="workspace-write">Workspace write</option>
+                  <option value="read-only">Read only</option>
                 </select>
               </label>
               <div className="setting-note">Effort is sent as reasoning_effort. Orchestrator exposes only the subagent tool; it plans and delegates instead of editing files.</div>

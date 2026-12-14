@@ -23,7 +23,7 @@ use tokio::sync::{Mutex, Semaphore, mpsc, oneshot};
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
 use harness_engine::agent::{self, EventSink};
-use harness_engine::tools::ToolPolicy;
+use harness_engine::tools::{PermissionEffect, PermissionRule, ToolPolicy};
 use harness_protocol::SseEvent;
 use harness_engine::approval::{self, ApprovalRequest, Approver};
 use harness_engine::bundles::{self, Bundle};
@@ -2203,6 +2203,12 @@ async fn chat(
                 "full-access" => {
                     config.policy = ToolPolicy::Full;
                     config.scopes.deny.retain(|item| item != "host_bash");
+                }
+                "accept-edits" => {
+                    config.policy = ToolPolicy::Full;
+                    config.scopes.deny.retain(|item| item != "host_bash");
+                    config.scopes.rules.retain(|rule| rule.action != "shell");
+                    config.scopes.rules.push(PermissionRule::new("shell", "*", PermissionEffect::Ask));
                 }
                 other => {
                     let _ = tx.send(SseEvent::Error {

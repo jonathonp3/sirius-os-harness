@@ -198,6 +198,32 @@ pub fn recent(data_dir: &Path, scope: &str, limit: usize) -> Result<Vec<MemoryEn
     Ok(rows.filter_map(Result::ok).collect())
 }
 
+/// Import the small, human-maintained project memory files. Each import
+/// replaces the previous entry for that file, so edits do not pile up.
+pub fn import_project_files(data_dir: &Path, workspace: &Path) -> Result<usize> {
+    let scope = workspace.to_string_lossy().to_string();
+    let mut imported = 0usize;
+    for relative in ["AGENTS.md", "MEMORY.md", "docs/HANDOFF.md"] {
+        let path = workspace.join(relative);
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let source = format!("project:{relative}");
+        let conn = open(data_dir)?;
+        conn.execute(
+            "DELETE FROM memory WHERE scope = ?1 AND source = ?2",
+            params![scope, source],
+        )?;
+        let text: String = text.chars().take(MAX_TEXT).collect();
+        let tags = if relative.ends_with("HANDOFF.md") { "project,handoff" } else { "project,rules" };
+        remember(data_dir, &scope, "project", &text, Some(tags), &source, true)?;
+        imported += 1;
+    }
+    Ok(imported)
+}
+
 pub fn list(data_dir: &Path, scope: &str) -> Result<Vec<MemoryEntry>> {
     recent(data_dir, scope, 200)
 }
@@ -264,5 +290,19 @@ mod tests {
         assert!(context(data.path(), "ws", "FTS5").unwrap().contains("pinned"));
         assert!(forget(data.path(), first.id).unwrap());
         assert!(list(data.path(), "ws").unwrap().is_empty());
+    }
+
+    #[test]
+    fn imports_and_replaces_project_files() {
+        let data = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::write(workspace.path().join("AGENTS.md"), "Rule one").unwrap();
+        assert_eq!(import_project_files(data.path(), workspace.path()).unwrap(), 1);
+        std::fs::write(workspace.path().join("AGENTS.md"), "Rule two").unwrap();
+        assert_eq!(import_project_files(data.path(), workspace.path()).unwrap(), 1);
+        let entries = list(data.path(), &workspace.path().to_string_lossy()).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].text, "Rule two");
+        assert!(entries[0].pinned);
     }
 }
