@@ -635,7 +635,12 @@ pub async fn run_with_images(
             }
         }
 
-        stage_tool_results(&mut messages);
+        // Eviction is a budget measure, not something to do on every step.
+        // Unconditional staging destroyed large tool results while the prompt
+        // was only ~40% full, forcing the model to fetch them again and again.
+        if config.governor.estimate(&messages, &definitions) >= compact_budget * 3 / 4 {
+            stage_tool_results(&mut messages);
+        }
         let budget = config.governor.prompt_budget();
         let mut report = config.governor.fit_stage(&mut messages, &definitions, false);
         if report.changed() {
@@ -1279,7 +1284,14 @@ fn stage_tool_results(messages: &mut [Message]) {
         if content_len <= 4_000 {
             continue;
         }
-        let handle = format!("tool-{}", ordinal + 1);
+        // Tool-call IDs are stable across compaction. The old ordinal-based
+        // handle was renumbered whenever an older message was dropped, so a
+        // handle shown in a stub could point at a different result next step.
+        let handle = messages[index]
+            .tool_call_id
+            .clone()
+            .filter(|id| !id.trim().is_empty())
+            .unwrap_or_else(|| format!("tool-{}", ordinal + 1));
         if index == last {
             let content = messages[index].content.take().unwrap_or_default();
             let mut trimmed = truncate_head_tail(&content, 4_000);
@@ -3006,6 +3018,30 @@ mod history_projection_tests {
         // The advice still has to land: a hidden skill means reason carefully
         // inline, not that high-stakes questions get a pass.
         assert!(without.contains("verified steps"), "should still ask for verified reasoning");
+    }
+}
+
+#[cfg(test)]
+mod tool_handle_tests {
+    use super::*;
+
+    #[test]
+    fn handles_survive_dropping_an_older_tool_result() {
+        let long = "x".repeat(5_000);
+        let mut messages = vec![
+            Message::tool("call-a".into(), long.clone()),
+            Message::tool("call-b".into(), long),
+        ];
+        stage_tool_results(&mut messages);
+        assert!(messages[0].content.as_deref().unwrap_or("").contains("call-a"));
+        assert!(messages[1].content.as_deref().unwrap_or("").contains("call-b"));
+
+        // Simulate compaction dropping the first tool result.
+        messages.remove(0);
+        stage_tool_results(&mut messages);
+        let remaining = messages[0].content.as_deref().unwrap_or("");
+        assert!(remaining.contains("call-b"), "handle must not be renumbered: {remaining}");
+        assert!(!remaining.contains("tool-1"), "ordinal handle drifted after compaction");
     }
 }
 

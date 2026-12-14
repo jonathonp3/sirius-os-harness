@@ -22,6 +22,11 @@
     <binary>vega-gtk</binary>
   </provides>
   <releases>
+    <release version="1.2.17" date="2026-12-14">
+      <description>
+        <p>Fix repeated tool_result_get loops after context compaction: evict large tool results only near the budget, and use stable tool-call IDs for retrieval handles.</p>
+      </description>
+    </release>
     <release version="1.2.16" date="2026-12-14">
       <description>
         <p>Tuner now tests all experts on GPU as well as CPU-offload values. On the host, all-GPU measured 67.9 decode / 812 prefill versus 29.9 / 258 with n_cpu_moe 26.</p>

@@ -23,6 +23,11 @@
     <binary>altair-gtk</binary>
   </provides>
   <releases>
+    <release version="0.3.86" date="2026-12-14">
+      <description>
+        <p>Fix repeated tool_result_get loops after context compaction: evict large tool results only near the budget, and use stable tool-call IDs for retrieval handles.</p>
+      </description>
+    </release>
     <release version="0.3.85" date="2026-12-14">
       <description>
         <p>Keep read_file tool cards collapsed by default, even in Detailed/Verbose work views.</p>
