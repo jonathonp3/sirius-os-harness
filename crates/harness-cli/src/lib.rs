@@ -369,6 +369,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             .map(split_patterns)
             .or_else(|| profile.as_ref().and_then(|profile| profile.deny_tools.clone()))
             .unwrap_or_default(),
+        rules: Vec::new(),
     };
 
     match cli.command {

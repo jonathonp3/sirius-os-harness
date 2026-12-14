@@ -9,6 +9,7 @@ pub mod providers;
 pub mod registry;
 pub mod provider_manager;
 pub mod session;
+pub mod snapshot;
 pub mod tunables;
 pub mod governor;
 pub mod mcp;

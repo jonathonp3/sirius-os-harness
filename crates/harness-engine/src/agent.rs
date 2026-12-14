@@ -450,6 +450,8 @@ pub async fn run_with_images(
         config.scopes = ToolScopes {
             allow: vec![
                 "read_file".into(),
+                "glob".into(),
+                "grep".into(),
                 "list_files".into(),
                 "file_info".into(),
                 "search_files".into(),
@@ -460,6 +462,7 @@ pub async fn run_with_images(
                 "tool_result_get".into(),
             ],
             deny: Vec::new(),
+            rules: Vec::new(),
         };
         sink.notice("sandboxed orchestrator: coordinator is read-only; children write in separate workspaces");
     }
@@ -499,6 +502,7 @@ pub async fn run_with_images(
         config.hide_tool_result_get,
         config.automation_mode,
     );
+    tools.set_approver(config.approver.clone());
     tools.set_session_path(session.path().to_path_buf());
     tools.set_history_dir(config.data_dir.join("file-history"));
     tools.set_disabled_skills(config.disabled_skills.clone());
@@ -654,6 +658,7 @@ pub async fn run_with_images(
             .await?;
     }
 
+    let _ = crate::snapshot::capture(&config.workspace, &config.data_dir, &session.id).await;
     let mut forced_tool = explicit_forced_tool(prompt, &names, &config);
     let mut final_usage: Option<Usage> = None;
     let mut log_degraded = false;
@@ -683,6 +688,12 @@ pub async fn run_with_images(
             sink.notice(
                 "orchestrator finalization step: tools disabled, write the final report now",
             );
+        } else if !orchestrator && step >= config.max_steps {
+            definitions.clear();
+            messages.push(Message::user(
+                "[Final step] The tool budget is exhausted. Tools are disabled. Do not call any tool. Write a concise report: what changed, what was verified, what remains, and the exact next step. Never claim work you did not verify.",
+            ));
+            sink.notice("final step: tools disabled, requesting a handoff summary");
         }
 
         let compact_budget = config.governor.prompt_budget();
@@ -2113,14 +2124,19 @@ async fn handle_subagent(
     child_config.scopes = ToolScopes {
         allow: vec![
             "read_file".into(),
+            "glob".into(),
+            "grep".into(),
             "write_file".into(),
             "append_file".into(),
+            "edit_file".into(),
+            "patch".into(),
             "bash".into(),
             "list_files".into(),
             "file_info".into(),
             "search_files".into(),
         ],
         deny: Vec::new(),
+            rules: Vec::new(),
     };
     child_config.governor.max_tokens = child_config.max_tokens as usize;
     if let Some((path, _)) = &child_workspace {

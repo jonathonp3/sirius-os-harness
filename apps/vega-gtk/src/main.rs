@@ -118,6 +118,7 @@ struct AppState {
     disabled_plugins: HashSet<String>,
     disabled_file: PathBuf,
     orchestrator: bool,
+    plan_mode: bool,
 }
 
 /// Ask for a single line of text. Used by the model panel to rename a file.
@@ -1099,7 +1100,7 @@ fn main() -> anyhow::Result<()> {
         model_pending,
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
-        plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator,
+        plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator, plan_mode: false,
     }));
     let tx_ready = state.borrow().tx.clone();
     {
@@ -1315,6 +1316,10 @@ fn main() -> anyhow::Result<()> {
         }
         emoji_popover.set_child(Some(&emoji_box));
         emoji.set_popover(Some(&emoji_popover));
+        let plan = gtk::ToggleButton::with_label("Plan");
+        plan.set_tooltip_text(Some("Read-only planning mode: no edits or shell commands"));
+        plan.set_valign(gtk::Align::Center);
+        plan.set_size_request(-1, 34);
         let spell = gtk::ToggleButton::with_label("Spell");
         spell.set_active(spell_available);
         if spell_available { spell.add_css_class("action-blue"); }
@@ -1329,6 +1334,27 @@ fn main() -> anyhow::Result<()> {
         status.set_xalign(0.0);
         status.set_margin_start(12);
         status.add_css_class("dim-label");
+        let undo = gtk::Button::with_label("Undo");
+        undo.add_css_class("flat");
+        undo.set_tooltip_text(Some("Restore tracked files to before the last turn"));
+        undo.set_valign(gtk::Align::Center);
+        undo.set_size_request(-1, 34);
+        let undo_state = state.clone();
+        let undo_status = status.clone();
+        undo.connect_clicked(move |_| {
+            let (runtime, data, workspace, session) = {
+                let st = undo_state.borrow();
+                (st.runtime.clone(), st.data.clone(), st.workspace.clone(), st.session.clone())
+            };
+            let Some(session) = session else {
+                undo_status.set_text("undo: no active session");
+                return;
+            };
+            match runtime.block_on(harness_engine::snapshot::restore_last(&workspace, &data, &session)) {
+                Ok(message) => undo_status.set_text(&format!("undo: {message}")),
+                Err(error) => undo_status.set_text(&format!("undo failed: {error:#}")),
+            }
+        });
         let copy_chat = gtk::Button::from_icon_name("edit-copy-symbolic");
         copy_chat.add_css_class("flat");
         copy_chat.set_tooltip_text(Some("Copy chat"));
@@ -1342,7 +1368,7 @@ fn main() -> anyhow::Result<()> {
         row.set_margin_top(8); row.set_margin_bottom(8); row.set_margin_start(12); row.set_margin_end(12);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         actions.set_valign(gtk::Align::End);
-        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat);
+        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&plan); actions.append(&spell); actions.append(&undo); actions.append(&copy_chat);
         harness_gtk::overflow::install(&window, &actions, vec![
             emoji.clone().upcast(), spell.clone().upcast(), copy_chat.clone().upcast(),
         ], 1050, Some(170));
@@ -1785,6 +1811,7 @@ fn main() -> anyhow::Result<()> {
             let disabled_skills: Vec<String> = st.disabled_skills.iter().cloned().collect();
             let disabled_plugins: Vec<String> = st.disabled_plugins.iter().cloned().collect();
             let orchestrator = st.orchestrator;
+            let plan_mode = st.plan_mode;
             let cancel = Arc::new(AtomicBool::new(false));
             st.cancel = Some(cancel.clone());
             let (tx, rx) = unbounded_channel(); st.tx = tx.clone(); st.rx = Some(rx);
@@ -1847,8 +1874,9 @@ fn main() -> anyhow::Result<()> {
                 let config = Config {
                     endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
                     max_steps: tunables.max_steps,
-                    max_tokens: tunables.max_tokens, temperature: tunables.temperature, policy: ToolPolicy::Full,
-                    plugins: plugins, mcp: mcp_servers, scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
+                    max_tokens: tunables.max_tokens, temperature: tunables.temperature,
+                    policy: if plan_mode { ToolPolicy::ReadOnly } else { ToolPolicy::Full },
+                    plugins: plugins, mcp: mcp_servers, scopes: ToolScopes { allow: Vec::new(), deny: Vec::new(), rules: Vec::new() },
                     approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort: None,
                     disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
                     governor: tunables.governor(ModelInfo { model, n_ctx: model_ctx, slots: model_slots }, local_context),
@@ -1860,7 +1888,12 @@ fn main() -> anyhow::Result<()> {
                     hide_tool_result_get: true, automation_mode: false,
                 };
                 let mut sink = Sink(tx.clone());
-                match agent::run(config, &session, &prompt, history, &mut sink).await {
+                let task_prompt = if plan_mode {
+                    format!("[Plan mode: read-only. Do not edit files or run shell commands. Explore, inspect, and produce a concrete plan with risks and next steps.]\n\n{prompt}")
+                } else {
+                    prompt.clone()
+                };
+                match agent::run(config, &session, &task_prompt, history, &mut sink).await {
                     Ok(_) => { let _ = tx.send(UiEvent::Done); }
                     Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); }
                 }
@@ -1875,6 +1908,12 @@ fn main() -> anyhow::Result<()> {
         spell.connect_toggled(move |button| {
             spell_toggle_adapter.set_enabled(button.is_active());
             if button.is_active() { spell_toggle_button.add_css_class("action-blue"); } else { spell_toggle_button.remove_css_class("action-blue"); }
+        });
+
+        let plan_state = state.clone();
+        plan.connect_toggled(move |button| {
+            plan_state.borrow_mut().plan_mode = button.is_active();
+            if button.is_active() { button.add_css_class("action-blue"); } else { button.remove_css_class("action-blue"); }
         });
 
         let context = gtk::GestureClick::new();

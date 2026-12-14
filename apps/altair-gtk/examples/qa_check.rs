@@ -72,7 +72,7 @@ impl Check {
             policy,
             plugins: Arc::new(Vec::new()),
             mcp: Arc::new(Vec::new()),
-            scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
+            scopes: ToolScopes { allow: Vec::new(), deny: Vec::new(), rules: Vec::new() },
             approver,
             dry_run: false,
             think: false,

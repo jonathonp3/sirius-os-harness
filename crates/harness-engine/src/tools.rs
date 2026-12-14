@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
+use crate::approval::{ApprovalRequest, Approver};
 use crate::mcp::McpServer;
 use crate::plugins::Plugin;
 
@@ -46,10 +47,32 @@ impl ToolPolicy {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PermissionEffect {
+    Allow,
+    Ask,
+    Deny,
+}
+
+#[derive(Debug, Clone)]
+pub struct PermissionRule {
+    pub action: String,
+    pub resource: String,
+    pub effect: PermissionEffect,
+}
+
+impl PermissionRule {
+    pub fn new(action: &str, resource: &str, effect: PermissionEffect) -> Self {
+        Self { action: action.to_string(), resource: resource.to_string(), effect }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct ToolScopes {
     pub allow: Vec<String>,
     pub deny: Vec<String>,
+    /// Ordered permission rules. The last matching rule wins.
+    pub rules: Vec<PermissionRule>,
 }
 
 impl ToolScopes {
@@ -67,6 +90,16 @@ impl ToolScopes {
         self.allow
             .iter()
             .any(|pattern| matches_pattern(pattern, name))
+    }
+
+    pub fn decision(&self, action: &str, resource: &str) -> Option<PermissionEffect> {
+        self.rules
+            .iter()
+            .rev()
+            .find(|rule| {
+                matches_pattern(&rule.action, action) && matches_pattern(&rule.resource, resource)
+            })
+            .map(|rule| rule.effect)
     }
 }
 
@@ -94,6 +127,7 @@ pub struct ToolSet {
     disabled_skills: Vec<String>,
     session_path: Option<PathBuf>,
     history_dir: Option<PathBuf>,
+    approver: Option<Arc<dyn Approver>>,
 }
 
 impl ToolSet {
@@ -123,7 +157,12 @@ impl ToolSet {
             disabled_skills: Vec::new(),
             session_path: None,
             history_dir: None,
+            approver: None,
         }
+    }
+
+    pub fn set_approver(&mut self, approver: Arc<dyn Approver>) {
+        self.approver = Some(approver);
     }
 
     pub fn set_session_path(&mut self, path: PathBuf) {
@@ -142,6 +181,8 @@ impl ToolSet {
         let mut names = vec![
             "read_file".to_string(),
             "list_dir".to_string(),
+            "glob".to_string(),
+            "grep".to_string(),
             "tool_result_get".to_string(),
             "session_search".to_string(),
             "skill".to_string(),
@@ -162,6 +203,8 @@ impl ToolSet {
         if self.policy.allows_write() {
             names.push("write_file".to_string());
             names.push("append_file".to_string());
+            names.push("edit_file".to_string());
+            names.push("patch".to_string());
         }
         if self.policy.allows_shell() {
             names.push("bash".to_string());
@@ -347,6 +390,40 @@ impl ToolSet {
             json!({
                 "type": "function",
                 "function": {
+                    "name": "glob",
+                    "description": "Find workspace files matching a glob pattern such as **/*.rs. Returns paths with a bounded result count.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "pattern": { "type": "string", "description": "Glob pattern, for example **/*.rs" },
+                            "path": { "type": "string", "description": "Optional workspace-relative directory to search from" },
+                            "limit": { "type": "integer", "description": "Maximum paths (default 200, max 1000)" }
+                        },
+                        "required": ["pattern"]
+                    }
+                }
+            }),
+            json!({
+                "type": "function",
+                "function": {
+                    "name": "grep",
+                    "description": "Search workspace file contents with a regular expression. Returns path:line: preview. Use glob to find paths, grep to find text.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "pattern": { "type": "string", "description": "Rust regular expression" },
+                            "path": { "type": "string", "description": "Optional workspace-relative file or directory" },
+                            "include": { "type": "string", "description": "Optional glob filter such as *.rs" },
+                            "case_sensitive": { "type": "boolean", "description": "Default false" },
+                            "limit": { "type": "integer", "description": "Maximum matching lines (default 100, max 500)" }
+                        },
+                        "required": ["pattern"]
+                    }
+                }
+            }),
+            json!({
+                "type": "function",
+                "function": {
                     "name": "append_file",
                     "description": "Append UTF-8 content to a workspace file, creating it if needed. Use for long documents written in chunks.",
                     "parameters": {
@@ -432,6 +509,49 @@ impl ToolSet {
                 }
             }));
         }
+            definitions.push(json!({
+                "type": "function",
+                "function": {
+                    "name": "edit_file",
+                    "description": "Replace an exact string in one existing workspace file. The old string must occur exactly once unless replace_all is true.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "path": { "type": "string" },
+                            "old_string": { "type": "string" },
+                            "new_string": { "type": "string" },
+                            "replace_all": { "type": "boolean" }
+                        },
+                        "required": ["path", "old_string", "new_string"]
+                    }
+                }
+            }));
+            definitions.push(json!({
+                "type": "function",
+                "function": {
+                    "name": "patch",
+                    "description": "Apply several exact-string edits across workspace files as one operation. All edits are computed before any file is written.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "edits": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "path": { "type": "string" },
+                                        "old_string": { "type": "string" },
+                                        "new_string": { "type": "string" },
+                                        "replace_all": { "type": "boolean" }
+                                    },
+                                    "required": ["path", "old_string", "new_string"]
+                                }
+                            }
+                        },
+                        "required": ["edits"]
+                    }
+                }
+            }));
         if self.policy.allows_shell() {
             definitions.push(json!({
                 "type": "function",
@@ -570,6 +690,39 @@ impl ToolSet {
 
         if !self.scopes.permits(name) {
             bail!("tool `{name}` is not permitted by the session scopes");
+        }
+        let action = match name {
+            "bash" | "host_bash" => "shell",
+            "write_file" | "append_file" | "edit_file" | "patch" => "edit",
+            "read_file" | "list_dir" | "glob" | "grep" => "read",
+            _ => name,
+        };
+        let resource = arguments
+            .get("path")
+            .or_else(|| arguments.get("command"))
+            .or_else(|| arguments.get("pattern"))
+            .and_then(Value::as_str)
+            .unwrap_or("*");
+        match self.scopes.decision(action, resource) {
+            Some(PermissionEffect::Deny) => {
+                bail!("permission denied by a session rule for {action}: {resource}");
+            }
+            Some(PermissionEffect::Ask) => {
+                let approved = match &self.approver {
+                    Some(approver) => approver
+                        .approve(&ApprovalRequest {
+                            name: name.to_string(),
+                            arguments: arguments.to_string(),
+                            reason: format!("{action}: {resource}"),
+                        })
+                        .await,
+                    None => false,
+                };
+                if !approved {
+                    bail!("permission denied for {action}: {resource}");
+                }
+            }
+            _ => {}
         }
 
         if bash_sandbox_requested()
@@ -926,6 +1079,185 @@ impl ToolSet {
                     ))
                 }
             }
+            "glob" => {
+                let pattern = string_arg(&arguments, "pattern")?;
+                if pattern.trim().is_empty() {
+                    bail!("pattern is empty");
+                }
+                let base = match arguments.get("path").and_then(Value::as_str) {
+                    Some(path) if !path.trim().is_empty() => self.existing(path)?,
+                    _ => self.root.clone(),
+                };
+                let limit = arguments
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(200)
+                    .clamp(1, 1_000) as usize;
+                let query = format!("{}/{}", base.display(), pattern);
+                let mut found = Vec::new();
+                for entry in glob::glob(&query).with_context(|| format!("invalid glob `{pattern}`"))? {
+                    let Ok(path) = entry else { continue };
+                    if !path.starts_with(&self.root) || !path.is_file() {
+                        continue;
+                    }
+                    if let Ok(relative) = path.strip_prefix(&self.root) {
+                        found.push(relative.to_string_lossy().to_string());
+                    }
+                    if found.len() >= limit {
+                        break;
+                    }
+                }
+                found.sort();
+                if found.is_empty() {
+                    Ok(format!("no files match `{pattern}`"))
+                } else {
+                    Ok(truncate(&found.join("\n")))
+                }
+            }
+            "grep" => {
+                let pattern = string_arg(&arguments, "pattern")?;
+                let case_sensitive = arguments
+                    .get("case_sensitive")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let regex = regex::RegexBuilder::new(&pattern)
+                    .case_insensitive(!case_sensitive)
+                    .build()
+                    .with_context(|| format!("invalid regular expression `{pattern}`"))?;
+                let include = arguments.get("include").and_then(Value::as_str);
+                let include = include
+                    .map(glob::Pattern::new)
+                    .transpose()
+                    .with_context(|| "invalid include glob")?;
+                let limit = arguments
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(100)
+                    .clamp(1, 500) as usize;
+                let base = match arguments.get("path").and_then(Value::as_str) {
+                    Some(path) if !path.trim().is_empty() => self.existing(path)?,
+                    _ => self.root.clone(),
+                };
+                let mut files = Vec::new();
+                if base.is_file() {
+                    files.push(base);
+                } else {
+                    for entry in glob::glob(&format!("{}/**/*", base.display()))? {
+                        let Ok(path) = entry else { continue };
+                        if path.is_file() {
+                            files.push(path);
+                        }
+                    }
+                }
+                let mut matches = Vec::new();
+                for path in files {
+                    if let Some(include) = &include {
+                        let name = path.file_name().and_then(|value| value.to_str()).unwrap_or("");
+                        if !include.matches(name) {
+                            continue;
+                        }
+                    }
+                    let Ok(metadata) = tokio::fs::metadata(&path).await else { continue };
+                    if metadata.len() > 2_000_000 {
+                        continue;
+                    }
+                    let Ok(bytes) = tokio::fs::read(&path).await else { continue };
+                    if bytes.contains(&0) {
+                        continue;
+                    }
+                    let text = String::from_utf8_lossy(&bytes);
+                    for (index, line) in text.lines().enumerate() {
+                        if !regex.is_match(line) {
+                            continue;
+                        }
+                        let relative = path.strip_prefix(&self.root).unwrap_or(&path);
+                        matches.push(format!("{}:{}: {}", relative.display(), index + 1, line.chars().take(300).collect::<String>()));
+                        if matches.len() >= limit {
+                            break;
+                        }
+                    }
+                    if matches.len() >= limit {
+                        break;
+                    }
+                }
+                if matches.is_empty() {
+                    Ok(format!("no matches for `{pattern}`"))
+                } else {
+                    Ok(truncate(&matches.join("\n")))
+                }
+            }
+            "edit_file" => {
+                if !self.policy.allows_write() {
+                    bail!("edit_file is disabled by the tool policy");
+                }
+                let path = self.existing(&string_arg(&arguments, "path")?)?;
+                let old = string_arg(&arguments, "old_string")?;
+                if old.is_empty() {
+                    bail!("old_string is empty");
+                }
+                let new = string_arg(&arguments, "new_string")?;
+                let replace_all = arguments
+                    .get("replace_all")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let text = tokio::fs::read_to_string(&path).await
+                    .with_context(|| format!("reading {}", path.display()))?;
+                let count = text.matches(&old).count();
+                if count == 0 {
+                    bail!("old_string was not found in {}", path.display());
+                }
+                if count > 1 && !replace_all {
+                    bail!("old_string occurs {count} times in {}; make it unique or set replace_all", path.display());
+                }
+                let updated = if replace_all {
+                    text.replace(&old, &new)
+                } else {
+                    text.replacen(&old, &new, 1)
+                };
+                self.backup_file(&path).await;
+                tokio::fs::write(&path, &updated).await
+                    .with_context(|| format!("writing {}", path.display()))?;
+                format_file(&path).await;
+                Ok(format!("edited {} ({} replacement{})", path.display(), count, if count == 1 { "" } else { "s" }))
+            }
+            "patch" => {
+                if !self.policy.allows_write() {
+                    bail!("patch is disabled by the tool policy");
+                }
+                let edits = arguments.get("edits").and_then(Value::as_array)
+                    .context("edits must be an array")?;
+                if edits.is_empty() {
+                    bail!("edits is empty");
+                }
+                let mut pending: std::collections::BTreeMap<PathBuf, String> = std::collections::BTreeMap::new();
+                for edit in edits {
+                    let path = self.existing(string_arg(edit, "path")?.as_str())?;
+                    let old = string_arg(edit, "old_string")?;
+                    let new = string_arg(edit, "new_string")?;
+                    let replace_all = edit.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
+                    let text = pending.get(&path).cloned().unwrap_or(
+                        tokio::fs::read_to_string(&path).await
+                            .with_context(|| format!("reading {}", path.display()))?
+                    );
+                    let count = text.matches(&old).count();
+                    if count == 0 {
+                        bail!("old_string was not found in {}", path.display());
+                    }
+                    if count > 1 && !replace_all {
+                        bail!("old_string occurs {count} times in {}; make it unique or set replace_all", path.display());
+                    }
+                    let updated = if replace_all { text.replace(&old, &new) } else { text.replacen(&old, &new, 1) };
+                    pending.insert(path, updated);
+                }
+                let count = pending.len();
+                for (path, content) in pending {
+                    self.backup_file(&path).await;
+                    tokio::fs::write(&path, &content).await
+                        .with_context(|| format!("writing {}", path.display()))?;
+                    format_file(&path).await;
+                }
+                Ok(format!("patched {count} file{}", if count == 1 { "" } else { "s" }))
+            }
             "append_file" => {
                 if !self.policy.allows_write() {
                     bail!("append_file is disabled by the tool policy (use --allow-write or --tool-policy write)");
@@ -998,6 +1330,7 @@ impl ToolSet {
                 tokio::fs::write(&path, &content)
                     .await
                     .with_context(|| format!("writing {}", path.display()))?;
+                format_file(&path).await;
                 Ok(format!(
                     "wrote {} bytes to {}",
                     content.len(),
@@ -1144,6 +1477,33 @@ impl ToolSet {
         .await
         .with_context(|| format!("plugin `{}` timed out after 60 s", plugin.name))??;
         Ok(render_output(&output))
+    }
+
+    async fn backup_file(&self, path: &Path) {
+        let Some(history) = &self.history_dir else { return };
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis())
+            .unwrap_or(0);
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("file");
+        let backup = history.join(format!("{stamp}-{name}"));
+        if tokio::fs::create_dir_all(history).await.is_ok()
+            && tokio::fs::copy(path, &backup).await.is_ok()
+        {
+            let line = serde_json::json!({
+                "path": path.to_string_lossy(),
+                "backup": backup.to_string_lossy(),
+                "time": stamp
+            });
+            if let Ok(mut file) = tokio::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(history.join("index.jsonl"))
+                .await
+            {
+                let _ = file.write_all(format!("{line}\n").as_bytes()).await;
+            }
+        }
     }
 
     fn existing(&self, path: &str) -> Result<PathBuf> {
@@ -1418,6 +1778,22 @@ fn bash_timeout() -> Duration {
         .unwrap_or(Duration::from_secs(300))
 }
 
+async fn format_file(path: &Path) {
+    if std::env::var("HARNESS_FORMAT").ok().as_deref() == Some("0") {
+        return;
+    }
+    if path.extension().and_then(|value| value.to_str()) != Some("rs") {
+        return;
+    }
+    let _ = tokio::process::Command::new("rustfmt")
+        .arg("--edition")
+        .arg("2021")
+        .arg(path)
+        .kill_on_drop(true)
+        .status()
+        .await;
+}
+
 fn truncate(text: &str) -> String {
     let limit = max_output();
     if text.chars().count() <= limit {
@@ -1657,7 +2033,7 @@ fn json_type_matches(value: &Value, kind: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::destructive_reason;
+    use super::*;
 
     #[test]
     fn flags_destructive_commands() {
@@ -1748,5 +2124,49 @@ mod tests {
             &schema
         )
         .is_err());
+    }
+
+    #[test]
+    fn permission_rules_use_the_last_match() {
+        let scopes = ToolScopes {
+            allow: Vec::new(),
+            deny: Vec::new(),
+            rules: vec![
+                PermissionRule::new("shell", "*", PermissionEffect::Allow),
+                PermissionRule::new("shell", "git push *", PermissionEffect::Deny),
+            ],
+        };
+        assert_eq!(scopes.decision("shell", "git status"), Some(PermissionEffect::Allow));
+        assert_eq!(scopes.decision("shell", "git push origin main"), Some(PermissionEffect::Deny));
+        assert_eq!(scopes.decision("edit", "src/main.rs"), None);
+    }
+
+    #[tokio::test]
+    async fn edit_patch_grep_and_glob_work_together() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("a.txt"), "alpha\nbeta\n").unwrap();
+        std::fs::write(root.path().join("b.txt"), "gamma\n").unwrap();
+        let mut tools = ToolSet::new(
+            root.path().to_path_buf(),
+            ToolPolicy::Full,
+            Arc::new(Vec::new()),
+            Arc::new(Vec::new()),
+            ToolScopes::default(),
+            false,
+            false,
+            false,
+            true,
+            false,
+        );
+        let edited = tools.execute("edit_file", r#"{"path":"a.txt","old_string":"beta","new_string":"delta"}"#).await.unwrap();
+        assert!(edited.contains("edited"));
+        assert_eq!(std::fs::read_to_string(root.path().join("a.txt")).unwrap(), "alpha\ndelta\n");
+        let patched = tools.execute("patch", r#"{"edits":[{"path":"a.txt","old_string":"alpha","new_string":"ALPHA"},{"path":"b.txt","old_string":"gamma","new_string":"GAMMA"}]}"#).await.unwrap();
+        assert!(patched.contains("2 files"));
+        assert_eq!(std::fs::read_to_string(root.path().join("b.txt")).unwrap(), "GAMMA\n");
+        let found = tools.execute("grep", r#"{"pattern":"ALPHA","include":"*.txt"}"#).await.unwrap();
+        assert!(found.contains("a.txt:1"));
+        let files = tools.execute("glob", r#"{"pattern":"*.txt"}"#).await.unwrap();
+        assert!(files.contains("a.txt") && files.contains("b.txt"));
     }
 }

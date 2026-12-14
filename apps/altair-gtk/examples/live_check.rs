@@ -59,7 +59,7 @@ async fn main() -> anyhow::Result<()> {
             policy: ToolPolicy::ReadOnly,
             plugins: Arc::new(Vec::new()),
             mcp: Arc::new(Vec::new()),
-            scopes: ToolScopes { allow: Vec::new(), deny: Vec::new() },
+            scopes: ToolScopes { allow: Vec::new(), deny: Vec::new(), rules: Vec::new() },
             approver: approval::deny(),
             dry_run: false,
             think: false,

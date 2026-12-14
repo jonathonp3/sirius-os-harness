@@ -514,6 +514,7 @@ fn build_config(workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Ar
             } else {
                 Vec::new()
             },
+            rules: Vec::new(),
         },
         approver,
         dry_run: false,

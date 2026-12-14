@@ -173,6 +173,47 @@ struct CallAccumulator {
     arguments: String,
 }
 
+fn accumulate_tool_calls(calls: &mut Vec<CallAccumulator>, items: &[Value]) {
+    for item in items {
+        let index = item.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+        while calls.len() <= index {
+            calls.push(CallAccumulator::default());
+        }
+        let call = &mut calls[index];
+        if let Some(id) = item.get("id").and_then(Value::as_str) {
+            if !id.is_empty() {
+                call.id = id.to_string();
+            }
+        }
+        if let Some(function) = item.get("function") {
+            if let Some(name) = function.get("name").and_then(Value::as_str) {
+                if !name.is_empty() {
+                    call.name = name.to_string();
+                }
+            }
+            if let Some(arguments) = function.get("arguments").and_then(Value::as_str) {
+                call.arguments.push_str(arguments);
+            }
+        }
+    }
+}
+
+fn finish_tool_calls(calls: Vec<CallAccumulator>) -> Vec<ToolCall> {
+    calls
+        .into_iter()
+        .enumerate()
+        .filter(|(_, call)| !call.name.is_empty())
+        .map(|(index, call)| ToolCall {
+            id: if call.id.is_empty() { format!("call_{index}") } else { call.id },
+            kind: "function".to_string(),
+            function: FunctionCall {
+                name: call.name,
+                arguments: normalize_tool_arguments(&call.arguments),
+            },
+        })
+        .collect()
+}
+
 pub struct Client {
     http: reqwest::Client,
     endpoint: String,
@@ -430,28 +471,7 @@ impl Client {
                         }
                     }
                     if let Some(items) = delta.get("tool_calls").and_then(Value::as_array) {
-                        for item in items {
-                            let index = item.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
-                            while calls.len() <= index {
-                                calls.push(CallAccumulator::default());
-                            }
-                            let call = &mut calls[index];
-                            if let Some(id) = item.get("id").and_then(Value::as_str) {
-                                if !id.is_empty() {
-                                    call.id = id.to_string();
-                                }
-                            }
-                            if let Some(function) = item.get("function") {
-                                if let Some(name) = function.get("name").and_then(Value::as_str) {
-                                    if !name.is_empty() {
-                                        call.name = name.to_string();
-                                    }
-                                }
-                                if let Some(arguments) = function.get("arguments").and_then(Value::as_str) {
-                                    call.arguments.push_str(arguments);
-                                }
-                            }
-                        }
+                        accumulate_tool_calls(&mut calls, items);
                     }
                 }
                 if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
@@ -462,16 +482,7 @@ impl Client {
             }
         }
 
-        turn.tool_calls = calls
-            .into_iter()
-            .enumerate()
-            .filter(|(_, call)| !call.name.is_empty())
-            .map(|(index, call)| ToolCall {
-                id: if call.id.is_empty() { format!("call_{index}") } else { call.id },
-                kind: "function".to_string(),
-                function: FunctionCall { name: call.name, arguments: normalize_tool_arguments(&call.arguments) },
-            })
-            .collect();
+        turn.tool_calls = finish_tool_calls(calls);
 
         Ok(turn)
     }
@@ -795,6 +806,45 @@ mod usage_tests {
         assert_eq!(usage.cache_hit_tokens(), 0);
         assert_eq!(usage.cache_miss_tokens(), 500);
         assert_eq!(usage.cache_hit_rate(), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+
+    fn replay(raw: &str, name: &str, arguments: Value) {
+        let deltas: Vec<Value> = serde_json::from_str(raw).expect("fixture is JSON");
+        let mut calls = Vec::new();
+        for delta in deltas {
+            if let Some(items) = delta.get("tool_calls").and_then(Value::as_array) {
+                accumulate_tool_calls(&mut calls, items);
+            }
+        }
+        let calls = finish_tool_calls(calls);
+        assert_eq!(calls.len(), 1, "fixture should contain one call");
+        assert_eq!(calls[0].function.name, name);
+        let parsed: Value = serde_json::from_str(&calls[0].function.arguments)
+            .expect("normalized arguments must be JSON");
+        assert_eq!(parsed, arguments);
+    }
+
+    #[test]
+    fn replays_a_fragmented_llama_cpp_tool_call() {
+        replay(
+            include_str!("../tests/fixtures/tool_calls/llama_cpp_qwen4.json"),
+            "read_file",
+            serde_json::json!({"path": "README.md"}),
+        );
+    }
+
+    #[test]
+    fn replays_a_strata_tool_call() {
+        replay(
+            include_str!("../tests/fixtures/tool_calls/strata_qwen4.json"),
+            "grep",
+            serde_json::json!({"pattern": "tool-call"}),
+        );
     }
 }
 
