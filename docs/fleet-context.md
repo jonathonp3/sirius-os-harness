@@ -8,13 +8,14 @@ per_slot = ctx_size / parallel
 prompt_budget = per_slot - max_tokens - safety
 ```
 
-With `max_tokens = 2048` and the window-scaled safety reserve:
+`max_tokens` is automatic by default: `clamp(window / 8, 256, 2048)`.
+The window-scaled safety reserve is `clamp(window / 16, 512, 4096)`.
 
-| per-slot | prompt budget |
-| ---: | ---: |
-| 8192 | ~5632 |
-| 12288 | ~9472 |
-| 16384 | ~13312 |
+| per-slot | auto max_tokens | prompt budget |
+| ---: | ---: | ---: |
+| 12288 | 1536 | ~9984 |
+| 16384 | 2048 | ~13312 |
+| 24576 | 2048 | ~20992 |
 
 An 8k slot is too small for the agent system prompt plus a task. Use at least
 12k per slot.
@@ -23,16 +24,16 @@ An 8k slot is too small for the agent system prompt plus a task. Use at least
 
 | Tier | Model | ctx / parallel | per-slot | KV | State |
 | --- | --- | ---: | ---: | --- | --- |
-| 16 GB host | Qwen4-35B IQ3 | 24576 / 2 | 12288 | f16 | applied |
-| 16 GB Kyle | Qwen4-35B IQ3 | 24576 / 2 | 12288 | f16 | applied |
+| 16 GB host | Qwen4-35B IQ3 | 24576 / 1 | 24576 | f16 | applied |
+| 16 GB Kyle | Qwen4-35B IQ3 | 24576 / 1 | 24576 | f16 | applied |
 | 8 GB Lucas | Qwen3.8-9B Q4 | 12288 / 1 | 12288 | f16 | applied |
 | 8 GB Cygnus | Qwen3.8-9B Q4 | 12288 / 1 | 12288 | f16 | applied |
 | 8 GB Nicholas | Qwen3.8-9B Q4 | 12288 / 1 | 12288 | f16 | applied |
-| 8 GB Taurus (Strata) | Qwen4-35B IQ3 | 16384 / 1 | 16384 | offload | applied |
+| Taurus 35B endpoint :8090 | Qwen4-35B IQ3 | 16384 / 1 | 16384 | offload | separate endpoint, unchanged |
 | 8 GB Taurus (llama fallback) | Qwen3.8-9B Q4 | 12288 / 1 | 12288 | f16 | applied, service disabled |
 | Yoga Arc 140T | Qwen3.5-9B Q4 | 16384 / 1 | 16384 | f16 | applied, service disabled |
 
-Worker IDs and pool slots are now: `host-35b` 2, `pc2-9b` 1, `pc3-35b` 2,
+Worker IDs and pool slots are now: `host-35b` 1, `pc2-9b` 1, `pc3-35b` 1,
 `pc4-9b` 1, `pc5-9b` 1, `pc6-9b` 1. The Linux users differ per machine
 (`kyle`, `lucas`, `james`, `nicholas`, `jonathon`), which is why a single
 `jonathon@` inventory reported false permission errors.
@@ -43,8 +44,8 @@ Worker IDs and pool slots are now: `host-35b` 2, `pc2-9b` 1, `pc3-35b` 2,
 
 | Machine | Profile | Prefill | Decode |
 | --- | --- | ---: | ---: |
-| Host | 24576 / 2, f16 | 751 | 55.5 |
-| Kyle | 24576 / 2, f16 | 208 | 28.0 |
+| Host (earlier 2-slot profile) | 24576 / 2, f16 | 751 | 55.5 |
+| Kyle (earlier 2-slot profile) | 24576 / 2, f16 | 208 | 28.0 |
 | Lucas | 12288 / 1, f16 | 229 | 11.5 |
 | Cygnus | 12288 / 1, f16 | 231 | 26.3 |
 | Nicholas | 12288 / 1, f16 | 472 | 37.5 |
@@ -90,8 +91,10 @@ If that line appears, remove the KV flags or reduce context instead.
 }
 ```
 
+Additional tunable keys: `n_cpu_moe`, `threads`, `flash_attn`.
 Environment fallbacks: `HARNESS_LLAMA_CTX`, `HARNESS_LLAMA_PARALLEL`,
-`HARNESS_LLAMA_KV_TYPE`, `HARNESS_LLAMA_PREDICT`.
+`HARNESS_LLAMA_KV_TYPE`, `HARNESS_LLAMA_PREDICT`, `HARNESS_LLAMA_THREADS`,
+`HARNESS_LLAMA_FLASH_ATTN`.
 
 `selected-model.json` wins over the environment. The systemd drop-in is still
 useful for machines that have no per-model file yet.
@@ -136,14 +139,14 @@ normal decode/prefill benchmark.
 Same steps with:
 
 ```json
-{"ctx_size": 24576, "parallel": 2, "predict": 2048}
+{"ctx_size": 24576, "parallel": 1, "predict": 2048}
 ```
 
 and:
 
 ```text
 HARNESS_LLAMA_CTX=24576
-HARNESS_LLAMA_PARALLEL=2
+HARNESS_LLAMA_PARALLEL=1
 ```
 
 Do not set a profile `context_limit` above the per-slot value. The governor
@@ -152,8 +155,9 @@ uses the smaller of the profile limit and the server's reported context.
 ## Verification
 
 All machines that run llama.cpp were restarted and reported the intended
-`n_ctx_slot`: host/Kyle 12288 with 2 slots, Lucas/Cygnus/Nicholas 12288 with 1
-slot, Yoga 16384 with 1 slot. Taurus runs Strata at 16384/1.
+`n_ctx_slot`: host/Kyle 24576 with 1 slot, Lucas/Nicholas 12288 with 1 slot,
+Yoga 16384 with 1 slot. Taurus runs a separate 35B endpoint on 8090 at
+16384/1; its 9B llama service is inactive.
 
 ## Host worker agent
 
