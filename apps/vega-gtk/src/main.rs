@@ -1951,12 +1951,29 @@ fn main() -> anyhow::Result<()> {
                 }
                 if let Some(value) = overrides.max_children { tunables.max_children = value.min(16); }
                 if let Some(value) = overrides.max_depth { tunables.max_depth = value.min(5); }
+                // On a 24k slot the full built-in/plugin/MCP schema leaves no
+                // room for a task. Keep the coding surface and let 32k+ slots
+                // retain the complete catalog.
+                let lean = model_ctx <= 24_576;
+                let scopes = if lean {
+                    ToolScopes {
+                        allow: [
+                            "read_file", "list_dir", "glob", "grep", "skill",
+                            "write_file", "append_file", "edit_file", "patch",
+                            "bash", "host_bash", "remember", "recall", "forget",
+                        ].iter().map(|name| name.to_string()).collect(),
+                        deny: Vec::new(),
+                        rules: Vec::new(),
+                    }
+                } else {
+                    ToolScopes { allow: Vec::new(), deny: Vec::new(), rules: Vec::new() }
+                };
                 let config = Config {
                     endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
                     max_steps: tunables.max_steps,
                     max_tokens: tunables.max_tokens, temperature: tunables.temperature,
                     policy: if plan_mode { ToolPolicy::ReadOnly } else { ToolPolicy::Full },
-                    plugins: plugins, mcp: mcp_servers, scopes: ToolScopes { allow: Vec::new(), deny: Vec::new(), rules: Vec::new() },
+                    plugins: plugins, mcp: mcp_servers, scopes,
                     approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort: None,
                     disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
                     governor: tunables.governor(ModelInfo { model, n_ctx: model_ctx, slots: model_slots }, local_context),
