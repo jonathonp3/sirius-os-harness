@@ -229,6 +229,9 @@ impl ToolSet {
             for plugin in self.plugins.iter() {
                 names.push(plugin_tool_name(&plugin.name));
             }
+            for tool in crate::direct::tools() {
+                names.push(tool.call_name);
+            }
             for server in self.mcp.iter() {
                 for tool in &server.tools {
                     names.push(tool.call_name.clone());
@@ -657,6 +660,16 @@ impl ToolSet {
                     }
                 }));
             }
+            for tool in crate::direct::tools() {
+                definitions.push(json!({
+                    "type": "function",
+                    "function": {
+                        "name": tool.call_name,
+                        "description": tool.description,
+                        "parameters": tool.input_schema
+                    }
+                }));
+            }
             for server in self.mcp.iter() {
                 for tool in &server.tools {
                     definitions.push(json!({
@@ -853,6 +866,9 @@ impl ToolSet {
         if name.starts_with("mcp__") {
             if !self.policy.allows_shell() {
                 bail!("MCP tools require --tool-policy full (or --allow-shell)");
+            }
+            if let Some(result) = crate::direct::call(name, &arguments).await {
+                return result;
             }
             for server in self.mcp.iter() {
                 if let Some(tool) = server.tools.iter().find(|tool| tool.call_name == name) {

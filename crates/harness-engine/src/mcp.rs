@@ -184,6 +184,11 @@ pub async fn load(path: &Path) -> Result<McpLoad> {
     // Disabling a plugin hides that plugin's skill text and plugin tools; it
     // does not remove the MCP server.
     for server in config.servers {
+        // Opt-in spike: a direct provider replaces this server's transport and
+        // advertises the same tool names/schemas. Leave MCP untouched by default.
+        if crate::direct::enabled(&server.name) {
+            continue;
+        }
         match (&server.command, &server.url) {
             (Some(_), Some(_)) => bail!(
                 "MCP server `{}` sets both `command` and `url`; choose one",

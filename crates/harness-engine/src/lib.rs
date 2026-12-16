@@ -6,6 +6,7 @@ pub mod automations;
 pub mod bundles;
 pub mod calc;
 pub mod capabilities;
+pub mod direct;
 pub mod feedback;
 pub mod governor;
 pub mod hooks;

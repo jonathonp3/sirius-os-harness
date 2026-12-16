@@ -27,6 +27,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Tunables and rebuilds](tunables.md)
 - [Custom themes (GTK)](custom-themes.md)
 - [How skills are implemented](skills-implementation.md)
+- [Direct tool-provider spike](direct-tools-spike.md)
 - [Custom themes (Electron)](custom-themes-electron.md)
 - [Automatic updates](updates.md)
 - [Gearlever releases and updates](gearlever-releases.md)
