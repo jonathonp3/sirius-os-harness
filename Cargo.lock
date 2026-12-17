@@ -31,20 +31,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "harness-desktop"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "harness-cli",
- "harness-engine",
- "harness-server",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "altair"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1078,6 +1066,18 @@ dependencies = [
  "libc",
  "reqwest",
  "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "harness-desktop"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "harness-cli",
+ "harness-engine",
+ "harness-server",
  "serde_json",
  "tokio",
 ]
@@ -2823,7 +2823,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vega"
-version = "1.2.33"
+version = "1.2.34"
 dependencies = [
  "anyhow",
  "async-trait",

@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.1" date="2026-12-18">
+      <description>
+        <p>Renames the app ID, executable, and AppImage prefix to Altair. Existing installs must be removed and the new AppImage installed fresh.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-14">
       <description>
         <p>Block repeated read-probe loops instead of aborting staged runs.</p>
