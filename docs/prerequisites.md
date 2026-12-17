@@ -6,10 +6,11 @@ This is the setup guide for the current `sirius-os-harness` stack:
 
 ```text
 sirius-os-harness
-├── Altair Native / Altair host service
-├── Vega GTK
-├── Lyra Electron
-├── Deneb Electron
+├── Altair
+├── Vega
+├── Lyra
+├── Deneb
+├── Harness desktop host service (shared desktop backend)
 ├── harness-engine / harness-server / harness-cli
 └── worker-agent
 ```
@@ -21,17 +22,17 @@ they do not contain llama.cpp or the model files.
 
 ```text
 llama.cpp in Distrobox          → 127.0.0.1:8080
-Altair host service             → 127.0.0.1:8791
+Harness desktop host service    → 127.0.0.1:8791
 Gearlever update feed           → github.com/jonathonp3/sirius-os-harness
-Vega GTK / Lyra Electron        → AppImage from the `latest` release
+Vega / Lyra                     → AppImage from the `latest` release
 Worker agents (optional)        → :8765 HTTP, :8764/:8766 UDP
 ```
 
 Current release targets:
 
 ```text
-Vega GTK        1.0.10
-Lyra Electron   0.1.9
+Vega    1.0.10
+Lyra    0.1.9
 ```
 
 ## 2. Host baseline
@@ -262,16 +263,17 @@ For the full host/PC2 unit, script, model, and troubleshooting reference, see
 
 ## 4. Harness build prerequisites
 
-The current source tree builds four Rust binaries and the Electron app:
+The current source tree contains the shared crates, the desktop backend, and
+the four app front ends:
 
 ```text
 crates/harness-engine
 crates/harness-server
 crates/harness-cli
-apps/altair
-apps/vega-gtk
-apps/lyra/desktop
-apps/deneb
+apps/deneb          # Deneb and the shared harness-desktop backend
+apps/altair         # Altair
+apps/vega
+apps/lyra/desktop   # Lyra
 crates/worker-agent
 ```
 
@@ -288,14 +290,18 @@ cargo build --release
 Focused builds:
 
 ```bash
+cargo build --release -p harness-desktop
 cargo build --release -p altair
-cargo build --release -p vega-gtk
+cargo build --release -p vega
 cargo build --release -p worker-agent
 ```
 
+The shared desktop backend is the `harness-desktop` crate and binary. The
+Electron packages and the standalone host service use that path.
+
 ### GTK
 
-Vega GTK needs development headers for:
+Vega needs development headers for:
 
 ```text
 GTK 4
@@ -316,7 +322,7 @@ Vega's packaging also carries current ICU and libspelling runtime
 libraries under:
 
 ```text
-apps/vega-gtk/packaging/
+apps/vega/packaging/
 ```
 
 Refresh those when the Vega binary or its GTK dependencies change.
@@ -356,8 +362,8 @@ https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
 ```
 
 ```bash
-chmod +x ~/Downloads/VegaGtk-*.AppImage
-~/Downloads/VegaGtk-*.AppImage
+chmod +x ~/Downloads/Vega-*.AppImage
+~/Downloads/Vega-*.AppImage
 ```
 
 Updating is handled by Gearlever or another AppImage update tool; the assets
@@ -366,51 +372,53 @@ carry embedded zsync information. See [Installation](install.md).
 ### App IDs
 
 ```text
-Vega GTK                org.jonathonp3.Vega.Gtk
-Lyra Electron           org.siriusos.Lyra.Electron
-Altair Native           org.siriusos.Altair.Native
-Deneb Electron          org.siriusos.Deneb.Electron
+Vega                    org.siriusos.Vega
+Lyra                    org.siriusos.Lyra
+Altair                  org.siriusos.Altair
+Deneb                   org.siriusos.Deneb
 ```
 
-These names the app metadata is published under; they are unchanged by the move
-to AppImage-only.
+These names are the app IDs and match the short product names and the AppImage
+prefixes.
 
-## 6. Altair host service
+## 6. Harness desktop host service
 
-Altair is the host-side harness service. It is separate from Vega and Lyra and
-runs independently of the desktop apps.
+The harness desktop host service is the host-side harness service. It is
+separate from the four desktop apps and is built from the shared
+`harness-desktop` crate. It uses the `harness-desktop` data paths under
+`~/.config/harness-desktop` and `~/.local/share/harness-desktop`.
 
 Binary:
 
 ```text
-~/.local/bin/altair
+~/.local/bin/harness-desktop
 ```
 
 Unit:
 
 ```text
-~/.config/systemd/user/altair.service
+~/.config/systemd/user/harness-desktop.service
 ```
 
 Current unit:
 
 ```ini
 [Unit]
-Description=Altair harness
+Description=Harness desktop host service
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/altair serve --port 8791
+ExecStart=%h/.local/bin/harness-desktop serve --port 8791
 Restart=on-failure
 RestartSec=3
-Environment=HARNESS_PROVIDER_DIR=%h/.config/altair
-Environment=HARNESS_PROFILE_FILE=%h/.config/altair/profile
-Environment=HARNESS_REGISTRY=%h/.local/share/altair/models.json
-Environment=HARNESS_MCP=%h/.config/altair/mcp.json
-Environment=ALTAIR_UI_DIR=%h/.local/share/altair/ui
-Environment=HARNESS_RESTART_UNIT=altair
+Environment=HARNESS_PROVIDER_DIR=%h/.config/harness-desktop
+Environment=HARNESS_PROFILE_FILE=%h/.config/harness-desktop/profile
+Environment=HARNESS_REGISTRY=%h/.local/share/harness-desktop/models.json
+Environment=HARNESS_MCP=%h/.config/harness-desktop/mcp.json
+Environment=HARNESS_UI_DIR=%h/.local/share/harness-desktop/ui
+Environment=HARNESS_RESTART_UNIT=harness-desktop
 EnvironmentFile=-%h/.config/sirius-harness/secrets.env
 
 [Install]
@@ -420,26 +428,26 @@ WantedBy=default.target
 Required paths:
 
 ```text
-~/.config/altair/profile
-~/.config/altair/provider.json
-~/.config/altair/mcp.json
-~/.local/share/altair/models.json
-~/.local/share/altair/ui
+~/.config/harness-desktop/profile
+~/.config/harness-desktop/provider.json
+~/.config/harness-desktop/mcp.json
+~/.local/share/harness-desktop/models.json
+~/.local/share/harness-desktop/ui
 ```
 
 Start:
 
 ```bash
 systemctl --user daemon-reload
-systemctl --user enable --now altair
-systemctl --user status altair
+systemctl --user enable --now harness-desktop
+systemctl --user status harness-desktop
 curl -s http://127.0.0.1:8791/api/health
 ```
 
 ### Profile must exist
 
-The current host had a crash loop because `~/.config/altair/profile` named a
-profile that was missing from `~/.local/share/altair/models.json`:
+The current host had a crash loop because `~/.config/harness-desktop/profile` named a
+profile that was missing from `~/.local/share/harness-desktop/models.json`:
 
 ```text
 Error: profile `deepseek-v4.1-flash` not found
@@ -448,9 +456,9 @@ Error: profile `deepseek-v4.1-flash` not found
 Choose a profile present in the registry:
 
 ```bash
-grep -n '"' ~/.local/share/altair/models.json | head
-printf 'deepseek-chat\n' > ~/.config/altair/profile
-systemctl --user restart altair
+grep -n '"' ~/.local/share/harness-desktop/models.json | head
+printf 'deepseek-chat\n' > ~/.config/harness-desktop/profile
+systemctl --user restart harness-desktop
 ```
 
 Or add the intended `deepseek-v4.1-flash` entry to the registry. Do not leave
@@ -590,7 +598,7 @@ The pool is only safe to use when:
 
 ```bash
 systemctl --user status llama-server
-systemctl --user status altair
+systemctl --user status harness-desktop
 ```
 
 ### Endpoints
@@ -611,7 +619,7 @@ curl -s http://127.0.0.1:8080/v1/models
 ### Updates
 
 ```bash
-./target/release/altair --update
+./target/release/harness-desktop --update
 ```
 
 Expected current content version:
@@ -642,8 +650,8 @@ step and no compatibility symlink. The only legacy name still accepted is
 
 These are real state notes so a new session does not guess:
 
-- `altair.service` was crash-looping on `deepseek-v4.1-flash` not existing in
-  the Altair registry at last verification.
+- `harness-desktop.service` was crash-looping on `deepseek-v4.1-flash` not
+  existing in the host-service registry at last verification.
 - Vega/Lyra installed versions are older than current releases.
 
 ## Related

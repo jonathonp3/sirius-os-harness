@@ -38,7 +38,7 @@ These docs describe the current apps:
 
 | Product | Directory | Provider mode |
 | --- | --- | --- |
-| Altair Native | `apps/altair-gtk/` | remote APIs |
-| Deneb Electron | `apps/altair/` | remote APIs |
-| Vega GTK | `apps/vega-gtk/` | local llama.cpp |
-| Lyra Electron | `apps/lyra/` | local llama.cpp |
+| Altair | `apps/altair/` | remote APIs |
+| Deneb | `apps/deneb/` | remote APIs |
+| Vega | `apps/vega/` | local llama.cpp |
+| Lyra | `apps/lyra/` | local llama.cpp |

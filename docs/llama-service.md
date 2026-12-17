@@ -7,7 +7,7 @@ systemd unit, not a system unit.
 ## Topology
 
 ```text
-Vega GTK / Lyra Electron
+Vega / Lyra
         |
         | OpenAI-compatible HTTP
         v
@@ -339,7 +339,7 @@ be `0.0.0.0`, not `127.0.0.1`.
 
 ## On-demand lifecycle
 
-The apps own the service lifetime. Vega GTK and Lyra Electron each take a lease
+The apps own the service lifetime. Vega and Lyra each take a lease
 at startup and release it on quit:
 
 ```bash
@@ -406,20 +406,20 @@ Check what is running and who holds it:
 ## Health check
 
 `sirius-harness-health` is a read-only snapshot of the host and the model
-service. Both Vega GTK and Lyra Electron use the same helper.
+service. Both Vega and Lyra use the same helper.
 
 Install it either way:
 
 ```bash
 # From a source checkout, alongside the other helpers
-install -m755 apps/vega-gtk/assets/helpers/sirius-harness-health ~/.local/bin/sirius-harness-health
+install -m755 apps/vega/assets/helpers/sirius-harness-health ~/.local/bin/sirius-harness-health
 
 # Or run the app's installer, which installs every helper at once
-apps/vega-gtk/packaging/setup-assets.sh
+apps/vega/packaging/setup-assets.sh
 ```
 
-An installed app carries the same script: Vega GTK at
-`/usr/share/vega/setup-assets.sh`, Lyra Electron at `resources/setup-assets.sh`
+An installed app carries the same script: Vega at
+`/usr/share/vega/setup-assets.sh`, Lyra at `resources/setup-assets.sh`
 inside the AppImage. Either installs every helper, so running one is enough —
 see [Installation](install.md).
 
@@ -516,7 +516,7 @@ Install Vega on PC3:
 ~/.local/share/applications/vega_gtk.desktop
 ```
 
-PC3's primary client is Lyra Electron:
+PC3's primary client is Lyra:
 
 ```text
 ~/.local/appimages/lyra_electron.appimage

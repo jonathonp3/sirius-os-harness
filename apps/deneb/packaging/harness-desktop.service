@@ -1,0 +1,20 @@
+[Unit]
+Description=Harness desktop host service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/harness-desktop serve --port 8791
+Restart=on-failure
+RestartSec=3
+Environment=HARNESS_PROVIDER_DIR=%h/.config/harness-desktop
+Environment=HARNESS_PROFILE_FILE=%h/.config/harness-desktop/profile
+Environment=HARNESS_REGISTRY=%h/.local/share/harness-desktop/models.json
+Environment=HARNESS_MCP=%h/.config/harness-desktop/mcp.json
+Environment=HARNESS_UI_DIR=%h/.local/share/harness-desktop/ui
+Environment=HARNESS_RESTART_UNIT=harness-desktop
+EnvironmentFile=-%h/.config/sirius-harness/secrets.env
+
+[Install]
+WantedBy=default.target

@@ -20,7 +20,7 @@ const LYRA_MCP = join(CONFIG, "mcp.json");
 app.setPath("userData", CONFIG);
 const USER_MODELS = join(CONFIG, "models.json");
 const RESOURCES = process.resourcesPath;
-const BUNDLED_BACKEND = join(RESOURCES, "backend", "altair");
+const BUNDLED_BACKEND = join(RESOURCES, "backend", "harness-desktop");
 const BUNDLED_UI = join(RESOURCES, "ui");
 const BUNDLED_MODELS = join(RESOURCES, "models.json");
 const INSTALLED_MODELCTL = join(HOME, ".local/bin/sirius-harness-modelctl");
@@ -144,7 +144,7 @@ async function startServer(): Promise<void> {
   delete env.MOONSHOT_API_KEY;
   delete env.OPENAI_API_KEY;
   Object.assign(env, {
-    ALTAIR_UI_DIR: BUNDLED_UI,
+    HARNESS_UI_DIR: BUNDLED_UI,
     HARNESS_REGISTRY: existsSync(USER_MODELS) ? USER_MODELS : BUNDLED_MODELS,
     HARNESS_PROVIDER_DIR: CONFIG,
     HARNESS_PROFILE_FILE: profilePath,
@@ -165,7 +165,7 @@ async function startServer(): Promise<void> {
   ], { env, stdio: ["ignore", "pipe", "pipe"] });
   server.stderr?.on("data", (chunk) => process.stderr.write(chunk));
   server.on("exit", (code) => {
-    if (code && code !== 0) process.stderr.write(`altair backend exited: ${code}\n`);
+    if (code && code !== 0) process.stderr.write(`Lyra backend exited: ${code}\n`);
   });
 }
 
@@ -335,7 +335,7 @@ async function restartBackend(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 500));
   await startServer();
   const ready = await waitForServer();
-  if (!ready) throw new Error("Altair backend did not restart");
+  if (!ready) throw new Error("Lyra backend did not restart");
   await mainWindow?.loadURL(`http://127.0.0.1:${PORT}/?token=${TOKEN}`);
 }
 
@@ -411,7 +411,7 @@ ipcMain.handle("altair:update", checkForUpdates);
 ipcMain.handle("altair:app-info", () => ({
   name: app.getName(),
   version: app.getVersion(),
-  appId: "org.siriusos.Lyra.Electron",
+  appId: "org.siriusos.Lyra",
   electron: process.versions.electron,
   chrome: process.versions.chrome,
 }));
@@ -566,7 +566,7 @@ if (!gotLock) {
     // service on the first lease and stops it when the last one goes.
     lease("acquire");
     createWindow().catch((error) => {
-      dialog.showErrorBox("Altair failed to start", String(error));
+      dialog.showErrorBox("Lyra failed to start", String(error));
       app.quit();
     });
     app.on("activate", () => {

@@ -23,9 +23,9 @@ jobs:
       - name: Rust tests
         run: cargo test --workspace
       - name: Build apps
-        run: cargo build -p altair && cargo build --release -p vega-gtk
+        run: cargo build -p harness-desktop -p altair && cargo build --release -p vega
       - name: UI build
         run: |
           pnpm install --frozen-lockfile
-          pnpm --filter @sirius/altair-ui build
+          pnpm --filter @sirius/deneb-ui build
           pnpm --filter @sirius/lyra-ui build

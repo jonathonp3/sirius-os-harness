@@ -1349,11 +1349,11 @@ export function App() {
               <h3>About</h3>
               <div className="setting-row"><span>Application</span><code>{appInfo?.name ?? "Lyra"}</code></div>
               <div className="setting-row"><span>Version</span><code>{appInfo?.version ?? "—"}</code></div>
-              <div className="setting-row"><span>Application ID</span><code>{appInfo?.appId ?? "org.siriusos.Lyra.Electron"}</code></div>
+              <div className="setting-row"><span>Application ID</span><code>{appInfo?.appId ?? "org.siriusos.Lyra"}</code></div>
               <div className="setting-row"><span>Electron</span><code>{appInfo?.electron ?? "—"}</code></div>
               <div className="setting-row"><span>Chromium</span><code>{appInfo?.chrome ?? "—"}</code></div>
               <div className="setting-note">
-                Lyra is the Electron client for local llama.cpp models, sharing the Sirius OS Harness engine with Altair Native and Vega GTK.
+                Lyra is the Electron client for local llama.cpp models, sharing the Sirius OS Harness engine with Altair and Vega.
               </div>
             </section>
           </aside>

@@ -6,7 +6,7 @@ settings:
 
 importers:
 
-  apps/altair/ui:
+  apps/deneb/ui:
     dependencies:
       '@sirius/harness-ui':
         specifier: workspace:*

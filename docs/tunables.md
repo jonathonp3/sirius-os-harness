@@ -28,10 +28,10 @@ provider's own cap, then these defaults.
 
 | Front end | Path into the engine |
 | --- | --- |
-| Vega GTK | `apps/vega-gtk/src/main.rs`, via `SessionTunables::for_mode(mode).resolve(None, None, None)` |
-| Lyra Electron | `altair serve` → `crates/harness-cli/src/lib.rs` → `SessionTunables::chat().resolve(..)` |
-| Deneb Electron | the same backend Lyra uses |
-| Altair Native | `apps/altair-gtk/src/main.rs`; remote only, caps from the provider table |
+| Vega | `apps/vega/src/main.rs`, via `SessionTunables::for_mode(mode).resolve(None, None, None)` |
+| Lyra | `harness-desktop` backend (`harness-desktop serve`) → `crates/harness-cli/src/lib.rs` → `SessionTunables::chat().resolve(..)` |
+| Deneb | the same `harness-desktop` backend Lyra uses |
+| Altair | `apps/altair/src/main.rs`; remote only, caps from the provider table |
 
 An engine change therefore reaches Vega, Lyra and Deneb at once. What the app
 configs still differ on — approver, plugins, MCP servers,
@@ -57,7 +57,7 @@ rule in [Build and release process](build-and-release.md).
 4. Build both app binaries to be sure each configuration still compiles:
 
    ```bash
-   cargo build --release --locked -p vega-gtk -p altair
+   cargo build --release --locked -p vega -p harness-desktop
    ```
 
 5. Bump the version only if you intend to ship, then commit and push. CI builds
@@ -71,18 +71,18 @@ Do not build an AppImage locally; step 4 is verification only.
 Both app paths honour the environment, so an experiment needs no code change:
 
 ```bash
-HARNESS_MAX_TOKENS=8192 ./target/release/vega-gtk
-HARNESS_MAX_TOKENS=8192 ./target/release/altair serve --port 8797 --token dev
+HARNESS_MAX_TOKENS=8192 ./target/release/vega
+HARNESS_MAX_TOKENS=8192 ./target/release/harness-desktop serve --port 8797 --token dev
 ```
 
 | Variable | Read by | Default | Effect |
 | --- | --- | --- | --- |
 | `HARNESS_MAX_TOKENS` | engine tunables (Vega, Lyra, Deneb) | 1536 | completion cap |
-| `HARNESS_MAX_STEPS` | Vega, CLI, Altair Native | 32 | steps per turn |
+| `HARNESS_MAX_STEPS` | Vega, CLI, Altair | 32 | steps per turn |
 | `HARNESS_TEMPERATURE` | CLI, Vega via tunables | 0.0 | sampling |
 | `HARNESS_MAX_CHILDREN` | engine tunables | 4 in orchestrator, 0 in chat | concurrent subagents |
 | `HARNESS_MAX_DEPTH` | engine tunables | 2 in orchestrator, 0 in chat | nested delegation |
-| `HARNESS_CONTEXT_LIMIT` | Vega, Altair Native, CLI | model's `n_ctx` | prompt window |
+| `HARNESS_CONTEXT_LIMIT` | Vega, Altair, CLI | model's `n_ctx` | prompt window |
 | `HARNESS_MAX_OUTPUT` | engine tool layer | 100000 | characters of tool output kept |
 | `HARNESS_BASH_TIMEOUT` | engine tool layer | 300 | bash timeout, seconds |
 | `HARNESS_SUBAGENT_MAX_STEPS` | engine | 24 | child step ceiling |
@@ -118,7 +118,7 @@ helper:
 ```
 
 Each app's `setup-assets.sh` installs the helper; to install it alone, copy
-`apps/vega-gtk/assets/helpers/sirius-harness-health` into `~/.local/bin` with
+`apps/vega/assets/helpers/sirius-harness-health` into `~/.local/bin` with
 mode 755.
 
 It sends one fixed passage twice — once with a unique prefix (cold) and once
@@ -178,7 +178,7 @@ cache costs full price for the whole conversation every time.
 
 Orchestrator mode is one shared setting, not a per-app toggle:
 `~/.config/sirius-harness/agent-mode` holds `chat` or `orchestrator`, and Vega
-GTK, Lyra Electron and Deneb all read and write it. Vega's older
+GTK, Lyra and Deneb all read and write it. Vega's older
 `gtk-orchestrator` file is still read when the shared file is absent, and
 `HARNESS_MODE` overrides the file for a single run.
 

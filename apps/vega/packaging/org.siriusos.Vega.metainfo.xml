@@ -1,0 +1,491 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.siriusos.Vega</id>
+  <name>Vega</name>
+  <summary>Native GTK4 frontend for local models</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="org.siriusos">
+    <name>Jonathon</name>
+  </developer>
+  <description>
+    <p>Vega is a native GTK4 and libadwaita interface for local models running on the Local Harness engine within Sirius OS.</p>
+  </description>
+  <launchable type="desktop-id">org.siriusos.Vega.desktop</launchable>
+  <url type="homepage">https://github.com/jonathonp3/sirius-os-harness</url>
+  <url type="bugtracker">https://github.com/jonathonp3/sirius-os-harness/issues</url>
+  <url type="vcs-browser">https://github.com/jonathonp3/sirius-os-harness</url>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <provides>
+    <binary>vega</binary>
+  </provides>
+  <releases>
+    <release version="1.2.33" date="2026-12-14">
+      <description>
+        <p>Block repeated read-probe loops instead of aborting staged runs.</p>
+      </description>
+    </release>
+    <release version="1.2.32" date="2026-12-14">
+      <description>
+        <p>Harden staged tasks with a test-gated complete_step, near-duplicate read guards, and a deterministic two-step integration test.</p>
+      </description>
+    </release>
+    <release version="1.2.31" date="2026-12-14">
+      <description>
+        <p>Add engine-level staged tasks with explicit complete_step checkpoints and fresh context per step.</p>
+      </description>
+    </release>
+    <release version="1.2.30" date="2026-12-14">
+      <description>
+        <p>Use a lean coding tool set on 24k model slots so plugin and utility schemas do not exhaust the prompt budget.</p>
+      </description>
+    </release>
+    <release version="1.2.29" date="2026-12-14">
+      <description>
+        <p>Aggressively prune oversized tool results when a one-turn chat exceeds the prompt budget.</p>
+      </description>
+    </release>
+    <release version="1.2.28" date="2026-12-14">
+      <description>
+        <p>Add named permission profiles, a guardian reviewer for destructive actions, and rollback locks for running sessions.</p>
+      </description>
+    </release>
+    <release version="1.2.27" date="2026-12-14">
+      <description>
+        <p>Add configurable pre/post tool hooks and conversation rewind on Undo.</p>
+      </description>
+    </release>
+    <release version="1.2.26" date="2026-12-14">
+      <description>
+        <p>Import AGENTS/MEMORY/HANDOFF files into pinned project memory, add accept-edits permissions, and restrict review/verify subagents to read-only tools.</p>
+      </description>
+    </release>
+    <release version="1.2.25" date="2026-12-14">
+      <description>
+        <p>Allow memory entries to be stored in the shared global scope for user preferences.</p>
+      </description>
+    </release>
+    <release version="1.2.24" date="2026-12-14">
+      <description>
+        <p>Keep injected memory small enough to preserve prompt headroom on 24k local slots.</p>
+      </description>
+    </release>
+    <release version="1.2.23" date="2026-12-14">
+      <description>
+        <p>Add durable, searchable workspace memory with remember/recall/forget tools, bounded prompt injection, automatic handoff capture, and a Memory review dialog.</p>
+      </description>
+    </release>
+    <release version="1.2.22" date="2026-12-14">
+      <description>
+        <p>Move Plan and Undo into the composer overflow menu so they do not force the window wider than the display.</p>
+      </description>
+    </release>
+    <release version="1.2.21" date="2026-12-14">
+      <description>
+        <p>Add Plan mode and ordered permission rules, edit/patch/grep/glob tools, post-edit formatting, Git-backed undo, graceful final-step summaries, and tool-call replay fixtures.</p>
+      </description>
+    </release>
+    <release version="1.2.20" date="2026-12-14">
+      <description>
+        <p>Validate tool calls against their JSON schema before execution, return a paired error result and allow one repair retry. Add a two-engine tool-call reliability comparison script.</p>
+      </description>
+    </release>
+    <release version="1.2.19" date="2026-12-14">
+      <description>
+        <p>Adopt DeepSeek Harness-style context maintenance: 80% trigger, head/tail tool-result pruning at 8k/4k/1k, a token-sized recent tail, and a structured checkpoint summary preserving the first task.</p>
+      </description>
+    </release>
+    <release version="1.2.18" date="2026-12-14">
+      <description>
+        <p>Adopt observation-window masking for old tool results, preserve the first task and last two turns during summarization, and stop repeated assistant output or consecutive tool_result_get retrieval loops.</p>
+      </description>
+    </release>
+    <release version="1.2.17" date="2026-12-14">
+      <description>
+        <p>Fix repeated tool_result_get loops after context compaction: evict large tool results only near the budget, and use stable tool-call IDs for retrieval handles.</p>
+      </description>
+    </release>
+    <release version="1.2.16" date="2026-12-14">
+      <description>
+        <p>Tuner now tests all experts on GPU as well as CPU-offload values. On the host, all-GPU measured 67.9 decode / 812 prefill versus 29.9 / 258 with n_cpu_moe 26.</p>
+      </description>
+    </release>
+    <release version="1.2.15" date="2026-12-14">
+      <description>
+        <p>Add sirius-harness-modelctl tune: benchmark n_cpu_moe, threads and flash attention candidates, record every run, and save the winning launch settings back to selected-model.json.</p>
+      </description>
+    </release>
+    <release version="1.2.14" date="2026-12-14">
+      <description>
+        <p>Keep read_file tool cards collapsed by default, even in Detailed/Verbose work views. The tool still runs; the card can be expanded manually for the current message.</p>
+      </description>
+    </release>
+    <release version="1.2.13" date="2026-12-14">
+      <description>
+        <p>Automatic output reservation from the server-reported model window; Settings → Tunables is blank by default so the server context is the source of truth. Explicit overrides still work.</p>
+      </description>
+    </release>
+    <release version="1.2.12" date="2026-12-13">
+      <description>
+        <p>Add Settings → Tunables for max output tokens, steps, temperature, child agents and delegation depth. Blank fields use built-in defaults; values apply to the next message.</p>
+      </description>
+    </release>
+    <release version="1.2.11" date="2026-12-13">
+      <description>
+        <p>Use a 1024-token completion reservation on 12k model slots, raising the prompt budget from 9472 to 10496 tokens so a 9593-token prompt fits.</p>
+      </description>
+    </release>
+    <release version="1.2.10" date="2026-12-13">
+      <description>
+        <p>Responsive header and composer: secondary header actions collapse into a view-more menu when narrow, and Emoji/Spell/Copy collapse into a composer menu while Send/Stop stay visible. Vega can now shrink to roughly 557px.</p>
+      </description>
+    </release>
+    <release version="1.2.9" date="2026-12-13">
+      <description>
+        <p>Let the header title shrink so Vega no longer forces a 1292px minimum window width. The chat pane now matches Altair's width and the composer actions stay visible without widening the window.</p>
+      </description>
+    </release>
+    <release version="1.2.8" date="2026-12-13">
+      <description>
+        <p>Lower the local Chat and orchestrator output reservation to 1536 tokens, raising the prompt ceiling on a 12k slot from about 9472 to 9984 tokens while keeping --max-tokens as an override.</p>
+      </description>
+    </release>
+    <release version="1.2.7" date="2026-12-13">
+      <description>
+        <p>Opening a chat selects the workspace it belongs to, and the chat list shows only that workspace. New Vega chats are tagged; legacy untagged chats are treated as Home.</p>
+      </description>
+    </release>
+    <release version="1.2.6" date="2026-12-13">
+      <description>
+        <p>Filter the chat list by the selected workspace. New Vega chats are tagged with their workspace; legacy untagged chats appear under Home only, and Altair no longer shows untagged chats in every workspace.</p>
+      </description>
+    </release>
+    <release version="1.2.5" date="2026-12-13">
+      <description>
+        <p>Keep the chat scrollbar visible with an always-visible vertical policy, and retain the three-line default prompt split.</p>
+      </description>
+    </release>
+    <release version="1.2.4" date="2026-12-13">
+      <description>
+        <p>Correct the transcript/prompt split so the prompt opens at three lines instead of taking the large share, and keep the prompt height stable while resizing.</p>
+      </description>
+    </release>
+    <release version="1.2.3" date="2026-12-13">
+      <description>
+        <p>Open the prompt at a four-line height (140 px) by default; it remains resizable and the chosen height is persisted.</p>
+      </description>
+    </release>
+    <release version="1.2.2" date="2026-12-13">
+      <description>
+        <p>Open with a larger default prompt area (300 px) so the transcript does not dominate, while keeping the resizable split and persistent prompt height.</p>
+      </description>
+    </release>
+    <release version="1.2.1" date="2026-12-13">
+      <description>
+        <p>Keep the prompt height stable when the window is resized, use a smaller default prompt height so the transcript does not dominate, and bottom-align Send/Stop and the other composer actions.</p>
+      </description>
+    </release>
+    <release version="1.2.0" date="2026-12-13">
+      <description>
+        <p>Vega can add an existing project folder as a workspace, restores the selected workspace, can remove a workspace with confirmation, and has a draggable split between the transcript and prompt.</p>
+      </description>
+    </release>
+    <release version="1.1.99" date="2026-12-13">
+      <description>
+        <p>Altair can now remove a workspace from the picker with a confirmation. Removing a workspace only removes its registration; the project folder and files are left untouched.</p>
+      </description>
+    </release>
+    <release version="1.1.98" date="2026-12-13">
+      <description>
+        <p>The llama.cpp launcher now reads ctx_size, parallel, kv_type and predict from selected-model.json. Fleet profiles use 24k/2 on 16 GB machines, 12k/1 on 8 GB llama.cpp workers, and 16k/1 on Yoga.</p>
+      </description>
+    </release>
+    <release version="1.1.97" date="2026-12-13">
+      <description>
+        <p>Altair can add an existing project folder as a workspace, restores the selected workspace on launch, and has a draggable vertical split between the transcript and prompt.</p>
+      </description>
+    </release>
+    <release version="1.1.96" date="2026-12-13">
+      <description>
+        <p>Lower the default local Chat output reservation from 4096 to 2048. On a 32768/3 host this raises the prompt budget from about 6224 to 8272 tokens, while --max-tokens still overrides it.</p>
+      </description>
+    </release>
+    <release version="1.1.95" date="2026-12-13">
+      <description>
+        <p>sirius-runner can require project files and a README marker before starting. A wrong --repo or stale app workspace now aborts before cloning or launching the agent.</p>
+      </description>
+    </release>
+    <release version="1.1.94" date="2026-12-13">
+      <description>
+        <p>The CLI now pauses ask_user for a free-text answer and resumes the same run. The orchestrator can run the configured test command with run_tests, and merge_child runs it after each successful merge by default, recording a failed test in the journal and returning it to the orchestrator.</p>
+      </description>
+    </release>
+    <release version="1.1.93" date="2026-12-13">
+      <description>
+        <p>The orchestrator can now merge completed child branches with merge_child and stop to ask the human with ask_user; children can stop with needs_input. Child shells reject merge and push commands. The runner reports NEEDS INPUT, keeps the workspace, and skips branches the orchestrator already integrated.</p>
+      </description>
+    </release>
+    <release version="1.1.92" date="2026-12-13">
+      <description>
+        <p>sirius-runner can now publish a validated agent branch with --push and open a draft GitHub pull request with --pr. Publishing happens only after validation, pushes only the agent branch, and never merges or targets main.</p>
+      </description>
+    </release>
+    <release version="1.1.91" date="2026-12-13">
+      <description>
+        <p>Child workspaces now carry a result marker. Runner integration skips failed children and supersedes older attempts that reuse a branch name, so a coordinator retry no longer produces a false merge conflict.</p>
+      </description>
+    </release>
+    <release version="1.1.90" date="2026-12-13">
+      <description>
+        <p>Orchestrator plans, spawns and child results are now journalled to disk per session, child reports are capped at 2000 characters with the full text saved beside the journal, and a resumed orchestrator receives the recovered journal in its system prompt so a context reset does not lose the thread.</p>
+      </description>
+    </release>
+    <release version="1.1.89" date="2026-12-13">
+      <description>
+        <p>Bundles sirius-runner with the app helpers. Runner-driven orchestrator runs now require at least one child workspace, so a coordinator that never delegates fails validation instead of quietly doing everything in the parent workspace.</p>
+      </description>
+    </release>
+    <release version="1.1.88" date="2026-12-13">
+      <description>
+        <p>Sandboxed orchestrator runs now give every writing child its own workspace and branch, with a read-only coordinator, and sirius-runner integrates the child branches sequentially. A merge conflict or an empty child branch fails validation and keeps the evidence instead of silently merging.</p>
+      </description>
+    </release>
+    <release version="1.1.87" date="2026-12-13">
+      <description>
+        <p>Sandboxed repository runs now serialize subagents: the child limit is clamped to one so a single writable workspace cannot have concurrent writers. Per-child workspaces remain the next structural step.</p>
+      </description>
+    </release>
+    <release version="1.1.86" date="2026-12-13">
+      <description>
+        <p>Repository runs can be sandboxed: HARNESS_BASH_SANDBOX confines the bash tool to the workspace with the rest of the home directory read-only, and hides host, plugin and MCP tools. The new sirius-runner wraps a run in a validated isolated clone, refusing dirty checkouts and committed build artifacts.</p>
+      </description>
+    </release>
+    <release version="1.1.85" date="2026-12-13">
+      <description>
+        <p>Adds the repo-guard plugin: agents create, inspect and remove isolated git worktrees through tools that refuse unfinished merges, non-agent branches and dirty removals, and never push, merge or delete branches. Existing installs now merge new bundled plugin entries into their registry instead of ignoring them.</p>
+      </description>
+    </release>
+    <release version="1.1.84" date="2026-12-13">
+      <description>
+        <p>Adds the github-safe-work skill: code changes are isolated in a git worktree and an agent branch, tested before handoff, and never pushed to main or merged without approval. Orchestrator runs get one worktree per writing child and a single integrating coordinator.</p>
+      </description>
+    </release>
+    <release version="1.1.83" date="2026-12-13">
+      <description>
+        <p>Orchestrator runs reserve 2048 output tokens and cap each tool result sent to the model at 4000 characters, keeping the head and tail with a handle to the full text. The same coding task that previously failed its final summary now finishes, and a notice at 80% of the prompt budget gives earlier warning.</p>
+      </description>
+    </release>
+    <release version="1.1.82" date="2026-12-12">
+      <description>
+        <p>Reasoning effort is normalised for the local model: choosing an effort level turns thinking on, and levels the local chat template does not accept (max becomes xhigh) are mapped instead of failing the request with a template error.</p>
+      </description>
+    </release>
+    <release version="1.1.81" date="2026-12-12">
+      <description>
+        <p>Opening Vega now waits for the on-demand model service instead of reporting that no model exists. On a cold start the app probed before the service had started, fell back to an empty model name and refused to send with "model not detected"; it now shows start progress, detects the model once it loads, and reports a start failure instead of staying silent.</p>
+      </description>
+    </release>
+    <release version="1.1.80" date="2026-12-12">
+      <description>
+        <p>The number of subagents an orchestration may run is now tunable from the environment, so it can be matched to the number of model slots without a code change. The shipped service drop-in documents the matching model-server setting and the context trade-off it carries.</p>
+      </description>
+    </release>
+    <release version="1.1.79" date="2026-12-12">
+      <description>
+        <p>Orchestrator mode is one setting shared with the other apps instead of a file only Vega read. Running several subagents at once now has documented tuning: the engine already dispatches them in parallel, but the model server needs more than one slot, and each slot divides the context window.</p>
+      </description>
+    </release>
+    <release version="1.1.78" date="2026-12-12">
+      <description>
+        <p>The model service now starts when Vega opens and stops when Vega closes, so the model no longer holds the graphics card while no app is running. Tool calls whose JSON arrives malformed are repaired where possible and otherwise reported with their original text instead of being replaced by an empty object, the completion cap no longer truncates ordinary answers at 512 tokens, and interrupted sessions no longer fail every later request.</p>
+      </description>
+    </release>
+    <release version="1.1.77" date="2026-12-12">
+      <description>
+        <p>The model can now see images: a vision projector is passed to the server automatically, and it runs on the processor when the graphics card has no room for it, so enabling sight never costs context. The visual critique helper is installed with the rest of the app instead of being assumed present, and it uses whichever vision model is selected rather than requiring a second one.</p>
+      </description>
+    </release>
+    <release version="1.1.76" date="2026-12-12">
+      <description>
+        <p>Models that ship as more than one file can now be installed and run: the download fetches every shard, and a companion file such as an n-gram table is passed to the server explicitly. The model list no longer offers shards or companion tables as models of their own, and re-selecting a model keeps the settings it was tuned with.</p>
+      </description>
+    </release>
+    <release version="1.1.75" date="2026-12-11">
+      <description>
+        <p>The image design skill now states that every shape needs a width and a height. A circle given only a position had zero area, so the tool rejected it as an empty layer and the agent retried the same request until the loop guard stopped it.</p>
+      </description>
+    </release>
+    <release version="1.1.74" date="2026-12-11">
+      <description>
+        <p>A prompt is no longer refused when the local estimate says it is over budget but the model server's own token count says it fits. The estimate assumed three characters per token; code tokenizes nearer four, so chats carrying pasted code or logs were turned away with thousands of tokens to spare. The current input and the system prompt are now shortened only after the server confirms the prompt really does not fit.</p>
+      </description>
+    </release>
+    <release version="1.1.73" date="2026-12-11">
+      <description>
+        <p>The agent reads the model server's real context size instead of assuming 32768, so prompts are no longer rejected with a 400 after switching to a smaller model.</p>
+      </description>
+    </release>
+    <release version="1.1.72" date="2026-12-11">
+      <description>
+        <p>The prompt no longer names a skill the app cannot show.</p>
+      </description>
+    </release>
+    <release version="1.1.71" date="2026-12-11">
+      <description>
+        <p>Adds the theme-builder skill, so a custom theme can be described and installed.</p>
+      </description>
+    </release>
+    <release version="1.1.70" date="2026-12-11">
+      <description>
+        <p>Deleting a model removes its row from the Models list, not just the file.</p>
+      </description>
+    </release>
+    <release version="1.1.69" date="2026-12-11">
+      <description>
+        <p>The active model can now be renamed, and explains why it must be switched away before deleting.</p>
+      </description>
+    </release>
+    <release version="1.1.68" date="2026-12-11">
+      <description>
+        <p>Models can be renamed and deleted from the Models panel, with confirmation and error reporting.</p>
+      </description>
+    </release>
+    <release version="1.1.67" date="2026-12-11">
+      <description>
+        <p>The app is now called Vega, in the window title and the desktop entry.</p>
+      </description>
+    </release>
+    <release version="1.1.66" date="2026-12-11">
+      <description>
+        <p>Custom themes load from ~/.local/share/vega/styles; bold text is darker; Cobalt Neon removed.</p>
+      </description>
+    </release>
+    <release version="1.1.65" date="2026-12-10">
+      <description>
+        <p>The Zoom row is renamed Text size with the subtitle "Scale text in this app", which is what it actually does. Altair gains the Font and Font size rows Vega had, and both apps now restore the saved font on launch instead of resetting it.</p>
+      </description>
+    </release>
+    <release version="1.1.64" date="2026-12-10">
+      <description>
+        <p>Vega gains the Work details and Collapse work details settings that Altair has. Reasoning and tool output now render the same way in both apps instead of always streaming expanded.</p>
+      </description>
+    </release>
+    <release version="1.1.63" date="2026-12-10">
+      <description>
+        <p>Fix a startup crash: the zoom was applied before GTK initialised, which aborted the app with "GTK has not been initialized".</p>
+      </description>
+    </release>
+    <release version="1.1.62" date="2026-12-10">
+      <description>
+        <p>Settings gains a Zoom control at 80, 90, 100, 110, and 120 percent, with 100 as the default. Altair's Appearance group now matches Vega's.</p>
+      </description>
+    </release>
+    <release version="1.1.61" date="2026-12-10">
+      <description>
+        <p>A response containing a tool card no longer duplicates or drops characters. Line offsets are now read from the buffer, because a tool card occupies a buffer position that is absent from the extracted text.</p>
+      </description>
+    </release>
+    <release version="1.1.60" date="2026-12-10">
+      <description>
+        <p>A heading, quote, or bullet containing a bold or code span lost its block styling, so the line rendered as large bold body text until the chat was reopened.</p>
+      </description>
+    </release>
+    <release version="1.1.59" date="2026-12-10">
+      <description>
+        <p>Rebuild each styled line from segments instead of deleting markers in place. Deleting shifted every later offset, which truncated the tail of a line and left backticks inside a bold span; inline code nested in bold is now unwrapped and styled.</p>
+      </description>
+    </release>
+    <release version="1.1.58" date="2026-12-10">
+      <description>
+        <p>Inline code that appears before a bold span no longer keeps its backticks, and list items are styled in place on the same range as the rest of the line.</p>
+      </description>
+    </release>
+    <release version="1.1.57" date="2026-12-10">
+      <description>
+        <p>List items now keep their bold and inline code, and indented headings, quotes, and bullets keep their indentation instead of being flushed left.</p>
+      </description>
+    </release>
+    <release version="1.1.56" date="2026-12-10">
+      <description>
+        <p>A finished response is now formatted as it arrives. Headings, lists, quotes, bold, and code used to appear as raw markup until the chat was reopened, because a response containing tool cards was never re-rendered.</p>
+      </description>
+    </release>
+    <release version="1.1.55" date="2026-12-10">
+      <description>
+        <p>Settings now lists the configured MCP servers with their transport, tool count, and status, matching Altair. Also fixes the AppImage packaging script aborting on SIGPIPE while locating bundled libraries.</p>
+      </description>
+    </release>
+    <release version="1.1.54" date="2026-12-10">
+      <description>
+        <p>Resume a long chat again: compaction summaries are replayed on load, old turns are actually dropped when over budget, and the prompt estimate no longer overstates size.</p>
+      </description>
+    </release>
+    <release version="1.1.52" date="2026-12-10">
+      <description>
+        <p>Disabling a plugin now also stops its MCP server from starting and hides its bundled skills, so a disabled plugin costs nothing.</p>
+      </description>
+    </release>
+    <release version="1.1.51" date="2026-12-09">
+      <description>
+        <p>Sending a prompt now scrolls to the bottom immediately and keeps following the answer.</p>
+      </description>
+    </release>
+    <release version="1.1.50" date="2026-12-09">
+      <description>
+        <p>Pasted text is now spell-checked immediately instead of only after clicking into it.</p>
+      </description>
+    </release>
+    <release version="1.1.49" date="2026-12-09">
+      <description>
+        <p>Right-click now targets the word under the pointer, and the approval dialog keeps its buttons on screen with a short preview.</p>
+      </description>
+    </release>
+    <release version="1.1.48" date="2026-12-09">
+      <description>
+        <p>Open a restored chat scrolled to the latest message instead of part-way up the transcript.</p>
+      </description>
+    </release>
+    <release version="1.1.47" date="2026-12-09">
+      <description>
+        <p>Bundle hunspell dictionaries so the spell checker works on any host, and bound the approval dialog so its buttons stay visible.</p>
+      </description>
+    </release>
+    <release version="1.1.34" date="2026-12-08">
+      <description>
+        <p>Fixes stale version metadata and points AppImage updates at the stable release channel.</p>
+      </description>
+    </release>
+    <release version="1.1.12" date="2026-12-07">
+      <description>
+        <p>Restricts child tools to fit local context budgets.</p>
+      </description>
+    </release>
+    <release version="1.0.1" date="2026-12-04">
+      <description><p>Adds the crescent icon set, app capability profiles, and refreshed Golden Sand theme.</p></description>
+    </release>
+    <release version="1.0.0" date="2026-12-03">
+      <description><p>Vega GTK 1.0: stable local-model client with inline tool cards, Golden Sand, and the shared Sirius OS engine.</p></description>
+    </release>
+    <release version="0.3.0" date="2026-12-03">
+      <description><p>Rebrands Local Harness GTK as Vega GTK while preserving existing chats and settings.</p></description>
+    </release>
+    <release version="0.2.3" date="2026-12-02">
+      <description><p>Adds Markdown chat rendering, temporary reasoning, Hugging Face downloads, skill and plugin toggles, session approvals, and AppImage automatic updates.</p></description>
+    </release>
+    <release version="0.2.2" date="2026-12-02">
+      <description><p>Adopts a GNOME Text Editor-style collapsible sidebar with F9 toggle, scoped theme colors, and updated chat/settings layout.</p></description>
+    </release>
+    <release version="0.2.1" date="2026-12-02">
+      <description><p>Consolidates Settings with themes, fonts, text size, screen size, Help and About. Improves model cards, chat checkboxes, titles, search, export, Enter-to-send, and Agent labels.</p></description>
+    </release>
+    <release version="0.2.0" date="2026-12-02">
+      <description>
+        <p>Adds settings, themes, model management, help, workspace creation, chat search, pinning, bulk delete, stop, and spell check.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-01"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

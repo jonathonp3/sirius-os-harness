@@ -1,8 +1,8 @@
 # Models and providers
 
-## Vega GTK
+## Vega
 
-Vega GTK talks to a llama.cpp server:
+Vega talks to a llama.cpp server:
 
 ```text
 http://127.0.0.1:8080
@@ -74,9 +74,9 @@ journalctl --user -u llama-server -n 100 --no-pager
 The GTK switch runs in a background thread and shows a dialog for the expected
 wait and any error.
 
-## Lyra Electron
+## Lyra
 
-Lyra Electron uses the same local llama.cpp server and model store as Vega GTK:
+Lyra uses the same local llama.cpp server and model store as Vega:
 
 ```text
 endpoint: http://127.0.0.1:8080
@@ -91,9 +91,9 @@ Settings → **Hugging Face** searches GGUF repositories, lists files, and insta
 a selected file. Lyra has no API-key, secrets, or billing settings; remote
 providers are hidden and only the local provider is shown.
 
-## Deneb Electron
+## Deneb
 
-Deneb Electron uses remote APIs instead of llama.cpp.
+Deneb uses remote APIs instead of llama.cpp.
 
 ### Providers
 
@@ -102,7 +102,7 @@ DeepSeek
 Kimi
 ```
 
-Provider and model selection live in the Deneb Electron desktop UI. API keys are
+Provider and model selection live in the Deneb desktop UI. API keys are
 read from one canonical file shared by every app:
 
 ```text
@@ -127,7 +127,7 @@ DEEPSEEK_API_KEY=...
 MOONSHOT_API_KEY=...
 ```
 
-Deneb Electron ignores inherited shell API key variables so the secrets file wins.
+Deneb ignores inherited shell API key variables so the secrets file wins.
 
 ### 401 errors
 
@@ -137,7 +137,7 @@ Deneb Electron ignores inherited shell API key variables so the secrets file win
 curl -H "Authorization: Bearer $DEEPSEEK_API_KEY" https://api.deepseek.com/models
 ```
 
-Fix the key in `~/.config/sirius-harness/secrets.env`, then restart Deneb Electron.
+Fix the key in `~/.config/sirius-harness/secrets.env`, then restart Deneb.
 
 ## Related
 

@@ -826,7 +826,7 @@ async fn restart_provider(
         return unauthorized();
     }
     let unit = std::env::var("HARNESS_RESTART_UNIT")
-        .unwrap_or_else(|_| "altair".to_string());
+        .unwrap_or_else(|_| "harness-desktop".to_string());
     if unit == "self" {
         return match spawn_self_restart() {
             Ok(_) => {
@@ -836,7 +836,7 @@ async fn restart_provider(
                 });
                 Json(json!({
                     "restarting": true,
-                    "message": "Restarting Altair. The window will reconnect.",
+                    "message": "Restarting the application. The window will reconnect.",
                 })).into_response()
             }
             Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("starting self restart: {error}") }))).into_response(),

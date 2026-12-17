@@ -1282,7 +1282,9 @@ pub async fn auto_update_from(manifest_url: &str) -> Result<UpdateReport> {
             }
         }
     }
-    for relative in ["apps/vega-gtk/assets/skills", "content/skills"] {
+    // `apps/vega/assets/skills` is the path in archives published before
+    // the app directory rename; keep reading it so existing updates still work.
+    for relative in ["apps/vega/assets/skills", "apps/vega/assets/skills", "content/skills"] {
         let path = root.join(relative);
         if !path.is_dir() {
             continue;

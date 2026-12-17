@@ -42,10 +42,10 @@ https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
 It must contain the current AppImage and `.zsync` for every product:
 
 ```text
-AltairNative-<version>.AppImage
-AltairNative-<version>.AppImage.zsync
-VegaGtk-<version>.AppImage
-VegaGtk-<version>.AppImage.zsync
+Altair-<version>.AppImage
+Altair-<version>.AppImage.zsync
+Vega-<version>.AppImage
+Vega-<version>.AppImage.zsync
 Deneb-<version>.AppImage
 Deneb-<version>.AppImage.zsync
 Lyra-<version>.AppImage
@@ -66,10 +66,10 @@ previous version's assets. Do not build or upload locally.
 The workflows are:
 
 ```text
-.github/workflows/desktop.yml        Deneb Electron
-.github/workflows/lyra-appimage.yml  Lyra Electron
-.github/workflows/gtk-appimage.yml   Vega GTK
-.github/workflows/altair-gtk.yml     Altair Native
+.github/workflows/altair.yml  Altair
+.github/workflows/deneb.yml   Deneb
+.github/workflows/lyra.yml    Lyra
+.github/workflows/vega.yml    Vega
 ```
 
 Manual steps, only if a workflow is broken:
@@ -81,7 +81,7 @@ Manual steps, only if a workflow is broken:
 3. For Deneb, clean-build the UI before packaging:
 
    ```bash
-   cd apps/altair/ui
+   cd apps/deneb/ui
    rm -rf dist
    node node_modules/vite/bin/vite.js build
    ```
@@ -93,8 +93,8 @@ Manual steps, only if a workflow is broken:
 
    ```bash
    grep -o 'assets/[^" ]*' \
-     apps/altair/desktop/release/linux-unpacked/resources/ui/index.html
-   ls apps/altair/desktop/release/linux-unpacked/resources/ui/assets
+     apps/deneb/desktop/release/linux-unpacked/resources/ui/index.html
+   ls apps/deneb/desktop/release/linux-unpacked/resources/ui/assets
    ```
 
 5. Publish the `.AppImage` **and** `.AppImage.zsync` to the consolidated

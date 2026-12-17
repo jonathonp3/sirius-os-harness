@@ -99,7 +99,7 @@ impl Spec {
     ///
     /// Kimi rejects a 0.0 temperature for chat completions; every other
     /// provider runs deterministically by default so tool JSON stays parseable.
-    /// Both Altair Native and the Deneb/Lyra backend read the rule from here,
+    /// Both Altair and the Deneb/Lyra backend read the rule from here,
     /// so the two cannot disagree about the same provider.
     pub fn temperature(&self) -> f32 {
         if self.id == "kimi" {
@@ -121,7 +121,7 @@ pub struct Defaults {
 impl Spec {
     /// Resolve this provider's defaults against a profile.
     ///
-    /// Both Altair Native and the Deneb/Lyra backend build their config from
+    /// Both Altair and the Deneb/Lyra backend build their config from
     /// here, so the profile override order — and `HARNESS_CONTEXT_LIMIT` — is
     /// defined once instead of in each app.
     pub fn defaults_with(&self, profile: Option<&crate::registry::Profile>) -> Defaults {

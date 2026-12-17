@@ -1,4 +1,4 @@
-//! Custom OpenAI-compatible provider manager shared by Altair Native and Deneb.
+//! Custom OpenAI-compatible provider manager shared by Altair and Deneb.
 //! Providers and models live in models.json; API keys live in the desktop
 //! Secret Service (secret-tool) and are materialized into the configured
 //! api_key_env for the current process.

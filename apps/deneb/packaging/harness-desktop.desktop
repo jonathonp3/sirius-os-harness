@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Harness Desktop
+Comment=DeepSeek and Kimi coding harness
+Exec=@HOME@/.local/bin/harness-desktop-open
+Icon=@HOME@/.local/share/icons/hicolor/256x256/apps/harness-desktop.png
+Terminal=false
+Categories=Development;
+Keywords=AI;coding;harness;DeepSeek;Kimi;

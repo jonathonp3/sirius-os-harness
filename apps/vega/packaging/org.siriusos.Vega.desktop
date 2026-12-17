@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Vega
+Comment=Native GTK4 frontend for local models
+Exec=vega
+Icon=org.siriusos.Vega
+Terminal=false
+Categories=Development;
+StartupWMClass=vega
+StartupNotify=true

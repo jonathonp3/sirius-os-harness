@@ -132,7 +132,7 @@ examples → plugins and skills (only where absent) → unit and context drop-in
 (only where absent) → `daemon-reload` → `disable`.
 
 ```bash
-apps/vega-gtk/packaging/setup-assets.sh
+apps/vega/packaging/setup-assets.sh
 ```
 
 Lyra's `apps/lyra/packaging/setup-assets.sh` is the same content; running
@@ -210,13 +210,13 @@ Download the AppImage from the consolidated release, make it executable, and
 run it. The app finds the service already running; nothing else to configure.
 
 ```bash
-chmod +x VegaGtk-*.AppImage
-./VegaGtk-*.AppImage
+chmod +x Vega-*.AppImage
+./Vega-*.AppImage
 ```
 
 If you would rather use an app's own installer (for example on a machine where
 the repository was not cloned), it ships the identical `setup-assets.sh`:
-`/usr/share/vega/setup-assets.sh` for Vega GTK, `resources/setup-assets.sh`
+`/usr/share/vega/setup-assets.sh` for Vega, `resources/setup-assets.sh`
 inside the Lyra AppImage. See [Installation](install.md).
 
 ## Fresh-VM checklist
@@ -278,17 +278,17 @@ Re-run the installer. It overwrites the helpers (`modelctl`, `llama-start`,
 drop-in, plugin or skill alone so local edits survive:
 
 ```bash
-apps/vega-gtk/packaging/setup-assets.sh
+apps/vega/packaging/setup-assets.sh
 ```
 
 To pick up a **changed** unit, compare and copy deliberately:
 
 ```bash
 diff ~/.config/systemd/user/llama-server.service \
-     apps/vega-gtk/assets/helpers/llama-server.service
-install -Dm644 apps/vega-gtk/assets/helpers/llama-server.service \
+     apps/vega/assets/helpers/llama-server.service
+install -Dm644 apps/vega/assets/helpers/llama-server.service \
   ~/.config/systemd/user/llama-server.service
-install -Dm644 apps/vega-gtk/assets/helpers/llama-server.service.d/20-ctx.conf \
+install -Dm644 apps/vega/assets/helpers/llama-server.service.d/20-ctx.conf \
   ~/.config/systemd/user/llama-server.service.d/20-ctx.conf
 systemctl --user daemon-reload
 systemctl --user restart llama-server

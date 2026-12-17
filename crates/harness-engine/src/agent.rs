@@ -214,8 +214,8 @@ pub const DEFAULT_TEMPERATURE: f32 = 0.0;
 
 /// Budgets and sampling shared by every Sirius front end.
 ///
-/// Vega GTK assembles its config in-process while Lyra and Deneb reach this
-/// same engine through `altair serve`. Keeping these values here means a fix
+/// Vega assembles its config in-process while Lyra and Deneb reach this
+/// same engine through `harness-desktop serve`. Keeping these values here means a fix
 /// reaches every app at once instead of being re-derived in each config.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SessionTunables {
@@ -365,7 +365,7 @@ impl AgentMode {
         }
     }
 
-    /// Shared mode setting. Vega GTK used to keep this in `gtk-orchestrator`
+    /// Shared mode setting. Vega used to keep this in `gtk-orchestrator`
     /// and the Electron UIs in localStorage, so the two apps could disagree;
     /// one file is now the source of truth for every front end.
     pub fn path() -> std::path::PathBuf {

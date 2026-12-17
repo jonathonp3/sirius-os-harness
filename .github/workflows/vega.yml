@@ -1,0 +1,91 @@
+name: Vega AppImage
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/vega/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/vega.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vega-appimage
+  cancel-in-progress: true
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install GTK dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev \
+            libspelling-1-dev pkg-config zsync
+
+      - name: Build GTK binary
+        run: cargo build --release --locked -p vega -p harness-runner
+
+      - name: Build update-enabled AppImage
+        env:
+          APPIMAGETOOL: ${{ github.workspace }}/.appimage-tool/appimagetool
+        run: |
+          mkdir -p .appimage-tool
+          curl -fsSL -o "$APPIMAGETOOL" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$APPIMAGETOOL"
+          apps/vega/packaging/package-appimage.sh
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: vega-appimage
+          path: |
+            apps/vega/Vega-*.AppImage
+            apps/vega/Vega-*.AppImage.zsync
+
+      - name: Publish to consolidated latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Latest desktop builds"
+          prerelease: false
+          make_latest: "true"
+          files: |
+            apps/vega/Vega-*.AppImage
+            apps/vega/Vega-*.AppImage.zsync
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prune older Vega assets from latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          KEEP_IMG=$(basename "$(ls -t apps/vega/Vega-*.AppImage | head -1)")
+          KEEP_ZSYNC="${KEEP_IMG}.zsync"
+          echo "keeping: $KEEP_IMG $KEEP_ZSYNC"
+          ASSETS=$(gh release view latest --json assets --jq '.assets[].name' || true)
+          for name in $ASSETS; do
+            case "$name" in
+              Vega-*.AppImage|Vega-*.AppImage.zsync|VegaGtk-*.AppImage|VegaGtk-*.AppImage.zsync)
+                if [ "$name" != "$KEEP_IMG" ] && [ "$name" != "$KEEP_ZSYNC" ]; then
+                  echo "removing stale asset: $name"
+                  gh release delete-asset latest "$name" --yes
+                fi
+                ;;
+            esac
+          done

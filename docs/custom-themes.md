@@ -1,6 +1,6 @@
 # Custom themes
 
-Altair Native and Vega GTK can load colour schemes written in the
+Altair and Vega can load colour schemes written in the
 **GtkSourceView style-scheme format** — the same format Pluma, Gedit, and every
 other GtkSourceView editor uses. A scheme written for Pluma works here
 unchanged.
@@ -8,8 +8,8 @@ unchanged.
 ## Where schemes live
 
 ```text
-~/.local/share/altair/styles/*.xml     # Altair Native
-~/.local/share/vega/styles/*.xml       # Vega GTK
+~/.local/share/altair/styles/*.xml     # Altair
+~/.local/share/vega/styles/*.xml       # Vega
 ```
 
 The directories are separate on purpose: the two apps ship different built-in

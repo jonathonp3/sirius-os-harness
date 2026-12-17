@@ -6,29 +6,29 @@ Four harness apps built on one shared Rust engine:
 
 | App | Best for | Runtime | Distribution |
 | --- | --- | --- | --- |
-| **Altair Native** | GNOME-first API client — DeepSeek, Kimi, and OpenAI ChatGPT | GTK4 + libadwaita | AppImage |
-| **Vega GTK** | GNOME-first local client — GGUF models through llama.cpp | GTK4 + libadwaita | AppImage |
-| **Deneb Electron** | Cross-desktop API client — the same providers outside GNOME | Electron shell | AppImage |
-| **Lyra Electron** | Cross-desktop local client — GGUF models through llama.cpp | Electron shell | AppImage |
+| **Altair** | GNOME-first API client — DeepSeek, Kimi, and OpenAI ChatGPT | GTK4 + libadwaita | AppImage |
+| **Vega** | GNOME-first local client — GGUF models through llama.cpp | GTK4 + libadwaita | AppImage |
+| **Deneb** | Cross-desktop API client — the same providers outside GNOME | Electron shell | AppImage |
+| **Lyra** | Cross-desktop local client — GGUF models through llama.cpp | Electron shell | AppImage |
 
 The shared engine lives in `crates/harness-engine`. Apps own their UI, provider
 selection, branding, and packaging.
 
-## Before installing Vega GTK or Lyra Electron
+## Before installing Vega or Lyra
 
-Vega GTK and Lyra Electron need a local llama.cpp server at
+Vega and Lyra need a local llama.cpp server at
 `http://127.0.0.1:8080`; installing the app does not provide the model runtime.
 Complete [Prerequisites and host setup](docs/prerequisites.md) first.
 
 ## Which app should I use?
 
-- **On GNOME:** use **Altair Native** for API chats and **Vega GTK** for local
+- **On GNOME:** use **Altair** for API chats and **Vega** for local
   models. Both use GTK4 and libadwaita, native header bars, and GNOME file
   pickers.
-- **Outside GNOME, or on Windows/macOS:** use **Deneb Electron**. It runs the
+- **Outside GNOME, or on Windows/macOS:** use **Deneb**. It runs the
   same engine and providers but is intentionally desktop-agnostic rather than
   trying to imitate a native GNOME app.
-- **Outside GNOME with local models:** use **Lyra Electron**. It keeps Deneb's
+- **Outside GNOME with local models:** use **Lyra**. It keeps Deneb's
   interface but enables the local llama.cpp provider and hides remote providers.
 
 ## One app family
@@ -38,10 +38,10 @@ palette so it stays recognizable in a dock, launcher, or window list.
 
 | App | Icon | Palette |
 | --- | --- | --- |
-| **Altair Native** | <img src="docs/images/altair-icon.png" width="96" alt="Altair Native icon"> | Teal / coral / blue-violet |
-| **Vega GTK** | <img src="docs/images/vega-icon.png" width="96" alt="Vega GTK icon"> | Blue / gold / green |
-| **Deneb Electron** | <img src="docs/images/deneb-icon.png" width="96" alt="Deneb Electron icon"> | Violet / cyan / pink-peach |
-| **Lyra Electron** | <img src="docs/images/lyra-icon.png" width="96" alt="Lyra Electron icon"> | Plum / pink / amber / aqua |
+| **Altair** | <img src="docs/images/altair-icon.png" width="96" alt="Altair icon"> | Teal / coral / blue-violet |
+| **Vega** | <img src="docs/images/vega-icon.png" width="96" alt="Vega icon"> | Blue / gold / green |
+| **Deneb** | <img src="docs/images/deneb-icon.png" width="96" alt="Deneb icon"> | Violet / cyan / pink-peach |
+| **Lyra** | <img src="docs/images/lyra-icon.png" width="96" alt="Lyra icon"> | Plum / pink / amber / aqua |
 
 The icons were composed with PhotoCraft and are kept as editable PSD, SVG, PNG,
 and JSON sources in [assets/icons](assets/icons/):
@@ -64,10 +64,10 @@ Lyra     plum field, ivory crescent, amber ring, aqua-gold orb
 
 | App | Latest channel |
 | --- | --- |
-| **Altair Native** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
-| **Deneb Electron** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
-| **Vega GTK** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
-| **Lyra Electron** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
+| **Altair** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
+| **Deneb** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
+| **Vega** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
+| **Lyra** | [latest](https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest) |
 
 Each product's current version is the filename in the `latest` release.
 The legacy `latest-<product>` tags are no longer published to. Use `latest`.
@@ -78,20 +78,20 @@ release. Do not rely on checksums copied into this file; they go stale.
 Full provider-manager, keychain, ordering, discovery, and packaging notes:
 [Provider manager and current app state](docs/provider-manager.md).
 
-## Vega GTK
+## Vega
 
 | Light | Golden Sand | Dark |
 | --- | --- | --- |
-| ![Vega GTK light](docs/images/vega-light.png) | ![Vega GTK Golden Sand](docs/images/vega-golden-sand.png) | ![Vega GTK dark](docs/images/vega-dark.png) |
+| ![Vega light](docs/images/vega-light.png) | ![Vega Golden Sand](docs/images/vega-golden-sand.png) | ![Vega dark](docs/images/vega-dark.png) |
 
-Vega GTK keeps the chat surface first: inline tool cards, reasoning, Markdown,
+Vega keeps the chat surface first: inline tool cards, reasoning, Markdown,
 per-message actions, and a single four-card tool history.
 
-## Lyra Electron
+## Lyra
 
-![Lyra Electron](docs/images/lyra-electron.png)
+![Lyra](docs/images/lyra-electron.png)
 
-Lyra Electron brings Vega's local-model workflow to the Deneb Electron
+Lyra brings Vega's local-model workflow to the Deneb
 interface. The local llama.cpp provider is the only provider shown; the
 settings panel has no API-key or billing sections.
 
@@ -122,7 +122,7 @@ to one provider family.
 
 ## Custom providers and API keys
 
-Altair Native and Deneb Electron both expose a provider manager:
+Altair and Deneb both expose a provider manager:
 
 - Altair: **Providers** in the header, or **Settings → Model providers**
 - Deneb: **Settings → Model providers**
@@ -141,7 +141,7 @@ For the complete behavior, storage paths, known limitations, and the
 ## Install
 
 Each product ships as a single AppImage from one consolidated release; see
-[AppImage downloads](#appimage-downloads). Vega GTK and Lyra Electron also
+[AppImage downloads](#appimage-downloads). Vega and Lyra also
 need the `llama-server` prerequisites from
 [Prerequisites and host setup](docs/prerequisites.md) before the first chat.
 
@@ -149,21 +149,21 @@ need the `llama-server` prerequisites from
 
 ## Features
 
-### Altair Native
+### Altair
 
 - Native GTK4 and libadwaita API client for DeepSeek, Kimi, and OpenAI ChatGPT.
 - Profiles, workspaces, searchable sessions, attachments, and exports.
 - Streaming Markdown, inline tool cards, approvals, and MCP panels.
 - AppImage builds.
 
-### Deneb Electron
+### Deneb
 
 - Electron shell over the bundled Harness backend and API providers.
 - DeepSeek, Kimi, and OpenAI ChatGPT profiles, sessions, workspaces, and attachments.
 - Markdown chat, tool cards, approvals, MCP panels, and exports.
 - AppImage builds, kept separate from the native GTK clients.
 
-### Vega GTK
+### Vega
 
 - Native GTK4 and libadwaita app; no local web server required.
 - Local llama.cpp GGUF models, active-model highlighting, and model restart.
@@ -181,7 +181,7 @@ need the `llama-server` prerequisites from
 - Font, text-size, screen-size, Help, diagnostics, and copyable settings.
 - AppImage builds.
 
-### Lyra Electron
+### Lyra
 
 - Electron shell using the Deneb interface for local llama.cpp models.
 - Settings model picker with an 8-second confirmation and save/restart.
@@ -202,9 +202,9 @@ https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
 It carries the current build of each product:
 
 ```text
-AltairNative-<version>.AppImage
+Altair-<version>.AppImage
 Deneb-<version>.AppImage
-VegaGtk-<version>.AppImage
+Vega-<version>.AppImage
 Lyra-<version>.AppImage
 ```
 
@@ -221,18 +221,22 @@ All AppImages embed GitHub zsync update information and publish matching
 `.zsync` assets, so Gearlever and AppImageUpdate can update them in place.
 They do not self-update without one of those external tools.
 
+The app IDs and release asset prefixes use the same short product names. If an
+older install still uses a previous app ID or asset prefix, remove it and
+install the new AppImage fresh.
+
 ---
 
 ## Requirements
 
-- **Altair Native:** a DeepSeek, Kimi, or OpenAI API key.
-- **Deneb Electron:** a DeepSeek, Kimi, or OpenAI API key. The Harness backend is bundled.
-- **Vega GTK:** a configured `llama-server` on `127.0.0.1:8080` with
+- **Altair:** a DeepSeek, Kimi, or OpenAI API key.
+- **Deneb:** a DeepSeek, Kimi, or OpenAI API key. The Harness backend is bundled.
+- **Vega:** a configured `llama-server` on `127.0.0.1:8080` with
   GGUF models under `~/.local/share/llama.cpp/models`.
-- **Lyra Electron:** a configured `llama-server` on `127.0.0.1:8080` with
+- **Lyra:** a configured `llama-server` on `127.0.0.1:8080` with
   GGUF models under `~/.local/share/llama.cpp/models`.
 
-Model switching in Vega GTK uses
+Model switching in Vega uses
 `~/.local/bin/sirius-harness-modelctl`, which restarts the user
 `llama-server` service and waits for `/health`.
 
@@ -244,7 +248,7 @@ Install the model helpers, MCP examples, plugins, and skills for the current
 user:
 
 ```bash
-apps/vega-gtk/packaging/setup-assets.sh
+apps/vega/packaging/setup-assets.sh
 ```
 
 This creates `~/.harness/mcp.json` if absent, installs
@@ -287,21 +291,27 @@ Rust and UI checks:
 
 ```bash
 cargo test --workspace
+cargo build -p harness-desktop
 cargo build -p altair
-cargo build --release -p vega-gtk
+cargo build --release -p vega
 pnpm install --frozen-lockfile
-pnpm --filter @sirius/altair-ui build
+pnpm --filter @sirius/deneb-ui build
 pnpm --filter @sirius/lyra-ui build
 ```
+
+The Rust crate in `apps/deneb/` is the shared desktop backend
+(`harness-desktop`). Both Electron packages and the standalone host service use
+the `harness-desktop` binary.
 
 ## CI and release builds
 
 | Workflow | What it builds |
 | --- | --- |
-| `.github/workflows/ci.yml` | Rust tests, Altair build, Altair UI and Lyra UI |
-| `.github/workflows/altair-gtk.yml` | Altair Native AppImage |
-| `.github/workflows/desktop.yml` | Deneb Electron AppImage |
-| `.github/workflows/gtk-appimage.yml` | Vega GTK AppImage |
+| `.github/workflows/ci.yml` | Rust tests, desktop backend, Altair and Vega builds, UI builds |
+| `.github/workflows/altair.yml` | Altair AppImage |
+| `.github/workflows/deneb.yml` | Deneb AppImage |
+| `.github/workflows/lyra.yml` | Lyra AppImage |
+| `.github/workflows/vega.yml` | Vega AppImage |
 
 The Vega jobs install `libgtksourceview-5-dev` and `libspelling-1-dev` explicitly;
 the Fedora equivalents are `gtksourceview5-devel` and `libspelling-devel`.
@@ -309,21 +319,19 @@ the Fedora equivalents are `gtksourceview5-devel` and `libspelling-devel`.
 AppImage packaging:
 
 ```text
-apps/altair-gtk/packaging/package-appimage.sh
-apps/altair/desktop/scripts/package-appimage.sh
-apps/vega-gtk/packaging/package-appimage.sh
+apps/altair/packaging/package-appimage.sh
+apps/deneb/desktop/scripts/package-appimage.sh
+apps/vega/packaging/package-appimage.sh
 ```
 
 ## Repository layout
 
-The folder names do not always match the product names:
-
 | Directory | Product |
 | --- | --- |
-| `apps/altair-gtk/` | Altair Native (GTK API client) |
-| `apps/altair/` | Deneb Electron shell, UI, backend, and AppImage packaging |
-| `apps/vega-gtk/` | Vega GTK (GTK local-model client) |
-| `apps/lyra/` | Lyra Electron (Electron local-model client) |
+| `apps/altair/` | Altair (GTK API client) |
+| `apps/deneb/` | Deneb (Electron API client, UI, shared desktop backend, and AppImage packaging) |
+| `apps/lyra/` | Lyra (Electron local-model client) |
+| `apps/vega/` | Vega (GTK local-model client) |
 | `content/` | managed plugin and skill content |
 | `crates/harness-engine/` | shared engine primitives |
 | `crates/harness-server/` | optional web/API host |

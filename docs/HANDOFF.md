@@ -106,10 +106,10 @@ journalctl --user -u llama-server.service -n 80 --no-pager
 
 | App | Role |
 | --- | --- |
-| Vega GTK | local llama.cpp frontend |
-| Lyra Electron | local llama.cpp frontend |
-| Altair Native | remote API frontend |
-| Deneb Electron | remote API frontend |
+| Vega | local llama.cpp frontend |
+| Lyra | local llama.cpp frontend |
+| Altair | remote API frontend |
+| Deneb | remote API frontend |
 
 Lyra and Vega resolve their model list through
 `sirius-harness-modelctl`, which scans the model directory recursively.

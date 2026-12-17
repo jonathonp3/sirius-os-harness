@@ -1,0 +1,1510 @@
+import { useEffect, useRef, useState } from "react";
+import { client } from "@sirius/harness-ui";
+import { Markdown } from "./Markdown";
+import { CommandPalette } from "./CommandPalette";
+import { FileBrowser } from "./FileBrowser";
+import { ImagePanel } from "./ImagePanel";
+import { McpPanel } from "./McpPanel";
+import { TasksPanel } from "./TasksPanel";
+import { ToolPanel } from "./ToolPanel";
+import { ProviderManager } from "./ProviderManager";
+import type { Command } from "./CommandPalette";
+import denebIcon from "./assets/deneb-icon-512.png";
+import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
+import { useFollowScroll } from "./useFollowScroll";
+import { desktop } from "./desktop";
+import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
+
+type ToolItem = { name: string; arguments: string; preview?: string };
+type Approval = { id: string; name: string; arguments: string; reason: string };
+type Item = {
+  id: string;
+  role: "user" | "assistant" | "notice";
+  text: string;
+  reasoning?: string;
+  tools?: ToolItem[];
+  approval?: Approval | null;
+};
+type SubagentInfo = { task_id: string; state: string; detail: string };
+
+const makeId = () => crypto.randomUUID();
+
+/**
+ * One-line summary of a reasoning trace, shown while the block is collapsed.
+ * Mirrors DeepSeek Harness: use the first non-empty line, strip Markdown
+ * emphasis, and cap the length so the row stays a single line.
+ */
+function reasoningSummary(text: string, limit = 120): string {
+  const line = text.split(/\r?\n/).map((part) => part.trim()).find((part) => part.length > 0) ?? "";
+  const plain = line.replaceAll("**", "").replace(/^[#>*\-\s]+/, "").trim();
+  return plain.length > limit ? `${plain.slice(0, limit - 1)}…` : plain;
+}
+
+/**
+ * Bounded preview of tool arguments for the approval box. The box grows to fit
+ * its content, so an unbounded payload pushes the buttons off screen. Cap it
+ * at a few lines and characters and mark the truncation.
+ */
+function approvalPreview(text: string, maxLines = 6, maxChars = 400): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  const all = trimmed.split(/\r?\n/);
+  let preview = all.slice(0, maxLines).join("\n");
+  const truncatedLines = all.length > maxLines;
+  const truncatedChars = preview.length > maxChars;
+  if (truncatedChars) {
+    preview = `${preview.slice(0, maxChars - 1)}…`;
+  } else if (truncatedLines) {
+    preview = `${preview}\n…`;
+  }
+  return preview;
+}
+
+export function App() {
+  const [providers, setProviders] = useState<ProviderStatus | null>(null);
+  // Providers the user has explicitly ticked to show. Unused providers (no key
+  // saved) stay hidden so the sidebar only lists what is actually usable.
+  const [shownProviders, setShownProviders] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("altair-shown-providers") || "[]"); } catch { return []; }
+  });
+  const [showAllProviders, setShowAllProviders] = useState<boolean>(() => localStorage.getItem("altair-show-all-providers") === "on");
+  const allProviders = (providers?.providers ?? []).filter((provider) => provider.id !== "local");
+  // A provider is visible when it has a key, is the active one, the user ticked
+  // it, or "show all" is on. The active provider is always visible so the
+  // sidebar never hides which provider is in use.
+  const visibleProviders = allProviders.filter((provider) =>
+    showAllProviders
+      || provider.key_present
+      || provider.id === providers?.current_provider
+      || shownProviders.includes(provider.id)
+  );
+  const hiddenCount = allProviders.length - visibleProviders.length;
+  const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspace, setWorkspace] = useState(() => localStorage.getItem("altair-workspace") ?? "home");
+  const [activeSession, setActiveSession] = useState<string | undefined>(undefined);
+  const restoredSession = useRef(false);
+  const [sessionQuery, setSessionQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<SessionSummary[]>([]);
+  const [openWorkspaces, setOpenWorkspaces] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("altair-workspace-tabs") || "[]"); } catch { return []; }
+  });
+  const [workspaceDraft, setWorkspaceDraft] = useState<string | null>(null);
+  const [workspaceError, setWorkspaceError] = useState("");
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [appInfo, setAppInfo] = useState<{ name: string; version: string; appId: string; electron: string; chrome: string } | null>(null);
+  const [theme, setTheme] = useState(() => {
+    const saved = localStorage.getItem("altair-theme") ?? "dark";
+    // A `custom-<id>` value is resolved against the themes on disk by
+    // `useCustomThemes`; anything else must be a known built-in.
+    if (saved.startsWith(CUSTOM_PREFIX)) return saved;
+    return ["dark", "light", "cobalt", "solarized", "kimi", "sweet", "xterm", "dracula", "nord", "catppuccin-frappe", "everblush", "horizon", "ir-black"].includes(saved) ? saved : "dark";
+  });
+  const { themes: customThemes } = useCustomThemes(theme);
+  const [effort, setEffort] = useState(() => localStorage.getItem("altair-effort") ?? "high");
+  const [spellEnabled, setSpellEnabled] = useState(() => localStorage.getItem("altair-spell") !== "off");
+  const [screenSize, setScreenSize] = useState(() => localStorage.getItem("altair-screen-size") ?? "100");
+  const [exportFormat, setExportFormat] = useState(() => localStorage.getItem("altair-export-format") ?? "md");
+  const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
+  const [orchestrator, setOrchestrator] = useState(() => localStorage.getItem("altair-orchestrator") ?? "off");
+  const [permission, setPermission] = useState(() => {
+    const saved = localStorage.getItem("altair-permission");
+    return saved === "read-only" ? saved : "workspace-write";
+  });
+  const [workDetail, setWorkDetail] = useState(() => {
+    const saved = localStorage.getItem("altair-work-detail");
+    return saved === "compact" || saved === "standard" || saved === "verbose" ? saved : "detailed";
+  });
+  const [collapseWork, setCollapseWork] = useState(() => localStorage.getItem("altair-collapse-work") === "next" ? "next" : "completion");
+  const [fullAccessOpen, setFullAccessOpen] = useState(false);
+  const [collapsedWork, setCollapsedWork] = useState<Set<string>>(() => new Set());
+  const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
+  const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [imagesOpen, setImagesOpen] = useState(false);
+  const [mcpOpen, setMcpOpen] = useState(false);
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const [skills, setSkills] = useState<SkillInfo[]>([]);
+  const [plugins, setPlugins] = useState<PluginInfo[]>([]);
+  const [disabledPlugins, setDisabledPlugins] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("altair-disabled-plugins") || "[]"); } catch { return []; }
+  });
+  const [disabledSkills, setDisabledSkills] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("altair-disabled-skills") || "[]"); } catch { return []; }
+  });
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [attachments, setAttachments] = useState<{ name: string; content: string }[]>([]);
+  const [images, setImages] = useState<{ name: string; data: string }[]>([]);
+  const attachInput = useRef<HTMLInputElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
+  const [items, setItems] = useState<Item[]>([]);
+  // Follow the agent as it writes. The hook observes the content height, so
+  // it keeps up with markdown finishing, code highlighting, and images
+  // decoding — not just with a new item being appended.
+  const { containerRef: conversationRef, contentRef: conversationContentRef, onScroll: handleConversationScroll, scrollToBottom, following } = useFollowScroll();
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState("");
+  const [error, setError] = useState("");
+  const abort = useRef<AbortController | null>(null);
+  const session = useRef<string | undefined>(undefined);
+  const approvalMode = useRef<"none" | "count" | "session">("none");
+  const approvalRemaining = useRef(0);
+
+  async function refresh() {
+    try {
+      const [nextProviders, nextProfiles, nextSessions, nextWorkspaces] = await Promise.all([
+        client().providers(), client().profiles(), client().sessions(), client().workspaces(),
+      ]);
+      setProviders(nextProviders);
+      setProfiles(nextProfiles);
+      setSessions(nextSessions);
+      setWorkspaces(nextWorkspaces);
+      setSkills(await client().skills());
+      setPlugins(await client().plugins());
+      if (!nextWorkspaces.some((item) => item.id === workspace)) {
+        setWorkspace("home");
+      }
+      setOpenWorkspaces((current) => {
+        const valid = current.filter((id) => nextWorkspaces.some((item) => item.id === id));
+        const base = valid.length ? valid : [nextWorkspaces.some((item) => item.id === workspace) ? workspace : "home"];
+        return base.includes(workspace) ? base : [...base, workspace];
+      });
+      setError("");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  useEffect(() => {
+    if (restoredSession.current || !sessions.length) return;
+    restoredSession.current = true;
+    const saved = localStorage.getItem("deneb-last-session");
+    if (!saved) return;
+    if (!sessions.some((item) => item.id === saved)) {
+      localStorage.removeItem("deneb-last-session");
+      return;
+    }
+    void openSession(saved);
+  }, [sessions]);
+
+  useEffect(() => {
+    if (activeSession) localStorage.setItem("deneb-last-session", activeSession);
+    else localStorage.removeItem("deneb-last-session");
+  }, [activeSession]);
+
+  useEffect(() => {
+    localStorage.setItem("altair-workspace", workspace);
+  }, [workspace]);
+
+  useEffect(() => {
+    localStorage.setItem("altair-workspace-tabs", JSON.stringify(openWorkspaces));
+  }, [openWorkspaces]);
+
+  useEffect(() => {
+    localStorage.setItem("altair-sidebar-width", String(sidebarWidth));
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    localStorage.setItem("altair-effort", effort);
+    localStorage.setItem("altair-teamwork", teamwork);
+    localStorage.setItem("altair-orchestrator", orchestrator);
+    localStorage.setItem("altair-permission", permission === "full-access" ? "workspace-write" : permission);
+    localStorage.setItem("altair-work-detail", workDetail);
+    localStorage.setItem("altair-collapse-work", collapseWork);
+    localStorage.setItem("altair-spell", spellEnabled ? "on" : "off");
+    localStorage.setItem("altair-screen-size", screenSize);
+    localStorage.setItem("altair-export-format", exportFormat);
+    localStorage.setItem("altair-disabled-skills", JSON.stringify(disabledSkills));
+    localStorage.setItem("altair-disabled-plugins", JSON.stringify(disabledPlugins));
+    localStorage.setItem("altair-shown-providers", JSON.stringify(shownProviders));
+    localStorage.setItem("altair-show-all-providers", showAllProviders ? "on" : "off");
+    const scale = Math.max(0.7, Math.min(1.75, Number(screenSize) / 100 || 1));
+    document.body.style.zoom = String(scale);
+    document.body.style.width = `calc(100vw / ${scale})`;
+    document.body.style.height = `calc(100vh / ${scale})`;
+  }, [effort, teamwork, orchestrator, permission, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins, shownProviders, showAllProviders]);
+
+  // Orchestrator mode is shared with Vega and Lyra: the server holds it.
+  useEffect(() => {
+    client().mode()
+      .then(({ mode }) => setOrchestrator(mode === "orchestrator" ? "on" : "off"))
+      .catch(() => { /* older backend, keep the cached value */ });
+  }, []);
+
+  function changeOrchestrator(value: string) {
+    setOrchestrator(value);
+    void client().setMode(value === "on" ? "orchestrator" : "chat").catch(() => { /* keep local */ });
+  }
+
+  function startSidebarResize(event: React.PointerEvent) {
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = sidebarWidth;
+    const move = (moveEvent: PointerEvent) => {
+      setSidebarWidth(Math.max(220, Math.min(680, startWidth + moveEvent.clientX - startX)));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  }
+
+  // The renderer cannot read the package manifest, so the version comes from
+  // the main process. Fetch it when Settings opens rather than on every render.
+  useEffect(() => {
+    if (!settingsOpen || appInfo) return;
+    const bridge = desktop();
+    if (!bridge?.appInfo) return;
+    void bridge.appInfo().then(setAppInfo).catch(() => { /* no bridge in a browser */ });
+  }, [settingsOpen, appInfo]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("altair-theme", theme);
+  }, [theme]);
+
+  function newChat() {
+    setItems([]);
+    session.current = undefined;
+    setActiveSession(undefined);
+    restoredSession.current = true;
+  }
+
+  function chooseWorkspace(id: string, resetChat = true) {
+    setWorkspace(id);
+    setOpenWorkspaces((current) => current.includes(id) ? current : [...current, id]);
+    if (resetChat && activeSession) newChat();
+  }
+
+  function closeWorkspaceTab(id: string) {
+    setOpenWorkspaces((current) => {
+      if (current.length <= 1) return current;
+      const next = current.filter((item) => item !== id);
+      if (id === workspace) chooseWorkspace(next[Math.max(0, current.indexOf(id) - 1)]);
+      return next;
+    });
+  }
+
+
+  async function removeWorkspace(item: Workspace) {
+    if (item.builtin) return;
+    if (!window.confirm(`Remove workspace \"${item.name}\"? The folder and its files are not deleted.`)) return;
+    try {
+      await client().deleteWorkspace(item.id);
+      const remaining = workspaces.filter((candidate) => candidate.id !== item.id);
+      setWorkspaces(remaining);
+      const fallback = remaining.find((candidate) => candidate.builtin)?.id ?? "home";
+      setOpenWorkspaces((current) => {
+        const next = current.filter((id) => id !== item.id);
+        return next.length ? next : [fallback];
+      });
+      if (workspace === item.id) chooseWorkspace(fallback);
+      await refresh();
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function createWorkspaceAt(path: string) {
+    const cleaned = path.trim();
+    if (!cleaned) return;
+    const name = cleaned.replace(/\/$/, "").split("/").filter(Boolean).pop() || "Workspace";
+    try {
+      const created = await client().createWorkspace(name, cleaned);
+      await refresh();
+      chooseWorkspace(created.id);
+      setWorkspaceDraft(null);
+      setWorkspaceError("");
+    } catch (err) {
+      setWorkspaceError(String(err));
+      setError(String(err));
+    }
+  }
+
+  function addWorkspace() {
+    const bridge = desktop();
+    if (bridge?.pickFolder) {
+      void bridge.pickFolder()
+        .then((path) => { if (path) return createWorkspaceAt(path); })
+        .catch((err) => setError(String(err)));
+      return;
+    }
+    // Browser/dev fallback: Electron has no window.prompt.
+    setWorkspaceError("");
+    setWorkspaceDraft("");
+  }
+
+  async function submitWorkspace() {
+    await createWorkspaceAt(workspaceDraft ?? "");
+  }
+
+  async function deleteSelected() {
+    if (!selected.size || !window.confirm(`Delete ${selected.size} chat(s)?`)) return;
+    try {
+      for (const id of Array.from(selected)) {
+        await client().deleteSession(id);
+      }
+      setSessions((current) => current.filter((item) => !selected.has(item.id)));
+      setSelected(new Set());
+      setSelectMode(false);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function exportSelected() {
+    for (const id of selected) window.open(client().exportUrl(id, exportFormat), "_blank");
+  }
+
+  useEffect(() => {
+    const pending = items.find((item) => item.approval)?.approval;
+    if (!pending) return;
+    const onApprovalKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      const key = event.key.toLowerCase();
+      if (key === "enter" || key === "a") {
+        event.preventDefault();
+        void decide(pending, true);
+      } else if (key === "d") {
+        event.preventDefault();
+        void decide(pending, false);
+      } else if (key === "u") {
+        event.preventDefault();
+        void decide(pending, true, "session");
+      }
+    };
+    window.addEventListener("keydown", onApprovalKey);
+    return () => window.removeEventListener("keydown", onApprovalKey);
+  }, [items]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+      if (event.key === "Escape") {
+        setPaletteOpen(false);
+        setSettingsOpen(false);
+      }
+      if (mod && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+      if (mod && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        newChat();
+      }
+      if (mod && event.key === ",") {
+        event.preventDefault();
+        setSettingsOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  function update(id: string, patch: (item: Item) => Item) {
+    setItems((current) => current.map((item) => (item.id === id ? patch(item) : item)));
+  }
+
+  function handleEvent(id: string, event: HarnessEvent) {
+    if (event.type === "session") {
+      session.current = event.session;
+      setActiveSession(event.session);
+    }
+    if (event.type === "token") {
+      update(id, (item) => ({
+        ...item,
+        text: item.text + event.text,
+        // Keep the reasoning trace. It is collapsed, not discarded, so it stays
+        // readable after the answer lands.
+      }));
+    }
+    if (event.type === "reasoning") {
+      update(id, (item) => item.text ? item : ({ ...item, reasoning: (item.reasoning ?? "") + event.text }));
+    }
+    if (event.type === "tool_call") {
+      update(id, (item) => ({ ...item, tools: [...(item.tools ?? []), { name: event.name, arguments: event.arguments }] }));
+    }
+    if (event.type === "tool_result") {
+      update(id, (item) => {
+        const tools = [...(item.tools ?? [])];
+        const last = tools[tools.length - 1];
+        if (last) last.preview = event.preview;
+        return { ...item, tools };
+      });
+    }
+    if (event.type === "approval") {
+      if (approvalMode.current === "session" || (approvalMode.current === "count" && approvalRemaining.current > 0)) {
+        if (approvalMode.current === "count") approvalRemaining.current -= 1;
+        void client().approve(event.id, true);
+        update(id, (item) => ({ ...item, text: `${item.text}\n\n[auto-approved: ${event.name}]` }));
+      } else {
+        update(id, (item) => ({ ...item, approval: event }));
+      }
+    }
+    if (event.type === "notice") update(id, (item) => ({ ...item, text: `${item.text}\n\n[${event.message}]` }));
+    if (event.type === "subagent") {
+      setSubagents((current) => ({
+        ...current,
+        [event.task_id]: { task_id: event.task_id, state: event.state, detail: event.detail },
+      }));
+    }
+    if (event.type === "error") {
+      setError(event.message);
+      update(id, (item) => ({ ...item, text: `${item.text}\n\nError: ${event.message}`, reasoning: undefined }));
+    }
+    if (event.type === "done") {
+      setBusy(false);
+      approvalMode.current = "none";
+      approvalRemaining.current = 0;
+      session.current = event.session;
+      setActiveSession(event.session);
+      if (collapseWork === "completion") {
+        setCollapsedWork((current) => new Set(current).add(id));
+      }
+      void refresh();
+    }
+  }
+
+  async function send() {
+    const text = prompt.trim();
+    if (!text || busy) return;
+    const attached = attachments.map((file) =>
+      `Attached file: ${file.name}\n\`\`\`\n${file.content}\n\`\`\``).join("\n\n");
+    const requestText = attached ? `${text}\n\n${attached}` : text;
+    setPrompt("");
+    setAttachments([]);
+    setImages([]);
+    setError("");
+    if (collapseWork === "next") {
+      setCollapsedWork((current) => {
+        const next = new Set(current);
+        items.filter((item) => item.role === "assistant").forEach((item) => next.add(item.id));
+        return next;
+      });
+    }
+    setBusy(true);
+    const user: Item = { id: makeId(), role: "user", text };
+    const assistant: Item = { id: makeId(), role: "assistant", text: "" };
+    setItems((current) => [...current, user, assistant]);
+    const controller = new AbortController();
+    abort.current = controller;
+    try {
+      await client().chat({
+        prompt: requestText,
+        session: session.current,
+        workspace,
+        attachments: images,
+        effort: effort as "off" | "low" | "high" | "max",
+        teamwork: teamwork === "on",
+        mode: orchestrator === "on" ? "orchestrator" : "chat",
+        permission: permission as "read-only" | "workspace-write" | "full-access",
+        disabledSkills,
+        disabledPlugins,
+      }, (event) => handleEvent(assistant.id, event), controller.signal);
+    } catch (err) {
+      if (!controller.signal.aborted) setError(String(err));
+    } finally {
+      setBusy(false);
+      abort.current = null;
+    }
+  }
+
+  async function terminateSubagent(taskId: string) {
+    try {
+      await client().terminateSubagent(taskId);
+      setSubagents((current) => ({
+        ...current,
+        [taskId]: { ...current[taskId], task_id: taskId, state: "terminated", detail: "terminated by user" },
+      }));
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function decide(approval: Approval, decision: boolean, mode: "once" | "count" | "session" = "once") {
+    try {
+      if (decision && mode === "count") {
+        approvalMode.current = "count";
+        approvalRemaining.current = 5;
+      } else if (decision && mode === "session") {
+        approvalMode.current = "session";
+      }
+      await client().approve(approval.id, decision);
+      setItems((current) => current.map((item) =>
+        item.approval?.id === approval.id ? { ...item, approval: null } : item));
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  function addAttachment(name: string, content: string) {
+    if (attachments.length >= 4) {
+      setError("At most four text attachments per message.");
+      return;
+    }
+    if (content.length > 200_000) {
+      setError("Attachment is too large (200 KB text limit).");
+      return;
+    }
+    setAttachments((current) => [...current, { name, content }]);
+    setFilesOpen(false);
+  }
+
+  function handleImages(files: FileList | null) {
+    if (!files) return;
+    for (const file of Array.from(files).slice(0, 4 - images.length)) {
+      if (!file.type.startsWith("image/")) continue;
+      if (file.size > 8 * 1024 * 1024) {
+        setError("Image is too large (8 MB limit).");
+        continue;
+      }
+      const reader = new FileReader();
+      reader.onload = () => setImages((current) => [...current, { name: file.name, data: String(reader.result) }]);
+      reader.readAsDataURL(file);
+    }
+  }
+
+  async function handleFiles(files: FileList | null) {
+    if (!files) return;
+    for (const file of Array.from(files).slice(0, 4)) {
+      const content = await file.text();
+      addAttachment(file.name, content);
+    }
+  }
+
+  async function openSession(id: string) {
+    try {
+      const detail = await client().session(id);
+      session.current = id;
+      setActiveSession(id);
+      if (detail.session.workspace) {
+        chooseWorkspace(detail.session.workspace, false);
+      }
+      setItems(detail.messages.filter((message) => message.role !== "system").map((message) => ({
+        id: makeId(),
+        role: message.role === "user" ? "user" : message.role === "tool" ? "notice" : "assistant",
+        text: message.content ?? "",
+      })));
+      setError("");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function restart() {
+    try {
+      const native = (window as Window & { altairDesktop?: { restart?: () => Promise<boolean> } }).altairDesktop;
+      if (native?.restart) {
+        setError("Restarting Deneb…");
+        await native.restart();
+        return;
+      }
+      await client().restart();
+      setError("Restarting Deneb… waiting for the server");
+      for (let i = 0; i < 60; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        try {
+          const health = await fetch("/api/health");
+          if (health.ok) { window.location.reload(); return; }
+        } catch { /* restarting */ }
+      }
+      setError("Restart timed out. Relaunch Deneb.");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function renameSession(id: string) {
+    const title = renameText.trim();
+    try {
+      const updated = await client().updateSession(id, { title });
+      setSessions((current) => current.map((item) => item.id === id ? updated : item));
+      setRenaming(null);
+      setRenameText("");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function togglePin(item: SessionSummary) {
+    try {
+      const updated = await client().updateSession(item.id, { pinned: !item.pinned });
+      setSessions((current) => current.map((row) => row.id === item.id ? updated : row));
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function deleteSession(item: SessionSummary) {
+    if (!window.confirm(`Delete “${item.title || item.id}”?`)) return;
+    try {
+      await client().deleteSession(item.id);
+      setSessions((current) => current.filter((row) => row.id !== item.id));
+      if (session.current === item.id) {
+        session.current = undefined;
+        setActiveSession(undefined);
+        setItems([]);
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  function age(timestamp?: number) {
+    if (!timestamp) return "";
+    const seconds = Math.max(0, Math.floor(Date.now() / 1000) - timestamp);
+    if (seconds < 60) return "now";
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
+    return `${Math.floor(seconds / 86400)}d`;
+  }
+
+  async function selectProfile(name: string) {
+    try {
+      await client().selectProfile(name);
+      setProfiles((current) => current ? { ...current, active: name } : current);
+      setError("Profile saved. Restart Deneb to apply it.");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function selectProvider(id: string) {
+    try {
+      await client().selectProvider(id);
+      await refresh();
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  useEffect(() => {
+    const needle = sessionQuery.trim();
+    if (!needle) {
+      setSearchResults([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void client().searchSessions(needle, workspace).then(setSearchResults).catch((err) => setError(String(err)));
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [sessionQuery, workspace]);
+
+  const visibleSessions = (sessionQuery.trim()
+    ? searchResults
+    : sessions.filter((item) => item.workspace === workspace || (workspace === "home" && !item.workspace))
+  ).slice(0, 40);
+
+  return (
+    <div className="shell">
+      <aside className="sidebar" style={{ width: sidebarWidth }}>
+        <div className="sidebar-resizer" onPointerDown={startSidebarResize} title="Drag to resize sessions" />
+        <div className="brand"><img className="brand-wordmark brand-icon" src={denebIcon} alt="Deneb" /></div>
+        <button className="new-chat" onClick={newChat}>New chat <kbd>⌘N</kbd></button>
+        <div className="sidebar-label">Workspaces</div>
+        <div className="workspace-list">
+          {workspaces.map((item) => (
+            <div key={item.id} className="workspace-row-wrap">
+              <button
+                type="button"
+                className={`workspace-row ${item.id === workspace ? "active" : ""}`}
+                onClick={() => chooseWorkspace(item.id)}
+              >
+                <span className="workspace-row-copy">
+                  <strong>{item.name}</strong>
+                  <small>{item.path}</small>
+                </span>
+              </button>
+              {!item.builtin && (
+                <button
+                  type="button"
+                  className="workspace-remove"
+                  title="Remove workspace"
+                  aria-label={`Remove ${item.name}`}
+                  onClick={() => void removeWorkspace(item)}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="sidebar-label">Sessions</div>
+        <input
+          className="session-search"
+          value={sessionQuery}
+          onChange={(event) => setSessionQuery(event.target.value)}
+          placeholder="Search sessions…"
+        />
+        <div className="session-bulk">
+          <button onClick={() => { setSelectMode((value) => !value); setSelected(new Set()); }}>{selectMode ? "Done" : "Select"}</button>
+          {selectMode && <button onClick={() => setSelected(new Set(visibleSessions.map((item) => item.id)))}>Select all</button>}
+          {selectMode && <button onClick={() => void exportSelected()} disabled={!selected.size}>Export</button>}
+          {selectMode && <button onClick={() => void deleteSelected()} disabled={!selected.size}>Delete</button>}
+        </div>
+        <div className="sessions">
+          {visibleSessions.map((item) => (
+            <div key={item.id} className={`session-row ${item.id === activeSession ? "active" : ""} ${selected.has(item.id) ? "selected" : ""}`}>
+              {selectMode && (
+                <input
+                  type="checkbox"
+                  className="session-check"
+                  checked={selected.has(item.id)}
+                  onChange={(event) => {
+                    setSelected((current) => {
+                      const next = new Set(current);
+                      if (event.target.checked) next.add(item.id); else next.delete(item.id);
+                      return next;
+                    });
+                  }}
+                />
+              )}
+              {renaming === item.id ? (
+                <input
+                  className="session-rename"
+                  autoFocus
+                  value={renameText}
+                  onChange={(event) => setRenameText(event.target.value)}
+                  onBlur={() => void renameSession(item.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void renameSession(item.id);
+                    if (event.key === "Escape") setRenaming(null);
+                  }}
+                />
+              ) : (
+                <button className="session-open" onClick={() => selectMode ? setSelected((current) => {
+                  const next = new Set(current);
+                  if (next.has(item.id)) next.delete(item.id); else next.add(item.id);
+                  return next;
+                }) : void openSession(item.id)}>
+                  <span className="session-title">{item.title || item.id}</span>
+                  <span className="session-meta">{item.message_count ?? 0} msgs · {age(item.updated_at)}</span>
+                  {item.snippet && <span className="session-snippet">{item.snippet}</span>}
+                </button>
+              )}
+              <div className="session-actions">
+                <button title={item.pinned ? "Unpin" : "Pin"} onClick={() => void togglePin(item)}>{item.pinned ? "★" : "☆"}</button>
+                <button title="Rename" onClick={() => { setRenaming(item.id); setRenameText(item.title || ""); }}>✎</button>
+                <button title={`Download chat as ${exportFormat}`} onClick={() => window.open(client().exportUrl(item.id, exportFormat), "_blank")}>⇩</button>
+                <button title="Delete" onClick={() => void deleteSession(item)}>×</button>
+              </div>
+            </div>
+          ))}
+          {!visibleSessions.length && <div className="muted small">{sessionQuery.trim() ? "No matching messages." : "No sessions yet."}</div>}
+        </div>
+        <div className="sidebar-label provider-head">
+          <span>Providers</span>
+          <label className="provider-toggle" title="Show providers that have no API key saved">
+            <input
+              type="checkbox"
+              checked={showAllProviders}
+              onChange={(event) => setShowAllProviders(event.target.checked)}
+            />
+            <span>Show unused</span>
+          </label>
+        </div>
+        {visibleProviders.map((provider) => (
+          <button
+            key={provider.id}
+            className={`provider ${provider.id === providers?.current_provider ? "active" : ""}`}
+            onClick={() => void selectProvider(provider.id)}
+          >
+            <span>{provider.label}</span>
+            <small>{provider.key_present ? "key ready" : "key missing"}</small>
+          </button>
+        ))}
+        {showAllProviders && allProviders.length > 0 && (
+          <div className="provider-toggles">
+            {allProviders.map((provider) => {
+              const pinned = provider.key_present || provider.id === providers?.current_provider;
+              return (
+                <label className="provider-toggle" key={provider.id} title={pinned ? "Always shown: this provider has a key or is active" : `Show ${provider.label} in the provider list`}>
+                  <input
+                    type="checkbox"
+                    checked={visibleProviders.some((item) => item.id === provider.id)}
+                    disabled={pinned}
+                    onChange={(event) => setShownProviders((current) => event.target.checked
+                      ? [...current.filter((id) => id !== provider.id), provider.id]
+                      : current.filter((id) => id !== provider.id))}
+                  />
+                  <span>{provider.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+        {!showAllProviders && hiddenCount > 0 && (
+          <div className="muted small provider-hint">{hiddenCount} unused provider{hiddenCount === 1 ? "" : "s"} hidden</div>
+        )}
+        {providers?.restart_required && (
+          <div className="restart-box">
+            <div className="hint">Restart Deneb to apply provider change.</div>
+            <button className="restart-button" onClick={() => void restart()}>Restart Deneb</button>
+          </div>
+        )}
+        <div className="sidebar-label">Profiles</div>
+        <select
+          className="profile-select"
+          value={profiles?.active ?? ""}
+          onChange={(event) => void selectProfile(event.target.value)}
+        >
+          {profiles?.profiles.map((profile) => (
+            <option key={profile.name} value={profile.name}>
+              {profile.name} · {profile.model}
+            </option>
+          ))}
+        </select>
+      </aside>
+
+      <main className="main">
+        <header className="topbar">
+          <div>
+            <strong>{providers?.current_model ?? "Deneb"}</strong>
+            <span className="muted"> · {providers?.current_provider ?? "connecting"}</span>
+            <span className="workspace-chip">{workspaces.find((item) => item.id === workspace)?.name ?? "Home"}</span>
+          </div>
+          <div className="topbar-actions">
+            <button className="ghost" onClick={() => void refresh()}>Refresh</button>
+            <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
+            <button className="ghost" onClick={() => setImagesOpen(true)}>Images</button>
+            <button className="ghost" onClick={() => setMcpOpen(true)}>MCP</button>
+            <button className="ghost" onClick={() => setTasksOpen(true)}>Tasks</button>
+            <button className="ghost" onClick={() => setToolsOpen(true)}>Tools</button>
+            <button className="ghost" onClick={() => setSettingsOpen(true)}>Settings</button>
+            <button className="ghost" onClick={() => setPaletteOpen(true)}>⌘K</button>
+          </div>
+        </header>
+
+        <div className="workspace-tabs">
+          {openWorkspaces.map((id) => {
+            const item = workspaces.find((candidate) => candidate.id === id);
+            return (
+              <button key={id} className={`workspace-tab ${id === workspace ? "active" : ""}`} onClick={() => chooseWorkspace(id)}>
+                {item?.name ?? id}
+                {openWorkspaces.length > 1 && (
+                  <span className="tab-close" onClick={(event) => { event.stopPropagation(); closeWorkspaceTab(id); }}>×</span>
+                )}
+              </button>
+            );
+          })}
+          <button className="workspace-add" onClick={() => void addWorkspace()}>+ workspace</button>
+        </div>
+
+        <section className="conversation" ref={conversationRef} onScroll={handleConversationScroll}>
+          {/* The observer watches this wrapper, so any height change inside
+              the transcript is followed, not just a new item appearing. */}
+          <div className="conversation-content" ref={conversationContentRef}>
+          {!items.length && (
+            <div className="empty">
+              <h1>Deneb</h1>
+              <p>DeepSeek and Kimi harness. Select a provider, then ask.</p>
+            </div>
+          )}
+          {items.map((item) => (
+            <article key={item.id} className={`message ${item.role}`}>
+              <div className="role">{item.role === "assistant" ? "Deneb" : item.role}</div>
+              {workDetail === "compact" && (item.reasoning || (item.tools?.length ?? 0) > 0) && (
+                <div className="work-hidden">Work hidden · {item.tools?.length ?? 0} tool step(s)</div>
+              )}
+              {workDetail !== "compact" && item.reasoning && (
+                <details
+                  className="work-block reasoning-block"
+                  open={workDetail === "detailed" || workDetail === "verbose" ? !collapsedWork.has(item.id) : undefined}
+                >
+                  <summary>
+                    <span className="reasoning-label">Thinking</span>
+                    {reasoningSummary(item.reasoning) && (
+                      <span className="reasoning-summary"> · {reasoningSummary(item.reasoning)}</span>
+                    )}
+                  </summary>
+                  <pre className="thinking-terminal">{item.reasoning}</pre>
+                </details>
+              )}
+              {workDetail !== "compact" && (item.tools?.length ?? 0) > 0 && (
+                <details
+                  className="work-block"
+                  open={workDetail === "detailed" || workDetail === "verbose" ? !collapsedWork.has(item.id) : undefined}
+                >
+                  <summary>
+                    Work{item.tools?.length ? ` · ${item.tools.length} tool step(s)` : ""}
+                    {workDetail === "standard" ? " · summary" : ""}
+                  </summary>
+                  {item.tools?.map((tool, index) => (
+                    <details className="tool" key={`${tool.name}-${index}`}>
+                      <summary>{tool.name}</summary>
+                      <pre>{tool.arguments}</pre>
+                      {tool.preview && <pre className="preview">{tool.preview}</pre>}
+                    </details>
+                  ))}
+                </details>
+              )}
+              {item.role === "assistant" ? (
+                <Markdown text={item.text || (item.approval ? "Approval required." : "…")} />
+              ) : (
+                <div className="content">{item.text || (item.approval ? "Approval required." : "…")}</div>
+              )}
+              {item.approval && (
+                <div className="approval">
+                  <strong>{item.approval.name}</strong>
+                  {item.approval.reason && <p>{item.approval.reason}</p>}
+                  {/* Bounded preview so a huge tool payload cannot push the
+                      buttons off the bottom of the window. */}
+                  <pre className="approval-arguments">{approvalPreview(item.approval.arguments)}</pre>
+                  <div className="actions">
+                    <button onClick={() => void decide(item.approval!, false)}>Deny</button>
+                    <button className="primary" autoFocus onClick={() => void decide(item.approval!, true, "session")}>Until done</button>
+                    <button onClick={() => void decide(item.approval!, true)}>Allow</button>
+                  </div>
+                </div>
+              )}
+            </article>
+          ))}
+          </div>
+          {/* Only offered once the user has scrolled away, so it never
+              covers the text while the view is following. */}
+          {!following && (
+            <button className="jump-to-latest" onClick={scrollToBottom} title="Jump to the latest message">
+              ↓ Latest
+            </button>
+          )}
+        </section>
+
+        {error && <div className="error">{error}</div>}
+
+        <footer className="composer">
+          {(attachments.length > 0 || images.length > 0) && (
+            <div className="attachments">
+              {attachments.map((file, index) => (
+                <span className="attachment" key={`${file.name}-${index}`}>
+                  {file.name}
+                  <button onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}>×</button>
+                </span>
+              ))}
+              {images.map((file, index) => (
+                <span className="attachment image-attachment" key={`${file.name}-${index}`}>
+                  <img src={file.data} alt="" />
+                  {file.name}
+                  <button onClick={() => setImages((current) => current.filter((_, i) => i !== index))}>×</button>
+                </span>
+              ))}
+            </div>
+          )}
+          <textarea
+            value={prompt}
+            onChange={(event) => setPrompt(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void send();
+              }
+            }}
+            placeholder="Message Deneb — type here…"
+            rows={3}
+            spellCheck={spellEnabled}
+            lang="en-AU"
+          />
+          <div className="composer-actions">
+            <span className="composer-tools">
+              <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
+              <button className="ghost" onClick={() => attachInput.current?.click()}>Attach</button>
+              <button className="ghost" onClick={() => imageInput.current?.click()}>Image</button>
+              <input
+                ref={imageInput}
+                type="file"
+                multiple
+                accept="image/*"
+                hidden
+                onChange={(event) => { handleImages(event.target.files); event.target.value = ""; }}
+              />
+              <input
+                ref={attachInput}
+                type="file"
+                multiple
+                accept=".txt,.md,.json,.rs,.ts,.tsx,.js,.jsx,.py,.sh,.toml,.yaml,.yml,.css,.html,.csv,.log"
+                hidden
+                onChange={(event) => { void handleFiles(event.target.files); event.target.value = ""; }}
+              />
+              <span className="composer-hint"><kbd>Enter</kbd> send <span>·</span> <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
+            </span>
+            <button
+              className={`spell-toggle ${spellEnabled ? "active" : ""}`}
+              onClick={() => setSpellEnabled((value) => !value)}
+              title="Toggle spellcheck"
+            >
+              {spellEnabled ? "Spell ✓" : "Spell"}
+            </button>
+            <button onClick={() => abort.current?.abort()} disabled={!busy}>Stop</button>
+            <button className="primary" onClick={() => void send()} disabled={busy}>Send</button>
+          </div>
+        </footer>
+      </main>
+
+      {Object.values(subagents).length > 0 && (
+        <aside style={{
+          position: "fixed", right: 20, bottom: 20, width: 320, maxHeight: "45vh",
+          overflow: "auto", padding: 14, borderRadius: 12, background: "var(--panel, #1a1a1a)",
+          border: "1px solid rgba(255,255,255,.15)", zIndex: 40, fontSize: 12,
+        }}>
+          <strong>Subagents</strong>
+          {Object.values(subagents).map((task) => (
+            <div key={task.task_id} style={{ marginTop: 8, borderTop: "1px solid rgba(255,255,255,.1)", paddingTop: 8 }}>
+              <div style={{ wordBreak: "break-all" }}>{task.task_id}</div>
+              <div style={{ opacity: .8 }}>{task.state} · {task.detail}</div>
+              {["queued", "running"].includes(task.state) && (
+                <button onClick={() => void terminateSubagent(task.task_id)}>Terminate</button>
+              )}
+            </div>
+          ))}
+        </aside>
+      )}
+
+      <ToolPanel
+        open={toolsOpen}
+        tools={items.flatMap((item) => item.tools ?? [])}
+        onClose={() => setToolsOpen(false)}
+      />
+
+      <McpPanel open={mcpOpen} onClose={() => setMcpOpen(false)} />
+      <TasksPanel open={tasksOpen} onClose={() => setTasksOpen(false)} />
+
+      <ImagePanel
+        open={imagesOpen}
+        workspace={workspace}
+        workspacePath={workspaces.find((item) => item.id === workspace)?.path ?? ""}
+        onClose={() => setImagesOpen(false)}
+      />
+
+      <FileBrowser
+        open={filesOpen}
+        workspace={workspace}
+        workspaces={workspaces}
+        workspacePath={workspaces.find((item) => item.id === workspace)?.path ?? ""}
+        onWorkspaceChange={chooseWorkspace}
+        onClose={() => setFilesOpen(false)}
+        onAttach={addAttachment}
+      />
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        commands={[
+          { id: "new", label: "New chat", hint: "⌘N", run: newChat },
+          { id: "settings", label: "Open settings", hint: "⌘,", run: () => setSettingsOpen(true) },
+          { id: "refresh", label: "Refresh providers and sessions", run: () => void refresh() },
+          { id: "files", label: "Browse workspace files", run: () => setFilesOpen(true) },
+          { id: "tools", label: "Open tool calls", run: () => setToolsOpen(true) },
+          { id: "restart", label: "Restart Deneb", hint: "service", run: () => void restart() },
+          ...(profiles?.profiles ?? []).map((profile) => ({
+            id: `profile-${profile.name}`,
+            label: `Switch profile: ${profile.name}`,
+            hint: profile.model,
+            run: () => void selectProfile(profile.name),
+          })),
+          ...visibleProviders.map((provider) => ({
+            id: `provider-${provider.id}`,
+            label: `Switch provider: ${provider.label}`,
+            hint: provider.key_present ? "key ready" : "key missing",
+            run: () => void selectProvider(provider.id),
+          })),
+          ...sessions.slice(0, 12).map((item) => ({
+            id: `session-${item.id}`,
+            label: `Open session: ${item.title || item.id}`,
+            hint: `${item.message_count ?? 0} msgs`,
+            run: () => void openSession(item.id),
+          })),
+        ] satisfies Command[]}
+      />
+
+      {settingsOpen && (
+        <div className="settings-scrim" onClick={() => setSettingsOpen(false)}>
+          <aside className="settings-panel" onClick={(event) => event.stopPropagation()}>
+            <header>
+              <strong>Settings</strong>
+              <button className="ghost" onClick={() => setSettingsOpen(false)}>Close</button>
+            </header>
+            <section>
+              <h3>Active model</h3>
+              <div className="setting-note">
+                This section is read-only status. To add or edit models, use <strong>Model providers</strong> below.
+              </div>
+              <div className="setting-row"><span>Active profile</span><strong>{profiles?.active ?? "—"}</strong></div>
+              <div className="setting-row"><span>Model</span><strong>{providers?.current_model ?? "—"}</strong></div>
+              <div className="setting-row"><span>Provider</span><strong>{providers?.current_provider ?? "—"}</strong></div>
+              <div className="setting-row"><span>Endpoint</span><code>{providers?.current_endpoint ?? "—"}</code></div>
+              <label className="setting-field">
+                <span>Profile</span>
+                <select
+                  className="profile-select"
+                  value={profiles?.active ?? ""}
+                  onChange={(event) => void selectProfile(event.target.value)}
+                >
+                  {profiles?.profiles.map((profile) => (
+                    <option key={profile.name} value={profile.name}>{profile.name}</option>
+                  ))}
+                </select>
+              </label>
+            </section>
+            <section>
+              <h3>Appearance</h3>
+              <label className="setting-field">
+                <span>Theme</span>
+                <select className="profile-select" value={theme} onChange={(event) => setTheme(event.target.value)}>
+                  <option value="dark">Night</option>
+                  <option value="light">Day</option>
+                  <option value="cobalt">Blue Cobalt</option>
+                  <option value="solarized">Solarized Dark</option>
+                  <option value="kimi">Kimi (Dark Modern)</option>
+                  <option value="sweet">Sweet</option>
+                  <option value="xterm">Xterm</option>
+                  <option value="dracula">Dracula</option>
+                  <option value="nord">Nord</option>
+                  <option value="catppuccin-frappe">Catppuccin Frappe</option>
+                  <option value="cobalt-neon">Cobalt Neon</option>
+                  <option value="everblush">Everblush</option>
+                  <option value="horizon">Horizon</option>
+                  <option value="ir-black">IR Black</option>
+                  {/* A plain separator option, not an <optgroup>: an
+                      optgroup's label is a group header and cannot be
+                      selected, so clicking "Custom" did nothing. A disabled
+                      option reads as a heading and is skipped by keyboard
+                      navigation. */}
+                  {customThemes.length > 0 && (
+                    <option disabled value="">── Custom ──</option>
+                  )}
+                  {customThemes.map((entry) => (
+                    <option key={entry.id} value={`${CUSTOM_PREFIX}${entry.id}`}>{entry.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Export format</span>
+                <select className="profile-select" value={exportFormat} onChange={(event) => setExportFormat(event.target.value)}>
+                  <option value="md">Markdown</option>
+                  <option value="json">JSON</option>
+                  <option value="html">HTML</option>
+                  <option value="text">Text</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Screen size</span>
+                <select className="profile-select" value={screenSize} onChange={(event) => setScreenSize(event.target.value)}>
+                  <option value="80">80%</option>
+                  <option value="90">90%</option>
+                  <option value="100">100%</option>
+                  <option value="110">110%</option>
+                  <option value="125">125%</option>
+                  <option value="150">150%</option>
+                </select>
+              </label>
+            </section>
+            <section>
+              <div className="settings-section-head">
+                <h3>Skills</h3>
+                {skills.length > 0 && (
+                  <button
+                    className="ghost"
+                    onClick={() => setDisabledSkills(skills.every((skill) => disabledSkills.includes(skill.name)) ? [] : skills.map((skill) => skill.name))}
+                  >
+                    {skills.every((skill) => disabledSkills.includes(skill.name)) ? "Select all" : "Deselect all"}
+                  </button>
+                )}
+              </div>
+              {skills.map((skill) => (
+                <label className="setting-row skill-row" key={skill.name}>
+                  <span>{skill.name}<small className="muted"> {skill.description}</small></span>
+                  <input
+                    type="checkbox"
+                    checked={!disabledSkills.includes(skill.name)}
+                    onChange={(event) => setDisabledSkills((current) => event.target.checked
+                      ? current.filter((name) => name !== skill.name)
+                      : [...current, skill.name])}
+                  />
+                </label>
+              ))}
+              {!skills.length && <div className="muted small">No skills discovered.</div>}
+            </section>
+            <section>
+              <div className="settings-section-head">
+                <h3>Plugins</h3>
+                {plugins.length > 0 && (
+                  <button
+                    className="ghost"
+                    onClick={() => setDisabledPlugins(plugins.every((plugin) => disabledPlugins.includes(plugin.name)) ? [] : plugins.map((plugin) => plugin.name))}
+                  >
+                    {plugins.every((plugin) => disabledPlugins.includes(plugin.name)) ? "Select all" : "Deselect all"}
+                  </button>
+                )}
+              </div>
+              {plugins.map((plugin) => (
+                <label className="setting-row" key={plugin.name}>
+                  <span>{plugin.name}<small className="muted"> {plugin.description}</small></span>
+                  <input
+                    type="checkbox"
+                    checked={!disabledPlugins.includes(plugin.name)}
+                    onChange={(event) => setDisabledPlugins((current) => event.target.checked
+                      ? current.filter((name) => name !== plugin.name)
+                      : [...current, plugin.name])}
+                  />
+                </label>
+              ))}
+              {!plugins.length && <div className="muted small">No plugin tools discovered.</div>}
+            </section>
+            <section>
+              <h3>Agent</h3>
+              <label className="setting-field">
+                <span>Effort</span>
+                <select className="profile-select" value={effort} onChange={(event) => setEffort(event.target.value)}>
+                  <option value="off">Off</option>
+                  <option value="low">Low</option>
+                  <option value="high">High</option>
+                  <option value="max">Max</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Agent teamwork</span>
+                <select className="profile-select" value={teamwork} onChange={(event) => setTeamwork(event.target.value)}>
+                  <option value="off">Off</option>
+                  <option value="on">Enabled</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Orchestrator</span>
+                <select className="profile-select" value={orchestrator} onChange={(event) => changeOrchestrator(event.target.value)}>
+                  <option value="off">Off</option>
+                  <option value="on">On</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Default session permission</span>
+                <select
+                  className="profile-select"
+                  value={permission}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    if (next === "full-access") {
+                      setFullAccessOpen(true);
+                      return;
+                    }
+                    setPermission(next as "read-only" | "workspace-write" | "full-access");
+                  }}
+                >
+                  <option value="read-only">Read Only</option>
+                  <option value="workspace-write">Workspace write (default)</option>
+                  <option value="full-access">Full Access</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Work details</span>
+                <select className="profile-select" value={workDetail} onChange={(event) => setWorkDetail(event.target.value as "compact" | "standard" | "detailed" | "verbose")}>
+                  <option value="compact">Compact</option>
+                  <option value="standard">Standard</option>
+                  <option value="detailed">Detailed (default)</option>
+                  <option value="verbose">Verbose</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Collapse work details</span>
+                <select className="profile-select" value={collapseWork} onChange={(event) => setCollapseWork(event.target.value as "completion" | "next")}>
+                  <option value="completion">On completion</option>
+                  <option value="next">On next message</option>
+                </select>
+              </label>
+              <div className="setting-note">Permission applies to the next request and is not persisted as Full Access. Workspace write stays inside the selected workspace. Effort is sent as reasoning_effort.</div>
+              <details className="settings-help">
+                <summary>What these mean</summary>
+                <dl>
+                  <dt>Read Only</dt><dd>Inspect files and answer questions. Cannot edit files or run commands.</dd>
+                  <dt>Workspace write</dt><dd>Edit files and run commands inside the selected workspace. Host bash, MCP, and plugin tools stay disabled.</dd>
+                  <dt>Full Access</dt><dd>Host commands, MCP/plugin tools, and files outside the workspace. Session-only and requires confirmation. It does not change the model, provider, context, or API credentials.</dd>
+                  <dt>Compact</dt><dd>Show only the final answer; hide reasoning and tool steps.</dd>
+                  <dt>Standard</dt><dd>Show a collapsed work summary that you can expand.</dd>
+                  <dt>Detailed</dt><dd>Show reasoning and tool steps while the answer is produced.</dd>
+                  <dt>Verbose</dt><dd>Show full tool inputs and outputs.</dd>
+                  <dt>On completion</dt><dd>Collapse Thinking and work details as soon as the answer finishes.</dd>
+                  <dt>On next message</dt><dd>Leave them open until you send the next message, then collapse.</dd>
+                </dl>
+              </details>
+            </section>
+            <ProviderManager onChanged={() => void refresh()} />
+            {Object.values(subagents).length > 0 && (
+              <section>
+                <h3>Subagents</h3>
+                {Object.values(subagents).map((task) => (
+                  <div className="setting-row" key={task.task_id}>
+                    <span>{task.task_id}</span>
+                    <code>{task.state} · {task.detail}</code>
+                    <button onClick={() => void client().terminateSubagent(task.task_id)}>Terminate</button>
+                  </div>
+                ))}
+              </section>
+            )}
+            <section>
+              <h3>Keys</h3>
+              {/* Settings lists every provider so missing keys stay discoverable,
+                  even when the provider is hidden from the sidebar. */}
+              {allProviders.map((provider) => (
+                <div className="setting-row" key={provider.id}>
+                  <span>{provider.label}</span>
+                  <strong className={provider.key_present ? "ok" : "warn"}>
+                    {provider.key_present ? "ready" : "missing"}
+                  </strong>
+                </div>
+              ))}
+              <div className="setting-note">
+                Secrets are read from the environment or the configured secrets file. Keys are never stored in profiles.
+              </div>
+            </section>
+            <section>
+              <h3>API keys & billing</h3>
+              <div className="account-block">
+                <h4>DeepSeek</h4>
+                <p>Create an API key, then add credit to the same account.</p>
+                <div className="account-links">
+                  <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">API keys ↗</a>
+                  <a href="https://platform.deepseek.com/top_up" target="_blank" rel="noreferrer">Top up ↗</a>
+                </div>
+              </div>
+              <div className="account-block">
+                <h4>OpenAI / ChatGPT</h4>
+                <p>Use an OpenAI API key with ChatGPT models.</p>
+                <div className="account-links">
+                  <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">API keys ↗</a>
+                  <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noreferrer">Billing ↗</a>
+                </div>
+              </div>
+              <div className="account-block">
+                <h4>OpenRouter</h4>
+                <p>One key for many hosted models.</p>
+                <div className="account-links">
+                  <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">API keys ↗</a>
+                  <a href="https://openrouter.ai/settings/credits" target="_blank" rel="noreferrer">Credits ↗</a>
+                </div>
+              </div>
+              <div className="account-block">
+                <h4>Google Gemini</h4>
+                <p>Use the OpenAI-compatible Gemini endpoint.</p>
+                <div className="account-links">
+                  <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">API keys ↗</a>
+                  <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noreferrer">Pricing ↗</a>
+                </div>
+              </div>
+              <div className="account-block">
+                <h4>xAI Grok</h4>
+                <p>Create an xAI key for Grok models.</p>
+                <div className="account-links">
+                  <a href="https://console.x.ai/" target="_blank" rel="noreferrer">API keys ↗</a>
+                </div>
+              </div>
+              <div className="account-block">
+                <h4>Custom OpenAI-compatible</h4>
+                <p>Set the endpoint and model in <code>models.json</code>; the key is optional.</p>
+              </div>
+              <div className="account-block">
+                <h4>Kimi</h4>
+                <p>Create a Kimi API key, then top up the Kimi account.</p>
+                <div className="account-links">
+                  <a href="https://platform.kimi.ai/console/api-keys" target="_blank" rel="noreferrer">API keys ↗</a>
+                  <a href="https://platform.kimi.ai/console/pay-detail" target="_blank" rel="noreferrer">Top up ↗</a>
+                </div>
+              </div>
+              <div className="setting-note">
+                Put keys in the secrets file below as DEEPSEEK_API_KEY, MOONSHOT_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, or XAI_API_KEY. Keep it mode 600, then restart Deneb. Keys are never stored in profiles.
+              </div>
+            </section>
+            <section>
+              <h3>Runtime</h3>
+              <div className="setting-row"><span>Registry</span><code>{profiles?.source ?? "—"}</code></div>
+              <div className="setting-row"><span>Secrets</span><code>{providers?.secrets_path ?? "—"}</code></div>
+              <div className="action-row">
+                <button onClick={() => {
+                  const native = (window as Window & { altairDesktop?: { checkForUpdates?: () => Promise<{ updated: boolean; message: string }> } }).altairDesktop;
+                  if (!native?.checkForUpdates) {
+                    setUpdateStatus("Updates are available in the native AppImage.");
+                    return;
+                  }
+                  setUpdateStatus("Checking for updates…");
+                  void native.checkForUpdates().then((result) => setUpdateStatus(result.message)).catch((error) => setUpdateStatus(String(error)));
+                }}>Check for updates</button>
+                <button onClick={() => void restart()}>Restart Deneb</button>
+              </div>
+              {updateStatus && <div className="setting-note">{updateStatus}</div>}
+            </section>
+            <section>
+              <h3>About</h3>
+              <div className="setting-row"><span>Application</span><code>{appInfo?.name ?? "Deneb"}</code></div>
+              <div className="setting-row"><span>Version</span><code>{appInfo?.version ?? "—"}</code></div>
+              <div className="setting-row"><span>Application ID</span><code>{appInfo?.appId ?? "org.siriusos.Deneb"}</code></div>
+              <div className="setting-row"><span>Electron</span><code>{appInfo?.electron ?? "—"}</code></div>
+              <div className="setting-row"><span>Chromium</span><code>{appInfo?.chrome ?? "—"}</code></div>
+              <div className="setting-note">
+                Deneb is the Electron API client for DeepSeek and Kimi, sharing the Sirius OS Harness engine with Altair and Vega.
+              </div>
+            </section>
+          </aside>
+        </div>
+      )}
+      {fullAccessOpen && (
+        <div className="settings-scrim" onClick={() => setFullAccessOpen(false)}>
+          <aside className="settings-panel permission-dialog" onClick={(event) => event.stopPropagation()}>
+            <header>
+              <strong>Enable Full Access?</strong>
+              <button className="ghost" onClick={() => setFullAccessOpen(false)}>Cancel</button>
+            </header>
+            <section>
+              <p>Full Access lets the agent use host-level tools, including tools outside the selected workspace and approval-free host commands.</p>
+              <p className="setting-note">Only enable this for a session you trust. It applies to the next request and is not saved as your default.</p>
+              <div className="action-row">
+                <button onClick={() => setFullAccessOpen(false)}>Cancel</button>
+                <button className="primary" onClick={() => { setPermission("full-access"); setFullAccessOpen(false); }}>
+                  Accept risk
+                </button>
+              </div>
+            </section>
+          </aside>
+        </div>
+      )}
+      {workspaceDraft !== null && (
+        <div className="settings-scrim" onClick={() => { setWorkspaceDraft(null); setWorkspaceError(""); }}>
+          <aside className="settings-panel workspace-dialog" onClick={(event) => event.stopPropagation()}>
+            <header>
+              <strong>Add workspace</strong>
+              <button className="ghost" onClick={() => { setWorkspaceDraft(null); setWorkspaceError(""); }}>Cancel</button>
+            </header>
+            <section>
+              <label className="setting-field">
+                <span>Folder path</span>
+                <input
+                  autoFocus
+                  value={workspaceDraft}
+                  onChange={(event) => setWorkspaceDraft(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void submitWorkspace(); } }}
+                  placeholder="/home/you/project"
+                />
+              </label>
+              <p className="setting-note">The folder must already exist inside your home directory. This registers it; it does not move or create the folder.</p>
+              {workspaceError && <div className="error">{workspaceError}</div>}
+              <div className="action-row">
+                <button onClick={() => { setWorkspaceDraft(null); setWorkspaceError(""); }}>Cancel</button>
+                <button className="primary" onClick={() => void submitWorkspace()} disabled={!workspaceDraft.trim()}>Add workspace</button>
+              </div>
+            </section>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}

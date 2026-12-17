@@ -4,15 +4,15 @@ This document covers both update paths in Sirius Harness:
 
 1. **Content updates** — skills and plugins updated automatically when Vega or
    Lyra starts.
-2. **App updates** — replacing the Vega AppImage or Lyra Electron AppImage.
+2. **App updates** — replacing the Vega AppImage or Lyra AppImage.
 
 They are separate mechanisms. A content update does not replace the app binary.
 
 ## Current releases
 
 ```text
-Vega GTK        1.0.10
-Lyra Electron   0.1.9
+Vega        1.0.10
+Lyra   0.1.9
 ```
 
 ## Content updates
@@ -36,7 +36,7 @@ Lyra:
 
 ```text
 Lyra starts
-  → run resources/backend/altair --update
+  → run resources/backend/harness-desktop --update
   → install changed skills/plugins
   → start the backend with updated skills/MCP
   → load the UI
@@ -230,7 +230,7 @@ The managed arrays allow the next update to detect removals.
 1. Edit skills under:
 
 ```text
-apps/vega-gtk/assets/skills/
+apps/vega/assets/skills/
 content/skills/
 ```
 
@@ -281,7 +281,7 @@ cargo run -q -p harness-engine --example update
 Lyra backend update mode:
 
 ```bash
-./target/release/altair --update
+./target/release/harness-desktop --update
 ```
 
 Inspect state:
@@ -307,7 +307,7 @@ copying it over a Gearlever-managed file.
 See [Gearlever releases and updates](gearlever-releases.md) for the release
 checklist and troubleshooting.
 
-### Lyra Electron
+### Lyra
 
 Lyra has an in-app **Check for updates** action:
 
@@ -324,11 +324,11 @@ release asset version differs from `app.getVersion()`.
 The content updater and the app updater are independent:
 
 ```text
-content updater: backend/altair --update
+content updater: backend/harness-desktop --update
 app updater:     Electron IPC / latest AppImage
 ```
 
-### Vega GTK
+### Vega
 
 Vega release assets include an AppImage and `.zsync`:
 

@@ -25,7 +25,7 @@ MCP panel.
 
 ```bash
 export HARNESS_DIRECT_TOOLS=web,orchestrator
-vega-gtk
+vega
 ```
 
 Also accepted:
@@ -64,7 +64,7 @@ The direct provider deliberately keeps the same policy boundary:
 ```bash
 cargo test -p harness-engine direct:: --lib
 cargo test -p harness-engine
-cargo check -p vega-gtk
+cargo check -p vega
 ```
 
 The direct unit tests cover flag parsing, JSON return handling and failed

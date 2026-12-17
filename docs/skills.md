@@ -109,7 +109,7 @@ GitHub project. It does not depend on the model or mode:
 - pushing, opening a draft PR and merging are separate approval gates.
 
 The full stop conditions and handoff format live in
-`apps/vega-gtk/assets/skills/github-safe-work/SKILL.md`.
+`apps/vega/assets/skills/github-safe-work/SKILL.md`.
 
 For non-interactive runs, `sirius-runner` wraps the whole run: it refuses a
 dirty checkout, creates the isolated workspace, starts the agent with a

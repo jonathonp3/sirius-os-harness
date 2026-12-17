@@ -172,7 +172,7 @@ There are four routes to `~/.config/sirius-harness/skills/`.
 **1. Bundled app assets.** A source directory in the repo:
 
 ```text
-apps/vega-gtk/assets/skills/<name>/SKILL.md
+apps/vega/assets/skills/<name>/SKILL.md
 ```
 
 Vega copies this tree at build time (`package-appimage.sh` line ~36) and
@@ -190,7 +190,7 @@ So a user's edit to an installed skill is never overwritten.
 **2. The signed update archive.** `plugins::auto_update()` fetches
 `updates.json` from the `latest-updates` release, verifies a SHA-256 against a
 pinned public key, and `install_skill_tree` copies
-`apps/vega-gtk/assets/skills` and `content/skills` from the archive. This is how an existing install picks up a new skill without
+`apps/vega/assets/skills` and `content/skills` from the archive. This is how an existing install picks up a new skill without
 reinstalling the app.
 
 **3. Plugins.** A plugin package lists skill paths; `install_skill_files`
@@ -204,7 +204,7 @@ anything but the app is needed; skills are read on each run.
 
 ### Known gap
 
-Altair GTK has **no `assets/` directory and no `setup-assets.sh`**. It ships no
+Altair has **no `assets/` directory and no `setup-assets.sh`**. It ships no
 skills of its own. Its AppImage contains no `SKILL.md` at all.
 
 This does not stop Altair *using* skills — it reads the same shared config
@@ -232,7 +232,7 @@ For Vega the list persists in `~/.config/vega/gtk-settings.json`
 
 ## Adding a skill — checklist
 
-1. Create `apps/vega-gtk/assets/skills/<name>/SKILL.md`.
+1. Create `apps/vega/assets/skills/<name>/SKILL.md`.
 2. Frontmatter: `name:` exactly matching the directory, and a `description:`
    that states **when** to use it, since that is all the model sees.
 3. Decide the profile question: leave it out of `KNOWN_SKILLS` unless it should

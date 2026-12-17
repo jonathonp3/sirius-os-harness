@@ -9,13 +9,13 @@ https://github.com/jonathonp3/sirius-os-harness
 Four apps are published:
 
 ```text
-Altair Native           org.siriusos.Altair.Native
-Deneb Electron          org.siriusos.Deneb.Electron
-Vega GTK                org.jonathonp3.Vega.Gtk
-Lyra Electron           org.siriusos.Lyra.Electron
+Altair                  org.siriusos.Altair
+Deneb                   org.siriusos.Deneb
+Vega                    org.siriusos.Vega
+Lyra                    org.siriusos.Lyra
 ```
 
-## Before installing Vega GTK or Lyra Electron
+## Before installing Vega or Lyra
 
 Both local-model apps require the host-side llama.cpp service, model store, and
 model helper. Complete [Prerequisites and host setup](prerequisites.md) first.
@@ -35,9 +35,9 @@ It carries the current build of each product:
 
 ```text
 Deneb-<version>.AppImage
-VegaGtk-<version>.AppImage
+Vega-<version>.AppImage
 Lyra-<version>.AppImage
-AltairNative-<version>.AppImage
+Altair-<version>.AppImage
 ```
 
 The published AppImages embed GitHub zsync update information and a matching
@@ -52,7 +52,7 @@ Use:
 Type:        GitHub Releases
 Repository:  jonathonp3/sirius-os-harness
 Release tag: latest
-File:        Deneb-*.AppImage | VegaGtk-*.AppImage | Lyra-*.AppImage
+File:        Altair-*.AppImage | Deneb-*.AppImage | Vega-*.AppImage | Lyra-*.AppImage
 ```
 
 ### Local AppImage
@@ -60,31 +60,32 @@ File:        Deneb-*.AppImage | VegaGtk-*.AppImage | Lyra-*.AppImage
 After downloading:
 
 ```bash
-chmod +x ~/Downloads/VegaGtk-*.AppImage
-~/Downloads/VegaGtk-*.AppImage
+chmod +x ~/Downloads/Vega-*.AppImage
+~/Downloads/Vega-*.AppImage
 ```
 
 ## Requirements
 
-- **Deneb Electron:** DeepSeek or Kimi API access.
-- **Vega GTK:** a running `llama-server` at
+- **Altair:** DeepSeek or Kimi API access.
+- **Deneb:** DeepSeek or Kimi API access.
+- **Vega:** a running `llama-server` at
   `http://127.0.0.1:8080`, GGUF files in
   `~/.local/share/llama.cpp/models`, and
   `~/.local/bin/sirius-harness-modelctl`.
-- **Lyra Electron:** the same local `llama-server`, GGUF models, and
-  `sirius-harness-modelctl` helper as Vega GTK.
+- **Lyra:** the same local `llama-server`, GGUF models, and
+  `sirius-harness-modelctl` helper as Vega.
 
-Vega GTK and Lyra Electron each ship the same `setup-assets.sh`, because either
+Vega and Lyra each ship the same `setup-assets.sh`, because either
 one may be the first thing installed on a machine. Run the one that belongs to
 the app you installed; both install the identical shared service, so running
 both is harmless and neither overwrites a local edit.
 
 ```bash
-# Vega GTK
-./VegaGtk-<version>.AppImage --appimage-extract
+# Vega
+./Vega-<version>.AppImage --appimage-extract
 ./squashfs-root/usr/share/vega/setup-assets.sh
 
-# Lyra Electron
+# Lyra
 ./Lyra-<version>.AppImage --appimage-extract
 ./squashfs-root/resources/setup-assets.sh
 ```
@@ -102,7 +103,7 @@ curl -sS http://127.0.0.1:8080/health
 ## Source build
 
 ```bash
-cargo build --release -p vega-gtk
+cargo build --release -p vega
 ```
 
 The GTK build needs development headers for GTK4, libadwaita, GtkSourceView 5,

@@ -51,7 +51,7 @@ sirius-runner \
   --test "cargo test" \
   --push --pr \
   --pr-title "Add /health endpoint" \
-  -- altair --registry ~/.config/altair/registry.json \
+  -- harness-desktop --registry ~/.config/harness-desktop/registry.json \
        --profile local-qwen4 --yes --workspace . \
        run "Add a /health endpoint with a test. Delegate to a subagent if useful." \
        --allow-write --allow-shell

@@ -28,7 +28,7 @@ target/release/sirius-runner \
   --repo /path/to/checkout \
   --task fix-parser \
   --test "cargo test" \
-  -- altair --workspace . --yes --temperature 0 run "Add the feature and tests"
+  -- harness-desktop --workspace . --yes --temperature 0 run "Add the feature and tests"
 ```
 
 Every argument after `--` is the agent command; the runner sets the working
@@ -40,7 +40,7 @@ Example with the repo's local provider registry:
 ```bash
 target/release/sirius-runner --repo ~/src/project --task add-stats \
   --test "cargo test" -- \
-  target/release/altair --registry ~/Documents/orch-registry.json \
+  target/release/harness-desktop --registry ~/Documents/orch-registry.json \
     --profile local-qwen4 --yes --temperature 0 \
     run "Implement the task, add tests, commit on the branch"
 ```

@@ -1,5 +1,5 @@
 {
-  "name": "@sirius/lyra-electron",
+  "name": "@sirius/lyra",
   "version": "0.2.93",
   "private": true,
   "description": "Lyra shell for local models",
@@ -16,7 +16,7 @@
     "typescript": "^5.7.0"
   },
   "build": {
-    "appId": "org.siriusos.Lyra.Electron",
+    "appId": "org.siriusos.Lyra",
     "productName": "Lyra",
     "artifactName": "Lyra-${version}.${ext}",
     "directories": {
@@ -32,12 +32,12 @@
       ],
       "category": "Development",
       "icon": "../../ui/src/assets/lyra-icon-512.png",
-      "executableName": "lyra-electron"
+      "executableName": "lyra"
     },
     "extraResources": [
       {
-        "from": "../../../target/release/altair",
-        "to": "backend/altair"
+        "from": "../../../target/release/harness-desktop",
+        "to": "backend/harness-desktop"
       },
       {
         "from": "../ui/dist",
@@ -48,7 +48,7 @@
         "to": "models.json"
       },
       {
-        "from": "../../vega-gtk/assets/helpers",
+        "from": "../../vega/assets/helpers",
         "to": "helpers"
       },
       {

@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-07
 
-This file records the state of the Altair Native and Deneb Electron provider
+This file records the state of the Altair and Deneb provider
 manager so a new chat can resume without rediscovering the implementation.
 
 ## Current release artifacts
@@ -22,7 +22,7 @@ no longer published to.
 
 Both apps support custom OpenAI-compatible providers.
 
-### Altair Native
+### Altair
 
 Open the manager from the header:
 
@@ -54,7 +54,7 @@ Delete provider
 Provider order uses the up/down buttons in the manager. Model order uses
 **Move model up/down**.
 
-### Deneb Electron
+### Deneb
 
 ```text
 Settings -> Model providers
@@ -217,16 +217,16 @@ AppImages:
 
 ```bash
 # Rust apps
-CARGO_HOME=$PWD/.cargo-home cargo build --release -p altair -p altair-gtk
+CARGO_HOME=$PWD/.cargo-home cargo build --release -p harness-desktop -p altair
 
 # Deneb renderer
-cd apps/altair/desktop
+cd apps/deneb/desktop
 node node_modules/typescript/bin/tsc -p tsconfig.json
 ./node_modules/.bin/electron-builder --linux AppImage
 bash scripts/package-appimage.sh
 
-# Altair GTK
-cd apps/altair-gtk
-VERSION=0.3.0 BIN=../../target/release/altair-gtk bash packaging/package-appimage.sh
+# Altair
+cd apps/altair
+VERSION=0.3.0 BIN=../../target/release/altair bash packaging/package-appimage.sh
 ```
 

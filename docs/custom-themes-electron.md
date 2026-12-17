@@ -1,6 +1,6 @@
 # Custom themes for Deneb and Lyra
 
-Deneb Electron and Lyra Electron load themes from plain CSS files. This is a
+Deneb and Lyra load themes from plain CSS files. This is a
 different format from the GTK apps (see [custom-themes.md](custom-themes.md),
 which uses GtkSourceView XML) because the Electron apps render HTML.
 
@@ -11,8 +11,8 @@ and the theme works.
 ## Where themes live
 
 ```text
-~/.config/deneb/themes/*.css     # Deneb Electron
-~/.config/lyra/themes/*.css      # Lyra Electron
+~/.config/deneb/themes/*.css     # Deneb
+~/.config/lyra/themes/*.css      # Lyra
 ```
 
 Create the directory if it does not exist:

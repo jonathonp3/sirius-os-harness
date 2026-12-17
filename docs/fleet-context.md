@@ -102,7 +102,7 @@ useful for machines that have no per-model file yet.
 ## Deploying to an 8 GB worker
 
 ```bash
-install -m755 ~/sirius-os-harness/apps/vega-gtk/assets/helpers/sirius-harness-llama-start \
+install -m755 ~/sirius-os-harness/apps/vega/assets/helpers/sirius-harness-llama-start \
   ~/.local/bin/sirius-harness-llama-start
 
 python3 - <<'PY'

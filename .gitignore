@@ -7,7 +7,7 @@ node_modules/
 .pnpm-store/
 **/dist/
 .signing-key
-apps/altair/desktop/release/
+apps/deneb/desktop/release/
 apps/lyra/desktop/release/
-apps/vega-gtk/*.AppImage
-apps/vega-gtk/*.AppImage.zsync
+apps/vega/*.AppImage
+apps/vega/*.AppImage.zsync

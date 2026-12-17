@@ -1,0 +1,77 @@
+name: Altair AppImage
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "apps/altair/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/altair.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: altair-appimage
+  cancel-in-progress: true
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install GTK dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev libspelling-1-dev
+
+      - name: Build Altair
+        run: cargo build --release --locked -p altair
+
+      - name: Build AppImage
+        run: |
+          set -euo pipefail
+          # Derive the version from Cargo.toml so the asset name can never
+          # drift from the crate version again.
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/altair/Cargo.toml | head -1)
+          echo "building Altair-${VERSION}.AppImage"
+          VERSION="$VERSION" bash apps/altair/packaging/package-appimage.sh
+
+      - name: Publish to consolidated latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "Latest desktop builds"
+          prerelease: false
+          make_latest: "true"
+          files: |
+            apps/altair/Altair-*.AppImage
+            apps/altair/Altair-*.AppImage.zsync
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prune older Altair assets from latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          KEEP_IMG=$(basename "$(ls -t apps/altair/Altair-*.AppImage | head -1)")
+          KEEP_ZSYNC="${KEEP_IMG}.zsync"
+          echo "keeping: $KEEP_IMG $KEEP_ZSYNC"
+          ASSETS=$(gh release view latest --json assets --jq '.assets[].name' || true)
+          for name in $ASSETS; do
+            case "$name" in
+              Altair-*.AppImage|Altair-*.AppImage.zsync|AltairNative-*.AppImage|AltairNative-*.AppImage.zsync)
+                if [ "$name" != "$KEEP_IMG" ] && [ "$name" != "$KEEP_ZSYNC" ]; then
+                  echo "removing stale asset: $name"
+                  gh release delete-asset latest "$name" --yes
+                fi
+                ;;
+            esac
+          done

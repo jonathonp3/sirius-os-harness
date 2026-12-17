@@ -1,0 +1,13 @@
+[package]
+name = "harness-desktop"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+harness-cli = { path = "../../crates/harness-cli" }
+harness-server = { path = "../../crates/harness-server" }
+harness-engine = { path = "../../crates/harness-engine" }
+anyhow = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

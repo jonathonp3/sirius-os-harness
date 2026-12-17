@@ -1,6 +1,6 @@
-# Lyra Electron
+# Lyra
 
-Lyra Electron is the local-model Electron app. It keeps Deneb Electron's
+Lyra is the local-model Electron app. It keeps Deneb's
 interface and switches the harness to the local llama.cpp provider:
 
 ```text
@@ -19,7 +19,7 @@ model store.
 Build the shared backend once:
 
 ```bash
-cargo build --release -p altair
+cargo build --release -p harness-desktop
 ```
 
 Then:

@@ -10,10 +10,14 @@ https://github.com/jonathonp3/sirius-os-harness/releases/tag/latest
 
 | App | Assets |
 | --- | --- |
-| **Altair Native** | `AltairNative-*.AppImage`, `.zsync` |
-| **Deneb Electron** | `Deneb-*.AppImage`, `.zsync` |
-| **Vega GTK** | `VegaGtk-*.AppImage`, `.zsync` |
-| **Lyra Electron** | `Lyra-*.AppImage`, `.zsync` |
+| **Altair** | `Altair-*.AppImage`, `.zsync` |
+| **Deneb** | `Deneb-*.AppImage`, `.zsync` |
+| **Vega** | `Vega-*.AppImage`, `.zsync` |
+| **Lyra** | `Lyra-*.AppImage`, `.zsync` |
+
+App IDs and asset prefixes now match the product names. Existing installations
+created under the previous IDs or prefixes need to be removed and installed
+fresh.
 
 The legacy `latest-<product>` tags are no longer published to. Gearlever reads
 GitHub's `/releases/latest` endpoint, which resolves to the consolidated

@@ -7,7 +7,7 @@
 # same way Vega does, from the same helper scripts.
 #
 # The helpers are not copied into this repository. They are bundled from
-# apps/vega-gtk/assets/helpers at build time, so there is one copy to maintain
+# apps/vega/assets/helpers at build time, so there is one copy to maintain
 # and the two apps cannot drift apart.
 set -euo pipefail
 
@@ -19,7 +19,7 @@ HELPERS=""
 for candidate in \
   "$SELF_DIR/../resources/helpers" \
   "$SELF_DIR/helpers" \
-  "$SELF_DIR/../../vega-gtk/assets/helpers"
+  "$SELF_DIR/../../vega/assets/helpers"
 do
   if [ -d "$candidate" ]; then
     HELPERS="$(cd "$candidate" && pwd)"

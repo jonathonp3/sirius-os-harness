@@ -56,7 +56,7 @@ ls ~/.config/sirius-harness/agent-runs/sessions/
 cat ~/.config/sirius-harness/agent-runs/sessions/<id>/journal.jsonl
 
 # Continue the same session
-altair --workspace <workspace> run "Continue from the orchestrator journal" \
+harness-desktop --workspace <workspace> run "Continue from the orchestrator journal" \
   --resume <id>
 ```
 

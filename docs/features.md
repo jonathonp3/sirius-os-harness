@@ -1,8 +1,8 @@
 # Features
 
-## Deneb Electron
+## Deneb
 
-Deneb Electron is the API-backed harness for DeepSeek and Kimi.
+Deneb is the API-backed harness for DeepSeek and Kimi.
 
 ### Chat and sessions
 
@@ -24,9 +24,9 @@ Deneb Electron is the API-backed harness for DeepSeek and Kimi.
 - Built-in update check.
 - Native AppImage releases.
 
-## Vega GTK
+## Vega
 
-Vega GTK is the native desktop app for local llama.cpp models.
+Vega is the native desktop app for local llama.cpp models.
 
 ### Chat
 
@@ -62,9 +62,9 @@ Vega GTK is the native desktop app for local llama.cpp models.
 - Font family, text size, and window size.
 - Help, diagnostics, version information, and copy buttons.
 
-## Lyra Electron
+## Lyra
 
-Lyra Electron is the local-model edition of Deneb Electron.
+Lyra is the local-model edition of Deneb.
 
 - Same Deneb chat, workspace, tool, and export interface.
 - Local llama.cpp provider only; remote providers are hidden.

@@ -43,8 +43,8 @@ Hard rules. These are not preferences.
   reaches `main` leaves `package.json` disagreeing with the shipped artifact.
 - **Verify from the published artifact, not from the build log.** Extract the
   downloaded AppImage and confirm the change is inside it.
-- **Fix Vega and Lyra together.** They are separate front ends — Vega GTK in
-  `apps/vega-gtk`, Lyra Electron in `apps/lyra` — so a change to one does not
+- **Fix Vega and Lyra together.** They are separate front ends — Vega in
+  `apps/vega`, Lyra in `apps/lyra` — so a change to one does not
   reach the other. Only what both call through `crates/harness-engine` is
   shared. Anything that lives in an app — sampling and token defaults, prompts,
   config paths, update behaviour, UI state — needs the same change in its
@@ -79,10 +79,10 @@ Each app reads its version from a different place. Bump the one that applies.
 
 | App | Version source | Workflow |
 | --- | --- | --- |
-| Deneb Electron | `apps/altair/desktop/package.json` | `desktop.yml` |
-| Lyra Electron | `apps/lyra/desktop/package.json` | `lyra-appimage.yml` |
-| Vega GTK | `apps/vega-gtk/Cargo.toml` | `gtk-appimage.yml` |
-| Altair Native | `apps/altair-gtk/Cargo.toml` | `altair-gtk.yml` |
+| Deneb | `apps/deneb/desktop/package.json` | `deneb.yml` |
+| Lyra | `apps/lyra/desktop/package.json` | `lyra.yml` |
+| Vega | `apps/vega/Cargo.toml` | `vega.yml` |
+| Altair | `apps/altair/Cargo.toml` | `altair.yml` |
 
 Bumping a `Cargo.toml` version also requires regenerating `Cargo.lock`, because
 the workspace lockfile records the crate's own version.
@@ -101,12 +101,14 @@ Each workflow triggers on its own path filter. Check the filters include every
 directory you touched, or the build silently will not run:
 
 ```text
-desktop.yml        apps/altair/desktop, apps/altair/ui, apps/altair/config,
-                   apps/altair/src, crates, Cargo.toml, Cargo.lock
-lyra-appimage.yml  apps/lyra/desktop, apps/lyra/ui, apps/lyra/config,
-                   crates, Cargo.toml, Cargo.lock
-gtk-appimage.yml   apps/vega-gtk, crates, Cargo.toml, Cargo.lock
-altair-gtk.yml     apps/altair-gtk, crates, Cargo.toml, Cargo.lock
+deneb.yml   apps/deneb/desktop, apps/deneb/ui, apps/deneb/config,
+            apps/deneb/src, apps/deneb/Cargo.toml, crates,
+            Cargo.toml, Cargo.lock
+lyra.yml    apps/lyra/desktop, apps/lyra/ui, apps/lyra/config,
+            apps/deneb/src, apps/deneb/Cargo.toml,
+            apps/vega/assets/helpers, crates, Cargo.toml, Cargo.lock
+vega.yml    apps/vega, crates, Cargo.toml, Cargo.lock
+altair.yml  apps/altair, crates, Cargo.toml, Cargo.lock
 ```
 
 ### 4. Watch the build
@@ -170,11 +172,18 @@ the product's filename prefix only, so it never touches another app's files.
 The result is exactly one version per product in `latest`:
 
 ```text
-AltairNative-<version>.AppImage + .zsync
+Altair-<version>.AppImage + .zsync
 Deneb-<version>.AppImage        + .zsync
 Lyra-<version>.AppImage         + .zsync
-VegaGtk-<version>.AppImage      + .zsync
+Vega-<version>.AppImage      + .zsync
 ```
+
+All four app IDs and AppImage prefixes match the product names. Changing one
+again is a breaking release: existing Gearlever entries must be removed and
+re-added.
+
+When they next publish, the Altair and Vega workflows also delete the retired
+`AltairNative-` and `VegaGtk-` assets from `latest`.
 
 ### Embedded update information
 
@@ -206,10 +215,10 @@ Each app ships a metainfo file, installed as both `.metainfo.xml` and
 
 | App | File |
 | --- | --- |
-| Deneb Electron | `apps/altair/packaging/org.siriusos.Deneb.Electron.metainfo.xml` |
-| Lyra Electron | `apps/lyra/packaging/org.siriusos.Lyra.Electron.metainfo.xml` |
-| Vega GTK | `apps/vega-gtk/packaging/org.jonathonp3.Vega.Gtk.metainfo.xml` |
-| Altair Native | `apps/altair-gtk/packaging/org.siriusos.Altair.Native.metainfo.xml` |
+| Deneb | `apps/deneb/packaging/org.siriusos.Deneb.metainfo.xml` |
+| Lyra | `apps/lyra/packaging/org.siriusos.Lyra.metainfo.xml` |
+| Vega | `apps/vega/packaging/org.siriusos.Vega.metainfo.xml` |
+| Altair | `apps/altair/packaging/org.siriusos.Altair.metainfo.xml` |
 
 **Nothing updates these automatically.** The version inside the `<releases>`
 block is written by hand and drifts from the app version. This has already
@@ -257,7 +266,7 @@ For the GTK apps, check the binary:
 
 ```bash
 python3 -c "
-d = open('squashfs-root/usr/bin/vega-gtk','rb').read()
+d = open('squashfs-root/usr/bin/vega','rb').read()
 print('present:', d.count(b'your string'))
 "
 ```

@@ -1,0 +1,365 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.siriusos.Lyra</id>
+  <name>Lyra</name>
+  <summary>Electron client for local llama.cpp models</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="org.siriusos">
+    <name>Jonathon</name>
+  </developer>
+  <description>
+    <p>Lyra is the Electron client for local llama.cpp models. It uses the Deneb interface and the Sirius OS Harness engine, with the local provider enabled and remote providers hidden.</p>
+  </description>
+  <launchable type="desktop-id">org.siriusos.Lyra.desktop</launchable>
+  <url type="homepage">https://github.com/jonathonp3/sirius-os-harness</url>
+  <url type="bugtracker">https://github.com/jonathonp3/sirius-os-harness/issues</url>
+  <url type="vcs-browser">https://github.com/jonathonp3/sirius-os-harness</url>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <provides>
+    <binary>lyra</binary>
+  </provides>
+  <releases>
+    <release version="0.2.93" date="2026-12-14">
+      <description>
+        <p>Block repeated read-probe loops instead of aborting staged runs.</p>
+      </description>
+    </release>
+    <release version="0.2.92" date="2026-12-14">
+      <description>
+        <p>Harden staged tasks with a test-gated complete_step, near-duplicate read guards, and a deterministic two-step integration test.</p>
+      </description>
+    </release>
+    <release version="0.2.91" date="2026-12-14">
+      <description>
+        <p>Add engine-level staged tasks with explicit complete_step checkpoints and fresh context per step.</p>
+      </description>
+    </release>
+    <release version="0.2.90" date="2026-12-14">
+      <description>
+        <p>Aggressively prune oversized tool results when a one-turn chat exceeds the prompt budget.</p>
+      </description>
+    </release>
+    <release version="0.2.89" date="2026-12-14">
+      <description>
+        <p>Add named permission profiles, a guardian reviewer for destructive actions, and rollback locks for running sessions.</p>
+      </description>
+    </release>
+    <release version="0.2.88" date="2026-12-14">
+      <description>
+        <p>Add configurable pre/post tool hooks and conversation rewind on Undo.</p>
+      </description>
+    </release>
+    <release version="0.2.87" date="2026-12-14">
+      <description>
+        <p>Import AGENTS/MEMORY/HANDOFF files into pinned project memory, add accept-edits permissions, and restrict review/verify subagents to read-only tools.</p>
+      </description>
+    </release>
+    <release version="0.2.86" date="2026-12-14">
+      <description>
+        <p>Add Plan mode, durable Memory review/pin/delete, and Undo to Lyra through the shared engine API.</p>
+      </description>
+    </release>
+    <release version="0.2.85" date="2026-12-14">
+      <description>
+        <p>Allow memory entries to be stored in the shared global scope for user preferences.</p>
+      </description>
+    </release>
+    <release version="0.2.84" date="2026-12-14">
+      <description>
+        <p>Keep injected memory small enough to preserve prompt headroom on 24k local slots.</p>
+      </description>
+    </release>
+    <release version="0.2.83" date="2026-12-14">
+      <description>
+        <p>Add durable, searchable workspace memory with remember/recall/forget tools, bounded prompt injection, automatic handoff capture, and a Memory review dialog.</p>
+      </description>
+    </release>
+    <release version="0.2.82" date="2026-12-14">
+      <description>
+        <p>Add Plan mode and ordered permission rules, edit/patch/grep/glob tools, post-edit formatting, Git-backed undo, graceful final-step summaries, and tool-call replay fixtures.</p>
+      </description>
+    </release>
+    <release version="0.2.81" date="2026-12-14">
+      <description>
+        <p>Validate tool calls against their JSON schema before execution, return a paired error result and allow one repair retry. Add a two-engine tool-call reliability comparison script.</p>
+      </description>
+    </release>
+    <release version="0.2.80" date="2026-12-14">
+      <description>
+        <p>Adopt DeepSeek Harness-style context maintenance: 80% trigger, head/tail tool-result pruning at 8k/4k/1k, a token-sized recent tail, and a structured checkpoint summary preserving the first task.</p>
+      </description>
+    </release>
+    <release version="0.2.79" date="2026-12-14">
+      <description>
+        <p>Adopt observation-window masking for old tool results, preserve the first task and last two turns during summarization, and stop repeated assistant output or consecutive tool_result_get retrieval loops.</p>
+      </description>
+    </release>
+    <release version="0.2.78" date="2026-12-14">
+      <description>
+        <p>Shared engine fix for repeated tool_result_get calls after context compaction.</p>
+      </description>
+    </release>
+    <release version="0.2.77" date="2026-12-14">
+      <description>
+        <p>Bundle the corrected modelctl tuner that includes the all-GPU candidate and removes null tuning keys.</p>
+      </description>
+    </release>
+    <release version="0.2.76" date="2026-12-14">
+      <description>
+        <p>Bundle the updated modelctl helper with the tune subcommand and configurable threads/flash-attention launch keys.</p>
+      </description>
+    </release>
+    <release version="0.2.75" date="2026-12-14">
+      <description>
+        <p>Shared view update; Electron tool cards were already collapsed by default.</p>
+      </description>
+    </release>
+    <release version="0.2.74" date="2026-12-14">
+      <description>
+        <p>Automatic output reservation from the server-reported model window; Settings → Tunables is blank by default so the server context is the source of truth. Explicit overrides still work.</p>
+      </description>
+    </release>
+    <release version="0.2.73" date="2026-12-13">
+      <description>
+        <p>Add Settings → Tunables for max output tokens, steps, temperature, child agents and delegation depth. Blank fields use built-in defaults; saving restarts the local backend.</p>
+      </description>
+    </release>
+    <release version="0.2.72" date="2026-12-13">
+      <description>
+        <p>Lower the local Chat and orchestrator output reservation to 1536 tokens, raising the prompt ceiling on a 12k slot from about 9472 to 9984 tokens while keeping --max-tokens as an override.</p>
+      </description>
+    </release>
+    <release version="0.2.71" date="2026-12-13">
+      <description>
+        <p>The session list shows only the active workspace; untagged legacy chats appear under Home only. Opening a session selects its workspace.</p>
+      </description>
+    </release>
+    <release version="0.2.70" date="2026-12-13">
+      <description>
+        <p>Add Workspace opens a native folder picker through the Electron bridge, with the in-app path dialog retained as a browser fallback.</p>
+      </description>
+    </release>
+    <release version="0.2.69" date="2026-12-13">
+      <description>
+        <p>Add Workspace now uses an in-app folder-path dialog instead of window.prompt, which Electron does not implement. Workspace rows are native buttons for reliable selection.</p>
+      </description>
+    </release>
+    <release version="0.2.68" date="2026-12-13">
+      <description>
+        <p>Workspace rows are native buttons again so selecting a workspace reliably switches the active workspace. The remove control remains outside the click target.</p>
+      </description>
+    </release>
+    <release version="0.2.67" date="2026-12-13">
+      <description>
+        <p>Workspace rows now have a confirmed Remove action. It deletes only the workspace registration through the API, closes its tab, and falls back to Home when the active workspace is removed. The project folder is never deleted.</p>
+      </description>
+    </release>
+    <release version="0.2.66" date="2026-12-13">
+      <description>
+        <p>Altair can now remove a workspace from the picker with a confirmation. Removing a workspace only removes its registration; the project folder and files are left untouched.</p>
+      </description>
+    </release>
+    <release version="0.2.65" date="2026-12-13">
+      <description>
+        <p>The llama.cpp launcher now reads ctx_size, parallel, kv_type and predict from selected-model.json. Fleet profiles use 24k/2 on 16 GB machines, 12k/1 on 8 GB llama.cpp workers, and 16k/1 on Yoga.</p>
+      </description>
+    </release>
+    <release version="0.2.64" date="2026-12-13">
+      <description>
+        <p>Altair can add an existing project folder as a workspace, restores the selected workspace on launch, and has a draggable vertical split between the transcript and prompt.</p>
+      </description>
+    </release>
+    <release version="0.2.63" date="2026-12-13">
+      <description>
+        <p>Lower the default local Chat output reservation from 4096 to 2048. On a 32768/3 host this raises the prompt budget from about 6224 to 8272 tokens, while --max-tokens still overrides it.</p>
+      </description>
+    </release>
+    <release version="0.2.62" date="2026-12-13">
+      <description>
+        <p>sirius-runner can require project files and a README marker before starting. A wrong --repo or stale app workspace now aborts before cloning or launching the agent.</p>
+      </description>
+    </release>
+    <release version="0.2.61" date="2026-12-13">
+      <description>
+        <p>The CLI now pauses ask_user for a free-text answer and resumes the same run. The orchestrator can run the configured test command with run_tests, and merge_child runs it after each successful merge by default, recording a failed test in the journal and returning it to the orchestrator.</p>
+      </description>
+    </release>
+    <release version="0.2.60" date="2026-12-13">
+      <description>
+        <p>The orchestrator can now merge completed child branches with merge_child and stop to ask the human with ask_user; children can stop with needs_input. Child shells reject merge and push commands. The runner reports NEEDS INPUT, keeps the workspace, and skips branches the orchestrator already integrated.</p>
+      </description>
+    </release>
+    <release version="0.2.59" date="2026-12-13">
+      <description>
+        <p>sirius-runner can now publish a validated agent branch with --push and open a draft GitHub pull request with --pr. Publishing happens only after validation, pushes only the agent branch, and never merges or targets main.</p>
+      </description>
+    </release>
+    <release version="0.2.58" date="2026-12-13">
+      <description>
+        <p>Child workspaces now carry a result marker. Runner integration skips failed children and supersedes older attempts that reuse a branch name, so a coordinator retry no longer produces a false merge conflict.</p>
+      </description>
+    </release>
+    <release version="0.2.57" date="2026-12-13">
+      <description>
+        <p>Orchestrator plans, spawns and child results are now journalled to disk per session, child reports are capped at 2000 characters with the full text saved beside the journal, and a resumed orchestrator receives the recovered journal in its system prompt so a context reset does not lose the thread.</p>
+      </description>
+    </release>
+    <release version="0.2.56" date="2026-12-13">
+      <description>
+        <p>Bundles sirius-runner with the app helpers. Runner-driven orchestrator runs now require at least one child workspace, so a coordinator that never delegates fails validation instead of quietly doing everything in the parent workspace.</p>
+      </description>
+    </release>
+    <release version="0.2.55" date="2026-12-13">
+      <description>
+        <p>Sandboxed orchestrator runs now give every writing child its own workspace and branch, with a read-only coordinator, and sirius-runner integrates the child branches sequentially. A merge conflict or an empty child branch fails validation and keeps the evidence instead of silently merging.</p>
+      </description>
+    </release>
+    <release version="0.2.54" date="2026-12-13">
+      <description>
+        <p>Sandboxed repository runs now serialize subagents: the child limit is clamped to one so a single writable workspace cannot have concurrent writers. Per-child workspaces remain the next structural step.</p>
+      </description>
+    </release>
+    <release version="0.2.53" date="2026-12-13">
+      <description>
+        <p>Repository runs can be sandboxed: HARNESS_BASH_SANDBOX confines the bash tool to the workspace with the rest of the home directory read-only, and hides host, plugin and MCP tools. The new sirius-runner wraps a run in a validated isolated clone, refusing dirty checkouts and committed build artifacts.</p>
+      </description>
+    </release>
+    <release version="0.2.52" date="2026-12-13">
+      <description>
+        <p>Adds the repo-guard plugin: agents create, inspect and remove isolated git worktrees through tools that refuse unfinished merges, non-agent branches and dirty removals, and never push, merge or delete branches. Existing installs now merge new bundled plugin entries into their registry instead of ignoring them.</p>
+      </description>
+    </release>
+    <release version="0.2.51" date="2026-12-13">
+      <description>
+        <p>Adds the github-safe-work skill: code changes are isolated in a git worktree and an agent branch, tested before handoff, and never pushed to main or merged without approval. Orchestrator runs get one worktree per writing child and a single integrating coordinator.</p>
+      </description>
+    </release>
+    <release version="0.2.50" date="2026-12-13">
+      <description>
+        <p>Orchestrator runs reserve 2048 output tokens and cap each tool result sent to the model at 4000 characters, keeping the head and tail with a handle to the full text. The same coding task that previously failed its final summary now finishes, and a notice at 80% of the prompt budget gives earlier warning.</p>
+      </description>
+    </release>
+    <release version="0.2.49" date="2026-12-12">
+      <description>
+        <p>Opening Lyra on a machine without the harness helpers installed no longer shows a main-process JavaScript error. The lease helper falls back to the bundled copy and spawn failures are ignored, so the window still opens and the backend still serves.</p>
+      </description>
+    </release>
+    <release version="0.2.48" date="2026-12-12">
+      <description>
+        <p>Sending with the Effort setting set to High or Max no longer fails with a template error: the engine turns thinking on for a real effort level and maps Max to the level the local template accepts.</p>
+      </description>
+    </release>
+    <release version="0.2.47" date="2026-12-12">
+      <description>
+        <p>Lyra refreshes provider status until the on-demand model server reports a model, so a cold start shows the model that loaded instead of a dash until a manual refresh.</p>
+      </description>
+    </release>
+    <release version="0.2.46" date="2026-12-12">
+      <description>
+        <p>Subagent concurrency can be tuned from the environment, matching the engine's delegation ceiling to the model server's slot count. The context drop-in documents the slot setting and that each slot divides the context window.</p>
+      </description>
+    </release>
+    <release version="0.2.45" date="2026-12-12">
+      <description>
+        <p>Orchestrator mode is shared with Vega and Deneb through one setting, so the same chat is not orchestrator in one app and plain chat in another. Guidance for running two or three subagents concurrently is included; the limit is the model server's slot count, not the app.</p>
+      </description>
+    </release>
+    <release version="0.2.44" date="2026-12-12">
+      <description>
+        <p>Lyra now starts the model service when it opens and stops it when it closes, so the model does not hold the graphics card while no app is running. Malformed tool-call JSON is repaired or reported instead of being discarded, the completion cap is no longer 512 tokens, and the same fixes as Vega because both use the shared engine.</p>
+      </description>
+    </release>
+    <release version="0.2.43" date="2026-12-12">
+      <description>
+        <p>Lyra can now install the local model service it depends on. Until now the service came only with Vega, so a machine with just Lyra installed had nothing listening on the local port and could not run a model at all.</p>
+      </description>
+    </release>
+    <release version="0.2.42" date="2026-12-11">
+      <description>
+        <p>A prompt is no longer refused when the local estimate says it is over budget but the model server's own token count says it fits. The estimate assumed three characters per token; code tokenizes nearer four, so chats carrying pasted code or logs were turned away with thousands of tokens to spare. The current input and the system prompt are now shortened only after the server confirms the prompt really does not fit.</p>
+      </description>
+    </release>
+    <release version="0.2.41" date="2026-12-11">
+      <description>
+        <p>The prompt no longer names a skill the app cannot show.</p>
+      </description>
+    </release>
+    <release version="0.2.40" date="2026-12-11">
+      <description>
+        <p>Adds the theme-builder skill, so a custom theme can be described and installed.</p>
+      </description>
+    </release>
+    <release version="0.2.39" date="2026-12-11">
+      <description>
+        <p>Models can be renamed and deleted from Settings, with the same behaviour as Vega.</p>
+      </description>
+    </release>
+    <release version="0.2.38" date="2026-12-11">
+      <description>
+        <p>The window title reads Lyra, and Settings has an About section with the version.</p>
+      </description>
+    </release>
+    <release version="0.2.37" date="2026-12-11">
+      <description>
+        <p>The app is now called Lyra, in the window title and the desktop entry.</p>
+      </description>
+    </release>
+    <release version="0.2.36" date="2026-12-11">
+      <description>
+        <p>The prompt box can no longer grow past the window edge.</p>
+      </description>
+    </release>
+    <release version="0.2.35" date="2026-12-11">
+      <description>
+        <p>The conversation follows the agent as it writes, with a Latest button to jump back.</p>
+      </description>
+    </release>
+    <release version="0.2.34" date="2026-12-11">
+      <description>
+        <p>Custom themes are selectable from the Theme list; user messages are readable in the Day theme.</p>
+      </description>
+    </release>
+    <release version="0.2.33" date="2026-12-11">
+      <description>
+        <p>Copy from the chat with right-click; custom themes are found in ~/.config/lyra/themes; file links open locally.</p>
+      </description>
+    </release>
+    <release version="0.2.32" date="2026-12-11">
+      <description>
+        <p>Custom CSS themes load from ~/.config/lyra/themes; the scrollbar is always visible; links open in the system browser.</p>
+      </description>
+    </release>
+    <release version="0.2.24" date="2026-12-10">
+      <description>
+        <p>Resume a long chat again: compaction summaries are replayed on load, old turns are actually dropped when over budget, and the prompt estimate no longer overstates size.</p>
+      </description>
+    </release>
+    <release version="0.2.22" date="2026-12-10">
+      <description>
+        <p>Disabling a plugin now also stops its MCP server from starting and hides its bundled skills, so a disabled plugin costs nothing.</p>
+      </description>
+    </release>
+    <release version="0.2.21" date="2026-12-09">
+      <description>
+        <p>Right-click now targets the word under the pointer, and the approval dialog keeps its buttons on screen with a short preview.</p>
+      </description>
+    </release>
+    <release version="0.2.20" date="2026-12-09">
+      <description>
+        <p>Open a restored chat scrolled to the latest message instead of part-way up the transcript.</p>
+      </description>
+    </release>
+    <release version="0.2.19" date="2026-12-09">
+      <description>
+        <p>Bound the approval box so large tool payloads cannot push the buttons off screen.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-05">
+      <description><p>First Lyra Electron release for local llama.cpp models.</p></description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

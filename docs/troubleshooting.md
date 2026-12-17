@@ -1,6 +1,6 @@
 # Troubleshooting
 
-## Vega GTK cannot reach a model
+## Vega cannot reach a model
 
 ```bash
 systemctl --user status llama-server
@@ -44,7 +44,7 @@ is restored if health checks fail.
 ## Spelling does not work
 
 Install a Hunspell dictionary such as `hunspell-en` on the host, then restart
-Vega GTK. The app uses libspelling and falls back through `en_US`,
+Vega. The app uses libspelling and falls back through `en_US`,
 `en_GB`, and `en`.
 
 ## MCP server shows "idle"
@@ -125,7 +125,7 @@ are updating. `found 0 possible file targets` in the Gearlever log means the
 Run the AppImage from a terminal to see its output:
 
 ```bash
-./VegaGtk-<version>.AppImage
+./Vega-<version>.AppImage
 ./Lyra-<version>.AppImage
 ```
 
@@ -148,11 +148,11 @@ common with small models on multi-tool tasks such as PhotoCraft. Start a new
 chat, simplify the task, or raise the limit:
 
 ```bash
-HARNESS_MAX_STEPS=48 ~/Downloads/VegaGtk-1.0.1.AppImage
+HARNESS_MAX_STEPS=48 ~/Downloads/Vega-1.0.1.AppImage
 ```
 
-The default is 32. `HARNESS_MAX_STEPS` is honoured by Vega GTK, Lyra Electron and
-Deneb Electron; the Electron apps pass it through to the bundled backend, so set
+The default is 32. `HARNESS_MAX_STEPS` is honoured by Vega, Lyra and
+Deneb; the Electron apps pass it through to the bundled backend, so set
 it in the environment before launching the AppImage. A higher limit does not
 guarantee a correct final answer; the verification policy in
 [Verification and routing](verification-routing.md) still applies.
@@ -163,10 +163,10 @@ Vega's local governor defaults to the host llama-server context of
 **32,768 tokens**, not the old hardcoded 16k. Every app honours an override:
 
 ```bash
-HARNESS_CONTEXT_LIMIT=16384 ~/Downloads/VegaGtk-*.AppImage
+HARNESS_CONTEXT_LIMIT=16384 ~/Downloads/Vega-*.AppImage
 ```
 
-`HARNESS_CONTEXT_LIMIT` is read by Vega GTK, Altair Native, Deneb, Lyra and the
+`HARNESS_CONTEXT_LIMIT` is read by Vega, Altair, Deneb, Lyra and the
 CLI. The CLI also accepts `--context-limit`. The override must not exceed the
 `--ctx-size` used by `llama-server`; the governor clamps it to the window the
 server advertises.
@@ -205,7 +205,7 @@ Subagents have their own budget. The default is now **24 steps**, with an
 allowed range of 8–64:
 
 ```bash
-HARNESS_SUBAGENT_MAX_STEPS=32 ~/Downloads/VegaGtk-*.AppImage
+HARNESS_SUBAGENT_MAX_STEPS=32 ~/Downloads/Vega-*.AppImage
 ```
 
 An explicit `max_turns` on a delegated task overrides the environment value.

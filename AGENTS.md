@@ -56,10 +56,10 @@ config; add it to `SessionTunables` instead.
 
 | App | Bump this | Workflow |
 | --- | --- | --- |
-| Deneb Electron | `apps/altair/desktop/package.json` | `desktop.yml` |
-| Lyra Electron | `apps/lyra/desktop/package.json` | `lyra-appimage.yml` |
-| Vega GTK | `apps/vega-gtk/Cargo.toml` | `gtk-appimage.yml` |
-| Altair Native | `apps/altair-gtk/Cargo.toml` | `altair-gtk.yml` |
+| Deneb | `apps/deneb/desktop/package.json` | `deneb.yml` |
+| Lyra | `apps/lyra/desktop/package.json` | `lyra.yml` |
+| Vega | `apps/vega/Cargo.toml` | `vega.yml` |
+| Altair | `apps/altair/Cargo.toml` | `altair.yml` |
 
 Bumping a `Cargo.toml` version requires `cargo generate-lockfile`, because the
 workspace lockfile records the crate's own version. CI builds with `--locked`
@@ -67,6 +67,34 @@ and fails otherwise.
 
 Also update the matching `<release version="...">` entry in the app's
 metainfo file. Nothing does this automatically, and it has already drifted.
+
+## Naming
+
+The app directories are the four product names: `apps/altair`, `apps/deneb`,
+`apps/lyra`, and `apps/vega`.
+
+| Product | Directory | Cargo package | Executables | npm package |
+| --- | --- | --- | --- | --- |
+| Altair | `apps/altair/` | `altair` | `altair` | n/a |
+| Deneb | `apps/deneb/` | `harness-desktop` | `harness-desktop` backend, `deneb` Electron | `@sirius/deneb`, `@sirius/deneb-ui` |
+| Lyra | `apps/lyra/` | n/a | `lyra` Electron | `@sirius/lyra`, `@sirius/lyra-ui` |
+| Vega | `apps/vega/` | `vega` | `vega` | n/a |
+
+The desktop backend in `apps/deneb/` is shared by Deneb and Lyra. Its binary is
+`harness-desktop`; both Electron packages and the standalone host service use
+that path.
+
+The app IDs and AppImage prefixes match the product names:
+
+| Product | App ID | AppImage prefix |
+| --- | --- | --- |
+| Altair | `org.siriusos.Altair` | `Altair-` |
+| Deneb | `org.siriusos.Deneb` | `Deneb-` |
+| Lyra | `org.siriusos.Lyra` | `Lyra-` |
+| Vega | `org.siriusos.Vega` | `Vega-` |
+
+Changing an app ID or asset prefix is a breaking update: existing Gearlever
+entries must be removed and the app installed fresh.
 
 ## If a build fails
 
