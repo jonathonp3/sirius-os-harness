@@ -20,6 +20,13 @@ git remote -v                       # origin must point at github.com
 For HTTPS remotes, `gh auth setup-git` installs the credential helper. SSH
 remotes use the normal SSH key.
 
+Desktop apps have a separate repository allowlist. Vega, Lyra, Altair and Deneb
+only run `git add`, `git commit` and `git push` inside repositories listed under
+**Settings → Git permissions**. That list is shared across the four apps and is
+independent of GitHub authentication: the allowlist does not store tokens, and
+GitHub credentials still come from `gh auth` or SSH. See
+[Permission profiles and repository Git access](permission-profiles.md#per-repository-git-writes).
+
 ## New project checklist
 
 1. Create the repository on GitHub (empty, no README) or with `gh`:

@@ -70,8 +70,64 @@ One canonical Git worktree root is stored per line. Manage it from **Settings �
 Git permissions** in Vega, Altair, Deneb or Lyra. Permission applies immediately
 to the next command and survives restarts and AppImage updates.
 
+### Granting a repository
+
+1. Open **Settings → Git permissions** in Vega, Altair, Deneb or Lyra.
+2. Choose **Add repository…**.
+3. Select any folder inside the Git checkout. Harness resolves the selection to
+   the repository's worktree root.
+
+The list is shared by all four apps: adding a repository in Lyra also allows it
+in Vega, Altair and Deneb. The list starts empty. Remove a repository from the
+same settings page to revoke it; the change takes effect on the next command.
+No rebuild or app restart is needed, and you do not need to choose **Until
+done** for each Git command.
+
+### What is allowed
+
+Inside an approved repository, commands made solely from these Git operations
+can run without a shell approval prompt:
+
+```text
+git add
+git commit
+git push
+```
+
+They are blocked in every other repository, and the model receives an error
+telling it to add the repository in **Settings → Git permissions**. Other shell
+commands keep the active profile's normal approval behaviour. In Lyra, with
+**Accept edits, ask for shell**, approved Git commands skip the prompt but
+ordinary shell commands still ask. **Full Access** does not bypass the
+repository check.
+
+Commands that mix Git operations with other shell work keep the normal
+approval flow instead of being auto-approved. Subagents still cannot push.
+
 `git -C <path>` is resolved before checking the allowlist, so a command cannot
 use an allowed workspace to write another checkout. Destructive patterns such as
 `git push --force` still go through the normal approval flow even inside an
-allowed repository. All other shell commands keep their existing profile
-behaviour.
+allowed repository.
+
+### Local models
+
+Vega and Lyra use their local llama.cpp providers, but tool calls are executed by
+the shared Harness engine. The repository check therefore applies identically to
+local models: they may edit and run `git add` / `git commit` / `git push` only in
+repositories on the allowlist. No model or provider setting grants Git write
+access by itself.
+
+### GitHub credentials
+
+The allowlist decides which local repositories may run Git writes. GitHub
+authentication is separate and uses the host's normal Git setup:
+
+```bash
+gh auth login
+gh auth status
+gh auth setup-git      # for HTTPS remotes
+```
+
+SSH remotes use the normal SSH key. If `git push` works in a terminal for that
+repository, it will work from Vega or Lyra once the repository is allowed. The
+allowlist does not store GitHub tokens.

@@ -15,6 +15,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Rebuilding and testing llama.cpp safely](llama-upgrade.md)
 - [Running an agent in an isolated repository](repo-runner.md)
 - [GitHub workflow: validated branch to draft PR](github-workflow.md)
+- [Permission profiles and repository Git access](permission-profiles.md)
 - [Orchestrator journal and recovery](orchestrator-journal.md)
 - [Orchestrator integration and questions](orchestrator-workflow.md)
 - [Features](features.md)
