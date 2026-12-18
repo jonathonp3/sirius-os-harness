@@ -1,13 +1,16 @@
 ---
 name: theme-builder
 display-name: Theme Builder
-description: Use when the user wants a custom colour theme for Altair, Vega, Deneb, or Lyra, or wants an existing one adjusted. Builds the file in the app's own format, installs it, and verifies it will load.
+description: Use only for an app-level colour theme inside Altair, Vega, Deneb, or Lyra — GtkSourceView XML or the apps' Electron CSS. Not for system GTK4/libadwaita themes such as Adwaita, Catppuccin GTK, Rosé Pine GTK, Vague GTK, or Gradient-blue.
 ---
 
 # Theme Builder
 
 Turns a description like "warm dark theme with amber accents" into an installed
 theme the user can pick from the app's Theme list.
+
+This skill covers the apps' **own** theme files only. A system GTK4/libadwaita
+theme uses a different format and target; do not use this skill for that.
 
 ## Pick the target
 

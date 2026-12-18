@@ -1140,8 +1140,9 @@ pub async fn run_with_images(
                     .await;
                 for (call, result) in turn.tool_calls.iter().zip(results) {
                     sink.tool_result(&result);
+                    let prompt_result = truncate_head_tail(&result, TOOL_CONTEXT_CHAR_LIMIT);
                     let message = Message::tool(call.id.clone(), result);
-                    messages.push(message.clone());
+                    messages.push(Message::tool(call.id.clone(), prompt_result));
                     session
                         .append(serde_json::json!({ "type": "message", "message": message }))
                         .await?;
@@ -1569,8 +1570,9 @@ pub async fn run_with_images(
                 {
                     log_degraded = true;
                 }
+                let prompt_result = truncate_head_tail(&result, TOOL_CONTEXT_CHAR_LIMIT);
                 let message = Message::tool(call.id.clone(), result);
-                messages.push(message.clone());
+                messages.push(Message::tool(call.id.clone(), prompt_result));
                 session
                     .append(serde_json::json!({ "type": "message", "message": message }))
                     .await?;
@@ -1667,6 +1669,7 @@ pub async fn run_with_images(
 const CONTEXT_HINT: &str = "Reduce pasted content or old logs, start a new chat, or raise the context limit (HARNESS_CONTEXT_LIMIT, or --context-limit where the app accepts it).";
 
 const HISTORY_OLD_TOOL_CHARS: usize = 1_500;
+const TOOL_CONTEXT_CHAR_LIMIT: usize = 4_000;
 
 /// Keep the start and end of a long result; the middle is rarely what the model
 /// needs, and the full text stays available through the session handle.
@@ -2661,27 +2664,55 @@ async fn run_staged_test(workspace: &std::path::Path, command: &str) -> StepChec
 }
 
 fn tool_family(name: &str, arguments: &str) -> Option<String> {
-    const READ_PROBES: &[&str] = &["sed", "cat", "head", "tail", "grep", "rg", "ls", "find", "wc", "stat", "nl", "awk"];
+    const READ_PROBES: &[&str] = &[
+        "sed", "cat", "head", "tail", "grep", "rg", "ls", "find", "wc", "stat", "nl", "awk",
+        "gresource",
+    ];
     let value: Value = serde_json::from_str(arguments).ok()?;
     if name == "bash" || name == "host_bash" {
         let command = value.get("command").and_then(Value::as_str)?;
-        let mut words = command.split_whitespace();
-        let program = words.next()?;
-        if !READ_PROBES.contains(&program) {
-            return None;
+        for segment in command.split([';', '\n', '|', '&']) {
+            let tokens: Vec<&str> = segment.split_whitespace().collect();
+            let mut index = 0;
+            while index < tokens.len() {
+                let token =
+                    tokens[index].trim_matches(|c: char| matches!(c, '\'' | '"' | '(' | ')' | '`'));
+                if matches!(
+                    token,
+                    "sudo" | "env" | "command" | "nohup" | "time" | "then" | "do" | "!"
+                ) || (token.contains('=') && !token.starts_with('-'))
+                {
+                    index += 1;
+                    continue;
+                }
+                let program = token.rsplit('/').next().unwrap_or(token);
+                if !READ_PROBES.contains(&program) {
+                    break;
+                }
+                let path = tokens[index + 1..].iter().find_map(|word| {
+                    let word =
+                        word.trim_matches(|c: char| matches!(c, '\'' | '"' | '(' | ')' | '`'));
+                    (word.contains('/')
+                        || word.ends_with(".rs")
+                        || word.ends_with(".toml")
+                        || word.ends_with(".md")
+                        || word.ends_with(".sql"))
+                    .then(|| word.to_string())
+                });
+                let target = path.unwrap_or_else(|| {
+                    // Line ranges and offsets change between re-reads. Normalize
+                    // digits so a family is stable while the model is probing the
+                    // same command over and over.
+                    let mut normalized = String::new();
+                    for ch in segment.trim().chars() {
+                        normalized.push(if ch.is_ascii_digit() { '#' } else { ch });
+                    }
+                    normalized.split_whitespace().collect::<Vec<_>>().join(" ")
+                });
+                return Some(format!("{name}:{program}:{target}"));
+            }
         }
-        let path = command
-            .split_whitespace()
-            .skip(1)
-            .find(|word| {
-                word.contains('/')
-                    || word.ends_with(".rs")
-                    || word.ends_with(".toml")
-                    || word.ends_with(".md")
-                    || word.ends_with(".sql")
-            })
-            .unwrap_or(command);
-        return Some(format!("{name}:{program}:{path}"));
+        return None;
     }
     if matches!(name, "read_file" | "list_dir" | "glob" | "grep") {
         let path = value
@@ -3569,8 +3600,9 @@ fn system_prompt(
          - Prefer inspecting the workspace and running the appropriate tool over guessing.\n\
          - You are running on a remote API model with a large context window; use that capability where it improves correctness.\n"
     } else {
-        "- Keep answers short and concrete. The user runs a local 9B model at about 10 tokens per second.\n\
-         - Prefer the smallest correct answer and avoid unnecessary preamble.\n"
+        "- Keep answers short and concrete. This is a local model; respect its configured context and speed.\n\
+         - Prefer the smallest correct answer and avoid unnecessary preamble.\n\
+         - Inspect bounded excerpts; do not dump large generated files or repeat the same read in small line ranges.\n"
     };
     let mut prompt = format!(
         "{role} `{}`.\n\
@@ -3839,6 +3871,29 @@ mod tool_masking_tests {
             Message::user("second turn"),
         ];
         assert_eq!(compaction_boundary(&messages, 60), None);
+    }
+
+    #[test]
+    fn read_family_detects_gresource_pipelines_and_ignores_line_ranges() {
+        let family = |command: &str| {
+            tool_family(
+                "bash",
+                &serde_json::json!({ "command": command }).to_string(),
+            )
+        };
+        let a = family(
+            "gresource extract /usr/lib64/libadwaita-1.so.0 /org/gnome/Adwaita/styles/gtk.css | sed -n '50,52p'",
+        );
+        let b = family(
+            "echo ---; gresource extract /usr/lib64/libadwaita-1.so.0 /org/gnome/Adwaita/styles/gtk.css | sed -n '38,42p'",
+        );
+        assert_eq!(a, b);
+        assert!(a.as_deref().unwrap_or_default().contains("gresource"));
+
+        let c = family("sed -n '50,52p' /tmp/style.css");
+        let d = family("sed -n '38,42p' /tmp/style.css");
+        assert_eq!(c, d);
+        assert!(c.as_deref().unwrap_or_default().contains("/tmp/style.css"));
     }
 
     #[test]

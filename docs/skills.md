@@ -57,7 +57,7 @@ Current repository skills:
 - `markdown-formatter` (inside its plugin)
 - `photocraft-design` (inside the PhotoCraft bundle)
 - `journal-check` (inside `linux-ops`)
-- `theme-builder` — builds and installs a custom colour theme for Altair, Vega, Deneb, or Lyra from a description
+- `theme-builder` — builds and installs an app-level colour theme for Altair, Vega, Deneb, or Lyra (GtkSourceView XML or the apps' Electron CSS); not for system GTK4/libadwaita themes
 - `github-safe-work` — isolates code changes in a worktree and `agent/*` branch, keeps commits tested, and never pushes to `main` or merges without approval; applies to chat, orchestrator and remote-model runs alike
 
 ## Long documents

@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.37" date="2026-12-18">
+      <description>
+        <p>Strengthens the near-duplicate read-loop guard for gresource and piped shell probes, caps oversized tool results before they enter the model context, narrows the theme-builder skill to app themes, and refreshes local-model system guidance.</p>
+      </description>
+    </release>
     <release version="1.2.36" date="2026-12-18">
       <description>
         <p>Uses the full application ID as the desktop startup class so the GNOME Window List extension associates the Vega window with its launcher.</p>

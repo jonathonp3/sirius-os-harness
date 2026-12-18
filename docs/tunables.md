@@ -237,10 +237,10 @@ The prompt budget is per slot: `n_ctx / slots − max_tokens − reserve`. On
 override the default; a single-agent run that must paste a large file should
 raise it, an orchestration usually should not.
 
-Tool results are capped at 4000 characters in the model prompt, keeping the
-head and tail. The full text remains available: older results are replaced by
-a handle retrievable with `tool_result_get`, and the session log keeps the
-original.
+Every tool result is capped at 4000 characters in the model prompt before it
+enters the current turn, keeping the head and tail. The full text remains
+available: the session log keeps the original, and older results can be
+shortened further by context pruning.
 
 Measured on the `merge_intervals` coding task (Host orchestrator, `32768/3`):
 with the old 4096 default the run finished the work but failed its final

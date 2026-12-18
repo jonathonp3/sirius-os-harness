@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.4" date="2026-12-18">
+      <description>
+        <p>Strengthens the near-duplicate read-loop guard for gresource and piped shell probes, caps oversized tool results before they enter the model context, narrows the theme-builder skill to app themes, and refreshes local-model system guidance.</p>
+      </description>
+    </release>
     <release version="0.4.3" date="2026-12-18">
       <description>
         <p>Uses the full application ID as the desktop startup class so the GNOME Window List extension associates the Altair window with its launcher.</p>
