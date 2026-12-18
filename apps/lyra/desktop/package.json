@@ -1,9 +1,9 @@
 {
   "name": "@sirius/lyra",
-  "version": "0.2.95",
+  "version": "0.2.96",
   "private": true,
   "productName": "Lyra",
-  "desktopName": "lyra.desktop",
+  "desktopName": "org.siriusos.Lyra.desktop",
   "description": "Lyra shell for local models",
   "main": "dist/main.js",
   "scripts": {
@@ -36,7 +36,7 @@
       "icon": "../../ui/src/assets/lyra-icon-512.png",
       "executableName": "lyra",
       "desktop": {
-        "StartupWMClass": "lyra"
+        "StartupWMClass": "org.siriusos.Lyra"
       }
     },
     "extraResources": [

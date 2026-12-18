@@ -13,6 +13,7 @@ const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))]
   .map((value) => value.toString(16).padStart(2, "0"))
   .join("");
 app.disableHardwareAcceleration();
+app.setName("org.siriusos.Lyra");
 
 const HOME = homedir();
 const CONFIG = process.env.XDG_CONFIG_HOME ? join(process.env.XDG_CONFIG_HOME, "lyra") : join(HOME, ".config", "lyra");
@@ -410,7 +411,7 @@ ipcMain.handle("altair:update", checkForUpdates);
 /// to the package manifest, so the version and app id come from the main
 /// process, which is the only place that knows them.
 ipcMain.handle("altair:app-info", () => ({
-  name: app.getName(),
+  name: "Lyra",
   version: app.getVersion(),
   appId: "org.siriusos.Lyra",
   electron: process.versions.electron,

@@ -6,5 +6,5 @@ Exec=altair
 Icon=org.siriusos.Altair
 Terminal=false
 Categories=Development;
-StartupWMClass=altair
+StartupWMClass=org.siriusos.Altair
 StartupNotify=true

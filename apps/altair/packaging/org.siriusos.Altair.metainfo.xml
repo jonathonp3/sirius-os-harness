@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.3" date="2026-12-18">
+      <description>
+        <p>Uses the full application ID as the desktop startup class so the GNOME Window List extension associates the Altair window with its launcher.</p>
+      </description>
+    </release>
     <release version="0.4.2" date="2026-12-18">
       <description>
         <p>Aligns the window class with the Altair desktop entry so the Window List extension tracks it correctly. Adds persistent per-repository Git permissions and keeps tool steps collapsed by default.</p>

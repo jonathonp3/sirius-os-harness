@@ -6,5 +6,5 @@ Exec=vega
 Icon=org.siriusos.Vega
 Terminal=false
 Categories=Development;
-StartupWMClass=vega
+StartupWMClass=org.siriusos.Vega
 StartupNotify=true

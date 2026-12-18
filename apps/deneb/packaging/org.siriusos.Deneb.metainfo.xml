@@ -22,6 +22,11 @@
     <binary>deneb</binary>
   </provides>
   <releases>
+    <release version="0.3.85" date="2026-12-18">
+      <description>
+        <p>Sets Electron's application name to the full org.siriusos.Deneb ID so the window class matches the desktop startup class used by the GNOME Window List extension.</p>
+      </description>
+    </release>
     <release version="0.3.84" date="2026-12-18">
       <description>
         <p>Aligns Electron's desktopName and StartupWMClass with the Deneb desktop file so the Window List extension tracks it correctly. Adds persistent per-repository Git permissions in Settings.</p>

@@ -13,6 +13,7 @@ const TOKEN = [...crypto.getRandomValues(new Uint8Array(16))]
   .map((value) => value.toString(16).padStart(2, "0"))
   .join("");
 app.disableHardwareAcceleration();
+app.setName("org.siriusos.Deneb");
 
 const HOME = homedir();
 const LEGACY_CONFIG = join(HOME, ".config", "altair");
@@ -242,7 +243,7 @@ ipcMain.handle("altair:update", checkForUpdates);
 /// to the package manifest, so the version and app id come from the main
 /// process, which is the only place that knows them.
 ipcMain.handle("altair:app-info", () => ({
-  name: app.getName(),
+  name: "Deneb",
   version: app.getVersion(),
   appId: "org.siriusos.Deneb",
   electron: process.versions.electron,
