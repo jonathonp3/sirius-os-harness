@@ -55,3 +55,23 @@ a filter for routine dangerous commands.
   commands still run with the host user's authority.
 - A profile is a policy layer, not an OS sandbox.
 - Rollback is locked while a session is running or another Undo is pending.
+
+## Per-repository Git writes
+
+Git `add`, `commit` and `push` are separate from the named permission profile.
+They only run in repositories the user has explicitly allowed, even when another
+profile would otherwise permit shell commands. The allowlist lives at:
+
+```text
+~/.config/sirius-harness/git-repositories
+```
+
+One canonical Git worktree root is stored per line. Manage it from **Settings →
+Git permissions** in Vega, Altair, Deneb or Lyra. Permission applies immediately
+to the next command and survives restarts and AppImage updates.
+
+`git -C <path>` is resolved before checking the allowlist, so a command cannot
+use an allowed workspace to write another checkout. Destructive patterns such as
+`git push --force` still go through the normal approval flow even inside an
+allowed repository. All other shell commands keep their existing profile
+behaviour.

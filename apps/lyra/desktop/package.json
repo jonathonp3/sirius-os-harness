@@ -1,7 +1,9 @@
 {
   "name": "@sirius/lyra",
-  "version": "0.2.94",
+  "version": "0.2.95",
   "private": true,
+  "productName": "Lyra",
+  "desktopName": "lyra.desktop",
   "description": "Lyra shell for local models",
   "main": "dist/main.js",
   "scripts": {
@@ -32,7 +34,10 @@
       ],
       "category": "Development",
       "icon": "../../ui/src/assets/lyra-icon-512.png",
-      "executableName": "lyra"
+      "executableName": "lyra",
+      "desktop": {
+        "StartupWMClass": "lyra"
+      }
     },
     "extraResources": [
       {

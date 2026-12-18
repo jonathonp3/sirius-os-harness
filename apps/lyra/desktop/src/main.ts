@@ -182,6 +182,7 @@ async function createWindow(): Promise<void> {
     title: "Lyra",
     backgroundColor: "#0b0d10",
     autoHideMenuBar: true,
+    skipTaskbar: false,
     webPreferences: { preload: join(__dirname, "preload.js"), sandbox: true, contextIsolation: true },
   });
   if (!ready) {

@@ -1,7 +1,9 @@
 {
   "name": "@sirius/deneb",
-  "version": "0.3.83",
+  "version": "0.3.84",
   "private": true,
+  "productName": "Deneb",
+  "desktopName": "deneb.desktop",
   "description": "Deneb shell for API models",
   "main": "dist/main.js",
   "scripts": {
@@ -32,7 +34,10 @@
       ],
       "category": "Development",
       "icon": "../../ui/src/assets/deneb-icon-512.png",
-      "executableName": "deneb"
+      "executableName": "deneb",
+      "desktop": {
+        "StartupWMClass": "deneb"
+      }
     },
     "extraResources": [
       {

@@ -1075,7 +1075,7 @@ impl ChatView {
                 let details = gtk::Expander::new(Some("Details"));
                 let detail_box = gtk::Box::new(gtk::Orientation::Vertical, 4); detail_box.append(&args); detail_box.append(&result);
                 details.set_child(Some(&detail_box));
-                details.set_expanded(matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
+                details.set_expanded(false);
                 self.work_expanders.borrow_mut().push(details.clone());
                 let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
                 body.set_margin_top(8); body.set_margin_bottom(8); body.set_margin_start(10); body.set_margin_end(10);
@@ -1093,9 +1093,11 @@ impl ChatView {
         let detail = self.work_detail.get();
         let expander = gtk::Expander::new(Some(&format!("Tool: {name}"))); expander.set_child(Some(&content));
         expander.set_visible(detail != WorkDetail::Compact);
-        // File reads are noise by default; keep that card collapsed even in
-        // Detailed/Verbose. The user can still expand it for this message.
-        expander.set_expanded(name != "read_file" && matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
+        // Keep every tool card collapsed while the reply streams. Tool output
+        // can be very long, and seeing it inline pushed the assistant's actual
+        // answer away. The step remains visible and the user can open it to
+        // inspect inputs and output.
+        expander.set_expanded(false);
         expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
         self.work_expanders.borrow_mut().push(expander.clone());
         let anchor = self.insert_inline(&expander);

@@ -99,6 +99,8 @@ export function App() {
   const [orchestrator, setOrchestrator] = useState(() => localStorage.getItem("altair-orchestrator") ?? "off");
   const [plan, setPlan] = useState(() => localStorage.getItem("altair-plan") ?? "off");
   const [permissionMode, setPermissionMode] = useState(() => localStorage.getItem("altair-permission") ?? "full-access");
+  const [gitRepositories, setGitRepositories] = useState<string[]>([]);
+  const [gitPermissionStatus, setGitPermissionStatus] = useState("");
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
@@ -138,13 +140,14 @@ export function App() {
 
   async function refresh() {
     try {
-      const [nextProviders, nextProfiles, nextSessions, nextWorkspaces] = await Promise.all([
-        client().providers(), client().profiles(), client().sessions(), client().workspaces(),
+      const [nextProviders, nextProfiles, nextSessions, nextWorkspaces, nextGitRepositories] = await Promise.all([
+        client().providers(), client().profiles(), client().sessions(), client().workspaces(), client().gitRepositories(),
       ]);
       setProviders(nextProviders);
       setProfiles(nextProfiles);
       setSessions(nextSessions);
       setWorkspaces(nextWorkspaces);
+      setGitRepositories(nextGitRepositories);
       setSkills(await client().skills());
       setPlugins(await client().plugins());
       if (!nextWorkspaces.some((item) => item.id === workspace)) {
@@ -164,6 +167,33 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, []);
+
+  async function addGitRepository() {
+    const bridge = desktop();
+    const path = bridge?.pickFolder ? await bridge.pickFolder() : window.prompt("Git repository path");
+    if (!path) return;
+    try {
+      setGitRepositories(await client().addGitRepository(path));
+      setGitPermissionStatus("Repository allowed.");
+      setError("");
+    } catch (err) {
+      const message = String(err);
+      setGitPermissionStatus(message);
+      setError(message);
+    }
+  }
+
+  async function removeGitRepository(path: string) {
+    try {
+      setGitRepositories(await client().removeGitRepository(path));
+      setGitPermissionStatus("Repository removed.");
+      setError("");
+    } catch (err) {
+      const message = String(err);
+      setGitPermissionStatus(message);
+      setError(message);
+    }
+  }
 
   // The local model server starts on demand, so the first providers() call can
   // return an empty current_model while it loads. Poll until it appears rather
@@ -1315,6 +1345,22 @@ export function App() {
                 </select>
               </label>
               <div className="setting-note">Effort is sent as reasoning_effort. Orchestrator exposes only the subagent tool; it plans and delegates instead of editing files.</div>
+              <div className="setting-field">
+                <span>Git commit/push repositories</span>
+                <button onClick={() => void addGitRepository()}>Add repository…</button>
+              </div>
+              {gitRepositories.length === 0 ? (
+                <div className="setting-note">No repositories allowed. Git add, commit and push are blocked until a repository is added here.</div>
+              ) : (
+                gitRepositories.map((repository) => (
+                  <div className="setting-row" key={repository}>
+                    <code>{repository}</code>
+                    <button onClick={() => void removeGitRepository(repository)}>Remove</button>
+                  </div>
+                ))
+              )}
+              <div className="setting-note">Only these repositories may run git add, commit and push. The list persists across restarts and updates.</div>
+              {gitPermissionStatus && <div className="setting-note">{gitPermissionStatus}</div>}
             </section>
             {Object.values(subagents).length > 0 && (
               <section>

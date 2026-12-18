@@ -182,6 +182,7 @@ pub async fn run(
         .route("/api/chat", post(chat).layer(DefaultBodyLimit::max(40 * 1024 * 1024)))
         .route("/api/mode", get(mode_get).post(mode_set))
         .route("/api/permission-profile", get(permission_get).post(permission_set))
+        .route("/api/git-repositories", get(git_repositories_get).post(git_repositories_set))
         .route("/api/memory", get(memory_list))
         .route("/api/memory/pin", post(memory_pin))
         .route("/api/memory/{id}", delete(memory_forget))
@@ -2496,6 +2497,46 @@ async fn permission_set(
     match permissions::set(&body.name) {
         Ok(profile) => Json(json!({"profile": profile})).into_response(),
         Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+}
+
+async fn git_repositories_get(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    Json(json!({ "repositories": permissions::git_repositories() })).into_response()
+}
+
+#[derive(Deserialize)]
+struct GitRepositoryBody {
+    action: String,
+    path: String,
+}
+
+async fn git_repositories_set(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<GitRepositoryBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let path = std::path::Path::new(&body.path);
+    let result = match body.action.as_str() {
+        "add" => permissions::add_git_repository(path).map(|_| ()),
+        "remove" => permissions::remove_git_repository(path),
+        other => Err(anyhow::anyhow!("unknown git repository action `{other}`")),
+    };
+    match result {
+        Ok(()) => Json(json!({ "repositories": permissions::git_repositories() })).into_response(),
+        Err(error) => {
+            (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
     }
 }
 

@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.2" date="2026-12-18">
+      <description>
+        <p>Aligns the window class with the Altair desktop entry so the Window List extension tracks it correctly. Adds persistent per-repository Git permissions and keeps tool steps collapsed by default.</p>
+      </description>
+    </release>
     <release version="0.4.1" date="2026-12-18">
       <description>
         <p>Renames the app ID, executable, and AppImage prefix to Altair. Existing installs must be removed and the new AppImage installed fresh.</p>

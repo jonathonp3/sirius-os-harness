@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.35" date="2026-12-18">
+      <description>
+        <p>Adds per-repository Git commit/push permissions that persist across restarts and updates. Tool steps now stay collapsed while the answer streams, matching reopened history.</p>
+      </description>
+    </release>
     <release version="1.2.34" date="2026-12-18">
       <description>
         <p>Renames the app ID, executable, and AppImage prefix to Vega. Existing installs must be removed and the new AppImage installed fresh.</p>

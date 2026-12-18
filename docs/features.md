@@ -13,7 +13,11 @@ Deneb is the API-backed harness for DeepSeek and Kimi.
 - Export as Markdown, JSON, HTML, or text.
 - Streaming Markdown with code blocks and copy actions.
 - Reasoning/tool activity separated from the final answer.
+- Tools start collapsed in the current reply; open a tool step to inspect its
+  inputs and output.
 - “Until done” approval option for repeated tool approvals.
+- Per-repository Git `add`/`commit`/`push` permissions from **Settings → Git
+  permissions**.
 
 ### Providers and tools
 
@@ -37,6 +41,8 @@ Vega is the native desktop app for local llama.cpp models.
   blocks using the Golden Sand palette.
 - Temporary reasoning block shown while working, removed when the answer is
   complete.
+- Tool steps stay collapsed while streaming; the user can expand a step when
+  they want to inspect its arguments or output.
 - Stop aborts the running agent immediately.
 - Approvals: **Deny**, **Until done**, and **Approve**. Until done is the Enter
   default and lasts for the current run.
@@ -88,5 +94,8 @@ workspaces
 skills
 plugins
 ```
+
+The shared engine also enforces the persistent Git repository allowlist used
+by **Settings → Git permissions** in all four apps.
 
 App-specific UI, provider selection, packaging, and defaults stay in each app.

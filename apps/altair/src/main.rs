@@ -1229,6 +1229,36 @@ fn show_about(parent: &impl IsA<gtk::Window>) {
     dialog.present();
 }
 
+fn refresh_git_repository_list(list: &gtk::ListBox) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let repositories = harness_engine::permissions::git_repositories();
+    if repositories.is_empty() {
+        let row = adw::ActionRow::new();
+        row.set_title("No repositories allowed");
+        row.set_subtitle("Git add, commit and push are blocked until a repository is added.");
+        list.append(&row);
+        return;
+    }
+    for repository in repositories {
+        let row = adw::ActionRow::new();
+        row.set_title(&repository);
+        row.set_subtitle_selectable(true);
+        let remove = gtk::Button::from_icon_name("user-trash-symbolic");
+        remove.set_tooltip_text(Some("Remove repository permission"));
+        remove.add_css_class("flat");
+        let list_remove = list.clone();
+        let repository_remove = repository.clone();
+        remove.connect_clicked(move |_| {
+            let _ = harness_engine::permissions::remove_git_repository(Path::new(&repository_remove));
+            refresh_git_repository_list(&list_remove);
+        });
+        row.add_suffix(&remove);
+        list.append(&row);
+    }
+}
+
 fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
     let window = gtk::Window::builder().title("Altair settings").transient_for(parent).modal(true).default_width(680).default_height(680).build();
     let header = adw::HeaderBar::new();
@@ -1478,7 +1508,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         }
 
         let work_row = adw::ActionRow::new(); work_row.set_title("Work details");
-        work_row.set_subtitle("Compact hides work; Standard collapses it; Detailed shows steps; Verbose shows full tool I/O.");
+        work_row.set_subtitle("Compact hides work; Standard and Detailed show collapsed tool steps; open a step to read its inputs and output.");
         let work_combo = gtk::ComboBoxText::new();
         for (id, label) in [("compact", "Compact"), ("standard", "Standard"), ("detailed", "Detailed (default)"), ("verbose", "Verbose")] { work_combo.append(Some(id), label); }
         work_combo.set_active_id(Some(match st.work_detail { WorkDetail::Compact => "compact", WorkDetail::Standard => "standard", WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose" }));
@@ -1510,8 +1540,8 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
             ("Full Access", "Host commands, MCP/plugin tools, and files outside the workspace. Session-only and requires confirmation. Does not change the model, provider, context, or API credentials."),
             ("Compact", "Show only the final answer; hide reasoning and tool steps."),
             ("Standard", "Show a collapsed work summary that you can expand."),
-            ("Detailed", "Show reasoning and tool steps while the answer is produced."),
-            ("Verbose", "Show full tool inputs and outputs."),
+            ("Detailed", "Show reasoning and tool steps while the answer is produced. Tool steps stay collapsed until opened."),
+            ("Verbose", "Show full tool inputs and outputs inside each tool step, collapsed until you open it."),
             ("On completion", "Close work details when the response finishes."),
             ("On next message", "Keep work details open until you send the next message."),
         ] {
@@ -1522,6 +1552,55 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         }
         behavior.add(&help);
     }
+
+    let git_group = adw::PreferencesGroup::new();
+    git_group.set_title("Git permissions");
+    git_group.set_description(Some("Only repositories added here may run git add, commit and push. The list persists across restarts and updates."));
+    let add_git_row = adw::ActionRow::new();
+    add_git_row.set_title("Add repository…");
+    add_git_row.set_subtitle("Choose a folder inside a Git checkout");
+    let add_git_button = gtk::Button::with_label("Add");
+    add_git_button.add_css_class("flat");
+    add_git_row.add_suffix(&add_git_button);
+    git_group.add(&add_git_row);
+    let git_list = gtk::ListBox::new();
+    git_list.set_selection_mode(gtk::SelectionMode::None);
+    git_list.add_css_class("boxed-list");
+    refresh_git_repository_list(&git_list);
+    git_group.add(&git_list);
+    let git_status = gtk::Label::new(None);
+    git_status.set_xalign(0.0);
+    git_status.set_wrap(true);
+    git_status.add_css_class("dim-label");
+    git_group.add(&git_status);
+    page.add(&git_group);
+    let git_window = window.clone();
+    let git_list_choose = git_list.clone();
+    let git_status_choose = git_status.clone();
+    add_git_button.connect_clicked(move |_| {
+        let chooser = gtk::FileChooserNative::builder()
+            .title("Add Git repository")
+            .transient_for(&git_window)
+            .action(gtk::FileChooserAction::SelectFolder)
+            .build();
+        let list_choose = git_list_choose.clone();
+        let status_choose = git_status_choose.clone();
+        chooser.connect_response(move |chooser, response| {
+            if response == gtk::ResponseType::Accept {
+                if let Some(path) = chooser.file().and_then(|file| file.path()) {
+                    match harness_engine::permissions::add_git_repository(&path) {
+                        Ok(repository) => {
+                            status_choose.set_text(&format!("Allowed {repository}"));
+                            refresh_git_repository_list(&list_choose);
+                        }
+                        Err(error) => status_choose.set_text(&format!("Could not add repository: {error:#}")),
+                    }
+                }
+            }
+            chooser.destroy();
+        });
+        chooser.show();
+    });
 
     let skills = adw::PreferencesGroup::new(); skills.set_title("Skills");
     let state_skills = state.clone();
@@ -1655,7 +1734,7 @@ fn main() -> anyhow::Result<()> {
     }));
 
     gtk::glib::set_application_name("Altair");
-    gtk::glib::set_prgname(Some("altair-native"));
+    gtk::glib::set_prgname(Some("altair"));
     let app = adw::Application::builder().application_id("org.siriusos.Altair").build();
     app.connect_activate(move |app| {
         // GTK is only initialised once the application runs, so the zoom has

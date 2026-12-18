@@ -114,6 +114,8 @@ export function App() {
     const saved = localStorage.getItem("altair-permission");
     return saved === "read-only" ? saved : "workspace-write";
   });
+  const [gitRepositories, setGitRepositories] = useState<string[]>([]);
+  const [gitPermissionStatus, setGitPermissionStatus] = useState("");
   const [workDetail, setWorkDetail] = useState(() => {
     const saved = localStorage.getItem("altair-work-detail");
     return saved === "compact" || saved === "standard" || saved === "verbose" ? saved : "detailed";
@@ -159,13 +161,14 @@ export function App() {
 
   async function refresh() {
     try {
-      const [nextProviders, nextProfiles, nextSessions, nextWorkspaces] = await Promise.all([
-        client().providers(), client().profiles(), client().sessions(), client().workspaces(),
+      const [nextProviders, nextProfiles, nextSessions, nextWorkspaces, nextGitRepositories] = await Promise.all([
+        client().providers(), client().profiles(), client().sessions(), client().workspaces(), client().gitRepositories(),
       ]);
       setProviders(nextProviders);
       setProfiles(nextProfiles);
       setSessions(nextSessions);
       setWorkspaces(nextWorkspaces);
+      setGitRepositories(nextGitRepositories);
       setSkills(await client().skills());
       setPlugins(await client().plugins());
       if (!nextWorkspaces.some((item) => item.id === workspace)) {
@@ -185,6 +188,33 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, []);
+
+  async function addGitRepository() {
+    const bridge = desktop();
+    const path = bridge?.pickFolder ? await bridge.pickFolder() : window.prompt("Git repository path");
+    if (!path) return;
+    try {
+      setGitRepositories(await client().addGitRepository(path));
+      setGitPermissionStatus("Repository allowed.");
+      setError("");
+    } catch (err) {
+      const message = String(err);
+      setGitPermissionStatus(message);
+      setError(message);
+    }
+  }
+
+  async function removeGitRepository(path: string) {
+    try {
+      setGitRepositories(await client().removeGitRepository(path));
+      setGitPermissionStatus("Repository removed.");
+      setError("");
+    } catch (err) {
+      const message = String(err);
+      setGitPermissionStatus(message);
+      setError(message);
+    }
+  }
 
   useEffect(() => {
     if (restoredSession.current || !sessions.length) return;
@@ -1324,6 +1354,22 @@ export function App() {
                 </select>
               </label>
               <div className="setting-note">Permission applies to the next request and is not persisted as Full Access. Workspace write stays inside the selected workspace. Effort is sent as reasoning_effort.</div>
+              <div className="setting-field">
+                <span>Git commit/push repositories</span>
+                <button onClick={() => void addGitRepository()}>Add repository…</button>
+              </div>
+              {gitRepositories.length === 0 ? (
+                <div className="setting-note">No repositories allowed. Git add, commit and push are blocked until a repository is added here.</div>
+              ) : (
+                gitRepositories.map((repository) => (
+                  <div className="setting-row" key={repository}>
+                    <code>{repository}</code>
+                    <button onClick={() => void removeGitRepository(repository)}>Remove</button>
+                  </div>
+                ))
+              )}
+              <div className="setting-note">Only these repositories may run git add, commit and push. The list persists across restarts and updates.</div>
+              {gitPermissionStatus && <div className="setting-note">{gitPermissionStatus}</div>}
               <details className="settings-help">
                 <summary>What these mean</summary>
                 <dl>
@@ -1332,8 +1378,8 @@ export function App() {
                   <dt>Full Access</dt><dd>Host commands, MCP/plugin tools, and files outside the workspace. Session-only and requires confirmation. It does not change the model, provider, context, or API credentials.</dd>
                   <dt>Compact</dt><dd>Show only the final answer; hide reasoning and tool steps.</dd>
                   <dt>Standard</dt><dd>Show a collapsed work summary that you can expand.</dd>
-                  <dt>Detailed</dt><dd>Show reasoning and tool steps while the answer is produced.</dd>
-                  <dt>Verbose</dt><dd>Show full tool inputs and outputs.</dd>
+                  <dt>Detailed</dt><dd>Show reasoning and tool steps while the answer is produced. Tool steps stay collapsed until opened.</dd>
+                  <dt>Verbose</dt><dd>Show full tool inputs and outputs inside each tool step, collapsed until you open it.</dd>
                   <dt>On completion</dt><dd>Collapse Thinking and work details as soon as the answer finishes.</dd>
                   <dt>On next message</dt><dd>Leave them open until you send the next message, then collapse.</dd>
                 </dl>

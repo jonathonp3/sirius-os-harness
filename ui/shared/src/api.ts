@@ -51,6 +51,32 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await response.text());
   }
 
+  async gitRepositories(): Promise<string[]> {
+    const response = await fetch(this.url("/api/git-repositories"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await errorText(response));
+    const data = (await response.json()) as { repositories?: string[] };
+    return data.repositories ?? [];
+  }
+
+  async changeGitRepository(action: "add" | "remove", path: string): Promise<string[]> {
+    const response = await fetch(this.url("/api/git-repositories"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ action, path }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    const data = (await response.json()) as { repositories?: string[] };
+    return data.repositories ?? [];
+  }
+
+  async addGitRepository(path: string): Promise<string[]> {
+    return this.changeGitRepository("add", path);
+  }
+
+  async removeGitRepository(path: string): Promise<string[]> {
+    return this.changeGitRepository("remove", path);
+  }
+
   async selectProvider(id: string): Promise<void> {
     const response = await fetch(this.url("/api/providers/select"), {
       method: "POST",

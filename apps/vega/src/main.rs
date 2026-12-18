@@ -1028,6 +1028,36 @@ fn show_hf_search(parent: &impl IsA<gtk::Window>, data: &serde_json::Value) {
     dialog.present();
 }
 
+fn refresh_git_repository_list(list: &gtk::ListBox) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let repositories = harness_engine::permissions::git_repositories();
+    if repositories.is_empty() {
+        let row = adw::ActionRow::new();
+        row.set_title("No repositories allowed");
+        row.set_subtitle("Git add, commit and push are blocked until a repository is added.");
+        list.append(&row);
+        return;
+    }
+    for repository in repositories {
+        let row = adw::ActionRow::new();
+        row.set_title(&repository);
+        row.set_subtitle_selectable(true);
+        let remove = gtk::Button::from_icon_name("user-trash-symbolic");
+        remove.set_tooltip_text(Some("Remove repository permission"));
+        remove.add_css_class("flat");
+        let list_remove = list.clone();
+        let repository_remove = repository.clone();
+        remove.connect_clicked(move |_| {
+            let _ = harness_engine::permissions::remove_git_repository(Path::new(&repository_remove));
+            refresh_git_repository_list(&list_remove);
+        });
+        row.add_suffix(&remove);
+        list.append(&row);
+    }
+}
+
 fn main() -> anyhow::Result<()> {
     // Keep Vega's sessions and workspaces out of Altair's shared data tree.
     std::env::set_var("HARNESS_DATA_NAMESPACE", "sirius-harness/vega");
@@ -2978,7 +3008,7 @@ fn main() -> anyhow::Result<()> {
             // streamed the reasoning trace expanded in a narrow column.
             let work_row = adw::ActionRow::new();
             work_row.set_title("Work details");
-            work_row.set_subtitle("Compact hides work; Standard collapses it; Detailed shows steps; Verbose shows full tool I/O.");
+            work_row.set_subtitle("Compact hides work; Standard and Detailed show collapsed tool steps; open a step to read its inputs and output.");
             let work_combo = gtk::ComboBoxText::new();
             for (id, label) in [("compact", "Compact"), ("standard", "Standard"), ("detailed", "Detailed (default)"), ("verbose", "Verbose")] {
                 work_combo.append(Some(id), label);
@@ -3028,6 +3058,55 @@ fn main() -> anyhow::Result<()> {
             });
             agent_group.add(&orchestrator_row);
             page.add(&agent_group);
+
+            let git_group = adw::PreferencesGroup::new();
+            git_group.set_title("Git permissions");
+            git_group.set_description(Some("Only repositories added here may run git add, commit and push. The list persists across restarts and updates."));
+            let add_git_row = adw::ActionRow::new();
+            add_git_row.set_title("Add repository…");
+            add_git_row.set_subtitle("Choose a folder inside a Git checkout");
+            let add_git_button = gtk::Button::with_label("Add");
+            add_git_button.add_css_class("flat");
+            add_git_row.add_suffix(&add_git_button);
+            git_group.add(&add_git_row);
+            let git_list = gtk::ListBox::new();
+            git_list.set_selection_mode(gtk::SelectionMode::None);
+            git_list.add_css_class("boxed-list");
+            refresh_git_repository_list(&git_list);
+            git_group.add(&git_list);
+            let git_status = gtk::Label::new(None);
+            git_status.set_xalign(0.0);
+            git_status.set_wrap(true);
+            git_status.add_css_class("dim-label");
+            git_group.add(&git_status);
+            page.add(&git_group);
+            let git_window = window_settings.clone();
+            let git_list_choose = git_list.clone();
+            let git_status_choose = git_status.clone();
+            add_git_button.connect_clicked(move |_| {
+                let chooser = gtk::FileChooserNative::builder()
+                    .title("Add Git repository")
+                    .transient_for(&git_window)
+                    .action(gtk::FileChooserAction::SelectFolder)
+                    .build();
+                let list_choose = git_list_choose.clone();
+                let status_choose = git_status_choose.clone();
+                chooser.connect_response(move |chooser, response| {
+                    if response == gtk::ResponseType::Accept {
+                        if let Some(path) = chooser.file().and_then(|file| file.path()) {
+                            match harness_engine::permissions::add_git_repository(&path) {
+                                Ok(repository) => {
+                                    status_choose.set_text(&format!("Allowed {repository}"));
+                                    refresh_git_repository_list(&list_choose);
+                                }
+                                Err(error) => status_choose.set_text(&format!("Could not add repository: {error:#}")),
+                            }
+                        }
+                    }
+                    chooser.destroy();
+                });
+                chooser.show();
+            });
 
             let skills_group = adw::PreferencesGroup::new();
             skills_group.set_title("Skills");

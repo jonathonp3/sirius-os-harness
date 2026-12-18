@@ -113,6 +113,126 @@ fn matches_pattern(pattern: &str, name: &str) -> bool {
     pattern == name
 }
 
+#[derive(Debug)]
+enum GitWriteSegment {
+    NotWrite,
+    Allowed,
+    Blocked { repository: PathBuf, subcommand: String },
+}
+
+/// Classify one shell segment as a Git write in an allowed repository, a Git
+/// write in an unapproved repository, or something else.
+///
+/// Only `add`, `commit` and `push` are relevant here. `git -C <path>` is
+/// honoured so a command cannot name the workspace but write in another
+/// checkout; options that move Git's repository pointer are deliberately not
+/// treated as safe.
+fn git_write_segment(root: &Path, segment: &str) -> GitWriteSegment {
+    let tokens: Vec<&str> = segment.split_whitespace().collect();
+    let mut index = 0;
+    while index < tokens.len() {
+        let token =
+            tokens[index].trim_matches(|c: char| matches!(c, '\'' | '"' | '(' | ')' | '`'));
+        if matches!(
+            token,
+            "sudo" | "env" | "command" | "nohup" | "time" | "then" | "do" | "!"
+        ) || (token.contains('=') && !token.starts_with('-'))
+        {
+            index += 1;
+            continue;
+        }
+        if token != "git" && !token.ends_with("/git") {
+            return GitWriteSegment::NotWrite;
+        }
+        let mut cursor = index + 1;
+        let mut repository = root.to_path_buf();
+        while cursor < tokens.len() {
+            let raw = tokens[cursor];
+            let value = raw.trim_matches(|c: char| matches!(c, '\'' | '"' | '(' | ')' | '`'));
+            if value == "-C" {
+                let Some(next) = tokens.get(cursor + 1) else {
+                    return GitWriteSegment::NotWrite;
+                };
+                let next = next.trim_matches(|c: char| matches!(c, '\'' | '"' | '(' | ')' | '`'));
+                let path = PathBuf::from(next);
+                repository = if path.is_absolute() { path } else { root.join(path) };
+                cursor += 2;
+                continue;
+            }
+            if value == "-c" {
+                cursor += 2;
+                continue;
+            }
+            if matches!(value, "--git-dir" | "--work-tree") {
+                return GitWriteSegment::NotWrite;
+            }
+            if value.starts_with('-') || value.contains('=') {
+                cursor += 1;
+                continue;
+            }
+            return match value {
+                "add" | "commit" | "push" => {
+                    if crate::permissions::git_repository_allowed(&repository) {
+                        GitWriteSegment::Allowed
+                    } else {
+                        GitWriteSegment::Blocked {
+                            repository,
+                            subcommand: value.to_string(),
+                        }
+                    }
+                }
+                _ => GitWriteSegment::NotWrite,
+            };
+        }
+        return GitWriteSegment::NotWrite;
+    }
+    GitWriteSegment::NotWrite
+}
+
+#[derive(Debug)]
+enum GitWriteStatus {
+    NotWrite,
+    Allowed,
+    Blocked(String),
+}
+
+/// A command made entirely of `git add`/`commit`/`push` segments inside
+/// user-approved repositories can bypass the shell approval prompt. Any write
+/// segment in an unapproved repository is blocked outright, even if the rest
+/// of the command is harmless.
+fn git_write_status(root: &Path, command_text: &str) -> GitWriteStatus {
+    let mut saw_write = false;
+    let mut every_segment_is_write = true;
+    for segment in command_text.split([';', '\n', '|', '&']) {
+        if segment.trim().is_empty() {
+            continue;
+        }
+        match git_write_segment(root, segment) {
+            GitWriteSegment::Blocked {
+                repository,
+                subcommand,
+            } => {
+                return GitWriteStatus::Blocked(format!(
+                    "git {subcommand} is blocked for {}; add that repository in Settings → Git permissions",
+                    repository.display()
+                ));
+            }
+            GitWriteSegment::Allowed => saw_write = true,
+            GitWriteSegment::NotWrite => every_segment_is_write = false,
+        }
+    }
+    let destructive = destructive_reason(
+        "bash",
+        &json!({ "command": command_text }).to_string(),
+    )
+    .is_some();
+    if saw_write && every_segment_is_write && !destructive {
+        GitWriteStatus::Allowed
+    } else {
+        GitWriteStatus::NotWrite
+    }
+}
+
 pub struct ToolSet {
     root: PathBuf,
     policy: ToolPolicy,
@@ -797,11 +917,24 @@ impl ToolSet {
             .or_else(|| arguments.get("pattern"))
             .and_then(Value::as_str)
             .unwrap_or("*");
+        let git_status = if action == "shell" {
+            arguments
+                .get("command")
+                .and_then(Value::as_str)
+                .map(|command| git_write_status(&self.root, command))
+                .unwrap_or(GitWriteStatus::NotWrite)
+        } else {
+            GitWriteStatus::NotWrite
+        };
+        if let GitWriteStatus::Blocked(message) = &git_status {
+            bail!("{message}");
+        }
+        let git_write_allowed = matches!(&git_status, GitWriteStatus::Allowed);
         match self.scopes.decision(action, resource) {
             Some(PermissionEffect::Deny) => {
                 bail!("permission denied by a session rule for {action}: {resource}");
             }
-            Some(PermissionEffect::Ask) => {
+            Some(PermissionEffect::Ask) if !git_write_allowed => {
                 let approved = match &self.approver {
                     Some(approver) => approver
                         .approve(&ApprovalRequest {
@@ -2182,6 +2315,54 @@ mod tests {
                 destructive_reason("bash", &format!("{{\"command\":\"{command}\"}}")).is_some(),
                 "{command}"
             );
+        }
+    }
+
+    #[test]
+    fn git_writes_require_an_allowed_repository() {
+        let config = tempfile::tempdir().unwrap();
+        let old_config = std::env::var_os("XDG_CONFIG_HOME");
+        std::env::set_var("XDG_CONFIG_HOME", config.path());
+
+        let approved = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        for repository in [approved.path(), other.path()] {
+            assert!(std::process::Command::new("git")
+                .args(["init", "-q"])
+                .arg(repository)
+                .status()
+                .unwrap()
+                .success());
+        }
+        let root = crate::permissions::add_git_repository(approved.path()).unwrap();
+        assert!(matches!(
+            git_write_status(approved.path(), "git add -A && git commit -m test && git push"),
+            GitWriteStatus::Allowed
+        ));
+        assert!(matches!(
+            git_write_status(other.path(), "git commit -m test"),
+            GitWriteStatus::Blocked(_)
+        ));
+        assert!(matches!(
+            git_write_status(approved.path(), "git push --force"),
+            GitWriteStatus::NotWrite
+        ));
+        assert!(matches!(
+            git_write_status(approved.path(), &format!(
+                "git -C {} commit -m test",
+                other.path().display()
+            )),
+            GitWriteStatus::Blocked(_)
+        ));
+        assert!(matches!(
+            git_write_status(approved.path(), "git status"),
+            GitWriteStatus::NotWrite
+        ));
+
+        crate::permissions::remove_git_repository(Path::new(&root)).unwrap();
+        match old_config {
+            Some(value) => std::env::set_var("XDG_CONFIG_HOME", value),
+            None => std::env::remove_var("XDG_CONFIG_HOME"),
         }
     }
 
