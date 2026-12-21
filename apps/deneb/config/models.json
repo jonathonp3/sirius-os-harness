@@ -1,5 +1,5 @@
 {
-  "default": "openrouter/deepseek-v4.1-flash",
+  "default": "deepseek-flash-latest",
   "models": {
     "deepseek-chat": {
       "provider": "deepseek",

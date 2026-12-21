@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.39" date="2026-12-22">
+      <description>
+        <p>Updates the shared Harness engine with the deepseek-flash-latest default used by Altair and Deneb.</p>
+      </description>
+    </release>
     <release version="1.2.38" date="2026-12-22">
       <description>
         <p>Updates the shared Harness engine with the renamed direct DeepSeek Flash profile and its settings migration.</p>

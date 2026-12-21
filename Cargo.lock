@@ -32,7 +32,7 @@ dependencies = [
 
 [[package]]
 name = "altair"
-version = "0.4.5"
+version = "0.4.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2823,7 +2823,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vega"
-version = "1.2.38"
+version = "1.2.39"
 dependencies = [
  "anyhow",
  "async-trait",

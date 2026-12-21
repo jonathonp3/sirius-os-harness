@@ -132,7 +132,8 @@ Deneb ignores inherited shell API key variables so the secrets file wins.
 In Altair and Deneb, for a direct DeepSeek API connection, select the
 `deepseek-flash-latest` profile. It sends the wire model ID `deepseek-flash` to
 `https://api.deepseek.com`; the model served behind that ID is updated by
-DeepSeek without an app release.
+DeepSeek without an app release. New profiles without a saved selection use
+this direct DeepSeek profile by default.
 New profile names still arrive through an app update or the provider manager's
 manual available-model discovery.
 

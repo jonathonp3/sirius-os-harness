@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.6" date="2026-12-22">
+      <description>
+        <p>Makes deepseek-flash-latest the default direct DeepSeek Flash profile.</p>
+      </description>
+    </release>
     <release version="0.4.5" date="2026-12-22">
       <description>
         <p>Renames the direct DeepSeek Flash profile to deepseek-flash-latest, keeping the wire model ID deepseek-flash, and migrates the previous profile name.</p>
