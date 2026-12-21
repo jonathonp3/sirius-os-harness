@@ -30,7 +30,7 @@
       "api_key_env": "MOONSHOT_API_KEY",
       "temperature": 1.0
     },
-    "deepseek-v4.1-flash": {
+    "deepseek-flash-latest": {
       "provider": "deepseek",
       "model": "deepseek-flash",
       "context_limit": 1048576,

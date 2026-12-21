@@ -45,6 +45,55 @@ pub struct Registry {
     pub models: HashMap<String, Profile>,
 }
 
+/// App-facing profile names that have been renamed, oldest name first.
+pub const PROFILE_RENAMES: &[(&str, &str)] = &[("deepseek-v4.1-flash", "deepseek-flash-latest")];
+
+/// Rename legacy profiles while preserving the profile data and selected default.
+pub fn migrate_profile_names(registry: &mut Registry) -> bool {
+    let mut changed = false;
+    for (old, new) in PROFILE_RENAMES {
+        if let Some(profile) = registry.models.remove(*old) {
+            registry
+                .models
+                .entry((*new).to_string())
+                .or_insert(profile);
+            changed = true;
+        }
+        if registry.default.as_deref() == Some(*old) {
+            registry.default = Some((*new).to_string());
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// JSON equivalent for registries whose unknown fields must be preserved.
+pub fn migrate_json_profile_names(registry: &mut serde_json::Value) -> bool {
+    let mut changed = false;
+    if let Some(models) = registry
+        .get_mut("models")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        for (old, new) in PROFILE_RENAMES {
+            if let Some(profile) = models.remove(*old) {
+                models.entry((*new).to_string()).or_insert(profile);
+                changed = true;
+            }
+        }
+    }
+    if let Some(default) = registry
+        .get("default")
+        .and_then(serde_json::Value::as_str)
+        .map(ToString::to_string)
+    {
+        if let Some((_, new)) = PROFILE_RENAMES.iter().find(|(old, _)| *old == default) {
+            registry["default"] = serde_json::Value::String((*new).to_string());
+            changed = true;
+        }
+    }
+    changed
+}
+
 pub fn default_path() -> Result<PathBuf> {
     Ok(crate::config_root().join("models.json"))
 }
@@ -75,4 +124,55 @@ pub fn load(path: &Path) -> Result<Option<Registry>> {
     let registry: Registry =
         serde_json::from_str(&text).with_context(|| format!("parsing registry {}", path.display()))?;
     Ok(Some(registry))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrates_renamed_profiles_and_default() {
+        let mut registry: Registry = serde_json::from_str(
+            r#"{
+                "default": "deepseek-v4.1-flash",
+                "models": {
+                    "deepseek-v4.1-flash": {
+                        "provider": "deepseek",
+                        "model": "deepseek-flash",
+                        "endpoint": "https://api.deepseek.com"
+                    }
+                }
+            }"#,
+        )
+        .unwrap();
+
+        assert!(migrate_profile_names(&mut registry));
+        assert!(!registry.models.contains_key("deepseek-v4.1-flash"));
+        assert_eq!(registry.models["deepseek-flash-latest"].model, "deepseek-flash");
+        assert_eq!(registry.default.as_deref(), Some("deepseek-flash-latest"));
+    }
+
+    #[test]
+    fn migrates_json_profiles_and_default() {
+        let mut registry: serde_json::Value = serde_json::from_str(
+            r#"{
+                "default": "deepseek-v4.1-flash",
+                "models": {
+                    "deepseek-v4.1-flash": {
+                        "provider": "deepseek",
+                        "model": "deepseek-flash"
+                    }
+                }
+            }"#,
+        )
+        .unwrap();
+
+        assert!(migrate_json_profile_names(&mut registry));
+        assert_eq!(registry["default"], "deepseek-flash-latest");
+        assert_eq!(
+            registry["models"]["deepseek-flash-latest"]["model"],
+            "deepseek-flash"
+        );
+        assert!(registry["models"].get("deepseek-v4.1-flash").is_none());
+    }
 }

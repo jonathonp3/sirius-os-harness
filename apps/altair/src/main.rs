@@ -543,6 +543,7 @@ fn load_profiles(home: &Path) -> Vec<ProfileEntry> {
     let bundled = serde_json::from_str::<registry::Registry>(include_str!("../../deneb/config/models.json")).ok();
     let registry = registry::load(&path).ok().flatten().or_else(|| bundled.clone());
     let Some(mut registry) = registry else { return Vec::new(); };
+    registry::migrate_profile_names(&mut registry);
     if let Some(bundled) = bundled {
         for (name, profile) in bundled.models {
             registry.models.entry(name).or_insert(profile);

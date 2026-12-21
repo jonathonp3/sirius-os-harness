@@ -24,7 +24,7 @@ fn merge_bundled_models(path: &PathBuf, bundled_text: &str) {
     let Ok(mut user) = serde_json::from_str::<serde_json::Value>(&text) else { return; };
     let Ok(bundled) = serde_json::from_str::<serde_json::Value>(bundled_text) else { return; };
 
-    let mut changed = false;
+    let mut changed = harness_engine::registry::migrate_json_profile_names(&mut user);
     {
         let (Some(user_models), Some(bundled_models)) = (
             user.get_mut("models").and_then(serde_json::Value::as_object_mut),
@@ -124,7 +124,14 @@ async fn main() -> anyhow::Result<()> {
 
     if std::env::var_os("HARNESS_PROFILE").is_none() {
         if let Ok(name) = std::fs::read_to_string(&profile_file) {
-            let name = name.trim();
+            let mut name = name.trim().to_string();
+            if let Some((_, replacement)) = harness_engine::registry::PROFILE_RENAMES
+                .iter()
+                .find(|(old, _)| *old == name)
+            {
+                name = (*replacement).to_string();
+                let _ = std::fs::write(&profile_file, format!("{name}\n"));
+            }
             if !name.is_empty() {
                 std::env::set_var("HARNESS_PROFILE", name);
             }
@@ -168,4 +175,44 @@ async fn main() -> anyhow::Result<()> {
         harness_server::UiAssets::empty()
     };
     harness_cli::main(ui).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_renames_legacy_deepseek_profile() {
+        let path = std::env::temp_dir().join(format!(
+            "deneb-models-migration-test-{}.json",
+            std::process::id()
+        ));
+        std::fs::write(
+            &path,
+            r#"{
+                "default": "deepseek-v4.1-flash",
+                "models": {
+                    "deepseek-v4.1-flash": {
+                        "provider": "deepseek",
+                        "model": "deepseek-flash",
+                        "endpoint": "https://api.deepseek.com"
+                    }
+                }
+            }"#,
+        )
+        .unwrap();
+
+        merge_bundled_models(&path, include_str!("../config/models.json"));
+
+        let user: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(user["default"], "deepseek-flash-latest");
+        assert_eq!(
+            user["models"]["deepseek-flash-latest"]["model"],
+            "deepseek-flash"
+        );
+        assert!(user["models"].get("deepseek-v4.1-flash").is_none());
+        assert!(user["models"].get("deepseek-chat").is_some());
+        let _ = std::fs::remove_file(path);
+    }
 }

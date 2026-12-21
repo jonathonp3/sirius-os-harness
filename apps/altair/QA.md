@@ -13,7 +13,7 @@ cargo run --release -p altair --example live_check -- deepseek-chat kimi-k3
 |---|---|
 | `deepseek-chat` | OK |
 | `deepseek-reasoner` | OK |
-| `deepseek-v4.1-flash` | OK |
+| `deepseek-flash-latest` | OK |
 | `kimi-k3` | OK — requires temperature `1.0` |
 
 Kimi returns `400 invalid temperature: only 1 is allowed` if sent `0.0`; Altair

@@ -450,7 +450,7 @@ The current host had a crash loop because `~/.config/harness-desktop/profile` na
 profile that was missing from `~/.local/share/harness-desktop/models.json`:
 
 ```text
-Error: profile `deepseek-v4.1-flash` not found
+Error: profile `deepseek-flash-latest` not found
 ```
 
 Choose a profile present in the registry:
@@ -461,7 +461,7 @@ printf 'deepseek-chat\n' > ~/.config/harness-desktop/profile
 systemctl --user restart harness-desktop
 ```
 
-Or add the intended `deepseek-v4.1-flash` entry to the registry. Do not leave
+Or add the intended `deepseek-flash-latest` entry to the registry. Do not leave
 the profile and registry out of sync.
 
 ## 7. MCP and PhotoCraft
@@ -650,8 +650,8 @@ step and no compatibility symlink. The only legacy name still accepted is
 
 These are real state notes so a new session does not guess:
 
-- `harness-desktop.service` was crash-looping on `deepseek-v4.1-flash` not
-  existing in the host-service registry at last verification.
+- `harness-desktop.service` was crash-looping on a selected profile not existing
+  in the host-service registry at last verification.
 - Vega/Lyra installed versions are older than current releases.
 
 ## Related
