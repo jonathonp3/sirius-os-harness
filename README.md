@@ -172,7 +172,7 @@ need the `llama-server` prerequisites from
 - Hugging Face GGUF search, file selection, download progress, and cancel.
 - Local runtime status and Start/Stop controls for the llama.cpp service.
 - Text and image attachments, plus a workspace image browser with previews.
-- Sessions sidebar with search, pin, rename, delete, and
+- Sessions sidebar with full-message search and snippets, pin, rename, delete, and
   Markdown/JSON/HTML/text export, including bulk export.
 - Searchable command palette with Ctrl+K.
 - File editor with unified/split diffs and per-hunk Accept/Reject.

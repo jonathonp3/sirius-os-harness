@@ -37,6 +37,8 @@ Vega is the native desktop app for local llama.cpp models.
 
 - Native GTK4/libadwaita interface with no local web server.
 - Sessions sidebar with search, pin, rename, delete, and bulk selection.
+- Sidebar search matches chat titles and message content, showing a message
+  snippet for content matches.
 - Text and image attachments for the next message, plus a workspace image
   browser with previews. Image attachments require a vision-capable local
   model.

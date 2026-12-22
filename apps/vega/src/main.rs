@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -125,6 +125,11 @@ struct AppState {
     mcp_failures: Vec<McpFailure>,
     tasks: Vec<AutomationTask>,
     search: String,
+    search_hits: HashMap<String, String>,
+    search_key: String,
+    search_pending_key: String,
+    search_generation: u64,
+    searching: bool,
     cancel: Option<Arc<AtomicBool>>,
     task: Option<tokio::task::JoinHandle<()>>,
     selected: HashSet<String>,
@@ -344,20 +349,47 @@ fn selected_model_projector() -> Option<String> {
 
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
     while let Some(child) = list.first_child() { list.remove(&child); }
-    let (query, workspace_id) = { let st = state.borrow(); (st.search.to_lowercase(), st.workspace_id.clone()) };
+    let (query, workspace_id, hits, searching) = {
+        let st = state.borrow();
+        (st.search.trim().to_lowercase(), st.workspace_id.clone(), st.search_hits.clone(), st.searching)
+    };
     let mut sessions = state.borrow().sessions.clone();
     sessions.sort_by_key(|session| (!session.pinned, std::cmp::Reverse(session.updated_at)));
+    if searching && !query.is_empty() {
+        let hint = gtk::Label::new(Some("Searching messages…"));
+        hint.set_xalign(0.0);
+        hint.set_margin_start(8);
+        hint.set_margin_end(8);
+        hint.set_margin_top(4);
+        hint.add_css_class("dim-label");
+        hint.add_css_class("caption");
+        list.append(&hint);
+    }
     for summary in sessions.into_iter().filter(|session| {
         let in_workspace = session.pinned
             || session.workspace == workspace_id
             || (workspace_id == "home" && session.workspace.is_empty());
-        in_workspace && (query.is_empty() || session.title.to_lowercase().contains(&query))
+        in_workspace && (query.is_empty() || session.title.to_lowercase().contains(&query) || hits.contains_key(&session.id))
     }) {
         let label = gtk::Label::new(Some(&summary.title));
         label.set_xalign(0.0);
         label.set_hexpand(true);
         label.set_ellipsize(gtk::pango::EllipsizeMode::End);
         label.set_max_width_chars(26);
+        let title_box = gtk::Box::new(gtk::Orientation::Vertical, 1);
+        title_box.set_hexpand(true);
+        title_box.append(&label);
+        if let Some(snippet) = hits.get(&summary.id) {
+            let snippet_label = gtk::Label::new(Some(snippet));
+            snippet_label.set_xalign(0.0);
+            snippet_label.set_hexpand(true);
+            snippet_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            snippet_label.set_max_width_chars(26);
+            snippet_label.set_tooltip_text(Some(snippet));
+            snippet_label.add_css_class("dim-label");
+            snippet_label.add_css_class("caption");
+            title_box.append(&snippet_label);
+        }
         let check = gtk::CheckButton::new();
         check.set_active(state.borrow().selected.contains(&summary.id));
         let state_check = state.clone();
@@ -368,13 +400,127 @@ fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
         });
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         content.set_margin_top(5); content.set_margin_bottom(5); content.set_margin_start(8); content.set_margin_end(8);
-        content.append(&check); content.append(&label);
+        content.append(&check); content.append(&title_box);
         if summary.pinned { let pin = gtk::Label::new(Some("PIN")); pin.add_css_class("accent"); pin.add_css_class("caption"); content.append(&pin); }
         let row = gtk::ListBoxRow::new();
         row.set_child(Some(&content));
         row.set_widget_name(&summary.id);
         list.append(&row);
     }
+    maybe_start_session_search(state, list);
+}
+
+fn session_search_key(state: &AppState) -> String {
+    let mut key = format!("{}|{}", state.search.trim().to_lowercase(), state.workspace_id);
+    for summary in &state.sessions {
+        key.push_str(&format!(
+            "\n{}|{}|{}|{}",
+            summary.id, summary.updated_at, summary.pinned, summary.workspace
+        ));
+    }
+    key
+}
+
+fn message_snippet(content: &str, needle: &str) -> Option<String> {
+    let lower = content.to_lowercase();
+    let index = lower.find(needle)?;
+    let start = lower[..index]
+        .char_indices()
+        .rev()
+        .nth(60)
+        .map(|(offset, _)| offset)
+        .unwrap_or(0);
+    let end = (index + needle.len() + 80).min(content.len());
+    let mut start = start.min(end);
+    while start > 0 && !content.is_char_boundary(start) { start -= 1; }
+    let mut end = end;
+    while end > start && !content.is_char_boundary(end) { end -= 1; }
+    Some(content[start..end].replace('\n', " "))
+}
+
+fn search_session_messages(runtime: &Runtime, data: &Path, query: &str, workspace_id: &str) -> Vec<(String, String)> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() { return Vec::new(); }
+    let Ok((sessions, _)) = runtime.block_on(session::list_sessions(data)) else { return Vec::new() };
+    let mut hits = Vec::new();
+    for summary in sessions {
+        let in_workspace = summary.pinned
+            || summary.workspace == workspace_id
+            || (workspace_id == "home" && summary.workspace.is_empty());
+        if !in_workspace { continue; }
+        let Ok(session) = runtime.block_on(Session::open(data, &summary.id)) else { continue; };
+        let Ok(messages) = runtime.block_on(session.load_messages()) else { continue; };
+        if let Some(snippet) = messages.iter().find_map(|message| {
+            message.content.as_deref().and_then(|content| message_snippet(content, &needle))
+        }) {
+            hits.push((summary.id, snippet));
+            if hits.len() >= 50 { break; }
+        }
+    }
+    hits
+}
+
+fn maybe_start_session_search(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
+    let (runtime, data, query, workspace_id, key, generation) = {
+        let mut st = state.borrow_mut();
+        let query = st.search.trim().to_string();
+        if query.is_empty() {
+            if st.searching || !st.search_hits.is_empty() || !st.search_key.is_empty() || !st.search_pending_key.is_empty() {
+                st.search_hits.clear();
+                st.search_key.clear();
+                st.search_pending_key.clear();
+                st.searching = false;
+                st.search_generation = st.search_generation.wrapping_add(1);
+            }
+            return;
+        }
+        let key = session_search_key(&st);
+        if st.search_key == key || st.search_pending_key == key { return; }
+        st.search_generation = st.search_generation.wrapping_add(1);
+        let generation = st.search_generation;
+        st.search_pending_key = key.clone();
+        st.searching = true;
+        st.search_hits.clear();
+        (st.runtime.clone(), st.data.clone(), query, st.workspace_id.clone(), key, generation)
+    };
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let hits = search_session_messages(&runtime, &data, &query, &workspace_id);
+        let _ = sender.send(hits);
+    });
+    let state_idle = state.clone();
+    let list_idle = list.clone();
+    gtk::glib::idle_add_local_once(move || refresh_sessions(&state_idle, &list_idle));
+    let state_poll = state.clone();
+    let list_poll = list.clone();
+    gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
+        match receiver.try_recv() {
+            Ok(hits) => {
+                {
+                    let mut st = state_poll.borrow_mut();
+                    if st.search_generation != generation { return gtk::glib::ControlFlow::Break; }
+                    st.search_hits = hits.into_iter().collect();
+                    st.search_key = key.clone();
+                    st.search_pending_key.clear();
+                    st.searching = false;
+                }
+                refresh_sessions(&state_poll, &list_poll);
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                {
+                    let mut st = state_poll.borrow_mut();
+                    if st.search_generation == generation {
+                        st.search_pending_key.clear();
+                        st.searching = false;
+                    }
+                }
+                refresh_sessions(&state_poll, &list_poll);
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2275,7 +2421,10 @@ fn main() -> anyhow::Result<()> {
         model,
         model_pending,
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
-        mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
+        mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(),
+        search_hits: HashMap::new(), search_key: String::new(), search_pending_key: String::new(),
+        search_generation: 0, searching: false,
+        cancel: None, task: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator, plan_mode: false,
         teamwork: initial_teamwork,
         reasoning_effort: initial_effort,
@@ -2921,7 +3070,15 @@ fn main() -> anyhow::Result<()> {
 
         let state_search = state.clone(); let list_search = session_list.clone();
         search.connect_changed(move |entry| {
-            state_search.borrow_mut().search = entry.text().to_string();
+            {
+                let mut st = state_search.borrow_mut();
+                st.search = entry.text().to_string();
+                st.search_hits.clear();
+                st.search_key.clear();
+                st.search_pending_key.clear();
+                st.searching = false;
+                st.search_generation = st.search_generation.wrapping_add(1);
+            }
             refresh_sessions(&state_search, &list_search);
         });
         let list_select = session_list.clone();
@@ -5342,6 +5499,49 @@ mod export_tests {
         }))).unwrap();
         let html = format_session(&runtime, &data, &session.id, "html").unwrap().1;
         assert!(html.contains("a &lt; b &amp; c"));
+        let _ = std::fs::remove_dir_all(data);
+    }
+}
+
+#[cfg(test)]
+mod session_search_tests {
+    use super::search_session_messages;
+    use harness_engine::llm::Message;
+    use harness_engine::session::Session;
+    use std::path::PathBuf;
+    use tokio::runtime::Runtime;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "vega-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn searches_message_content_and_returns_a_snippet() {
+        let data = temp_dir("session-search");
+        let runtime = Runtime::new().unwrap();
+        let matching = runtime.block_on(Session::create(&data, "deepseek-chat")).unwrap();
+        runtime.block_on(matching.append(serde_json::json!({
+            "type": "message",
+            "message": Message::user("alpha NEEDLE omega"),
+        }))).unwrap();
+        let other = runtime.block_on(Session::create(&data, "deepseek-chat")).unwrap();
+        runtime.block_on(other.append(serde_json::json!({
+            "type": "message",
+            "message": Message::user("unrelated text"),
+        }))).unwrap();
+        let hits = search_session_messages(&runtime, &data, "needle", "home");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].0, matching.id);
+        assert!(hits[0].1.to_lowercase().contains("needle"));
         let _ = std::fs::remove_dir_all(data);
     }
 }
