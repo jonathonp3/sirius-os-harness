@@ -60,6 +60,11 @@ button:disabled { opacity: .5; cursor: default; }
 .empty { margin-top: 18vh; text-align: center; color: #9aa3b2; }
 .empty h1 { color: #e8eaee; font-size: 2rem; margin: 0 0 .5rem; letter-spacing: -.03em; }
 .message { border-bottom: 1px solid #171b21; padding: 1.1rem 0; }
+.message-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .55rem; }
+.message-actions button { padding: .25rem .5rem; font-size: .82rem; }
+.message-actions button.active { background: #1c2b46; border-color: #3d7dff; color: #b8d0ff; }
+.feedback-reason { display: flex; gap: .4rem; margin-top: .45rem; }
+.feedback-reason input { flex: 1; min-width: 0; background: #10141a; color: #e8eaee; border: 1px solid #2a3039; border-radius: 8px; padding: .4rem .55rem; font: inherit; outline: none; }
 .role { color: #7d8796; font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; margin-bottom: .45rem; }
 .message.user .content { color: #cfd6e2; }
 .content { white-space: pre-wrap; line-height: 1.55; }
@@ -220,7 +225,7 @@ html[data-theme="light"] .topbar, html[data-theme="light"] .composer, html[data-
 html[data-theme="light"] .muted, html[data-theme="light"] .session-meta, html[data-theme="light"] .role, html[data-theme="light"] .setting-note { color: #697586; }
 html[data-theme="light"] button { background: #f0f2f5; border-color: #d5dbe3; color: #1b2028; }
 html[data-theme="light"] button:hover { background: #e6eaf0; }
-html[data-theme="light"] textarea, html[data-theme="light"] select, html[data-theme="light"] .profile-select, html[data-theme="light"] .session-search, html[data-theme="light"] .file-editor-text, html[data-theme="light"] .palette input { background: #ffffff; color: #1b2028; border-color: #d5dbe3; }
+html[data-theme="light"] textarea, html[data-theme="light"] select, html[data-theme="light"] .profile-select, html[data-theme="light"] .session-search, html[data-theme="light"] .file-editor-text, html[data-theme="light"] .palette input, html[data-theme="light"] .feedback-reason input { background: #ffffff; color: #1b2028; border-color: #d5dbe3; }
 html[data-theme="light"] .session-row:hover, html[data-theme="light"] .session-row.active, html[data-theme="light"] .provider.active { background: #eef2f7; border-color: #d5dbe3; }
 html[data-theme="light"] details, html[data-theme="light"] .account-block, html[data-theme="light"] .hunk, html[data-theme="light"] .tool-entry pre, html[data-theme="light"] .file-preview pre, html[data-theme="light"] .diff-view, html[data-theme="light"] .diff-split, html[data-theme="light"] .palette, html[data-theme="light"] .palette input { background: #f8fafc; border-color: #dde2e8; }
 html[data-theme="light"] .content, html[data-theme="light"] .markdown { color: #1b2028; }

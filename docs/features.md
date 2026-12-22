@@ -89,6 +89,8 @@ Lyra is the local-model edition of Deneb.
 - Model settings list installed GGUFs and open an 8-second confirmation.
 - **Save and restart** switches llama-server and restarts Lyra.
 - Hugging Face GGUF search, file listing, install, and download progress.
+- Per-message feedback with an optional negative-rating reason.
+- Branch from an assistant response into a new session.
 - No API-key, secrets, or billing settings.
 - Vega-family crescent icon with a plum, amber, ivory, and aqua palette.
 

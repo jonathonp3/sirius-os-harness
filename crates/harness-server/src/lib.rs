@@ -28,6 +28,7 @@ use harness_protocol::SseEvent;
 use harness_engine::approval::{self, ApprovalRequest, Approver};
 use harness_engine::bundles::{self, Bundle};
 use harness_engine::automations::{self, AutomationTask};
+use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::session::{self, Session};
 use harness_engine::llm::Message;
 use harness_engine::providers;
@@ -168,6 +169,8 @@ pub async fn run(
         .route("/api/sessions/search", get(search_sessions))
         .route("/api/sessions/export", get(export_sessions))
         .route("/api/sessions/{id}/export", get(export_session))
+        .route("/api/sessions/{id}/branch", post(branch_session))
+        .route("/api/feedback", post(submit_feedback))
         .route("/api/workspaces", get(list_workspaces).post(create_workspace))
         .route("/api/workspaces/{id}", delete(delete_workspace))
         .route("/api/workspaces/{id}/files", get(workspace_files).post(workspace_create_entry))
@@ -1970,6 +1973,78 @@ async fn get_session(
     Json(json!({ "session": summary, "messages": messages })).into_response()
 }
 
+async fn branch_session(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<BranchSessionBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let _guard = state.session_lock.lock().await;
+    let session = match Session::open(&state.data_dir, &id).await {
+        Ok(session) => session,
+        Err(error) => {
+            return (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    };
+    let message_limit = body.message.unwrap_or(usize::MAX);
+    let title = body.title.as_deref().map(str::trim).filter(|value| !value.is_empty());
+    let forked = match session.fork_at(&state.data_dir, message_limit, title).await {
+        Ok(forked) => forked,
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    };
+    let index = match session::SessionIndex::load(&state.data_dir).await {
+        Ok(index) => index,
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    };
+    let summary = match forked.summary(&state.data_dir, &index).await {
+        Ok(summary) => summary,
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    };
+    Json(json!({ "session": summary })).into_response()
+}
+
+async fn submit_feedback(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<FeedbackBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    if body.session.trim().is_empty() || body.message.trim().is_empty() {
+        return (StatusCode::BAD_REQUEST, "session and message are required").into_response();
+    }
+    if body.rating != 1 && body.rating != -1 {
+        return (StatusCode::BAD_REQUEST, "rating must be 1 or -1").into_response();
+    }
+    let reason = body
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.chars().take(2_000).collect::<String>());
+    match feedback::append(
+        &state.data_dir,
+        &FeedbackEntry::new(body.session, body.message, body.rating, reason),
+    ) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(error) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    }
+}
+
 async fn patch_session(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
@@ -3100,6 +3175,23 @@ struct ChatAttachment {
     name: String,
     #[serde(default)]
     data: String,
+}
+
+#[derive(Deserialize)]
+struct BranchSessionBody {
+    #[serde(default)]
+    message: Option<usize>,
+    #[serde(default)]
+    title: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct FeedbackBody {
+    session: String,
+    message: String,
+    rating: i8,
+    #[serde(default)]
+    reason: Option<String>,
 }
 
 #[derive(Deserialize)]

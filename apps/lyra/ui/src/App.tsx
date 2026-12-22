@@ -25,6 +25,7 @@ type Item = {
   id: string;
   role: "user" | "assistant" | "notice";
   text: string;
+  messageIndex?: number;
   reasoning?: string;
   tools?: ToolItem[];
   approval?: Approval | null;
@@ -125,6 +126,8 @@ export function App() {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const [items, setItems] = useState<Item[]>([]);
+  const [feedback, setFeedback] = useState<Record<string, 1 | -1>>({});
+  const [feedbackDraft, setFeedbackDraft] = useState<{ itemId: string; reason: string } | null>(null);
   // Follow the agent as it writes. The hook observes the content height, so
   // it keeps up with markdown finishing, code highlighting, and images
   // decoding — not just with a new item being appended.
@@ -306,6 +309,8 @@ export function App() {
 
   function newChat() {
     setItems([]);
+    setFeedback({});
+    setFeedbackDraft(null);
     session.current = undefined;
     setActiveSession(undefined);
     restoredSession.current = true;
@@ -501,6 +506,17 @@ export function App() {
       session.current = event.session;
       setActiveSession(event.session);
       void refresh();
+      const assistantId = id;
+      const doneSession = event.session;
+      void client().session(doneSession).then((detail) => {
+        for (let index = detail.messages.length - 1; index >= 0; index--) {
+          if (detail.messages[index].role === "assistant") {
+            update(assistantId, (item) =>
+              item.role === "assistant" ? { ...item, messageIndex: index } : item);
+            break;
+          }
+        }
+      }).catch(() => { /* branch still falls back to the end of the session */ });
     }
   }
 
@@ -638,12 +654,53 @@ export function App() {
       if (detail.session.workspace) {
         chooseWorkspace(detail.session.workspace, false);
       }
-      setItems(detail.messages.filter((message) => message.role !== "system").map((message) => ({
-        id: makeId(),
-        role: message.role === "user" ? "user" : message.role === "tool" ? "notice" : "assistant",
-        text: message.content ?? "",
-      })));
+      setItems(
+        detail.messages
+          .map((message, index) => ({ message, index }))
+          .filter(({ message }) => message.role !== "system")
+          .map(({ message, index }) => ({
+            id: makeId(),
+            role: message.role === "user" ? "user" : message.role === "tool" ? "notice" : "assistant",
+            text: message.content ?? "",
+            messageIndex: index,
+          })),
+      );
+      setFeedback({});
+      setFeedbackDraft(null);
       setError("");
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function sendFeedback(item: Item, rating: 1 | -1, reason = "") {
+    const active = session.current ?? activeSession;
+    if (!active) {
+      setError("No active session.");
+      return;
+    }
+    const message = item.messageIndex === undefined
+      ? `${active}:${item.id}`
+      : `${active}:${item.messageIndex}`;
+    try {
+      await client().feedback(active, message, rating, reason.trim() || undefined);
+      setFeedback((current) => ({ ...current, [item.id]: rating }));
+      setFeedbackDraft(null);
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  async function branchFrom(item: Item) {
+    const active = session.current ?? activeSession;
+    if (!active) {
+      setError("No active session.");
+      return;
+    }
+    try {
+      const branch = await client().branchSession(active, item.messageIndex);
+      await refresh();
+      await openSession(branch.id);
     } catch (err) {
       setError(String(err));
     }
@@ -926,7 +983,10 @@ export function App() {
               <p>Local llama.cpp harness. Pick a model in Settings, then ask.</p>
             </div>
           )}
-          {items.map((item) => (
+          {items.map((item) => {
+            const streaming = busy && item.id === items[items.length - 1]?.id;
+            const rating = feedback[item.id];
+            return (
             <article key={item.id} className={`message ${item.role}`}>
               <div className="role">{item.role === "assistant" ? "Lyra" : item.role}</div>
               {item.reasoning && (
@@ -998,8 +1058,66 @@ export function App() {
                   </div>
                 </div>
               )}
+              {item.role === "assistant" && !streaming && (
+                <div className="message-actions">
+                  <button
+                    className={`ghost ${rating === 1 ? "active" : ""}`}
+                    title="Good response"
+                    aria-label="Good response"
+                    aria-pressed={rating === 1}
+                    onClick={() => {
+                      setFeedbackDraft(null);
+                      void sendFeedback(item, 1);
+                    }}
+                  >
+                    👍
+                  </button>
+                  <button
+                    className={`ghost ${rating === -1 ? "active" : ""}`}
+                    title="Bad response"
+                    aria-label="Bad response"
+                    aria-pressed={rating === -1}
+                    onClick={() => setFeedbackDraft((current) =>
+                      current?.itemId === item.id ? null : { itemId: item.id, reason: "" })}
+                  >
+                    👎
+                  </button>
+                  <button
+                    className="ghost"
+                    title="Branch from this response"
+                    aria-label="Branch from this response"
+                    disabled={busy}
+                    onClick={() => void branchFrom(item)}
+                  >
+                    Branch
+                  </button>
+                </div>
+              )}
+              {feedbackDraft?.itemId === item.id && (
+                <div className="feedback-reason">
+                  <input
+                    autoFocus
+                    value={feedbackDraft.reason}
+                    placeholder="What was wrong? (optional)"
+                    onChange={(event) =>
+                      setFeedbackDraft({ itemId: item.id, reason: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void sendFeedback(item, -1, feedbackDraft.reason);
+                      }
+                      if (event.key === "Escape") {
+                        setFeedbackDraft(null);
+                      }
+                    }}
+                  />
+                  <button onClick={() => void sendFeedback(item, -1, feedbackDraft.reason)}>Send</button>
+                  <button className="ghost" onClick={() => setFeedbackDraft(null)}>Cancel</button>
+                </div>
+              )}
             </article>
-          ))}
+            );
+          })}
           </div>
           {/* Only offered once the user has scrolled away, so it never
               covers the text while the view is following. */}

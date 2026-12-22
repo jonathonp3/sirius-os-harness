@@ -190,6 +190,26 @@ export class HarnessClient {
     return response.json() as Promise<SessionDetail>;
   }
 
+  async branchSession(id: string, message?: number): Promise<SessionSummary> {
+    const response = await fetch(this.url(`/api/sessions/${encodeURIComponent(id)}/branch`), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify(message === undefined ? {} : { message }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    const data = (await response.json()) as { session: SessionSummary };
+    return data.session;
+  }
+
+  async feedback(session: string, message: string, rating: 1 | -1, reason?: string): Promise<void> {
+    const response = await fetch(this.url("/api/feedback"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ session, message, rating, reason }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+  }
+
   async workspaces(): Promise<Workspace[]> {
     const response = await fetch(this.url("/api/workspaces"), { headers: this.headers() });
     if (!response.ok) throw new Error(await response.text());
