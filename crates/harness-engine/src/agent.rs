@@ -2162,6 +2162,26 @@ async fn auto_commit_child(workspace: &Path, label: &str) -> Result<bool> {
     Ok(true)
 }
 
+async fn wait_for_subagent_cancel(
+    parent: Option<Arc<AtomicBool>>,
+    child: Option<Arc<AtomicBool>>,
+) {
+    loop {
+        let parent_set = parent
+            .as_ref()
+            .map(|flag| flag.load(Ordering::Relaxed))
+            .unwrap_or(false);
+        let child_set = child
+            .as_ref()
+            .map(|flag| flag.load(Ordering::Relaxed))
+            .unwrap_or(false);
+        if parent_set || child_set {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
 async fn handle_subagent(
     config: &Config,
     arguments: &str,
@@ -2410,19 +2430,50 @@ async fn handle_subagent(
     if let Some((path, _)) = &child_workspace {
         child_config.workspace = path.clone();
     }
+    let auto_register = registry_task_id.is_none();
+    let status_registry = registry.unwrap_or_else(|| crate::orchestrator::AsyncRegistry::global());
+    let status_task_id = registry_task_id
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| format!("task-{}", child_session.id));
+    if auto_register {
+        let cancel = status_registry.register(
+            &status_task_id,
+            parent_id,
+            plan_id.unwrap_or(""),
+            &child_config.model,
+            "pending",
+        );
+        status_registry.set_running(&status_task_id, "dispatching");
+        let machine = remote_worker
+            .as_ref()
+            .map(|worker| worker.id.as_str())
+            .unwrap_or("host");
+        status_registry.set_target(&status_task_id, &child_config.model, machine);
+        child_config.cancel = Some(cancel);
+        sink.subagent(&status_task_id, "running", "spawned; awaiting report");
+    }
     let mut child_sink = NullSink;
     let child_task = format!(
         "{task}\n\nIf a requirement is ambiguous or a decision would be a guess, call `needs_input` with one concrete question and stop. Do not guess and commit."
     );
-    let result = match Box::pin(run(
+    let parent_cancel = config.cancel.clone();
+    let child_cancel = child_config.cancel.clone();
+    let mut child_run = Box::pin(run(
         child_config,
         &child_session,
         &child_task,
         Vec::new(),
         &mut child_sink,
-    ))
-    .await
-    {
+    ));
+    let child_result = if parent_cancel.is_some() || child_cancel.is_some() {
+        tokio::select! {
+            result = &mut child_run => result,
+            _ = wait_for_subagent_cancel(parent_cancel, child_cancel) => Err(anyhow::anyhow!("cancelled")),
+        }
+    } else {
+        child_run.await
+    };
+    let result = match child_result {
         Ok(outcome) => {
             sink.notice(&format!("subagent {} finished", child_session.id));
             let content = outcome.content.trim();
@@ -2505,6 +2556,9 @@ async fn handle_subagent(
             }
         }
     };
+    if auto_register {
+        status_registry.finish(&status_task_id, &result);
+    }
     // The lease is released after the child has finished; tools and
     // verification ran on the Host, only model inference was remote.
     if let (Some(ledger), Some(record), Some(plan)) =

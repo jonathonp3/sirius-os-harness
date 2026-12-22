@@ -47,11 +47,19 @@ enum UiEvent {
     Reasoning(String),
     ToolCall { name: String, arguments: String },
     ToolResult(String),
+    Subagent { task_id: String, state: String, detail: String },
     Approval { request: ApprovalRequest, responder: oneshot::Sender<bool> },
     ModelReady(String),
     ModelFailed(String),
     Done,
     Error(String),
+}
+
+#[derive(Clone)]
+struct SubagentInfo {
+    task_id: String,
+    state: String,
+    detail: String,
 }
 
 struct Sink(UnboundedSender<UiEvent>);
@@ -61,6 +69,13 @@ impl EventSink for Sink {
     fn reasoning(&mut self, text: &str) { let _ = self.0.send(UiEvent::Reasoning(text.to_string())); }
     fn tool_call(&mut self, name: &str, arguments: &str) { let _ = self.0.send(UiEvent::ToolCall { name: name.to_string(), arguments: arguments.to_string() }); }
     fn tool_result(&mut self, result: &str) { let _ = self.0.send(UiEvent::ToolResult(result.to_string())); }
+    fn subagent(&mut self, task_id: &str, state: &str, detail: &str) {
+        let _ = self.0.send(UiEvent::Subagent {
+            task_id: task_id.to_string(),
+            state: state.to_string(),
+            detail: detail.to_string(),
+        });
+    }
     fn finish(&mut self) { let _ = self.0.send(UiEvent::Done); }
 }
 
@@ -120,6 +135,7 @@ struct AppState {
     disabled_file: PathBuf,
     orchestrator: bool,
     plan_mode: bool,
+    teamwork: bool,
     reasoning_effort: String,
     permission_mode: String,
     /// Non-Full permission, persisted across launches.
@@ -129,6 +145,7 @@ struct AppState {
     attachments: Vec<(String, String)>,
     /// Image data URLs staged for the next message.
     images: Vec<(String, String)>,
+    subagents: Vec<SubagentInfo>,
 }
 
 /// Ask for a single line of text. Used by the model panel to rename a file.
@@ -1533,11 +1550,12 @@ fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<Str
 }
 
 fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
-    let (effort, permission, path) = {
+    let (effort, permission, teamwork, path) = {
         let st = state.borrow();
         (
             st.reasoning_effort.clone(),
             st.permission_saved.clone(),
+            st.teamwork,
             st.agent_file.clone(),
         )
     };
@@ -1549,12 +1567,13 @@ fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
         serde_json::to_string_pretty(&serde_json::json!({
             "effort": effort,
             "permission": permission,
+            "teamwork": teamwork,
         }))
         .unwrap_or_default(),
     );
 }
 
-fn load_agent_settings(path: &std::path::Path) -> (String, String) {
+fn load_agent_settings(path: &std::path::Path) -> (String, String, bool) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let value: serde_json::Value =
         serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
@@ -1571,7 +1590,78 @@ fn load_agent_settings(path: &std::path::Path) -> (String, String) {
         // Full Access is never persisted; it must be confirmed per session.
         _ => "workspace-write",
     };
-    (effort.to_string(), permission.to_string())
+    let teamwork = value
+        .get("teamwork")
+        .and_then(|entry| entry.as_bool())
+        .unwrap_or(false);
+    (effort.to_string(), permission.to_string(), teamwork)
+}
+
+fn refresh_subagent_panel(
+    state: &Rc<RefCell<AppState>>,
+    section: &gtk::Box,
+    heading: &gtk::Label,
+    list: &gtk::Box,
+) {
+    let subagents = state.borrow().subagents.clone();
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    if subagents.is_empty() {
+        section.set_visible(false);
+        return;
+    }
+    section.set_visible(true);
+    heading.set_text(&format!("Subagents ({})", subagents.len()));
+    for task in subagents {
+        let row = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        row.set_margin_top(4);
+        row.set_margin_bottom(4);
+        row.set_margin_start(8);
+        row.set_margin_end(8);
+        let name = gtk::Label::new(Some(&task.task_id));
+        name.set_xalign(0.0);
+        name.set_wrap(true);
+        name.set_selectable(true);
+        name.set_tooltip_text(Some(&task.task_id));
+        let detail = gtk::Label::new(Some(&format!("{} · {}", task.state, task.detail)));
+        detail.set_xalign(0.0);
+        detail.set_wrap(true);
+        detail.add_css_class("dim-label");
+        row.append(&name);
+        row.append(&detail);
+        if matches!(task.state.as_str(), "queued" | "running") {
+            let terminate = gtk::Button::with_label("Terminate");
+            let state_click = state.clone();
+            let section_click = section.clone();
+            let heading_click = heading.clone();
+            let list_click = list.clone();
+            let task_id = task.task_id.clone();
+            terminate.connect_clicked(move |_| {
+                let terminated = harness_engine::orchestrator::AsyncRegistry::global()
+                    .terminate(&task_id);
+                if terminated {
+                    let mut st = state_click.borrow_mut();
+                    if let Some(entry) = st
+                        .subagents
+                        .iter_mut()
+                        .find(|entry| entry.task_id == task_id)
+                    {
+                        entry.state = "terminated".to_string();
+                        entry.detail = "terminated by user".to_string();
+                    }
+                }
+                refresh_subagent_panel(
+                    &state_click,
+                    &section_click,
+                    &heading_click,
+                    &list_click,
+                );
+            });
+            row.append(&terminate);
+        }
+        list.append(&row);
+    }
 }
 
 fn permission_policy(mode: &str, plan_mode: bool, scopes: &mut ToolScopes) -> ToolPolicy {
@@ -1601,6 +1691,22 @@ fn permission_policy(mode: &str, plan_mode: bool, scopes: &mut ToolScopes) -> To
             ToolPolicy::Full
         }
         _ => ToolPolicy::ReadOnly,
+    }
+}
+
+fn delegation_limits(
+    orchestrator: bool,
+    teamwork: bool,
+    plan_mode: bool,
+    tunables: &harness_engine::agent::SessionTunables,
+) -> (usize, usize) {
+    if plan_mode {
+        return (0, 0);
+    }
+    if orchestrator || teamwork {
+        (tunables.max_depth.max(2), tunables.max_children.max(4))
+    } else {
+        (0, 0)
     }
 }
 
@@ -1868,7 +1974,7 @@ fn main() -> anyhow::Result<()> {
     let work_file = harness_engine::config_home().join("sirius-harness/gtk-work.json");
     let (initial_work, initial_collapse, saved_workspace, initial_composer) = load_work_settings(&work_file);
     let agent_file = harness_engine::config_home().join("sirius-harness/gtk-agent.json");
-    let (initial_effort, initial_permission) = load_agent_settings(&agent_file);
+    let (initial_effort, initial_permission, initial_teamwork) = load_agent_settings(&agent_file);
     let ws_list = runtime.block_on(workspaces::list(&data, &base)).unwrap_or_default();
     let home_ws = workspaces::home_workspace(&base);
     let workspace = saved_workspace.as_deref()
@@ -1931,11 +2037,12 @@ fn main() -> anyhow::Result<()> {
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator, plan_mode: false,
+        teamwork: initial_teamwork,
         reasoning_effort: initial_effort,
         permission_mode: initial_permission.clone(),
         permission_saved: initial_permission,
         agent_file,
-        attachments: Vec::new(), images: Vec::new(),
+        attachments: Vec::new(), images: Vec::new(), subagents: Vec::new(),
     }));
     let tx_ready = state.borrow().tx.clone();
     {
@@ -2142,6 +2249,24 @@ fn main() -> anyhow::Result<()> {
         session_list.set_selection_mode(gtk::SelectionMode::Multiple);
         let session_scroll = gtk::ScrolledWindow::builder().child(&session_list).vexpand(true).build();
         sidebar.append(&session_scroll);
+        let subagent_section = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        subagent_section.set_visible(false);
+        let subagent_heading = gtk::Label::new(Some("Subagents"));
+        subagent_heading.set_xalign(0.0);
+        subagent_heading.set_margin_start(10);
+        subagent_heading.set_margin_top(8);
+        subagent_heading.add_css_class("heading");
+        let subagent_list = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let subagent_scroll = gtk::ScrolledWindow::builder()
+            .child(&subagent_list)
+            .min_content_height(60)
+            .max_content_height(220)
+            .propagate_natural_height(true)
+            .build();
+        subagent_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        subagent_section.append(&subagent_heading);
+        subagent_section.append(&subagent_scroll);
+        sidebar.append(&subagent_section);
 
         let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
         main.set_widget_name("chat-area");
@@ -2867,6 +2992,7 @@ fn main() -> anyhow::Result<()> {
             let disabled_skills: Vec<String> = st.disabled_skills.iter().cloned().collect();
             let disabled_plugins: Vec<String> = st.disabled_plugins.iter().cloned().collect();
             let orchestrator = st.orchestrator;
+            let teamwork = st.teamwork;
             let plan_mode = st.plan_mode;
             let permission_mode = st.permission_mode.clone();
             let reasoning_effort = (st.reasoning_effort != "off")
@@ -2897,6 +3023,21 @@ fn main() -> anyhow::Result<()> {
                     },
                 };
                 save_last_session(&data, &session.id);
+                let mut subagent_events = harness_engine::orchestrator::AsyncRegistry::global().subscribe();
+                let subagent_tx = tx.clone();
+                let subagent_session = session.id.clone();
+                let subagent_forward = tokio::spawn(async move {
+                    while let Ok(task) = subagent_events.recv().await {
+                        if task.parent_session != subagent_session {
+                            continue;
+                        }
+                        let _ = subagent_tx.send(UiEvent::Subagent {
+                            task_id: task.task_id,
+                            state: task.state,
+                            detail: task.detail,
+                        });
+                    }
+                });
                 // Ask the server for its real window on every send. The model can be
                 // switched underneath us, which restarts llama-server with a new
                 // --ctx-size, so a value sampled once at startup goes stale and the
@@ -2914,7 +3055,9 @@ fn main() -> anyhow::Result<()> {
                     .ok()
                     .and_then(|value| value.parse::<usize>().ok())
                     .unwrap_or(model_ctx);
-                let mode = if orchestrator {
+                let mode = if plan_mode {
+                    harness_engine::agent::AgentMode::Chat
+                } else if orchestrator {
                     harness_engine::agent::AgentMode::Orchestrator
                 } else {
                     harness_engine::agent::AgentMode::Chat
@@ -2930,6 +3073,8 @@ fn main() -> anyhow::Result<()> {
                 }
                 if let Some(value) = overrides.max_children { tunables.max_children = value.min(16); }
                 if let Some(value) = overrides.max_depth { tunables.max_depth = value.min(5); }
+                let (max_depth, max_children) =
+                    delegation_limits(orchestrator, teamwork, plan_mode, &tunables);
                 // On a 24k slot the full built-in/plugin/MCP schema leaves no
                 // room for a task. Keep the coding surface and let 32k+ slots
                 // retain the complete catalog.
@@ -2958,8 +3103,8 @@ fn main() -> anyhow::Result<()> {
                     disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
                     governor: tunables.governor(ModelInfo { model, n_ctx: model_ctx, slots: model_slots }, local_context),
                     cancel: Some(cancel), depth: 0,
-                    max_depth: tunables.max_depth,
-                    max_children: tunables.max_children,
+                    max_depth,
+                    max_children,
                     web: false, allow_downloads: false,
                     mode,
                     hide_tool_result_get: true, automation_mode: false,
@@ -2970,7 +3115,9 @@ fn main() -> anyhow::Result<()> {
                 } else {
                     request.clone()
                 };
-                match run_with_images(config, &session, &task_prompt, history, images, &mut sink).await {
+                let outcome = run_with_images(config, &session, &task_prompt, history, images, &mut sink).await;
+                subagent_forward.abort();
+                match outcome {
                     Ok(_) => { let _ = tx.send(UiEvent::Done); }
                     Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); }
                 }
@@ -3067,9 +3214,13 @@ fn main() -> anyhow::Result<()> {
 
         let window_poll = window.clone();
         let session_list_poll = session_list.clone();
+        let subagent_section_poll = subagent_section.clone();
+        let subagent_heading_poll = subagent_heading.clone();
+        let subagent_list_poll = subagent_list.clone();
         gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
             let mut st = state_poll.borrow_mut();
             let mut events = Vec::new();
+            let mut subagents_changed = false;
             if let Some(rx) = &mut st.rx { while let Ok(event) = rx.try_recv() { events.push(event); } }
             for event in events {
                 // Match Altair: the work-detail level governs how much of the
@@ -3099,6 +3250,15 @@ fn main() -> anyhow::Result<()> {
                         if let Some(card) = st.tool_rows.last() {
                             chat_view_poll.set_tool_result(card, &result);
                         }
+                    }
+                    UiEvent::Subagent { task_id, state, detail } => {
+                        if let Some(entry) = st.subagents.iter_mut().find(|entry| entry.task_id == task_id) {
+                            entry.state = state;
+                            entry.detail = detail;
+                        } else {
+                            st.subagents.push(SubagentInfo { task_id, state, detail });
+                        }
+                        subagents_changed = true;
                     }
                     UiEvent::Approval { request, responder } => {
                         if st.approval_session {
@@ -3156,6 +3316,14 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             drop(st);
+            if subagents_changed {
+                refresh_subagent_panel(
+                    &state_poll,
+                    &subagent_section_poll,
+                    &subagent_heading_poll,
+                    &subagent_list_poll,
+                );
+            }
             let (runtime, data) = { let st = state_poll.borrow(); (st.runtime.clone(), st.data.clone()) };
             if let Ok((sessions, _)) = runtime.block_on(session::list_sessions(&data)) {
                 if sessions.len() != state_poll.borrow().sessions.len() { state_poll.borrow_mut().sessions = sessions.clone(); refresh_sessions(&state_poll, &session_list_poll); }
@@ -3984,6 +4152,17 @@ fn main() -> anyhow::Result<()> {
             effort_row.add_suffix(&effort_combo);
             agent_group.add(&effort_row);
 
+            let teamwork_row = adw::SwitchRow::new();
+            teamwork_row.set_title("Agent teamwork");
+            teamwork_row.set_subtitle("Allow subagent delegation in normal chats. Orchestrator mode always enables delegation.");
+            teamwork_row.set_active(st.teamwork);
+            let state_teamwork = state_settings.clone();
+            teamwork_row.connect_active_notify(move |row| {
+                state_teamwork.borrow_mut().teamwork = row.is_active();
+                save_agent_settings(&state_teamwork);
+            });
+            agent_group.add(&teamwork_row);
+
             let permission_row = adw::ActionRow::new();
             permission_row.set_title("Session permission");
             permission_row.set_subtitle("Read Only inspects. Workspace write edits here. Accept edits asks for shell. Full Access is session-only and requires confirmation.");
@@ -4643,5 +4822,25 @@ mod file_editor_tests {
         assert_eq!(hunks[0].after, "A");
         assert_eq!(hunks[1].before, "d");
         assert_eq!(hunks[1].after, "D");
+    }
+}
+
+#[cfg(test)]
+mod teamwork_tests {
+    use super::delegation_limits;
+    use harness_engine::agent::SessionTunables;
+
+    #[test]
+    fn teamwork_and_orchestrator_enable_subagents_but_plan_mode_disables_them() {
+        let defaults = SessionTunables::chat();
+        assert_eq!(delegation_limits(false, false, false, &defaults), (0, 0));
+        assert_eq!(delegation_limits(false, true, false, &defaults), (2, 4));
+        assert_eq!(delegation_limits(true, false, false, &defaults), (2, 4));
+        assert_eq!(delegation_limits(true, true, true, &defaults), (0, 0));
+
+        let mut custom = SessionTunables::chat();
+        custom.max_depth = 5;
+        custom.max_children = 8;
+        assert_eq!(delegation_limits(false, true, false, &custom), (5, 8));
     }
 }

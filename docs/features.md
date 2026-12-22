@@ -42,6 +42,9 @@ Vega is the native desktop app for local llama.cpp models.
 - Searchable command palette (Ctrl+K) for chats, panels, settings, and files.
 - Workspace file editor with unified and split diffs, per-hunk Accept/Reject,
   and save support.
+- Agent teamwork toggle for subagent delegation in normal chats, with a live
+  Subagents sidebar showing child state and a Terminate control. Orchestrator
+  mode always enables delegation.
 - Right-click chat export as Markdown or plain text.
 - Markdown rendering with headings, lists, links, inline code, and fenced code
   blocks using the Golden Sand palette.

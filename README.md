@@ -172,6 +172,7 @@ need the `llama-server` prerequisites from
 - Sessions sidebar with search, pin, rename, delete, and Markdown/text export.
 - Searchable command palette with Ctrl+K.
 - File editor with unified/split diffs and per-hunk Accept/Reject.
+- Agent teamwork toggle and a live subagent status/terminate panel.
 - Reasoning effort and named session-permission controls, with Full Access
   confirmation.
 - Streaming Markdown with headings, lists, links, inline code, and fenced code

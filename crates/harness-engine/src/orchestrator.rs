@@ -142,8 +142,10 @@ impl AsyncRegistry {
 
     pub fn finish(&self, task_id: &str, result: &str) {
         if let Some(entry) = self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(task_id) {
-            entry.state = if result.starts_with("subagent error:") { "failed" } else { "complete" }.to_string();
-            entry.detail = summary(result, 240);
+            if entry.state != "terminated" {
+                entry.state = if result.starts_with("subagent error:") { "failed" } else { "complete" }.to_string();
+                entry.detail = summary(result, 240);
+            }
             entry.result = Some(result.to_string());
         }
         self.emit(task_id);
@@ -594,6 +596,21 @@ mod tests {
         assert!(registry.terminate("task-a"));
         assert_eq!(registry.active_for_session("session-a"), 0);
         assert_eq!(registry.active_for_session("session-b"), 1);
+    }
+
+    #[test]
+    fn finish_preserves_terminated_state() {
+        let registry = AsyncRegistry::new();
+        let _ = registry.register("task-a", "session-a", "plan-a", "model", "host");
+        assert!(registry.terminate("task-a"));
+        registry.finish("task-a", "subagent error: cancelled");
+        let task = registry
+            .snapshot()
+            .into_iter()
+            .find(|task| task.task_id == "task-a")
+            .expect("registered task");
+        assert_eq!(task.state, "terminated");
+        assert_eq!(task.detail, "terminated by orchestrator");
     }
 
     #[test]
