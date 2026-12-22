@@ -41,6 +41,80 @@ fn clear_last_session(data_dir: &Path) {
     let _ = std::fs::remove_file(last_session_path(data_dir));
 }
 
+#[derive(Clone)]
+struct RemoteProviderSettings {
+    provider: String,
+    endpoint: String,
+    model: String,
+}
+
+fn remote_settings_path() -> PathBuf {
+    harness_engine::config_root().join("vega-remote.json")
+}
+
+fn remote_spec_for_provider(provider: &str) -> harness_engine::providers::Spec {
+    let mut spec = harness_engine::providers::spec(provider)
+        .filter(|spec| spec.id != "local")
+        .unwrap_or_else(|| harness_engine::providers::spec("custom").expect("custom provider"));
+    if spec.id == "custom" {
+        spec.id = "vega-custom";
+    }
+    spec
+}
+
+fn remote_provider_spec(settings: &RemoteProviderSettings) -> harness_engine::providers::Spec {
+    remote_spec_for_provider(&settings.provider)
+}
+
+fn remote_key_present(provider: &str) -> bool {
+    let spec = remote_spec_for_provider(provider);
+    let explicit = (provider == "custom").then_some("CUSTOM_API_KEY");
+    harness_engine::providers::api_key_with(&spec, explicit)
+        .ok()
+        .flatten()
+        .is_some()
+}
+
+fn load_remote_settings() -> RemoteProviderSettings {
+    let value = std::fs::read_to_string(remote_settings_path())
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let provider = value
+        .get("provider")
+        .and_then(serde_json::Value::as_str)
+        .filter(|provider| {
+            harness_engine::providers::spec(provider)
+                .map(|spec| spec.id != "local")
+                .unwrap_or(false)
+        })
+        .unwrap_or("deepseek")
+        .to_string();
+    RemoteProviderSettings {
+        provider,
+        endpoint: value.get("endpoint").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
+        model: value.get("model").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
+    }
+}
+
+fn save_remote_settings(settings: &RemoteProviderSettings) -> std::io::Result<()> {
+    let path = remote_settings_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(
+        &temp,
+        serde_json::to_string_pretty(&serde_json::json!({
+            "provider": settings.provider,
+            "endpoint": settings.endpoint,
+            "model": settings.model,
+        }))? + "\n",
+    )?;
+    std::fs::rename(temp, path)?;
+    Ok(())
+}
+
 enum UiEvent {
     Session(String),
     Token(String),
@@ -103,6 +177,8 @@ struct AppState {
     endpoint: String,
     model: String,
     model_pending: bool,
+    remote: RemoteProviderSettings,
+    remote_enabled: bool,
     session: Option<String>,
     sessions: Vec<SessionSummary>,
     rx: Option<UnboundedReceiver<UiEvent>>,
@@ -3943,11 +4019,15 @@ fn main() -> anyhow::Result<()> {
         Some(name) => (name, false),
         None => (selected_alias.unwrap_or_else(|| configured_model.clone()), true),
     };
+    let remote = load_remote_settings();
+    let remote_enabled = harness_engine::providers::remote_opt_in();
     let state = Rc::new(RefCell::new(AppState {
         runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, composer_height: initial_composer, theme: Theme::System, custom_theme: None,
         endpoint,
         model,
         model_pending,
+        remote,
+        remote_enabled,
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(),
         search_hits: HashMap::new(), search_key: String::new(), search_pending_key: String::new(),
@@ -5035,11 +5115,44 @@ fn main() -> anyhow::Result<()> {
             if prompt.trim().is_empty() { return; }
             let mut st = state_send.borrow_mut();
             if st.busy { return; }
-            if st.model.trim().is_empty() {
+            let remote_spec = st.remote_enabled.then(|| remote_provider_spec(&st.remote));
+            let remote_endpoint = remote_spec
+                .map(|spec| {
+                    if st.remote.endpoint.trim().is_empty() {
+                        spec.endpoint.to_string()
+                    } else {
+                        st.remote.endpoint.clone()
+                    }
+                })
+                .unwrap_or_default();
+            let remote_model = remote_spec
+                .map(|spec| {
+                    if st.remote.model.trim().is_empty() {
+                        spec.model.to_string()
+                    } else {
+                        st.remote.model.clone()
+                    }
+                })
+                .unwrap_or_default();
+            let remote_api_key = remote_spec.and_then(|spec| {
+                let explicit = (st.remote.provider == "custom").then_some("CUSTOM_API_KEY");
+                harness_engine::providers::api_key_with(&spec, explicit).ok().flatten()
+            });
+            if remote_spec.is_some() {
+                if remote_endpoint.trim().is_empty() || remote_model.trim().is_empty() {
+                    status_send.set_text("remote provider endpoint/model is not configured");
+                    return;
+                }
+                if remote_spec.is_some_and(|spec| spec.key_env.is_some()) && remote_api_key.is_none() {
+                    status_send.set_text("missing API key for the remote provider");
+                    return;
+                }
+            }
+            if remote_spec.is_none() && st.model.trim().is_empty() {
                 status_send.set_text("model not detected; start the local model server");
                 return;
             }
-            if st.model_pending {
+            if remote_spec.is_none() && st.model_pending {
                 status_send.set_text("starting the local model…");
                 return;
             }
@@ -5065,7 +5178,9 @@ fn main() -> anyhow::Result<()> {
             st.response_start = Some(response_mark);
             st.response_text.clear();
             scroll_send.hadjustment().set_value(0.0);
-            let endpoint = st.endpoint.clone(); let model = st.model.clone(); let workspace = st.workspace.clone(); let data = st.data.clone();
+            let endpoint = if remote_spec.is_some() { remote_endpoint.clone() } else { st.endpoint.clone() };
+            let model = if remote_spec.is_some() { remote_model.clone() } else { st.model.clone() };
+            let workspace = st.workspace.clone(); let data = st.data.clone();
             let workspace_id = st.workspace_id.clone();
             let workspace_meta = st.workspaces.iter().find(|item| item.id == workspace_id).cloned();
             let session_id = st.session.clone();
@@ -5126,19 +5241,35 @@ fn main() -> anyhow::Result<()> {
                 // switched underneath us, which restarts llama-server with a new
                 // --ctx-size, so a value sampled once at startup goes stale and the
                 // governor starts building prompts the server rejects with 400.
-                let probed = tokio::time::timeout(
-                    std::time::Duration::from_secs(5),
-                    harness_engine::governor::probe_model(&endpoint, &model),
-                )
-                .await
-                .ok()
-                .and_then(|result| result.ok());
-                let model_ctx = probed.as_ref().map(|info| info.n_ctx).unwrap_or(32_768);
-                let model_slots = probed.as_ref().map(|info| info.slots).unwrap_or(1);
-                let local_context = std::env::var("HARNESS_CONTEXT_LIMIT")
+                let probed = if remote_spec.is_none() {
+                    tokio::time::timeout(
+                        std::time::Duration::from_secs(5),
+                        harness_engine::governor::probe_model(&endpoint, &model),
+                    )
+                    .await
                     .ok()
-                    .and_then(|value| value.parse::<usize>().ok())
-                    .unwrap_or(model_ctx);
+                    .and_then(|result| result.ok())
+                } else {
+                    None
+                };
+                let remote_defaults = remote_spec.map(|spec| spec.defaults_with(None));
+                let model_ctx = remote_defaults
+                    .map(|defaults| defaults.context_limit)
+                    .or_else(|| probed.as_ref().map(|info| info.n_ctx))
+                    .unwrap_or(32_768);
+                let model_slots = if remote_spec.is_some() {
+                    1
+                } else {
+                    probed.as_ref().map(|info| info.slots).unwrap_or(1)
+                };
+                let local_context = if remote_spec.is_some() {
+                    model_ctx
+                } else {
+                    std::env::var("HARNESS_CONTEXT_LIMIT")
+                        .ok()
+                        .and_then(|value| value.parse::<usize>().ok())
+                        .unwrap_or(model_ctx)
+                };
                 let mode = if plan_mode {
                     harness_engine::agent::AgentMode::Chat
                 } else if orchestrator {
@@ -5157,6 +5288,9 @@ fn main() -> anyhow::Result<()> {
                 }
                 if let Some(value) = overrides.max_children { tunables.max_children = value.min(16); }
                 if let Some(value) = overrides.max_depth { tunables.max_depth = value.min(5); }
+                let (max_tokens, temperature) = remote_defaults
+                    .map(|defaults| (defaults.max_tokens, defaults.temperature))
+                    .unwrap_or((tunables.max_tokens, tunables.temperature));
                 let (max_depth, max_children) =
                     delegation_limits(orchestrator, teamwork, plan_mode, &tunables);
                 // On a 24k slot the full built-in/plugin/MCP schema leaves no
@@ -5180,9 +5314,9 @@ fn main() -> anyhow::Result<()> {
                 };
                 let policy = permission_policy(&permission_mode, plan_mode, &mut scopes);
                 let config = Config {
-                    endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
+                    endpoint, model: model.clone(), api_key: remote_api_key, remote: remote_spec.is_some(), workspace, data_dir: data,
                     max_steps: tunables.max_steps,
-                    max_tokens: tunables.max_tokens, temperature: tunables.temperature,
+                    max_tokens, temperature,
                     policy,
                     plugins: plugins, mcp: mcp_servers, scopes,
                     approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort,
@@ -6452,6 +6586,173 @@ fn main() -> anyhow::Result<()> {
             agent_group.add(&orchestrator_row);
             page.add(&agent_group);
 
+            let remote_group = adw::PreferencesGroup::new();
+            remote_group.set_title("Remote providers");
+            remote_group.set_description(Some("Local-only is the default. Opt in to use a remote provider for chat requests."));
+            let remote_status = gtk::Label::new(Some(if st.remote_enabled {
+                "Remote providers enabled."
+            } else {
+                "Local-only mode."
+            }));
+            remote_status.set_xalign(0.0);
+            remote_status.set_wrap(true);
+            remote_status.add_css_class("dim-label");
+
+            let remote_switch = adw::SwitchRow::new();
+            remote_switch.set_title("Allow remote providers");
+            remote_switch.set_subtitle("Enabling this permits remote API providers. Local llama.cpp remains the default.");
+            remote_switch.set_active(st.remote_enabled);
+            let state_remote_switch = state_settings.clone();
+            let remote_switch_status = remote_status.clone();
+            remote_switch.connect_active_notify(move |row| {
+                let enabled = row.is_active();
+                match harness_engine::providers::set_remote_opt_in(enabled) {
+                    Ok(()) => {
+                        state_remote_switch.borrow_mut().remote_enabled = enabled;
+                        remote_switch_status.set_text(if enabled {
+                            "Remote providers enabled. Save a provider, then new chat requests use it."
+                        } else {
+                            "Local-only mode."
+                        });
+                    }
+                    Err(error) => {
+                        remote_switch_status.set_text(&format!("Could not change remote-provider mode: {error:#}"));
+                    }
+                }
+            });
+            remote_group.add(&remote_switch);
+
+            let initial_remote = st.remote.clone();
+            let initial_spec = remote_provider_spec(&initial_remote);
+            let remote_provider_row = adw::ActionRow::new();
+            remote_provider_row.set_title("Provider");
+            remote_provider_row.set_subtitle("Built-in provider or a custom OpenAI-compatible endpoint.");
+            let remote_combo = gtk::ComboBoxText::new();
+            for spec in harness_engine::providers::PROVIDERS.iter().filter(|spec| spec.id != "local") {
+                remote_combo.append(Some(spec.id), spec.label);
+            }
+            remote_combo.set_active_id(Some(initial_remote.provider.as_str()));
+            remote_provider_row.add_suffix(&remote_combo);
+            remote_group.add(&remote_provider_row);
+
+            let remote_endpoint_entry = gtk::Entry::new();
+            remote_endpoint_entry.set_text(if initial_remote.endpoint.trim().is_empty() {
+                initial_spec.endpoint
+            } else {
+                initial_remote.endpoint.as_str()
+            });
+            remote_endpoint_entry.set_placeholder_text(Some("Provider endpoint"));
+            let remote_endpoint_row = adw::ActionRow::new();
+            remote_endpoint_row.set_title("Endpoint");
+            remote_endpoint_row.add_suffix(&remote_endpoint_entry);
+            remote_group.add(&remote_endpoint_row);
+
+            let remote_model_entry = gtk::Entry::new();
+            remote_model_entry.set_text(if initial_remote.model.trim().is_empty() {
+                initial_spec.model
+            } else {
+                initial_remote.model.as_str()
+            });
+            remote_model_entry.set_placeholder_text(Some("Model id"));
+            let remote_model_row = adw::ActionRow::new();
+            remote_model_row.set_title("Model");
+            remote_model_row.add_suffix(&remote_model_entry);
+            remote_group.add(&remote_model_row);
+
+            let remote_key_entry = gtk::Entry::new();
+            remote_key_entry.set_visibility(false);
+            remote_key_entry.set_placeholder_text(Some("Saved in the desktop keychain; leave blank to keep"));
+            let remote_key_row = adw::ActionRow::new();
+            remote_key_row.set_title("API key");
+            remote_key_row.add_suffix(&remote_key_entry);
+            remote_group.add(&remote_key_row);
+            let remote_key_status = gtk::Label::new(Some(if remote_key_present(&initial_remote.provider) {
+                "API key ready"
+            } else {
+                "API key missing"
+            }));
+            remote_key_status.set_xalign(0.0);
+            remote_key_status.add_css_class("dim-label");
+            remote_group.add(&remote_key_status);
+            let remote_secrets_row = adw::ActionRow::new();
+            remote_secrets_row.set_title("Secrets file");
+            remote_secrets_row.set_subtitle(
+                &harness_engine::providers::secrets_path()
+                    .map(|path| path.to_string_lossy().to_string())
+                    .unwrap_or_else(|_| "unavailable".to_string()),
+            );
+            remote_secrets_row.set_subtitle_selectable(true);
+            remote_group.add(&remote_secrets_row);
+
+            let remote_combo_key_status = remote_key_status.clone();
+            let remote_combo_status = remote_status.clone();
+            let remote_combo_endpoint = remote_endpoint_entry.clone();
+            let remote_combo_model = remote_model_entry.clone();
+            remote_combo.connect_changed(move |combo| {
+                let id = combo.active_id().unwrap_or_else(|| "deepseek".into()).to_string();
+                if id != "custom" {
+                    if let Some(spec) = harness_engine::providers::spec(&id) {
+                        remote_combo_endpoint.set_text(spec.endpoint);
+                        remote_combo_model.set_text(spec.model);
+                    }
+                }
+                remote_combo_key_status.set_text(if remote_key_present(&id) {
+                    "API key ready"
+                } else {
+                    "API key missing"
+                });
+                remote_combo_status.set_text("Provider changed; click Save remote provider.");
+            });
+
+            let remote_save_row = adw::ActionRow::new();
+            remote_save_row.set_title("Save remote provider");
+            let remote_save = gtk::Button::with_label("Save");
+            remote_save.add_css_class("suggested-action");
+            remote_save_row.add_suffix(&remote_save);
+            remote_group.add(&remote_save_row);
+            remote_group.add(&remote_status);
+            page.add(&remote_group);
+
+            let remote_save_state = state_settings.clone();
+            let remote_save_combo = remote_combo.clone();
+            let remote_save_endpoint = remote_endpoint_entry.clone();
+            let remote_save_model = remote_model_entry.clone();
+            let remote_save_key = remote_key_entry.clone();
+            let remote_save_status = remote_status.clone();
+            let remote_save_key_status = remote_key_status.clone();
+            remote_save.connect_clicked(move |_| {
+                let provider = remote_save_combo
+                    .active_id()
+                    .unwrap_or_else(|| "deepseek".into())
+                    .to_string();
+                let settings = RemoteProviderSettings {
+                    provider: provider.clone(),
+                    endpoint: remote_save_endpoint.text().to_string(),
+                    model: remote_save_model.text().to_string(),
+                };
+                let key = remote_save_key.text().to_string();
+                if !key.trim().is_empty() {
+                    let keychain_id = if provider == "custom" { "vega-custom" } else { provider.as_str() };
+                    if let Err(error) = harness_engine::provider_manager::keychain_set(keychain_id, &key) {
+                        remote_save_status.set_text(&format!("Could not save API key: {error:#}"));
+                        return;
+                    }
+                    remote_save_key.set_text("");
+                }
+                match save_remote_settings(&settings) {
+                    Ok(()) => {
+                        remote_save_state.borrow_mut().remote = settings;
+                        remote_save_status.set_text("Remote provider saved.");
+                        remote_save_key_status.set_text(if remote_key_present(&provider) {
+                            "API key ready"
+                        } else {
+                            "API key missing"
+                        });
+                    }
+                    Err(error) => remote_save_status.set_text(&format!("Could not save remote provider: {error}")),
+                }
+            });
+
             let runtime_group = adw::PreferencesGroup::new();
             runtime_group.set_title("Local runtime");
             runtime_group.set_description(Some("Health, context, tuning and lifecycle for the local llama.cpp service."));
@@ -6786,9 +7087,38 @@ fn main() -> anyhow::Result<()> {
 
             let diagnostics_group = adw::PreferencesGroup::new();
             diagnostics_group.set_title("Diagnostics");
+            let diagnostic_spec = remote_provider_spec(&st.remote);
+            let diagnostic_endpoint = if st.remote_enabled {
+                if st.remote.endpoint.trim().is_empty() {
+                    diagnostic_spec.endpoint.to_string()
+                } else {
+                    st.remote.endpoint.clone()
+                }
+            } else {
+                st.endpoint.clone()
+            };
+            let diagnostic_model = if st.remote_enabled {
+                if st.remote.model.trim().is_empty() {
+                    diagnostic_spec.model.to_string()
+                } else {
+                    st.remote.model.clone()
+                }
+            } else if st.model.trim().is_empty() {
+                "not connected".to_string()
+            } else {
+                st.model.clone()
+            };
             for (title, subtitle) in [
-                ("Endpoint", st.endpoint.clone()),
-                ("Model", if st.model.trim().is_empty() { "not connected".to_string() } else { st.model.clone() }),
+                (
+                    "Provider",
+                    if st.remote_enabled {
+                        format!("{} (remote)", diagnostic_spec.label)
+                    } else {
+                        "Local llama.cpp".to_string()
+                    },
+                ),
+                ("Endpoint", diagnostic_endpoint),
+                ("Model", diagnostic_model),
                 ("Data directory", st.data.display().to_string()),
                 ("MCP servers", format!("{} connected · {} failed", st.mcp_servers.len(), st.mcp_failures.len())),
             ] {
@@ -6803,8 +7133,13 @@ fn main() -> anyhow::Result<()> {
 
             let help_group = adw::PreferencesGroup::new();
             help_group.set_title("Troubleshooting");
+            let chat_help = if st.remote_enabled {
+                "Check the remote provider key, endpoint, and model in Settings → Remote providers."
+            } else {
+                "Check that llama-server is running on the configured endpoint."
+            };
             for (title, subtitle) in [
-                ("Chat does not respond", "Check that llama-server is running on the configured endpoint."),
+                ("Chat does not respond", chat_help),
                 ("MCP tools fail", "Open MCP → Reload and verify the host binaries are installed."),
                 ("Spelling does not work", "Ensure libspelling has a dictionary such as hunspell-en installed."),
                 ("Model switch fails", "Use the Models panel and check the llama-server service log."),

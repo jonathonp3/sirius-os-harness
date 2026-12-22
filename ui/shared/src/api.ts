@@ -135,6 +135,20 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await errorText(response));
   }
 
+  async setRemoteProviders(enabled: boolean): Promise<{
+    enabled: boolean;
+    restart_required: boolean;
+    message?: string;
+  }> {
+    const response = await fetch(this.url("/api/remote-providers"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ enabled }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json();
+  }
+
   async localRuntimeDoctor(): Promise<LocalRuntimeDoctor> {
     const response = await fetch(this.url("/api/local-runtime/doctor"), { headers: this.headers() });
     if (!response.ok) throw new Error(await errorText(response));

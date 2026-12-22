@@ -20,6 +20,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Orchestrator integration and questions](orchestrator-workflow.md)
 - [Features](features.md)
 - [Provider manager and current app state](provider-manager.md)
+- [Optional remote providers](remote-providers.md)
 - [Models and providers](models.md)
 - [Document RAG: indexing and retrieval design](document-rag.md)
 - [Session sync and sharing](session-sync.md)

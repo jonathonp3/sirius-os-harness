@@ -226,6 +226,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
         None => registry::discover(&workspace).unwrap_or(registry::default_path()?),
     };
     let loaded = registry::load(&registry_path)?;
+    harness_engine::provider_manager::preload_keychain(&registry_path);
     let profile_name = cli
         .profile
         .clone()

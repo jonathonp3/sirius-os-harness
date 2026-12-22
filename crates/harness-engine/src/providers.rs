@@ -154,6 +154,33 @@ fn config_dir() -> Result<PathBuf> {
     Ok(crate::config_root())
 }
 
+fn remote_opt_in_path() -> Result<PathBuf> {
+    Ok(config_dir()?.join("remote-opt-in"))
+}
+
+/// Whether this app has explicitly allowed remote providers.
+///
+/// Local-only mode is the default. The marker lives in the app's provider
+/// directory, so Lyra's choice does not silently unlock remote providers in
+/// another app.
+pub fn remote_opt_in() -> bool {
+    remote_opt_in_path()
+        .ok()
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|value| matches!(value.trim(), "on" | "true" | "1"))
+        .unwrap_or(false)
+}
+
+pub fn set_remote_opt_in(enabled: bool) -> Result<()> {
+    let path = remote_opt_in_path()?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, if enabled { "on\n" } else { "off\n" })
+        .with_context(|| format!("writing {}", path.display()))?;
+    Ok(())
+}
+
 pub fn selection_path() -> Result<PathBuf> {
     Ok(config_dir()?.join("provider.json"))
 }

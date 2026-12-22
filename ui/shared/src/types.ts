@@ -16,6 +16,8 @@ export type ProviderStatus = {
   restart_required: boolean;
   providers: Provider[];
   secrets_path: string;
+  remote_hidden?: boolean;
+  remote_opt_in?: boolean;
 };
 
 export type ChatRequest = {

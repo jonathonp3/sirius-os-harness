@@ -6,7 +6,7 @@ interface and switches the harness to the local llama.cpp provider:
 ```text
 provider: local
 endpoint: http://127.0.0.1:8080
-remote providers: hidden
+remote providers: hidden by default; opt-in available
 app profile: vega
 ```
 
@@ -41,7 +41,7 @@ Lyra stores its own settings in `~/.config/lyra`. Its bundled registry is
 
 ## Settings
 
-The settings panel is local-only:
+The settings panel is local-first:
 
 - **Models** lists installed GGUF models with alias, size, quantization, and
   vision metadata. **Details** shows every shard, the projector, and the extra
@@ -59,7 +59,9 @@ The settings panel is local-only:
   side.
 - **Sync** uses a chosen cloud-synced folder and owner name to sync sessions
   and list shared sessions from other owners.
-- API-key and billing sections are intentionally absent.
+- **Remote providers** is an explicit opt-in. It reveals remote built-in
+  providers, the provider manager, and the secrets file path. Turning it off
+  returns to local-only mode.
 
 The composer's **Copy chat** button (also available from the command palette)
 copies the role-labelled transcript to the system clipboard.

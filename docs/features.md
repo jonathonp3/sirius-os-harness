@@ -94,6 +94,8 @@ Vega is the native desktop app for local llama.cpp models.
 - Local runtime panel showing service health, active model, context,
   quantization, slots, vision projector, and last tune results, with
   Start/Stop/Restart/Refresh controls and a setup check.
+- Local-first by default; **Settings → Remote providers** opts into a built-in
+  or custom OpenAI-compatible provider for chat requests.
 - MCP server, tool, and failure browser with per-server **Verify**.
 - Each server shows `running` or `idle`. `idle` is healthy: servers start on the
   first tool call, so nothing spawns at startup.
@@ -109,7 +111,8 @@ Vega is the native desktop app for local llama.cpp models.
 Lyra is the local-model edition of Deneb.
 
 - Same Deneb chat, workspace, tool, and export interface.
-- Local llama.cpp provider only; remote providers are hidden.
+- Local llama.cpp is the default; **Settings → Remote providers** opts into
+  built-in or custom OpenAI-compatible providers.
 - Model cards show alias, size, quantization, and vision metadata; **Details**
   shows the shard and projector inventory.
 - **Use model** switches llama-server immediately and restarts Lyra.
@@ -134,7 +137,8 @@ Lyra is the local-model edition of Deneb.
   files, folders, and opt-in code folders, with background indexing progress.
 - Prompt & workflow library shared with Vega, with built-in/user prompt
   templates and named workflow presets.
-- No API-key, secrets, or billing settings.
+- Remote providers are opt-in; local-only mode hides remote providers, custom
+  provider management, and their settings.
 - Vega-family crescent icon with a plum, amber, ivory, and aqua palette.
 
 ## Shared engine

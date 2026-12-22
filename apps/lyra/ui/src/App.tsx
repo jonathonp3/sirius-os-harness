@@ -17,6 +17,7 @@ import { DocumentsPanel } from "./DocumentsPanel";
 import { LibraryPanel } from "./LibraryPanel";
 import { SessionComparePanel } from "./SessionComparePanel";
 import { SyncPanel } from "./SyncPanel";
+import { RemoteSettings } from "./RemoteSettings";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
@@ -1487,6 +1488,7 @@ export function App() {
                 </select>
               </label>
             </section>
+            <RemoteSettings onChanged={() => void refresh()} />
             <ModelSettings onChanged={refresh} />
             <TunablesSettings />
             <section>

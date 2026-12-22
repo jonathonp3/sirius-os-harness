@@ -140,6 +140,7 @@ pub async fn run(
         .route("/api/health", get(health))
         .route("/api/models", get(models))
         .route("/api/providers", get(providers_status))
+        .route("/api/remote-providers", post(set_remote_providers))
         .route("/api/profiles", get(profiles_status).post(select_profile))
         .route("/api/provider-manager", get(list_managed_providers).post(save_managed_provider))
         .route("/api/provider-manager/{id}", delete(delete_managed_provider))
@@ -519,9 +520,20 @@ fn hide_local_provider() -> bool {
 }
 
 fn hide_remote_providers() -> bool {
+    if harness_engine::providers::remote_opt_in() {
+        return false;
+    }
     std::env::var("HARNESS_HIDE_REMOTE_PROVIDERS")
         .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
         .unwrap_or(false)
+}
+
+fn remote_providers_disabled() -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({ "error": "remote providers are disabled; enable them in Settings" })),
+    )
+        .into_response()
 }
 
 fn profile_file() -> Option<PathBuf> {
@@ -584,6 +596,7 @@ async fn list_managed_providers(
     headers: HeaderMap,
 ) -> Response {
     if !authorized(&state, &query, &headers) { return unauthorized(); }
+    if hide_remote_providers() { return remote_providers_disabled(); }
     let path = match profile_registry_path() {
         Ok(path) => path,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
@@ -622,6 +635,7 @@ async fn reorder_managed_providers(
     Json(body): Json<OrderBody>,
 ) -> Response {
     if !authorized(&state, &query, &headers) { return unauthorized(); }
+    if hide_remote_providers() { return remote_providers_disabled(); }
     let path = match profile_registry_path() {
         Ok(path) => path,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
@@ -640,6 +654,7 @@ async fn discover_managed_models(
     Json(body): Json<DiscoverBody>,
 ) -> Response {
     if !authorized(&state, &query, &headers) { return unauthorized(); }
+    if hide_remote_providers() { return remote_providers_disabled(); }
     let key = body.key.as_deref().filter(|value| !value.trim().is_empty())
         .map(str::to_string)
         .or_else(|| body.provider.as_deref().and_then(harness_engine::provider_manager::keychain_get));
@@ -656,6 +671,7 @@ async fn save_managed_provider(
     Json(body): Json<ManagedProviderBody>,
 ) -> Response {
     if !authorized(&state, &query, &headers) { return unauthorized(); }
+    if hide_remote_providers() { return remote_providers_disabled(); }
     let path = match profile_registry_path() {
         Ok(path) => path,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
@@ -690,6 +706,7 @@ async fn delete_managed_provider(
     headers: HeaderMap,
 ) -> Response {
     if !authorized(&state, &query, &headers) { return unauthorized(); }
+    if hide_remote_providers() { return remote_providers_disabled(); }
     let path = match profile_registry_path() {
         Ok(path) => path,
         Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
@@ -762,6 +779,15 @@ async fn select_profile(
     if !loaded.models.contains_key(&body.name) {
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("unknown profile `{}`", body.name) }))).into_response();
     }
+    if hide_remote_providers()
+        && loaded
+            .models
+            .get(&body.name)
+            .map(|profile| profile.provider.as_deref() != Some("local"))
+            .unwrap_or(false)
+    {
+        return remote_providers_disabled();
+    }
     let Some(file) = profile_file() else {
         return (StatusCode::CONFLICT, Json(json!({ "error": "HARNESS_PROFILE_FILE is not configured" }))).into_response();
     };
@@ -824,10 +850,80 @@ async fn providers_status(
         "restart_required": active != current_provider,
         "providers": list,
         "remote_hidden": hide_remote,
+        "remote_opt_in": providers::remote_opt_in(),
         "secrets_path": if hide_remote {
             String::new()
         } else {
             providers::secrets_path().map(|path| path.to_string_lossy().to_string()).unwrap_or_default()
+        },
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct RemoteProvidersBody {
+    enabled: bool,
+}
+
+async fn set_remote_providers(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<RemoteProvidersBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    if let Err(error) = providers::set_remote_opt_in(body.enabled) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
+    }
+    if body.enabled {
+        return Json(json!({
+            "enabled": true,
+            "restart_required": false,
+        }))
+        .into_response();
+    }
+
+    let active_before = providers::active().unwrap_or_default();
+    let _ = providers::select("local");
+    let mut profile_reset = false;
+    if let (Some(file), Ok(path)) = (profile_file(), profile_registry_path()) {
+        if let Ok(Some(loaded)) = registry::load(&path) {
+            let current = current_profile_name(loaded.default.as_ref());
+            let current_is_remote = loaded
+                .models
+                .get(&current)
+                .map(|profile| profile.provider.as_deref() != Some("local"))
+                .unwrap_or(false);
+            if current_is_remote {
+                if let Some((name, _)) = loaded
+                    .models
+                    .iter()
+                    .find(|(_, profile)| profile.provider.as_deref() == Some("local"))
+                {
+                    if let Some(parent) = file.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    if std::fs::write(&file, format!("{name}\n")).is_ok() {
+                        profile_reset = true;
+                    }
+                }
+            }
+        }
+    }
+    let restart_required = state.config.remote || active_before != "local" || profile_reset;
+    Json(json!({
+        "enabled": false,
+        "restart_required": restart_required,
+        "message": if restart_required {
+            "Remote providers disabled. Restart Lyra to return to the local-only provider."
+        } else {
+            "Remote providers disabled."
         },
     }))
     .into_response()
@@ -2450,6 +2546,15 @@ async fn chat(
     if !authorized(&state, &query, &headers) {
         return unauthorized();
     }
+    if hide_remote_providers() && state.config.remote {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": "remote providers are disabled while a remote provider is still active; restart Lyra in local-only mode"
+            })),
+        )
+            .into_response();
+    }
     if body.prompt.trim().is_empty() {
         return (StatusCode::BAD_REQUEST, "prompt is empty").into_response();
     }
@@ -3769,6 +3874,19 @@ async fn run_automation(state: Arc<AppState>, task: AutomationTask) {
         if let Some(entry) = tasks.iter_mut().find(|entry| entry.id == task.id) {
             entry.last_result = Some(preview);
             entry.last_session = session_id;
+            entry.last_run = Some(Local::now().timestamp());
+        }
+        drop(tasks);
+        let _ = save_automations(&state).await;
+        return;
+    }
+    if hide_remote_providers() && state.config.remote {
+        let mut tasks = state.automations.lock().await;
+        if let Some(entry) = tasks.iter_mut().find(|entry| entry.id == task.id) {
+            entry.last_result = Some(
+                "automation blocked: remote providers are disabled; restart Lyra in local-only mode"
+                    .to_string(),
+            );
             entry.last_run = Some(Local::now().timestamp());
         }
         drop(tasks);

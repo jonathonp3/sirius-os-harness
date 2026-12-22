@@ -29,7 +29,8 @@ Complete [Prerequisites and host setup](docs/prerequisites.md) first.
   same engine and providers but is intentionally desktop-agnostic rather than
   trying to imitate a native GNOME app.
 - **Outside GNOME with local models:** use **Lyra**. It keeps Deneb's
-  interface but enables the local llama.cpp provider and hides remote providers.
+  interface but enables the local llama.cpp provider and hides remote providers
+  by default.
 
 ## One app family
 
@@ -92,15 +93,16 @@ per-message actions, and a single four-card tool history.
 ![Lyra](docs/images/lyra-electron.png)
 
 Lyra brings Vega's local-model workflow to the Deneb
-interface. The local llama.cpp provider is the only provider shown; the
-settings panel has no API-key or billing sections.
+interface. Local llama.cpp is the default provider; remote providers are hidden
+unless enabled in **Settings → Remote providers**.
 
 - **Models:** select an installed GGUF with **Use model**; llama-server
   restarts and Lyra reloads. **Details** shows shards, the projector, and the
   extra PLE shard.
 - **Hugging Face:** search GGUF repositories, inspect files, install, and watch
   download progress.
-- **Local only:** `http://127.0.0.1:8080`, remote providers hidden.
+- **Local-first:** `http://127.0.0.1:8080` is the default; remote providers are
+  hidden until enabled in Settings.
 - **Copy chat:** copy the full transcript from the composer or command palette.
 - **Compare chats:** select two chats and compare their transcripts side by side.
 - **Sync:** share a folder and owner name with Vega to sync chats and import
@@ -112,9 +114,10 @@ settings panel has no API-key or billing sections.
   locally, with progress and optional document retrieval per chat.
 - **Library:** built-in and saved prompt templates plus named workflow presets.
 
-**Why local only:** Lyra is the Electron equivalent of Vega. It deliberately
-omits remote-provider, API-key, secrets, and billing UI so a local-model user
-gets a focused offline workspace without accidental cloud configuration.
+**Why local first:** Lyra is the Electron equivalent of Vega. Local llama.cpp
+and hidden remote providers are the default, so a local-model user gets a
+focused offline workspace without accidental cloud configuration. Remote
+providers can be enabled explicitly when wanted.
 
 ---
 
@@ -221,7 +224,7 @@ need the `llama-server` prerequisites from
 - Help and diagnostics panel with runtime details, model-server probing, and
   troubleshooting.
 - Per-message feedback and branch-from-response actions.
-- No API-key, secrets, or billing UI; the local provider is the only provider.
+- Local llama.cpp is the default; remote providers are opt-in.
 - AppImage builds.
 
 ---

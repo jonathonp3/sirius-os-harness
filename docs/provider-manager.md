@@ -20,7 +20,9 @@ no longer published to.
 
 ## Provider manager
 
-Both apps support custom OpenAI-compatible providers.
+Altair and Deneb support custom OpenAI-compatible providers. Lyra exposes the
+same manager after opting into remote providers; Vega uses a simpler
+built-in/custom provider form with keychain-backed keys.
 
 ### Altair
 
@@ -73,6 +75,34 @@ Deneb supports:
 - Select visible / Clear selection
 - Save includes checked discovered models
 - OpenRouter gateway preset
+
+### Lyra (opt-in)
+
+Lyra starts in local-only mode. Open:
+
+```text
+Settings -> Remote providers -> Enable remote providers
+```
+
+This reveals remote providers in the sidebar, remote profiles, the secrets file
+path, and the provider manager under **Model providers**. Remote selection
+requires a Lyra restart. Turning remote providers off resets the provider
+selection to Local llama.cpp and requires a restart to finish returning to
+local-only operation.
+
+### Vega (opt-in)
+
+Vega also starts in local-only mode. Open:
+
+```text
+Settings -> Remote providers
+```
+
+Enable remote providers, choose a built-in provider or **Custom
+OpenAI-compatible**, then save the endpoint, model, and optional API key. The
+key is stored in the desktop keychain, and the secret file path is shown in the
+same group. New chat requests use the remote provider while remote mode is
+enabled.
 
 ## Keys
 
@@ -229,4 +259,3 @@ bash scripts/package-appimage.sh
 cd apps/altair
 VERSION=0.3.0 BIN=../../target/release/altair bash packaging/package-appimage.sh
 ```
-
