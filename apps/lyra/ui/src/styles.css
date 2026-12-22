@@ -746,6 +746,7 @@ html[data-theme="light"] .thinking-terminal { background:#f1f5f9; border-color:#
 /* Reasoning disclosure: collapsed to one summary line, expandable in place. */
 .work-block { margin: .5rem 0; }
 .work-block > summary { font-size: .78rem; color: #8d98a8; }
+.work-hidden { color: #7d8796; font-size: .78rem; margin: .35rem 0; }
 .reasoning-block > summary { display: flex; align-items: baseline; gap: .15rem; min-width: 0; }
 .reasoning-label { flex: 0 0 auto; color: #9aa4b2; }
 .reasoning-summary { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6f7987; }

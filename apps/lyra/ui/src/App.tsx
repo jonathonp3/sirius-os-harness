@@ -102,6 +102,12 @@ export function App() {
   const [orchestrator, setOrchestrator] = useState(() => localStorage.getItem("altair-orchestrator") ?? "off");
   const [plan, setPlan] = useState(() => localStorage.getItem("altair-plan") ?? "off");
   const [permissionMode, setPermissionMode] = useState(() => localStorage.getItem("altair-permission") ?? "full-access");
+  const [workDetail, setWorkDetail] = useState(() => {
+    const saved = localStorage.getItem("altair-work-detail");
+    return saved === "compact" || saved === "standard" || saved === "verbose" ? saved : "detailed";
+  });
+  const [collapseWork, setCollapseWork] = useState(() => localStorage.getItem("altair-collapse-work") === "next" ? "next" : "completion");
+  const [collapsedWork, setCollapsedWork] = useState<Set<string>>(() => new Set());
   const [gitRepositories, setGitRepositories] = useState<string[]>([]);
   const [gitPermissionStatus, setGitPermissionStatus] = useState("");
   const [memoryOpen, setMemoryOpen] = useState(false);
@@ -256,6 +262,8 @@ export function App() {
     localStorage.setItem("altair-orchestrator", orchestrator);
     localStorage.setItem("altair-plan", plan);
     localStorage.setItem("altair-permission", permissionMode);
+    localStorage.setItem("altair-work-detail", workDetail);
+    localStorage.setItem("altair-collapse-work", collapseWork);
     localStorage.setItem("altair-spell", spellEnabled ? "on" : "off");
     localStorage.setItem("altair-screen-size", screenSize);
     localStorage.setItem("altair-export-format", exportFormat);
@@ -265,7 +273,7 @@ export function App() {
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, orchestrator, plan, permissionMode, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
+  }, [effort, teamwork, orchestrator, plan, permissionMode, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
 
   // Orchestrator mode is shared with Vega and Deneb: the server holds it, the
   // local value is only a cache for the first paint.
@@ -507,6 +515,9 @@ export function App() {
       approvalRemaining.current = 0;
       session.current = event.session;
       setActiveSession(event.session);
+      if (collapseWork === "completion") {
+        setCollapsedWork((current) => new Set(current).add(id));
+      }
       void refresh();
       const assistantId = id;
       const doneSession = event.session;
@@ -532,6 +543,13 @@ export function App() {
     setAttachments([]);
     setImages([]);
     setError("");
+    if (collapseWork === "next") {
+      setCollapsedWork((current) => {
+        const next = new Set(current);
+        items.filter((item) => item.role === "assistant").forEach((item) => next.add(item.id));
+        return next;
+      });
+    }
     setBusy(true);
     const user: Item = { id: makeId(), role: "user", text };
     const assistant: Item = { id: makeId(), role: "assistant", text: "" };
@@ -992,8 +1010,14 @@ export function App() {
             return (
             <article key={item.id} className={`message ${item.role}`}>
               <div className="role">{item.role === "assistant" ? "Lyra" : item.role}</div>
-              {item.reasoning && (
-                <details className="work-block reasoning-block">
+              {workDetail === "compact" && (item.reasoning || (item.tools?.length ?? 0) > 0) && (
+                <div className="work-hidden">Work hidden · {item.tools?.length ?? 0} tool step(s)</div>
+              )}
+              {workDetail !== "compact" && item.reasoning && (
+                <details
+                  className="work-block reasoning-block"
+                  open={workDetail === "detailed" || workDetail === "verbose" ? !collapsedWork.has(item.id) : undefined}
+                >
                   <summary>
                     <span className="reasoning-label">Thinking</span>
                     {reasoningSummary(item.reasoning) && (
@@ -1003,30 +1027,41 @@ export function App() {
                   <pre className="thinking-terminal">{item.reasoning}</pre>
                 </details>
               )}
-              {item.tools?.map((tool, index) => (
+              {workDetail !== "compact" && (item.tools?.length ?? 0) > 0 && (
                 <details
-                  className="tool"
-                  key={`${tool.name}-${index}`}
-                  open={findPaths(`${tool.arguments}\n${tool.preview ?? ""}`).length > 0}
+                  className="work-block"
+                  open={workDetail === "detailed" || workDetail === "verbose" ? !collapsedWork.has(item.id) : undefined}
                 >
-                  <summary>{tool.name}</summary>
-                  <pre>{tool.arguments}</pre>
-                  {tool.preview && (
-                    <pre
-                      className="preview"
-                      onContextMenu={(event) => {
-                        const hit = findPaths(tool.preview ?? "")[0];
-                        if (!hit) return;
-                        event.preventDefault();
-                        agentPathMenu(hit.path);
-                      }}
+                  <summary>
+                    Work{item.tools?.length ? ` · ${item.tools.length} tool step(s)` : ""}
+                    {workDetail === "standard" ? " · summary" : ""}
+                  </summary>
+                  {item.tools?.map((tool, index) => (
+                    <details
+                      className="tool"
+                      key={`${tool.name}-${index}`}
+                      open={findPaths(`${tool.arguments}\n${tool.preview ?? ""}`).length > 0}
                     >
-                      {tool.preview}
-                    </pre>
-                  )}
-                  <PathLinks text={`${tool.arguments}\n${tool.preview ?? ""}`} onOpen={openAgentPath} onMenu={agentPathMenu} />
+                      <summary>{tool.name}</summary>
+                      <pre>{tool.arguments}</pre>
+                      {tool.preview && (
+                        <pre
+                          className="preview"
+                          onContextMenu={(event) => {
+                            const hit = findPaths(tool.preview ?? "")[0];
+                            if (!hit) return;
+                            event.preventDefault();
+                            agentPathMenu(hit.path);
+                          }}
+                        >
+                          {tool.preview}
+                        </pre>
+                      )}
+                      <PathLinks text={`${tool.arguments}\n${tool.preview ?? ""}`} onOpen={openAgentPath} onMenu={agentPathMenu} />
+                    </details>
+                  ))}
                 </details>
-              ))}
+              )}
               {item.role === "assistant" ? (
                 <>
                   <Markdown
@@ -1474,7 +1509,24 @@ export function App() {
                   <option value="read-only">Read only</option>
                 </select>
               </label>
+              <label className="setting-field">
+                <span>Work details</span>
+                <select className="profile-select" value={workDetail} onChange={(event) => setWorkDetail(event.target.value)}>
+                  <option value="compact">Compact</option>
+                  <option value="standard">Standard</option>
+                  <option value="detailed">Detailed (default)</option>
+                  <option value="verbose">Verbose</option>
+                </select>
+              </label>
+              <label className="setting-field">
+                <span>Collapse work details</span>
+                <select className="profile-select" value={collapseWork} onChange={(event) => setCollapseWork(event.target.value)}>
+                  <option value="completion">On completion</option>
+                  <option value="next">On next message</option>
+                </select>
+              </label>
               <div className="setting-note">Effort is sent as reasoning_effort. Orchestrator exposes only the subagent tool; it plans and delegates instead of editing files.</div>
+              <div className="setting-note">Compact hides work details; Standard shows collapsed work summaries; Detailed and Verbose open work until it is collapsed. Collapse work details controls when open work closes.</div>
               <div className="setting-field">
                 <span>Git commit/push repositories</span>
                 <button onClick={() => void addGitRepository()}>Add repository…</button>

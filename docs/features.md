@@ -108,6 +108,8 @@ Lyra is the local-model edition of Deneb.
   update checks, and troubleshooting guidance.
 - Per-message feedback with an optional negative-rating reason.
 - Branch from an assistant response into a new session.
+- Work-detail and collapse settings for reasoning and tool steps: Compact,
+  Standard, Detailed, Verbose, On completion, and On next message.
 - No API-key, secrets, or billing settings.
 - Vega-family crescent icon with a plum, amber, ivory, and aqua palette.
 

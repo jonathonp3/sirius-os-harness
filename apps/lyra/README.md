@@ -48,4 +48,6 @@ The settings panel is local-only:
   Lyra.
 - **Hugging Face** searches GGUF repositories, lists their GGUF files, downloads
   an install, and shows download progress.
+- **Work details** controls how reasoning and tool steps are shown; **Collapse
+  work details** closes them on completion or on the next message.
 - API-key and billing sections are intentionally absent.

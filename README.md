@@ -100,6 +100,8 @@ settings panel has no API-key or billing sections.
 - **Hugging Face:** search GGUF repositories, inspect files, install, and watch
   download progress.
 - **Local only:** `http://127.0.0.1:8080`, remote providers hidden.
+- **Work details:** Compact, Standard, Detailed, and Verbose, with collapse on
+  completion or the next message.
 
 **Why local only:** Lyra is the Electron equivalent of Vega. It deliberately
 omits remote-provider, API-key, secrets, and billing UI so a local-model user
