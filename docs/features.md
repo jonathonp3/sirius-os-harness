@@ -96,13 +96,13 @@ Vega is the native desktop app for local llama.cpp models.
   Start/Stop/Restart/Refresh controls and a setup check.
 - Local-first by default; **Settings → Remote providers** opts into a built-in
   or custom OpenAI-compatible provider for chat requests.
-- MCP server, tool, and failure browser with per-server **Verify**.
+- MCP server, tool, and failure browser with reload and failure reporting.
 - Each server shows `running` or `idle`. `idle` is healthy: servers start on the
   first tool call, so nothing spawns at startup.
 - Skills and plugins switches, persisted in
   `~/.config/sirius-harness/gtk-disabled.json`.
-- Themes: System, Light, Dark, Sepia, Solarized Dark, Solarized Light
-  (Golden Sand).
+- Themes: System, Light, Dark, Sepia, Golden Sand, Xterm, Dracula, Nord,
+  Catppuccin Frappe, Everblush, Horizon, IR Black, plus custom GTK XML themes.
 - Font family, text size, and window size.
 - Help, diagnostics, version information, and copy buttons.
 
@@ -110,36 +110,52 @@ Vega is the native desktop app for local llama.cpp models.
 
 Lyra is the local-model edition of Deneb.
 
+### Chat and sessions
+
 - Same Deneb chat, workspace, tool, and export interface.
-- Local llama.cpp is the default; **Settings → Remote providers** opts into
-  built-in or custom OpenAI-compatible providers.
-- Model cards show alias, size, quantization, and vision metadata; **Details**
-  shows the shard and projector inventory.
-- **Use model** switches llama-server immediately and restarts Lyra.
-- Hugging Face GGUF search, file listing, install, and download progress.
-- Cancel an in-progress Hugging Face model download.
-- Local runtime status with service health, context, quantization, slots,
-  vision projector, last tune results, Start/Stop/Restart/Refresh controls,
-  and a setup check.
-- Help & diagnostics panel with runtime status, a model-server probe,
-  update checks, and troubleshooting guidance.
-- Per-message feedback with an optional negative-rating reason.
-- Branch from an assistant response into a new session.
-- Copy the full role-labelled chat transcript from the composer or the command
-  palette.
-- Work-detail and collapse settings for reasoning and tool steps: Compact,
-  Standard, Detailed, Verbose, On completion, and On next message.
+- Markdown chat, reasoning and tool cards, work-detail/collapse controls, text
+  and image attachments, stop, undo, approvals, per-message feedback, branch
+  from response, copy chat, and spell check.
+- Workspace tabs, full-message search with snippets, pin/rename/delete, select
+  all, bulk export/delete, and Markdown/JSON/HTML/text export.
 - Compare exactly two selected chats side by side.
 - Shared/cloud session sync through a chosen folder, with owner namespaces and
   shared-session import.
+- Prompt & workflow library shared with Vega, with built-in/user prompt
+  templates and named workflow presets.
+
+### Local models and runtime
+
+- Model cards show alias, size, quantization, and vision metadata; **Details**
+  shows every shard, the projector, and the extra PLE shard.
+- **Use model** switches llama-server immediately and restarts Lyra.
+- Hugging Face GGUF search, file listing, install, download progress, and
+  cancel.
+- Local runtime status with service health, context, quantization, slots,
+  vision projector, last tune results, Start/Stop/Restart/Refresh controls,
+  and a setup check.
+
+### Workspace, tools, and agent controls
+
+- File browser/editor with unified/split diff and per-hunk accept/reject, image
+  browser, command palette, MCP Verify, memory, scheduled tasks, tool calls,
+  subagent status/terminate, skills/plugins, and tunables.
+- Effort selector, agent teamwork, orchestrator mode, plan mode, edit
+  permissions, and per-repository Git allowlist.
 - Opt-in web research with search, page fetch, and approval-gated downloads.
 - Documents manager and local hybrid document retrieval for explicitly added
   files, folders, and opt-in code folders, with background indexing progress.
-- Prompt & workflow library shared with Vega, with built-in/user prompt
-  templates and named workflow presets.
-- Remote providers are opt-in; local-only mode hides remote providers, custom
-  provider management, and their settings.
-- Vega-family crescent icon with a plum, amber, ivory, and aqua palette.
+
+### Providers, appearance, and diagnostics
+
+- Local llama.cpp is the default; **Settings → Remote providers** opts into
+  built-in or custom OpenAI-compatible providers, including the provider
+  manager and keychain-backed custom keys. Local-only mode hides remote
+  providers, custom-provider management, and their settings.
+- Help & diagnostics panel with runtime status, a model-server probe, update
+  checks, and troubleshooting guidance.
+- Custom CSS themes, screen-size control, feedback/branch actions, and a
+  Vega-family crescent icon with a plum, amber, ivory, and aqua palette.
 
 ## Shared engine
 
