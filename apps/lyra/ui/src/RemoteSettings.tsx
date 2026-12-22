@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { client } from "@sirius/harness-ui";
-import type { ProviderStatus } from "@sirius/harness-ui";
+import type { ProviderStatus, ProviderTestResult } from "@sirius/harness-ui";
 import { ProviderManager } from "./ProviderManager";
 
 export function RemoteSettings({ onChanged }: { onChanged: () => void }) {
@@ -8,6 +8,8 @@ export function RemoteSettings({ onChanged }: { onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<ProviderTestResult | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -45,6 +47,39 @@ export function RemoteSettings({ onChanged }: { onChanged: () => void }) {
     }
   }
 
+  async function toggleStopLocal() {
+    const next = !(status?.stop_local_when_remote ?? false);
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await client().setRemoteRuntime(next);
+      setMessage(next
+        ? "The local llama-server will stop while a remote provider is active."
+        : "The local llama-server will remain available while a remote provider is active.");
+      await refresh();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function testProvider() {
+    if (!status) return;
+    setTesting(true);
+    setError("");
+    setTestResult(null);
+    try {
+      const result = await client().testProvider({ profile: status.active });
+      setTestResult(result);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setTesting(false);
+    }
+  }
+
   return (
     <>
       <section>
@@ -70,6 +105,31 @@ export function RemoteSettings({ onChanged }: { onChanged: () => void }) {
             {busy ? "Saving…" : enabled ? "Return to local-only" : "Enable remote providers"}
           </button>
         </div>
+        {enabled && (
+          <>
+            <div className="setting-row">
+              <span>Stop local llama-server while using a remote provider</span>
+              <button onClick={() => void toggleStopLocal()} disabled={busy}>
+                {status?.stop_local_when_remote ? "On" : "Off"}
+              </button>
+            </div>
+            <div className="setting-note">
+              When on, the local model service stops whenever the active provider is remote and starts again when
+              returning to the local provider. A running chat is never interrupted.
+            </div>
+            <div className="action-row">
+              <button onClick={() => void testProvider()} disabled={testing || !status?.active}>
+                {testing ? "Testing…" : "Test current provider"}
+              </button>
+            </div>
+            {testResult && (
+              <div className="setting-note">
+                Test passed: {testResult.model} responded in {testResult.latency_ms} ms
+                {testResult.message ? ` · ${testResult.message}` : ""}
+              </div>
+            )}
+          </>
+        )}
       </section>
       {enabled && (
         <ProviderManager

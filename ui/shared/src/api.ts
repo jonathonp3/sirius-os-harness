@@ -1,6 +1,6 @@
 import { readSse } from "./sse";
 import type { SkillInfo, PluginInfo, McpStatus, McpVerifyResult, AutomationTask } from "./types";
-import type { BenchmarkEntry, ChatRequest, DiscoveredModel, DocumentHit, DocumentIndexProgress, DocumentIndexReport, DocumentsResponse, HarnessEvent, LocalModelDetails, LocalRuntime, LocalRuntimeDoctor, ManagedModel, ManagedProvider, MemoryEntry, ModelCompareResult, PerformanceHistory, PromptTemplate, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, SyncConfig, SyncReport, SyncStatus, WorkflowPreset, WorkflowSettings, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
+import type { BenchmarkEntry, ChatRequest, DiscoveredModel, DocumentHit, DocumentIndexProgress, DocumentIndexReport, DocumentsResponse, HarnessEvent, LocalModelDetails, LocalRuntime, LocalRuntimeDoctor, ManagedModel, ManagedProvider, MemoryEntry, ModelCompareResult, PerformanceHistory, PromptTemplate, ProviderStatus, ProviderTestInput, ProviderTestResult, ProfilesResponse, SessionDetail, SessionSummary, SyncConfig, SyncReport, SyncStatus, WorkflowPreset, WorkflowSettings, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 /// Read an error response, preferring the server's `error` field over raw JSON.
 async function errorText(response: Response): Promise<string> {
@@ -34,6 +34,26 @@ export class HarnessClient {
     const response = await fetch(this.url("/api/providers"), { headers: this.headers() });
     if (!response.ok) throw new Error(await response.text());
     return response.json() as Promise<ProviderStatus>;
+  }
+
+  async testProvider(input: ProviderTestInput): Promise<ProviderTestResult> {
+    const response = await fetch(this.url("/api/providers/test"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify(input),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json() as Promise<ProviderTestResult>;
+  }
+
+  async setRemoteRuntime(stopLocalWhenRemote: boolean): Promise<{ stop_local_when_remote: boolean }> {
+    const response = await fetch(this.url("/api/remote-runtime"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ stop_local_when_remote: stopLocalWhenRemote }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json();
   }
 
   async profiles(): Promise<ProfilesResponse> {

@@ -50,6 +50,7 @@ struct RemoteProviderSettings {
     endpoint: String,
     model: String,
     profile: String,
+    stop_local: bool,
 }
 
 struct ProfileEntry {
@@ -122,7 +123,7 @@ fn profile_provider(profile: &Profile) -> providers::Spec {
         .or_else(|| providers::PROVIDERS.iter().copied().find(|spec| {
             spec.id != "local" && profile.endpoint.as_deref() == Some(spec.endpoint)
         }))
-        .unwrap_or(providers::PROVIDERS[1])
+        .unwrap_or_else(|| providers::spec("custom").expect("custom provider"))
 }
 
 fn profile_key(profile: &Profile) -> Option<String> {
@@ -154,6 +155,124 @@ fn refresh_remote_profile_combo(state: &Rc<RefCell<AppState>>) {
     }
 }
 
+fn apply_remote_runtime_policy(state: &Rc<RefCell<AppState>>) {
+    let (stop_local, enabled, busy) = {
+        let st = state.borrow();
+        (st.remote.stop_local, st.remote_enabled, st.busy)
+    };
+    if busy {
+        return;
+    }
+    let action = if enabled && stop_local { "stop" } else { "start" };
+    std::thread::spawn(move || {
+        if let Err(error) = modelctl_json(&[action]) {
+            eprintln!("[remote-runtime] could not {action} local llama-server: {error}");
+        }
+    });
+}
+
+fn test_remote_configuration(
+    state: &Rc<RefCell<AppState>>,
+    profile_name: &str,
+    provider: &str,
+    endpoint: &str,
+    model: &str,
+    key: &str,
+    status: &gtk::Label,
+    button: &gtk::Button,
+) {
+    if !state.borrow().remote_enabled {
+        status.set_text("Enable remote providers before testing a provider.");
+        return;
+    }
+    let profile = if profile_name.trim().is_empty() {
+        None
+    } else {
+        state.borrow().profiles.iter()
+            .find(|entry| entry.name == profile_name)
+            .map(|entry| entry.profile.clone())
+    };
+    if !profile_name.trim().is_empty() && profile.is_none() {
+        status.set_text("Selected managed profile was not found.");
+        return;
+    }
+    let (spec, endpoint, model, api_key, require_key, temperature) = if let Some(profile) = &profile {
+        let spec = profile_provider(profile);
+        if spec.id == "local" {
+            status.set_text("The selected profile uses the local runtime; test the local service there instead.");
+            return;
+        }
+        (
+            spec,
+            profile.endpoint.clone().unwrap_or_else(|| spec.endpoint.to_string()),
+            profile.model.clone(),
+            profile_key(profile),
+            spec.key_env.is_some(),
+            profile.temperature.unwrap_or_else(|| spec.temperature()),
+        )
+    } else {
+        let spec = remote_spec_for_provider(provider);
+        let explicit = (provider == "custom").then_some("CUSTOM_API_KEY");
+        let api_key = if key.trim().is_empty() {
+            providers::api_key_with(&spec, explicit).ok().flatten()
+        } else {
+            Some(key.trim().to_string())
+        };
+        (
+            spec,
+            if endpoint.trim().is_empty() { spec.endpoint.to_string() } else { endpoint.trim().to_string() },
+            if model.trim().is_empty() { spec.model.to_string() } else { model.trim().to_string() },
+            api_key,
+            spec.key_env.is_some(),
+            spec.temperature(),
+        )
+    };
+    let runtime = state.borrow().runtime.clone();
+    button.set_sensitive(false);
+    status.set_text("Testing provider…");
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let endpoint_for_spawn = endpoint.clone();
+    let model_for_spawn = model.clone();
+    runtime.spawn(async move {
+        let _ = sender.send(
+            providers::test_connection(
+                &endpoint_for_spawn,
+                &model_for_spawn,
+                api_key.as_deref(),
+                require_key,
+                temperature,
+            )
+            .await,
+        );
+    });
+    let button = button.clone();
+    let status = status.clone();
+    gtk::glib::timeout_add_local(Duration::from_millis(200), move || {
+        match receiver.try_recv() {
+            Ok(Ok(result)) => {
+                status.set_text(&format!(
+                    "Test passed: {} responded in {} ms · {}",
+                    result.model, result.latency_ms, result.message
+                ));
+                button.set_sensitive(true);
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                status.set_text(&format!("Test failed: {error:#}"));
+                button.set_sensitive(true);
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("Provider test stopped.");
+                button.set_sensitive(true);
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+    let _ = spec;
+}
+
 fn load_remote_settings() -> RemoteProviderSettings {
     let value = std::fs::read_to_string(remote_settings_path())
         .ok()
@@ -174,6 +293,7 @@ fn load_remote_settings() -> RemoteProviderSettings {
         endpoint: value.get("endpoint").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
         model: value.get("model").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
         profile: value.get("profile").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
+        stop_local: value.get("stop_local").and_then(serde_json::Value::as_bool).unwrap_or(false),
     }
 }
 
@@ -190,6 +310,7 @@ fn save_remote_settings(settings: &RemoteProviderSettings) -> std::io::Result<()
             "endpoint": settings.endpoint,
             "model": settings.model,
             "profile": settings.profile,
+            "stop_local": settings.stop_local,
         }))? + "\n",
     )?;
     std::fs::rename(temp, path)?;
@@ -5517,6 +5638,7 @@ fn main() -> anyhow::Result<()> {
     let font_provider_start = font_provider.clone();
 
     let update_notice = update_report.clone();
+    let state_lease = state.clone();
     let app = adw::Application::builder().application_id("org.siriusos.Vega").build();
     app.connect_activate(move |app| {
         // GTK is only initialised once the application runs, so the zoom has
@@ -6658,9 +6780,7 @@ fn main() -> anyhow::Result<()> {
                     status_send.set_text("remote provider endpoint/model is not configured");
                     return;
                 }
-                let needs_key = remote_profile.as_ref().is_some_and(|profile| {
-                    profile.api_key_env.is_some() || remote_spec.is_some_and(|spec| spec.key_env.is_some())
-                }) || remote_spec.is_some_and(|spec| spec.key_env.is_some());
+                let needs_key = remote_spec.is_some_and(|spec| spec.key_env.is_some());
                 if needs_key && remote_api_key.is_none() {
                     status_send.set_text("missing API key for the remote provider");
                     return;
@@ -8132,6 +8252,7 @@ fn main() -> anyhow::Result<()> {
                         } else {
                             "Local-only mode."
                         });
+                        apply_remote_runtime_policy(&state_remote_switch);
                     }
                     Err(error) => {
                         remote_switch_status.set_text(&format!("Could not change remote-provider mode: {error:#}"));
@@ -8139,6 +8260,22 @@ fn main() -> anyhow::Result<()> {
                 }
             });
             remote_group.add(&remote_switch);
+
+            let remote_stop_local_row = adw::SwitchRow::new();
+            remote_stop_local_row.set_title("Stop local llama-server while remote mode is enabled");
+            remote_stop_local_row.set_subtitle("Stops the local model service when remote mode is on, and starts it again when returning to local mode. A running chat is never interrupted.");
+            remote_stop_local_row.set_active(st.remote.stop_local);
+            let state_stop_local_switch = state_settings.clone();
+            remote_stop_local_row.connect_active_notify(move |row| {
+                let settings = {
+                    let mut st = state_stop_local_switch.borrow_mut();
+                    st.remote.stop_local = row.is_active();
+                    st.remote.clone()
+                };
+                let _ = save_remote_settings(&settings);
+                apply_remote_runtime_policy(&state_stop_local_switch);
+            });
+            remote_group.add(&remote_stop_local_row);
 
             let initial_remote = st.remote.clone();
             let initial_spec = remote_provider_spec(&initial_remote);
@@ -8262,6 +8399,18 @@ fn main() -> anyhow::Result<()> {
                 remote_combo_status.set_text("Provider changed; click Save remote provider.");
             });
 
+            let remote_test_row = adw::ActionRow::new();
+            remote_test_row.set_title("Test provider");
+            remote_test_row.set_subtitle("Sends one minimal non-streaming chat request to validate the endpoint, model, protocol, and API key.");
+            let remote_test = gtk::Button::with_label("Test");
+            remote_test_row.add_suffix(&remote_test);
+            remote_group.add(&remote_test_row);
+            let remote_test_status = gtk::Label::new(None);
+            remote_test_status.set_xalign(0.0);
+            remote_test_status.set_wrap(true);
+            remote_test_status.add_css_class("dim-label");
+            remote_group.add(&remote_test_status);
+
             let remote_save_row = adw::ActionRow::new();
             remote_save_row.set_title("Save remote provider");
             let remote_save = gtk::Button::with_label("Save");
@@ -8279,6 +8428,34 @@ fn main() -> anyhow::Result<()> {
             let remote_save_profile = remote_profile_combo.clone();
             let remote_save_status = remote_status.clone();
             let remote_save_key_status = remote_key_status.clone();
+            let remote_test_state = state_settings.clone();
+            let remote_test_profile = remote_profile_combo.clone();
+            let remote_test_provider = remote_combo.clone();
+            let remote_test_endpoint = remote_endpoint_entry.clone();
+            let remote_test_model = remote_model_entry.clone();
+            let remote_test_key = remote_key_entry.clone();
+            let remote_test_button = remote_test.clone();
+            let remote_test_label = remote_test_status.clone();
+            remote_test.connect_clicked(move |_| {
+                let profile = remote_test_profile
+                    .active_id()
+                    .map(|id| id.to_string())
+                    .unwrap_or_default();
+                let provider = remote_test_provider
+                    .active_id()
+                    .unwrap_or_else(|| "deepseek".into())
+                    .to_string();
+                test_remote_configuration(
+                    &remote_test_state,
+                    &profile,
+                    &provider,
+                    &remote_test_endpoint.text(),
+                    &remote_test_model.text(),
+                    &remote_test_key.text(),
+                    &remote_test_label,
+                    &remote_test_button,
+                );
+            });
             remote_save.connect_clicked(move |_| {
                 let provider = remote_save_combo
                     .active_id()
@@ -8289,6 +8466,7 @@ fn main() -> anyhow::Result<()> {
                     endpoint: remote_save_endpoint.text().to_string(),
                     model: remote_save_model.text().to_string(),
                     profile: remote_save_profile.active_id().map(|id| id.to_string()).unwrap_or_default(),
+                    stop_local: remote_save_state.borrow().remote.stop_local,
                 };
                 let key = remote_save_key.text().to_string();
                 if !key.trim().is_empty() {
@@ -8302,6 +8480,7 @@ fn main() -> anyhow::Result<()> {
                 match save_remote_settings(&settings) {
                     Ok(()) => {
                         remote_save_state.borrow_mut().remote = settings;
+                        apply_remote_runtime_policy(&remote_save_state);
                         remote_save_status.set_text("Remote provider saved.");
                         remote_save_key_status.set_text(if remote_key_present(&provider) {
                             "API key ready"
@@ -8837,6 +9016,10 @@ fn main() -> anyhow::Result<()> {
     let modelctl = std::env::var_os("HOME")
         .map(|home| PathBuf::from(home).join(".local/bin/sirius-harness-modelctl"))
         .unwrap_or_else(|| PathBuf::from("sirius-harness-modelctl"));
+    let stop_local_on_startup = {
+        let st = state_lease.borrow();
+        st.remote_enabled && st.remote.stop_local
+    };
     {
         let modelctl = modelctl.clone();
         let pid = lease_pid.clone();
@@ -8847,6 +9030,11 @@ fn main() -> anyhow::Result<()> {
                 .output();
             match outcome {
                 Ok(output) if output.status.success() => {
+                    if stop_local_on_startup {
+                        let _ = std::process::Command::new(&modelctl)
+                            .args(["stop"])
+                            .output();
+                    }
                     let name = serde_json::from_slice::<serde_json::Value>(&output.stdout)
                         .ok()
                         .and_then(|value| value.get("model").and_then(|model| model.as_str()).map(str::to_string))

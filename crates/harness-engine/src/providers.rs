@@ -2,6 +2,7 @@
 //! Secrets are read from the environment or a 0600 secrets file; never from provider.json.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -158,6 +159,10 @@ fn remote_opt_in_path() -> Result<PathBuf> {
     Ok(config_dir()?.join("remote-opt-in"))
 }
 
+fn remote_stop_local_path() -> Result<PathBuf> {
+    Ok(config_dir()?.join("remote-stop-local"))
+}
+
 /// Whether this app has explicitly allowed remote providers.
 ///
 /// Local-only mode is the default. The marker lives in the app's provider
@@ -179,6 +184,134 @@ pub fn set_remote_opt_in(enabled: bool) -> Result<()> {
     std::fs::write(&path, if enabled { "on\n" } else { "off\n" })
         .with_context(|| format!("writing {}", path.display()))?;
     Ok(())
+}
+
+/// Whether remote mode should stop the local llama-server while it is active.
+pub fn stop_local_when_remote() -> bool {
+    remote_stop_local_path()
+        .map(|path| path.is_file())
+        .unwrap_or(false)
+}
+
+pub fn set_stop_local_when_remote(enabled: bool) -> Result<()> {
+    let path = remote_stop_local_path()?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if enabled {
+        std::fs::write(&path, "1\n")?;
+    } else if path.exists() {
+        std::fs::remove_file(&path)?;
+    }
+    Ok(())
+}
+
+pub fn profile_spec(profile: &crate::registry::Profile) -> Spec {
+    profile.provider.as_deref().and_then(spec)
+        .or_else(|| PROVIDERS.iter().copied().find(|provider| {
+            provider.id != "local" && profile.endpoint.as_deref() == Some(provider.endpoint)
+        }))
+        .unwrap_or_else(|| spec("custom").expect("custom provider"))
+}
+
+pub fn profile_api_key(profile: &crate::registry::Profile) -> Result<Option<String>> {
+    let spec = profile_spec(profile);
+    api_key_with(&spec, profile.api_key_env.as_deref())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderTestResult {
+    pub ok: bool,
+    pub endpoint: String,
+    pub model: String,
+    pub key_present: bool,
+    pub latency_ms: u64,
+    pub message: String,
+}
+
+/// Validate a remote OpenAI-compatible endpoint with a minimal non-streaming
+/// chat completion. This exercises the same endpoint, model, and key that real
+/// chat requests use.
+pub async fn test_connection(
+    endpoint: &str,
+    model: &str,
+    api_key: Option<&str>,
+    require_key: bool,
+    temperature: f32,
+) -> Result<ProviderTestResult> {
+    let endpoint = endpoint.trim().trim_end_matches('/');
+    let model = model.trim();
+    if endpoint.is_empty() {
+        bail!("provider endpoint is required");
+    }
+    if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
+        bail!("provider endpoint must start with http:// or https://");
+    }
+    if model.is_empty() {
+        bail!("provider model is required");
+    }
+    if require_key && api_key.map(|key| key.trim().is_empty()).unwrap_or(true) {
+        bail!("missing API key for the remote provider");
+    }
+    let url = if endpoint.ends_with("/v1") || endpoint.ends_with("/openai") {
+        format!("{endpoint}/chat/completions")
+    } else {
+        format!("{endpoint}/v1/chat/completions")
+    };
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(45))
+        .build()
+        .context("building provider test client")?;
+    let mut request = client
+        .post(&url)
+        .header("Accept", "application/json")
+        .json(&serde_json::json!({
+            "model": model,
+            "messages": [{"role": "user", "content": "Reply with OK."}],
+            "max_tokens": 4,
+            "temperature": temperature,
+            "stream": false,
+        }));
+    if let Some(key) = api_key.filter(|key| !key.trim().is_empty()) {
+        request = request.bearer_auth(key);
+    }
+    let started = Instant::now();
+    let response = request.send().await.with_context(|| format!("POST {url}"))?;
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let detail: String = text.chars().take(500).collect();
+        bail!("provider returned HTTP {status}: {}", detail.trim());
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(&text).context("provider did not return JSON")?;
+    if let Some(error) = value.get("error") {
+        bail!("provider returned an error: {error}");
+    }
+    let content = value
+        .pointer("/choices/0/message/content")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let usage = value
+        .pointer("/usage/total_tokens")
+        .and_then(serde_json::Value::as_u64);
+    let mut message = if content.is_empty() {
+        "provider responded successfully".to_string()
+    } else {
+        format!("provider replied: {content}")
+    };
+    if let Some(tokens) = usage {
+        message.push_str(&format!(" ({tokens} tokens)"));
+    }
+    Ok(ProviderTestResult {
+        ok: true,
+        endpoint: endpoint.to_string(),
+        model: model.to_string(),
+        key_present: api_key.is_some_and(|key| !key.trim().is_empty()),
+        latency_ms: started.elapsed().as_millis() as u64,
+        message,
+    })
 }
 
 pub fn selection_path() -> Result<PathBuf> {
@@ -400,5 +533,33 @@ mod defaults_tests {
         assert_eq!(defaults.max_tokens, deepseek.max_tokens);
         assert_eq!(defaults.temperature, deepseek.temperature());
         assert_eq!(defaults.context_limit, deepseek.context_limit);
+    }
+}
+
+#[cfg(test)]
+mod connection_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_connection_rejects_incomplete_configuration() {
+        assert!(test_connection("", "model", None, false, 0.0).await.is_err());
+        assert!(test_connection("ftp://example.com", "model", None, false, 0.0).await.is_err());
+        assert!(test_connection("https://example.com", "", None, false, 0.0).await.is_err());
+        let error = test_connection("https://example.com", "model", None, true, 0.0)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("missing API key"));
+    }
+
+    #[test]
+    fn unknown_provider_profiles_use_the_custom_spec() {
+        let profile: crate::registry::Profile = serde_json::from_str(
+            r#"{"model":"model","provider":"my-custom","endpoint":"http://localhost:9999/v1"}"#,
+        )
+        .expect("profile");
+        let spec = profile_spec(&profile);
+        assert_eq!(spec.id, "custom");
+        assert_eq!(spec.key_env, None);
     }
 }

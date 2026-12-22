@@ -134,6 +134,7 @@ pub async fn run(
         ui,
     });
     tokio::spawn(automation_loop(state.clone()));
+    tokio::spawn(apply_remote_runtime_policy(state.clone()));
     let app = Router::new()
         .route("/", get(index))
         .route("/assets/{file}", get(asset))
@@ -141,6 +142,8 @@ pub async fn run(
         .route("/api/models", get(models))
         .route("/api/providers", get(providers_status))
         .route("/api/remote-providers", post(set_remote_providers))
+        .route("/api/providers/test", post(test_provider))
+        .route("/api/remote-runtime", post(set_remote_runtime))
         .route("/api/profiles", get(profiles_status).post(select_profile))
         .route("/api/provider-manager", get(list_managed_providers).post(save_managed_provider))
         .route("/api/provider-manager/{id}", delete(delete_managed_provider))
@@ -869,6 +872,7 @@ async fn providers_status(
         "providers": list,
         "remote_hidden": hide_remote,
         "remote_opt_in": providers::remote_opt_in(),
+        "stop_local_when_remote": providers::stop_local_when_remote(),
         "secrets_path": if hide_remote {
             String::new()
         } else {
@@ -945,6 +949,184 @@ async fn set_remote_providers(
         },
     }))
     .into_response()
+}
+
+async fn apply_remote_runtime_policy(state: Arc<AppState>) {
+    if !providers::stop_local_when_remote() {
+        return;
+    }
+    let has_active_sessions = state
+        .active_sessions
+        .lock()
+        .map(|sessions| !sessions.is_empty())
+        .unwrap_or(true);
+    if has_active_sessions {
+        return;
+    }
+    let action = if state.config.remote { "stop" } else { "start" };
+    if let Err(error) = modelctl(&[action]).await {
+        eprintln!("[remote-runtime] could not {action} local llama-server: {error:#}");
+    }
+}
+
+#[derive(Deserialize)]
+struct RemoteRuntimeBody {
+    stop_local_when_remote: bool,
+}
+
+async fn set_remote_runtime(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<RemoteRuntimeBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    if let Err(error) = providers::set_stop_local_when_remote(body.stop_local_when_remote) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response();
+    }
+    if body.stop_local_when_remote {
+        tokio::spawn(apply_remote_runtime_policy(state.clone()));
+    } else {
+        tokio::spawn(async {
+            let _ = modelctl(&["start"]).await;
+        });
+    }
+    Json(json!({
+        "stop_local_when_remote": providers::stop_local_when_remote(),
+    }))
+    .into_response()
+}
+
+#[derive(Deserialize)]
+struct ProviderTestBody {
+    #[serde(default)]
+    profile: Option<String>,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    endpoint: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    key: Option<String>,
+}
+
+async fn test_provider(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<ProviderTestBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    if hide_remote_providers() {
+        return remote_providers_disabled();
+    }
+    let explicit_key = body
+        .key
+        .as_deref()
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .map(str::to_string);
+    let (endpoint, model, api_key, require_key, temperature) =
+        if let Some(name) = body.profile.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
+            let path = match profile_registry_path() {
+                Ok(path) => path,
+                Err(error) => {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+                }
+            };
+            let loaded = match registry::load(&path) {
+                Ok(Some(loaded)) => loaded,
+                Ok(None) => {
+                    return (StatusCode::BAD_REQUEST, Json(json!({ "error": "no registry configured" }))).into_response()
+                }
+                Err(error) => {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+                }
+            };
+            let Some(profile) = loaded.models.get(name) else {
+                return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("unknown profile `{name}`") }))).into_response()
+            };
+            let spec = providers::profile_spec(profile);
+            let endpoint = if spec.id == "local" {
+                state.config.endpoint.clone()
+            } else {
+                profile.endpoint.clone().unwrap_or_else(|| spec.endpoint.to_string())
+            };
+            let model = profile.model.clone();
+            let resolved_key = match explicit_key {
+                Some(key) => Some(key),
+                None => match providers::profile_api_key(profile) {
+                    Ok(key) => key,
+                    Err(error) => {
+                        return (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response()
+                    }
+                },
+            };
+            (
+                endpoint,
+                model,
+                resolved_key,
+                spec.key_env.is_some(),
+                profile.temperature.unwrap_or_else(|| spec.temperature()),
+            )
+        } else {
+            let provider_id = body
+                .provider
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .unwrap_or("custom");
+            let spec = providers::spec(provider_id).unwrap_or_else(|| {
+                providers::spec("custom").expect("custom provider")
+            });
+            let endpoint = body
+                .endpoint
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| spec.endpoint.to_string());
+            let model = body
+                .model
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| spec.model.to_string());
+            let explicit_env = (provider_id == "custom").then_some("CUSTOM_API_KEY");
+            let resolved_key = explicit_key
+                .or_else(|| harness_engine::provider_manager::keychain_get(provider_id))
+                .or_else(|| providers::api_key_with(&spec, explicit_env).ok().flatten());
+            (
+                endpoint,
+                model,
+                resolved_key,
+                spec.key_env.is_some(),
+                spec.temperature(),
+            )
+        };
+    match providers::test_connection(&endpoint, &model, api_key.as_deref(), require_key, temperature).await {
+        Ok(result) => Json(json!(result)).into_response(),
+        Err(error) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({
+                "endpoint": endpoint,
+                "model": model,
+                "key_present": api_key.is_some(),
+                "error": format!("{error:#}"),
+            })),
+        )
+            .into_response(),
+    }
 }
 
 fn spawn_self_restart() -> std::io::Result<tokio::process::Child> {

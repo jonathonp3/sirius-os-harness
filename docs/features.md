@@ -102,7 +102,9 @@ Vega is the native desktop app for local llama.cpp models.
   and an on-demand benchmark run.
 - Local-first by default; **Settings → Remote providers** opts into a built-in
   or custom OpenAI-compatible provider for chat requests, with a full custom
-  provider manager, model discovery, ordering, and managed-profile selection.
+  provider manager, model discovery, ordering, managed-profile selection, a
+  connection test, and an optional stop-local-runtime policy while remote mode
+  is active.
 - MCP server, tool, and failure browser with reload, failure reporting, and
   per-server Verify.
 - Each server shows `running` or `idle`. `idle` is healthy: servers start on the
@@ -162,8 +164,9 @@ Lyra is the local-model edition of Deneb.
 
 - Local llama.cpp is the default; **Settings → Remote providers** opts into
   built-in or custom OpenAI-compatible providers, including the provider
-  manager and keychain-backed custom keys. Local-only mode hides remote
-  providers, custom-provider management, and their settings.
+  manager, keychain-backed custom keys, connection testing, and an optional
+  stop-local-runtime policy while remote mode is active. Local-only mode hides
+  remote providers, custom-provider management, and their settings.
 - Help & diagnostics panel with runtime status, a model-server probe, update
   checks, and troubleshooting guidance.
 - Custom CSS themes, screen-size control, feedback/branch actions, and a

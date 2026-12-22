@@ -196,7 +196,8 @@ need the `llama-server` prerequisites from
 - Performance dashboard with benchmark history, tune results, and a run action.
 - Local-first remote providers: opt-in built-in or custom OpenAI-compatible
   provider with keychain-backed API keys, a full custom provider manager, model
-  discovery, ordering, and managed-profile selection.
+  discovery, ordering, managed-profile selection, a connection test, and an
+  optional stop-local-runtime policy while remote mode is active.
 - Text and image attachments, plus a workspace image browser with previews.
 - Prompt-template library and reusable workflow presets.
 - Sessions sidebar with full-message search and snippets, pin, rename, delete, and
@@ -254,7 +255,8 @@ need the `llama-server` prerequisites from
   approval-gated downloads, and local document retrieval.
 - **Remote providers:** opt-in with provider manager, custom
   OpenAI-compatible providers, keychain keys, and the secrets file path;
-  local llama.cpp remains the default.
+  connection testing, and an optional stop-local-runtime policy while remote
+  mode is active. Local llama.cpp remains the default.
 - Help and diagnostics panel, custom CSS themes, screen-size control, and
   AppImage builds.
 - AppImage builds.

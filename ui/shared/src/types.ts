@@ -18,6 +18,24 @@ export type ProviderStatus = {
   secrets_path: string;
   remote_hidden?: boolean;
   remote_opt_in?: boolean;
+  stop_local_when_remote?: boolean;
+};
+
+export type ProviderTestResult = {
+  ok: boolean;
+  endpoint: string;
+  model: string;
+  key_present: boolean;
+  latency_ms: number;
+  message: string;
+};
+
+export type ProviderTestInput = {
+  profile?: string;
+  provider?: string;
+  endpoint?: string;
+  model?: string;
+  key?: string;
 };
 
 export type ChatRequest = {
