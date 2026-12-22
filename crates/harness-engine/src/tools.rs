@@ -693,7 +693,7 @@ impl ToolSet {
                     "type": "function",
                     "function": {
                         "name": "web_download",
-                        "description": "Download an HTTPS file into the workspace. Call this tool directly when the user requests a download; the host UI collects approval. Do not ask for confirmation in chat first. Only available with a remote API provider.",
+                        "description": "Download an HTTPS file into the workspace. Call this tool directly when the user requests a download; the host UI collects approval. Do not ask for confirmation in chat first. Requires web research.",
                         "parameters": {
                             "type": "object",
                             "properties": {
@@ -1115,7 +1115,7 @@ impl ToolSet {
                     bail!("web tools are disabled (use --allow-web)");
                 }
                 if !self.allow_downloads {
-                    bail!("web downloads are available only with a remote API provider");
+                    bail!("web_download is enabled only when web research is on");
                 }
                 let url = string_arg(&arguments, "url")?;
                 let path = arguments.get("path").and_then(Value::as_str);

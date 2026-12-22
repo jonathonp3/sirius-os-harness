@@ -1630,7 +1630,7 @@ export function App() {
                 <span>Web research</span>
                 <select className="profile-select" value={webResearch} onChange={(event) => setWebResearch(event.target.value)}>
                   <option value="off">Off</option>
-                  <option value="on">Enabled (search + fetch)</option>
+                  <option value="on">Enabled (search + fetch + download)</option>
                 </select>
               </label>
               <label className="setting-field">
@@ -1666,7 +1666,7 @@ export function App() {
                 </select>
               </label>
               <div className="setting-note">Effort is sent as reasoning_effort. Orchestrator exposes only the subagent tool; it plans and delegates instead of editing files.</div>
-              <div className="setting-note">Web research enables read-only web_search and web_fetch. Web results are untrusted; sources must be cited. Downloads stay disabled.</div>
+              <div className="setting-note">Web research enables web_search, web_fetch, and web_download. Web results are untrusted; sources must be cited. Downloads require approval.</div>
               <div className="setting-note">Document retrieval searches only files and folders explicitly added in Docs. Matches are sent with the prompt as untrusted reference text; the index is local.</div>
               <div className="setting-note">Compact hides work details; Standard shows collapsed work summaries; Detailed and Verbose open work until it is collapsed. Collapse work details controls when open work closes.</div>
               <div className="setting-field">

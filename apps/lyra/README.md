@@ -50,8 +50,7 @@ The settings panel is local-only:
   an install, and shows download progress.
 - **Work details** controls how reasoning and tool steps are shown; **Collapse
   work details** closes them on completion or on the next message.
-- **Web research** enables read-only web search and page fetch; downloads stay
-  disabled.
+- **Web research** enables web search, page fetch, and approval-gated downloads.
 - **Docs** manages a local index of explicitly added files, folders, and opt-in
   code folders, with background progress; **Use documents in chat** controls
   whether retrieved passages are sent.

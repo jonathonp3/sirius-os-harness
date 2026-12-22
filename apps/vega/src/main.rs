@@ -5191,7 +5191,7 @@ fn main() -> anyhow::Result<()> {
                     cancel: Some(cancel), depth: 0,
                     max_depth,
                     max_children,
-                    web: web_research, documents: documents_enabled, allow_downloads: false,
+                    web: web_research, documents: documents_enabled, allow_downloads: web_research,
                     mode,
                     hide_tool_result_get: true, automation_mode: false,
                 };
@@ -6317,7 +6317,7 @@ fn main() -> anyhow::Result<()> {
 
             let web_row = adw::SwitchRow::new();
             web_row.set_title("Web research");
-            web_row.set_subtitle("Allow read-only web_search and web_fetch. Results are untrusted; sources must be cited. Web downloads stay disabled.");
+            web_row.set_subtitle("Allow web_search, web_fetch, and web_download. Results are untrusted; sources must be cited. Downloads require approval.");
             web_row.set_active(st.web_research);
             let state_web = state_settings.clone();
             web_row.connect_active_notify(move |row| {

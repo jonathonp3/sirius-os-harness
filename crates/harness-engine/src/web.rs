@@ -1,6 +1,6 @@
 //! Read-only web tools: DuckDuckGo search and text-only HTTPS fetch.
 //!
-//! No browser, no cookies, no downloads. Every call is approved by the agent.
+//! No browser and no cookies. Every web call is approved by the agent.
 
 use std::net::IpAddr;
 use std::time::Duration;

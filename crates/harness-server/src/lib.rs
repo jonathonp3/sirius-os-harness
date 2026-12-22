@@ -2632,6 +2632,9 @@ async fn chat(
         if let Some(web) = body.web {
             config.web = web;
         }
+        if !config.remote && config.web {
+            config.allow_downloads = true;
+        }
         if let Some(documents) = body.documents {
             config.documents = documents;
         }

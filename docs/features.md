@@ -84,9 +84,10 @@ Vega is the native desktop app for local llama.cpp models.
 - Agent effort (Off, Low, High, Max) and session permission controls:
   Read Only, Workspace write (default), Accept edits (asks before shell), and
   Full Access (confirmed per session and never persisted).
-- Web research is opt-in through **Settings → Agent**. It enables read-only
-  `web_search` and `web_fetch` with per-call approval and source-citation
-  guidance; web downloads stay disabled.
+- Web research is opt-in through **Settings → Agent**. It enables `web_search`,
+  `web_fetch`, and approval-gated `web_download` with per-call approval and
+  source-citation guidance. Downloads stay inside the workspace; auto-approve or
+  `--yes` bypasses the prompts.
 - Documents manager for adding files/folders or opt-in code folders to a local
   per-workspace index, background indexing progress, reindex/remove controls,
   and opt-in document retrieval in chat.
@@ -128,8 +129,7 @@ Lyra is the local-model edition of Deneb.
 - Compare exactly two selected chats side by side.
 - Shared/cloud session sync through a chosen folder, with owner namespaces and
   shared-session import.
-- Opt-in web research with read-only search and page fetch; downloads stay
-  disabled.
+- Opt-in web research with search, page fetch, and approval-gated downloads.
 - Documents manager and local hybrid document retrieval for explicitly added
   files, folders, and opt-in code folders, with background indexing progress.
 - Prompt & workflow library shared with Vega, with built-in/user prompt

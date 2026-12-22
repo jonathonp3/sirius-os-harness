@@ -107,7 +107,7 @@ settings panel has no API-key or billing sections.
   shared sessions.
 - **Work details:** Compact, Standard, Detailed, and Verbose, with collapse on
   completion or the next message.
-- **Web research:** opt-in read-only search and page fetch.
+- **Web research:** opt-in search, page fetch, and approval-gated downloads.
 - **Docs:** index explicitly added files, folders, and opt-in code folders
   locally, with progress and optional document retrieval per chat.
 - **Library:** built-in and saved prompt templates plus named workflow presets.
@@ -194,7 +194,7 @@ need the `llama-server` prerequisites from
 - Searchable command palette with Ctrl+K.
 - File editor with unified/split diffs and per-hunk Accept/Reject.
 - Agent teamwork toggle and a live subagent status/terminate panel.
-- Opt-in web research with read-only web search and page fetch.
+- Opt-in web research with web search, page fetch, and approval-gated downloads.
 - Documents manager for local, opt-in document/code retrieval with progress.
 - Reasoning effort and named session-permission controls, with Full Access
   confirmation.

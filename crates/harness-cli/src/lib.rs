@@ -49,7 +49,7 @@ struct Cli {
     /// Enable read-only web search/fetch tools (each call asks for approval).
     #[arg(long, global = true, env = "HARNESS_ALLOW_WEB")]
     allow_web: bool,
-    /// Allow web_download for local providers (still requires approval).
+    /// Allow web_download for local providers when web research is on (still requires approval).
     #[arg(long, global = true, env = "HARNESS_ALLOW_DOWNLOADS")]
     allow_downloads: bool,
     /// Tool policy: read-only, write, or full.
