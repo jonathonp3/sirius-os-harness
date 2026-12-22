@@ -95,6 +95,12 @@ export class HarnessClient {
     return response.json()
   }
 
+  async models(): Promise<unknown> {
+    const response = await fetch(this.url("/api/models"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json()
+  }
+
   async selectLocalModel(path: string): Promise<{ ok?: boolean; active?: string }> {
     const response = await fetch(this.url("/api/local-models/select"), {
       method: "POST",

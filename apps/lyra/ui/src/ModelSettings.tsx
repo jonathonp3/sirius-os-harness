@@ -28,6 +28,7 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
   const [files, setFiles] = useState<CatalogFile[]>([]);
   const [catalogBusy, setCatalogBusy] = useState(false);
   const [download, setDownload] = useState<Download>({});
+  const [cancelling, setCancelling] = useState(false);
   const poll = useRef<number | null>(null);
 
   async function loadModels() {
@@ -71,7 +72,17 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
     }
   }
 
-  useEffect(() => { void loadModels(); return () => { if (poll.current) window.clearInterval(poll.current); }; }, []);
+  useEffect(() => {
+    void loadModels();
+    void client().catalogStatus().then((next) => {
+      if (next.state === "downloading") {
+        setDownload(next);
+        setCatalogBusy(true);
+        startPolling();
+      }
+    }).catch(() => { /* status is optional while opening the panel */ });
+    return () => { if (poll.current) window.clearInterval(poll.current); };
+  }, []);
 
   useEffect(() => {
     if (!dialogOpen || busy) return;
@@ -168,6 +179,25 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
     } catch (error) {
       setMessage(String(error));
       setCatalogBusy(false);
+    }
+  }
+
+  async function cancelDownload() {
+    setCancelling(true);
+    setMessage("Cancelling download…");
+    try {
+      await client().catalogCancel();
+      if (poll.current) {
+        window.clearInterval(poll.current);
+        poll.current = null;
+      }
+      setCatalogBusy(false);
+      setDownload((current) => ({ ...current, state: "cancelled" }));
+      setMessage("Download cancelled.");
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setCancelling(false);
     }
   }
 
@@ -281,6 +311,13 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
                     : `Download failed: ${download.error ?? "unknown error"}`}
             </div>
             <progress max={100} value={percent} />
+            {download.state === "downloading" && (
+              <div className="action-row">
+                <button className="ghost" onClick={() => void cancelDownload()} disabled={cancelling}>
+                  {cancelling ? "Cancelling…" : "Cancel download"}
+                </button>
+              </div>
+            )}
           </div>
         )}
         {message && <div className="setting-note">{message}</div>}

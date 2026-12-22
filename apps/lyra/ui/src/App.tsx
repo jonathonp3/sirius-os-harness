@@ -12,6 +12,7 @@ import { ToolPanel } from "./ToolPanel";
 import { ModelSettings } from "./ModelSettings";
 import { TunablesSettings } from "./TunablesSettings";
 import { MemoryPanel } from "./MemoryPanel";
+import { HelpPanel } from "./HelpPanel";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
@@ -83,6 +84,7 @@ export function App() {
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [appInfo, setAppInfo] = useState<{ name: string; version: string; appId: string; electron: string; chrome: string } | null>(null);
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem("altair-theme") ?? "dark";
@@ -296,11 +298,11 @@ export function App() {
   // The renderer cannot read the package manifest, so the version comes from
   // the main process. Fetch it when Settings opens rather than on every render.
   useEffect(() => {
-    if (!settingsOpen || appInfo) return;
+    if ((!settingsOpen && !helpOpen) || appInfo) return;
     const bridge = desktop();
     if (!bridge?.appInfo) return;
     void bridge.appInfo().then(setAppInfo).catch(() => { /* no bridge in a browser */ });
-  }, [settingsOpen, appInfo]);
+  }, [settingsOpen, helpOpen, appInfo]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -953,6 +955,7 @@ export function App() {
             <button className="ghost" onClick={() => setTasksOpen(true)}>Tasks</button>
             <button className="ghost" onClick={() => setMemoryOpen(true)}>Memory</button>
             <button className="ghost" onClick={() => setToolsOpen(true)}>Tools</button>
+            <button className="ghost" onClick={() => setHelpOpen(true)}>Help</button>
             <button className="ghost" onClick={() => setSettingsOpen(true)}>Settings</button>
             <button className="ghost" onClick={() => setPaletteOpen(true)}>⌘K</button>
           </div>
@@ -1239,6 +1242,14 @@ export function App() {
       <McpPanel open={mcpOpen} onClose={() => setMcpOpen(false)} />
       <MemoryPanel open={memoryOpen} workspace={workspace} onClose={() => setMemoryOpen(false)} />
       <TasksPanel open={tasksOpen} onClose={() => setTasksOpen(false)} />
+      <HelpPanel
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        providers={providers}
+        profiles={profiles}
+        appInfo={appInfo}
+        onRestart={restart}
+      />
 
       <ImagePanel
         open={imagesOpen}
@@ -1263,6 +1274,7 @@ export function App() {
         commands={[
           { id: "new", label: "New chat", hint: "⌘N", run: newChat },
           { id: "settings", label: "Open settings", hint: "⌘,", run: () => setSettingsOpen(true) },
+          { id: "help", label: "Help and diagnostics", run: () => setHelpOpen(true) },
           { id: "refresh", label: "Refresh providers and sessions", run: () => void refresh() },
           { id: "files", label: "Browse workspace files", run: () => setFilesOpen(true) },
           { id: "tools", label: "Open tool calls", run: () => setToolsOpen(true) },

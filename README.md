@@ -192,6 +192,9 @@ need the `llama-server` prerequisites from
 - Electron shell using the Deneb interface for local llama.cpp models.
 - Settings model picker with an 8-second confirmation and save/restart.
 - Hugging Face GGUF search, file listing, install, and download progress.
+- Cancel in-progress model downloads from the Hugging Face section.
+- Help and diagnostics panel with runtime details, model-server probing, and
+  troubleshooting.
 - Per-message feedback and branch-from-response actions.
 - No API-key, secrets, or billing UI; the local provider is the only provider.
 - AppImage builds.
