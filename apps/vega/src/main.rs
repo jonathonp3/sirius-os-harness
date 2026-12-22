@@ -3851,13 +3851,27 @@ fn main() -> anyhow::Result<()> {
             let list = gtk::ListBox::new();
             let models_dir = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(|| std::path::PathBuf::from(".")).join(".local/share/llama.cpp/models");
             let current_model = state_models.borrow().model.clone();
-            let selected_path = std::fs::read_to_string(harness_engine::config_home().join("sirius-harness/selected-model.json")).ok()
+            let selected_meta = std::fs::read_to_string(harness_engine::config_home().join("sirius-harness/selected-model.json")).ok()
                 .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-                .and_then(|value| value.get("path").and_then(|path| path.as_str()).map(str::to_string));
+                .unwrap_or(serde_json::Value::Null);
+            let selected_path = selected_meta.get("path").and_then(|path| path.as_str()).map(str::to_string);
+            let model_list = modelctl_json(&["list"]).ok();
+            let mut model_meta: std::collections::HashMap<String, serde_json::Value> = std::collections::HashMap::new();
+            if let Some(entries) = model_list
+                .as_ref()
+                .and_then(|value| value.get("models"))
+                .and_then(|value| value.as_array())
+            {
+                for entry in entries {
+                    if let Some(path) = entry.get("path").and_then(serde_json::Value::as_str) {
+                        model_meta.insert(path.to_string(), entry.clone());
+                    }
+                }
+            }
             let mut models = Vec::new();
-            let mut vocab = Vec::new();
-            collect_models(&models_dir, &mut models, &mut vocab, 0);
-            models.sort(); vocab.sort();
+            let mut _vocab = Vec::new();
+            collect_models(&models_dir, &mut models, &mut _vocab, 0);
+            models.sort();
             let active_path = selected_path.as_ref().map(PathBuf::from).filter(|path| path.exists()).or_else(|| {
                 models.iter().find(|path| is_active_model(&current_model, path)).cloned()
             });
@@ -3880,8 +3894,20 @@ fn main() -> anyhow::Result<()> {
             summary.set_margin_bottom(2);
             list.append(&summary);
             if let Some(active) = active_path.as_ref() {
-                let name = active.file_name().unwrap_or_default().to_string_lossy().to_string();
+                let active_key = active.to_string_lossy().to_string();
+                let active_meta = model_meta.get(&active_key);
+                let name = selected_meta
+                    .get("alias")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+                    .or_else(|| active_meta.and_then(|entry| entry.get("alias")).and_then(serde_json::Value::as_str).map(str::to_string))
+                    .unwrap_or_else(|| active.file_name().unwrap_or_default().to_string_lossy().to_string());
                 let size = std::fs::metadata(active).map(|meta| format!("{:.1} GB", meta.len() as f64 / 1_073_741_824.0)).unwrap_or_else(|_| "unknown size".into());
+                let quant = active_meta
+                    .and_then(|entry| entry.get("quant"))
+                    .and_then(serde_json::Value::as_str);
+                let context = selected_meta.get("ctx_size").and_then(serde_json::Value::as_u64);
+                let projector = selected_model_projector();
                 model_status.set_text(&format!("Active model: {name}"));
                 let heading = gtk::Label::new(Some("Active model"));
                 heading.set_xalign(0.0); heading.add_css_class("title-3"); heading.set_margin_start(8); heading.set_margin_top(10); heading.set_margin_bottom(4);
@@ -3892,8 +3918,13 @@ fn main() -> anyhow::Result<()> {
                 let title = gtk::Label::new(Some(&name)); title.set_xalign(0.0); title.set_selectable(true); title.add_css_class("heading"); title_row.append(&title);
                 let badge = gtk::Label::new(Some("ACTIVE")); badge.add_css_class("active-badge"); badge.add_css_class("caption"); title_row.append(&badge);
                 content.append(&title_row);
-                let meta = gtk::Label::new(Some(&format!("{size} · {}", active.display()))); meta.set_xalign(0.0); meta.set_wrap(true); meta.set_selectable(true); meta.add_css_class("dim-label"); content.append(&meta);
-                let vision = selected_model_projector().map(|projector| format!("Vision projector: {projector}")).unwrap_or_else(|| "Vision projector: none".to_string());
+                let mut details = vec![size];
+                if let Some(quant) = quant { details.push(quant.to_string()); }
+                if let Some(context) = context { details.push(format!("{context} ctx")); }
+                details.push(if projector.is_some() { "vision".to_string() } else { "no vision".to_string() });
+                let meta = gtk::Label::new(Some(&details.join(" · "))); meta.set_xalign(0.0); meta.set_wrap(true); meta.set_selectable(true); meta.add_css_class("dim-label"); content.append(&meta);
+                let file = gtk::Label::new(Some(&format!("File: {}", active.display()))); file.set_xalign(0.0); file.set_wrap(true); file.set_selectable(true); file.add_css_class("dim-label"); content.append(&file);
+                let vision = projector.map(|projector| format!("Vision projector: {projector}")).unwrap_or_else(|| "Vision projector: none".to_string());
                 let vision_label = gtk::Label::new(Some(&vision)); vision_label.set_xalign(0.0); vision_label.set_wrap(true); vision_label.set_selectable(true); vision_label.add_css_class("dim-label"); content.append(&vision_label);
                 let active_controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
                 let restart = gtk::Button::with_label("Restart model"); restart.add_css_class("suggested-action");
@@ -3969,7 +4000,7 @@ fn main() -> anyhow::Result<()> {
             } else {
                 model_status.set_text("No active model detected; start llama-server and reopen Models.");
             }
-            for (heading, files, selectable) in [("Installed models", models, true), ("Vocabulary files", vocab, false)] {
+            for (heading, files, selectable) in [("Installed models", models, true)] {
                 if files.is_empty() { continue; }
                 let heading = if heading == "Installed models" && active_path.is_some() { "Other installed models" } else { heading };
                 let label = gtk::Label::new(Some(heading)); label.set_xalign(0.0); label.add_css_class("title-3"); label.set_margin_start(8); label.set_margin_top(10); label.set_margin_bottom(4); list.append(&label);
@@ -3978,6 +4009,18 @@ fn main() -> anyhow::Result<()> {
                     let size = std::fs::metadata(&path).map(|meta| format!("{:.1} GB", meta.len() as f64 / 1_073_741_824.0)).unwrap_or_else(|_| "unknown size".into());
                     let stem = path.file_stem().map(|value| value.to_string_lossy().to_string()).unwrap_or_default();
                     let path_string = path.to_string_lossy().to_string();
+                    let meta_entry = model_meta.get(&path_string);
+                    let alias = meta_entry
+                        .and_then(|entry| entry.get("alias"))
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string)
+                        .unwrap_or_else(|| stem.clone());
+                    let quant = meta_entry
+                        .and_then(|entry| entry.get("quant"))
+                        .and_then(serde_json::Value::as_str);
+                    let projector = meta_entry
+                        .and_then(|entry| entry.get("mmproj"))
+                        .and_then(serde_json::Value::as_str);
                     let active = match selected_path.as_deref() {
                         Some(selected) => selected == path_string.as_str(),
                         None => is_active_model(&current_model, &path),
@@ -3986,10 +4029,19 @@ fn main() -> anyhow::Result<()> {
                     if active { frame.add_css_class("model-active"); } frame.set_margin_start(8); frame.set_margin_end(8); frame.set_margin_top(4); frame.set_margin_bottom(4);
                     let content = gtk::Box::new(gtk::Orientation::Vertical, 4); content.set_margin_top(10); content.set_margin_bottom(10); content.set_margin_start(12); content.set_margin_end(12);
                     let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-                    let title = gtk::Label::new(Some(&name)); title.set_xalign(0.0); title.set_selectable(true); title.add_css_class("heading"); title_row.append(&title);
+                    let title = gtk::Label::new(Some(&alias)); title.set_xalign(0.0); title.set_selectable(true); title.add_css_class("heading"); title_row.append(&title);
                     if active { let badge = gtk::Label::new(Some("ACTIVE")); badge.add_css_class("active-badge"); badge.add_css_class("caption"); title_row.append(&badge); }
                     content.append(&title_row);
-                    let meta = gtk::Label::new(Some(&format!("{size} · {}", path.display()))); meta.set_xalign(0.0); meta.set_wrap(true); meta.set_selectable(true); meta.add_css_class("dim-label"); content.append(&meta);
+                    let mut details = vec![size];
+                    if let Some(quant) = quant { details.push(quant.to_string()); }
+                    details.push(if projector.is_some() { "vision".to_string() } else { "no vision".to_string() });
+                    let meta = gtk::Label::new(Some(&details.join(" · "))); meta.set_xalign(0.0); meta.set_wrap(true); meta.set_selectable(true); meta.add_css_class("dim-label"); content.append(&meta);
+                    let file = gtk::Label::new(Some(&path_string)); file.set_xalign(0.0); file.set_wrap(true); file.set_selectable(true); file.add_css_class("dim-label"); content.append(&file);
+                    if let Some(projector) = projector {
+                        let vision = gtk::Label::new(Some(&format!("Vision projector: {projector}")));
+                        vision.set_xalign(0.0); vision.set_wrap(true); vision.set_selectable(true); vision.add_css_class("dim-label");
+                        content.append(&vision);
+                    }
                     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
                     let copy = gtk::Button::with_label("Copy name");
                     let name_copy = name.clone();

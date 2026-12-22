@@ -95,8 +95,8 @@ Lyra brings Vega's local-model workflow to the Deneb
 interface. The local llama.cpp provider is the only provider shown; the
 settings panel has no API-key or billing sections.
 
-- **Models:** select an installed GGUF, confirm in an 8-second dialog, and
-  **Save and restart** to switch llama-server and Lyra.
+- **Models:** select an installed GGUF with **Use model**; llama-server
+  restarts and Lyra reloads.
 - **Hugging Face:** search GGUF repositories, inspect files, install, and watch
   download progress.
 - **Local only:** `http://127.0.0.1:8080`, remote providers hidden.
@@ -168,6 +168,7 @@ need the `llama-server` prerequisites from
 
 - Native GTK4 and libadwaita app; no local web server required.
 - Local llama.cpp GGUF models, active-model highlighting, and model restart.
+- Model cards with alias, size, quantization, and vision metadata.
 - Hugging Face GGUF search, file selection, download progress, and cancel.
 - Local runtime status and Start/Stop controls for the llama.cpp service.
 - Text and image attachments, plus a workspace image browser with previews.
@@ -192,7 +193,7 @@ need the `llama-server` prerequisites from
 ### Lyra
 
 - Electron shell using the Deneb interface for local llama.cpp models.
-- Settings model picker with an 8-second confirmation and save/restart.
+- Model picker with immediate **Use model** switching and llama-server restart.
 - Hugging Face GGUF search, file listing, install, and download progress.
 - Cancel in-progress model downloads from the Hugging Face section.
 - Local runtime status and Start/Stop/Refresh controls for the llama.cpp service.

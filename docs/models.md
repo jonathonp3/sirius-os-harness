@@ -61,7 +61,10 @@ automatically.
 ### Active model
 
 The active card is blue and marked `ACTIVE`. The selected-model file is
-authoritative; restarting the active model does not restart the GTK app.
+authoritative; restarting the active model does not restart the GTK app. Model
+cards show alias, size, quantization, and vision capability; the active card
+also shows context and the projector path. Vocabulary files are not listed as
+selectable models.
 
 ### Troubleshooting a switch
 
@@ -84,8 +87,9 @@ models:   ~/.local/share/llama.cpp/models
 helper:   ~/.local/bin/sirius-harness-modelctl
 ```
 
-Settings → **Models** lists installed GGUFs. Selecting one opens an 8-second
-confirmation; **Save and restart** switches llama-server and restarts Lyra.
+Settings → **Models** lists installed GGUFs with alias, size, quantization,
+and vision metadata. **Use model** switches llama-server immediately and
+restarts Lyra.
 
 Settings → **Hugging Face** searches GGUF repositories, lists files, and installs
 a selected file. Lyra has no API-key, secrets, or billing settings; remote

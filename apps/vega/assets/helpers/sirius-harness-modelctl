@@ -31,6 +31,9 @@ DOWNLOAD = CONFIG / "download.json"
 # llama.cpp names the shards of a split model NAME-00001-of-000NN.gguf and
 # discovers the rest by that convention, so shard 1 is the one to start from.
 SPLIT_RE = re.compile(r"^(?P<stem>.+)-(?P<index>\d{5})-of-(?P<count>\d{5})\.gguf$", re.IGNORECASE)
+QUANT_RE = re.compile(
+    r"(?i)(?:^|[-_.])((?:IQ|Q)\d(?:_[A-Z0-9]+)*|BF16|F16|F32)(?=$|[-_.])"
+)
 
 # GGUF value types. Arrays (9) and strings (8) are handled separately.
 GGUF_FIXED = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
@@ -126,6 +129,12 @@ def split_parts(path):
     if not match:
         return None
     return int(match.group("index")), int(match.group("count")), match.group("stem")
+
+
+def quant_from_name(path):
+    """Quantization label when the GGUF filename follows normal naming."""
+    match = QUANT_RE.search(path.stem)
+    return match.group(1) if match else ""
 
 
 def companion(path, key):
@@ -279,6 +288,9 @@ def models():
         if projector is not None:
             entry["mmproj"] = str(projector)
             entry["vision"] = True
+        quant = quant_from_name(path)
+        if quant:
+            entry["quant"] = quant
         result.append(entry)
     return result
 

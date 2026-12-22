@@ -87,7 +87,18 @@ export class HarnessClient {
   }
 
   async localModels(): Promise<{
-    models?: { name: string; alias: string; path: string; size: number; selected: boolean }[]
+    models?: {
+      name: string;
+      alias: string;
+      path: string;
+      size: number;
+      selected: boolean;
+      quant?: string;
+      vision?: boolean;
+      mmproj?: string;
+      ple?: string;
+      split_count?: number;
+    }[]
     chat_model?: string
   }> {
     const response = await fetch(this.url("/api/local-models"), { headers: this.headers() });

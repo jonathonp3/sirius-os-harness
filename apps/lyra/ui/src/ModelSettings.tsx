@@ -2,7 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
 import type { LocalRuntime } from "@sirius/harness-ui";
 
-type LocalModel = { name: string; alias: string; path: string; size: number; selected: boolean };
+type LocalModel = {
+  name: string;
+  alias: string;
+  path: string;
+  size: number;
+  selected: boolean;
+  quant?: string;
+  vision?: boolean;
+  mmproj?: string;
+  ple?: string;
+  split_count?: number;
+};
 type CatalogRepo = { id: string; downloads?: number; likes?: number; pipeline_tag?: string };
 type CatalogFile = { name: string; size: number; sha256?: string };
 type Download = { state?: string; file?: string; downloaded?: number; total?: number; error?: string };
@@ -14,15 +25,11 @@ const humanSize = (bytes: number) => {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 };
 
-const CONFIRM_SECONDS = 8;
-
 export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
   const [models, setModels] = useState<LocalModel[]>([]);
-  const [pending, setPending] = useState<LocalModel | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [countdown, setCountdown] = useState(CONFIRM_SECONDS);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [modelMessage, setModelMessage] = useState("");
   const [query, setQuery] = useState("");
   const [repos, setRepos] = useState<CatalogRepo[]>([]);
   const [repo, setRepo] = useState("");
@@ -33,15 +40,17 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
   const [runtime, setRuntime] = useState<LocalRuntime | null>(null);
   const [runtimeBusy, setRuntimeBusy] = useState<"start" | "stop" | "refresh" | null>(null);
   const [runtimeError, setRuntimeError] = useState("");
+  const [runtimeNotice, setRuntimeNotice] = useState("");
   const poll = useRef<number | null>(null);
 
   async function loadModels() {
     try {
       const data = await client().localModels();
       setModels(data.models ?? []);
+      setModelMessage("");
       onChanged?.();
     } catch (error) {
-      setMessage(String(error));
+      setModelMessage(String(error));
     }
   }
 
@@ -57,14 +66,14 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
   async function runtimeAction(action: "start" | "stop") {
     if (action === "stop" && !window.confirm("Stop llama-server? Chats will fail until it is started again.")) return;
     setRuntimeBusy(action);
-    setMessage(action === "start" ? "Starting llama-server…" : "Stopping llama-server…");
+    setRuntimeNotice(action === "start" ? "Starting llama-server…" : "Stopping llama-server…");
     try {
       await client().localRuntimeAction(action);
       await loadRuntime();
-      setMessage(action === "start" ? "llama-server started." : "llama-server stopped.");
+      setRuntimeNotice(action === "start" ? "llama-server started." : "llama-server stopped.");
       onChanged?.();
     } catch (error) {
-      setMessage(String(error));
+      setRuntimeNotice(String(error));
     } finally {
       setRuntimeBusy(null);
     }
@@ -81,12 +90,12 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
     if (!name) return;
     try {
       await client().renameLocalModel(model.path, name);
-      setMessage(`Renamed to ${name}`);
+      setModelMessage(`Renamed to ${name}`);
       // Re-read from the server rather than patching local state, so the list
       // always reflects what is actually on disk.
       await loadModels();
     } catch (error) {
-      setMessage(String(error));
+      setModelMessage(String(error));
     }
   }
 
@@ -94,10 +103,10 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
     if (!window.confirm(`Delete ${model.path}?\n\nThis removes the file from disk and cannot be undone.`)) return;
     try {
       await client().deleteLocalModel(model.path);
-      setMessage("Model deleted");
+      setModelMessage("Model deleted");
       await loadModels();
     } catch (error) {
-      setMessage(String(error));
+      setModelMessage(String(error));
     }
   }
 
@@ -119,51 +128,24 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
     return () => window.clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    if (!dialogOpen || busy) return;
-    setCountdown(CONFIRM_SECONDS);
-    const timer = window.setInterval(() => {
-      setCountdown((current) => {
-        if (current <= 1) {
-          window.clearInterval(timer);
-          setDialogOpen(false);
-          setPending(null);
-          return 0;
-        }
-        return current - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [dialogOpen, busy]);
-
-  function choose(model: LocalModel) {
-    if (model.selected) return;
-    setPending(model);
-    setDialogOpen(true);
-    setMessage("");
-  }
-
-  async function saveAndRestart() {
-    if (!pending) return;
+  async function switchModel(model: LocalModel) {
+    if (model.selected || busy) return;
     setBusy(true);
-    setMessage("Saving model and restarting llama-server… this can take up to two minutes.");
+    setModelMessage(`Switching to ${model.alias}… waiting for llama-server`);
     try {
-      await client().selectLocalModel(pending.path);
+      await client().selectLocalModel(model.path);
       const native = (window as Window & {
         altairDesktop?: { saveModel?: (model: string) => Promise<unknown> };
       }).altairDesktop;
       if (native?.saveModel) {
-        await native.saveModel(pending.alias);
+        await native.saveModel(model.alias);
       } else {
         await client().restart();
       }
-      setDialogOpen(false);
-      setPending(null);
-      setMessage("Saved. Reloading Lyra…");
+      setModelMessage("Switched. Reloading Lyra…");
       window.setTimeout(() => window.location.reload(), 1200);
     } catch (error) {
-      setMessage(String(error));
-    } finally {
+      setModelMessage(String(error));
       setBusy(false);
     }
   }
@@ -279,6 +261,11 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
   const tuneSummary = tuneSettings
     ? Object.entries(tuneSettings).map(([key, value]) => `${key}=${String(value)}`).join(", ")
     : "";
+  const cardMeta = (model: LocalModel) =>
+    [humanSize(model.size), model.quant, model.vision ? "vision" : "no vision"].filter(Boolean).join(" · ");
+  const activeQuant = runtime?.quant ?? activeModel?.quant;
+  const activeVision = runtime?.vision ?? activeModel?.vision;
+  const activeProjector = runtime?.projector ?? activeModel?.mmproj;
 
   return (
     <>
@@ -289,12 +276,18 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
             <div className="model-row selected">
               <span>
                 <strong>{activeModel.alias}</strong>
-                <small className="muted">{humanSize(activeModel.size)} · {activeModel.path}</small>
+                <small className="muted">
+                  {[humanSize(activeModel.size), activeQuant, runtimeContext ? `${runtimeContext} ctx` : null, activeVision ? "vision" : "no vision"]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+                <small className="muted">{activeModel.path}</small>
+                {activeProjector && <small className="muted">Vision projector: {activeProjector}</small>}
               </span>
               <span className="active-label">ACTIVE</span>
               <span className="model-actions">
-                <button className="ghost" onClick={() => void renameModel(activeModel)}>Rename</button>
-                <button className="ghost" onClick={() => void deleteModel(activeModel)}>Delete</button>
+                <button className="ghost" onClick={() => void renameModel(activeModel)} disabled={busy}>Rename</button>
+                <button className="ghost" onClick={() => void deleteModel(activeModel)} disabled={busy}>Delete</button>
               </span>
             </div>
           )}
@@ -302,32 +295,37 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
           {otherModels.length > 0 && activeModel && <div className="model-subhead">Other installed models</div>}
           {otherModels.map((model) => (
             <div className={`model-row ${model.selected ? "selected" : ""}`} key={model.path}>
-              <label className="model-row-label">
+              <div className="model-row-label">
                 <span>
                   <strong>{model.alias}</strong>
-                  <small className="muted">{humanSize(model.size)} · {model.name}</small>
+                  <small className="muted">{cardMeta(model)}</small>
+                  <small className="muted">{model.name}</small>
+                  {model.mmproj && <small className="muted">Vision projector: {model.mmproj}</small>}
                 </span>
-                <input
-                  type="radio"
-                  name="lyra-model"
-                  checked={model.selected}
-                  onChange={() => choose(model)}
-                />
-              </label>
+              </div>
               <span className="model-actions">
+                <button
+                  className="primary"
+                  onClick={() => void switchModel(model)}
+                  disabled={busy}
+                >
+                  {busy ? "Switching…" : "Use model"}
+                </button>
                 <button className="ghost" onClick={() => void renameModel(model)}>Rename</button>
-                <button className="ghost" onClick={() => void deleteModel(model)}>Delete</button>
+                <button className="ghost" onClick={() => void deleteModel(model)} disabled={busy}>Delete</button>
               </span>
             </div>
           ))}
           {!models.length && <div className="muted small">No llama.cpp models installed.</div>}
         </div>
-        <div className="setting-note">Selecting a model opens an 8-second confirmation. Save and restart applies it to llama-server and Lyra.</div>
+        {modelMessage && <div className="setting-note">{modelMessage}</div>}
+        <div className="setting-note">Use model switches llama-server immediately and reloads Lyra.</div>
       </section>
 
       <section>
         <h3>Local runtime</h3>
         {runtimeError && <div className="error">{runtimeError}</div>}
+        {runtimeNotice && <div className="setting-note">{runtimeNotice}</div>}
         <div className="setting-row">
           <span>Service</span>
           <strong className={runtime?.healthy ? "ok" : "warn"}>
@@ -421,22 +419,6 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
         {message && <div className="setting-note">{message}</div>}
       </section>
 
-      {dialogOpen && pending && (
-        <div className="model-dialog-scrim" onClick={() => { if (!busy) { setDialogOpen(false); setPending(null); } }}>
-          <div className="model-dialog" onClick={(event) => event.stopPropagation()}>
-            <h3>Change model?</h3>
-            <p>Switch <strong>{pending.alias}</strong> ({humanSize(pending.size)}) and restart llama-server?</p>
-            <p className="muted small">This dialog closes in {countdown}s. The model server can take up to two minutes to become healthy.</p>
-            {message && <div className="setting-note">{message}</div>}
-            <div className="action-row">
-              <button onClick={() => { setDialogOpen(false); setPending(null); }} disabled={busy}>Cancel</button>
-              <button className="primary" onClick={() => void saveAndRestart()} disabled={busy}>
-                {busy ? "Saving…" : "Save and restart"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }
