@@ -659,33 +659,534 @@ fn prompt_name<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, titl
     dialog.present();
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DiffKind {
+    Same,
+    Add,
+    Del,
+}
+
+#[derive(Clone)]
+struct DiffLine {
+    kind: DiffKind,
+    text: String,
+}
+
+#[derive(Clone)]
+struct Hunk {
+    before: String,
+    after: String,
+    after_start: usize,
+    after_line_count: usize,
+}
+
+fn line_diff(before: &str, after: &str) -> Vec<DiffLine> {
+    let a: Vec<&str> = before.split('\n').collect();
+    let b: Vec<&str> = after.split('\n').collect();
+    if a.len().saturating_mul(b.len()) > 400_000 {
+        let mut out = Vec::with_capacity(a.len().max(b.len()));
+        for index in 0..a.len().max(b.len()) {
+            if a.get(index) == b.get(index) {
+                out.push(DiffLine {
+                    kind: DiffKind::Same,
+                    text: a.get(index).copied().unwrap_or("").to_string(),
+                });
+            } else {
+                if let Some(text) = a.get(index) {
+                    out.push(DiffLine { kind: DiffKind::Del, text: (*text).to_string() });
+                }
+                if let Some(text) = b.get(index) {
+                    out.push(DiffLine { kind: DiffKind::Add, text: (*text).to_string() });
+                }
+            }
+        }
+        return out;
+    }
+    let mut dp = vec![vec![0u32; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            dp[i][j] = if a[i] == b[j] {
+                dp[i + 1][j + 1] + 1
+            } else {
+                dp[i + 1][j].max(dp[i][j + 1])
+            };
+        }
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    let mut j = 0;
+    while i < a.len() || j < b.len() {
+        if i < a.len() && j < b.len() && a[i] == b[j] {
+            out.push(DiffLine { kind: DiffKind::Same, text: a[i].to_string() });
+            i += 1;
+            j += 1;
+        } else if i < a.len() && (j == b.len() || dp[i + 1][j] >= dp[i][j + 1]) {
+            out.push(DiffLine { kind: DiffKind::Del, text: a[i].to_string() });
+            i += 1;
+        } else {
+            out.push(DiffLine { kind: DiffKind::Add, text: b[j].to_string() });
+            j += 1;
+        }
+    }
+    out
+}
+
+fn build_hunks(diff: &[DiffLine]) -> Vec<Hunk> {
+    let mut hunks = Vec::new();
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    let mut start: Option<usize> = None;
+    let mut after_index = 0usize;
+    for line in diff {
+        if line.kind == DiffKind::Same {
+            if !before.is_empty() || !after.is_empty() {
+                hunks.push(Hunk {
+                    before: before.join("\n"),
+                    after: after.join("\n"),
+                    after_start: start.unwrap_or(after_index),
+                    after_line_count: after.len(),
+                });
+                before.clear();
+                after.clear();
+                start = None;
+            }
+            after_index += 1;
+            continue;
+        }
+        if start.is_none() {
+            start = Some(after_index);
+        }
+        if line.kind == DiffKind::Del {
+            before.push(line.text.clone());
+        } else {
+            after.push(line.text.clone());
+            after_index += 1;
+        }
+    }
+    if !before.is_empty() || !after.is_empty() {
+        hunks.push(Hunk {
+            before: before.join("\n"),
+            after: after.join("\n"),
+            after_start: start.unwrap_or(after_index),
+            after_line_count: after.len(),
+        });
+    }
+    hunks
+}
+
+fn hunk_key(hunk: &Hunk) -> String {
+    format!("{}\u{2192}{}", hunk.before, hunk.after)
+}
+
+fn hunk_preview(hunk: &Hunk) -> String {
+    let mut preview = String::new();
+    for line in hunk.before.lines() {
+        preview.push_str(&format!("- {line}\n"));
+    }
+    for line in hunk.after.lines() {
+        preview.push_str(&format!("+ {line}\n"));
+    }
+    if preview.is_empty() {
+        preview.push_str("(no lines)\n");
+    }
+    if preview.chars().count() > 600 {
+        preview = preview.chars().take(600).collect::<String>() + "…\n";
+    }
+    preview
+}
+
+fn reject_hunk_text(content: &str, hunk: &Hunk) -> String {
+    let mut lines: Vec<&str> = content.split('\n').collect();
+    let end = hunk.after_start.saturating_add(hunk.after_line_count);
+    if hunk.after_start > lines.len() || end > lines.len() {
+        return content.to_string();
+    }
+    let replacement: Vec<&str> = if hunk.before.is_empty() {
+        Vec::new()
+    } else {
+        hunk.before.split('\n').collect()
+    };
+    lines.splice(hunk.after_start..end, replacement);
+    lines.join("\n")
+}
+
 fn show_preview(parent: &impl IsA<gtk::Window>, path: std::path::PathBuf) {
     let title = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !["png", "jpg", "jpeg", "gif", "webp"].contains(&ext.as_str()) {
+        show_file_editor(parent, path);
+        return;
+    }
     let panel = adw::Window::builder().title(&title).transient_for(parent).default_width(800).default_height(600).build();
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
-    let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
-    if ["png", "jpg", "jpeg", "gif", "webp"].contains(&ext.as_str()) {
-        let picture = gtk::Picture::for_filename(&path);
-        picture.set_can_shrink(true);
-        toolbar.set_content(Some(&picture));
-    } else {
-        let view = gtk::TextView::new();
-        view.set_monospace(true);
-        if let Ok(text) = std::fs::read_to_string(&path) { view.buffer().set_text(&text); }
-        let save = gtk::Button::with_label("Save");
-        save.add_css_class("suggested-action");
-        let path_save = path.clone(); let view_save = view.clone();
-        save.connect_clicked(move |_| {
-            let buffer = view_save.buffer();
-            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
-            let _ = std::fs::write(&path_save, text.as_str());
-        });
-        let boxed = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        boxed.append(&save);
-        boxed.append(&gtk::ScrolledWindow::builder().child(&view).vexpand(true).build());
-        toolbar.set_content(Some(&boxed));
+    let picture = gtk::Picture::for_filename(&path);
+    picture.set_can_shrink(true);
+    toolbar.set_content(Some(&picture));
+    panel.set_content(Some(&toolbar));
+    panel.present();
+}
+
+fn make_diff_view() -> gtk::TextView {
+    let view = gtk::TextView::new();
+    view.set_monospace(true);
+    view.set_editable(false);
+    view.set_cursor_visible(false);
+    view.set_wrap_mode(gtk::WrapMode::None);
+    view.set_top_margin(8);
+    view.set_left_margin(8);
+    let buffer = view.buffer();
+    for (name, color) in [("diff-add", "#237a3b"), ("diff-del", "#b3261e")] {
+        let tag = gtk::TextTag::new(Some(name));
+        tag.set_foreground(Some(color));
+        buffer.tag_table().add(&tag);
     }
+    view
+}
+
+fn set_diff_buffer(view: &gtk::TextView, lines: &[(DiffKind, String)]) {
+    let buffer = view.buffer();
+    buffer.set_text("");
+    for (kind, text) in lines {
+        let sign = match kind {
+            DiffKind::Add => "+",
+            DiffKind::Del => "-",
+            DiffKind::Same => " ",
+        };
+        let line = format!("{sign} {text}\n");
+        let mut iter = buffer.end_iter();
+        match kind {
+            DiffKind::Add => buffer.insert_with_tags_by_name(&mut iter, &line, &["diff-add"]),
+            DiffKind::Del => buffer.insert_with_tags_by_name(&mut iter, &line, &["diff-del"]),
+            DiffKind::Same => buffer.insert(&mut iter, &line),
+        }
+    }
+}
+
+struct FileEditorState {
+    original: RefCell<String>,
+    dismissed: RefCell<HashSet<String>>,
+    editor: gtk::TextView,
+    unified: gtk::TextView,
+    split_left: gtk::TextView,
+    split_right: gtk::TextView,
+    hunk_box: gtk::Box,
+    hunk_summary: gtk::Label,
+}
+
+impl FileEditorState {
+    fn content(&self) -> String {
+        let buffer = self.editor.buffer();
+        buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .to_string()
+    }
+
+    fn set_content(&self, content: &str) {
+        self.editor.buffer().set_text(content);
+    }
+
+    fn render_diff(&self) {
+        let diff = line_diff(&self.original.borrow(), &self.content());
+        let unified: Vec<(DiffKind, String)> = diff
+            .iter()
+            .map(|line| (line.kind, line.text.clone()))
+            .collect();
+        set_diff_buffer(&self.unified, &unified);
+        let mut left = Vec::with_capacity(diff.len());
+        let mut right = Vec::with_capacity(diff.len());
+        for line in &diff {
+            left.push(if line.kind == DiffKind::Add {
+                (DiffKind::Same, String::new())
+            } else {
+                (line.kind, line.text.clone())
+            });
+            right.push(if line.kind == DiffKind::Del {
+                (DiffKind::Same, String::new())
+            } else {
+                (line.kind, line.text.clone())
+            });
+        }
+        set_diff_buffer(&self.split_left, &left);
+        set_diff_buffer(&self.split_right, &right);
+    }
+
+    fn render_hunks(this: &Rc<Self>) {
+        while let Some(child) = this.hunk_box.first_child() {
+            this.hunk_box.remove(&child);
+        }
+        let diff = line_diff(&this.original.borrow(), &this.content());
+        let hunks: Vec<Hunk> = build_hunks(&diff)
+            .into_iter()
+            .filter(|hunk| !this.dismissed.borrow().contains(&hunk_key(hunk)))
+            .collect();
+        this.hunk_summary.set_text(if hunks.is_empty() {
+            "No pending hunks."
+        } else {
+            "Reject restores the original lines for that hunk."
+        });
+        for (index, hunk) in hunks.into_iter().enumerate() {
+            let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            row.set_margin_top(4);
+            row.set_margin_bottom(4);
+            row.set_margin_start(4);
+            row.set_margin_end(4);
+            let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            text.set_hexpand(true);
+            let heading = gtk::Label::new(Some(&format!("Hunk {}", index + 1)));
+            heading.set_xalign(0.0);
+            heading.add_css_class("heading");
+            text.append(&heading);
+            let preview = gtk::Label::new(Some(&hunk_preview(&hunk)));
+            preview.set_xalign(0.0);
+            preview.set_wrap(true);
+            preview.set_selectable(true);
+            preview.set_max_width_chars(100);
+            preview.add_css_class("dim-label");
+            text.append(&preview);
+            let actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            actions.set_valign(gtk::Align::Start);
+            let reject = gtk::Button::with_label("Reject");
+            let accept = gtk::Button::with_label("Accept");
+            accept.add_css_class("suggested-action");
+            actions.append(&reject);
+            actions.append(&accept);
+            row.append(&text);
+            row.append(&actions);
+            let state_reject = this.clone();
+            let hunk_reject = hunk.clone();
+            reject.connect_clicked(move |_| Self::reject_hunk(&state_reject, &hunk_reject));
+            let state_accept = this.clone();
+            let hunk_accept = hunk.clone();
+            accept.connect_clicked(move |_| Self::accept_hunk(&state_accept, &hunk_accept));
+            this.hunk_box.append(&row);
+        }
+    }
+
+    fn refresh(this: &Rc<Self>) {
+        this.render_diff();
+        Self::render_hunks(this);
+    }
+
+    fn reject_hunk(this: &Rc<Self>, hunk: &Hunk) {
+        let current = this.content();
+        let updated = reject_hunk_text(&current, hunk);
+        if updated != current {
+            this.set_content(&updated);
+        }
+        this.dismissed.borrow_mut().insert(hunk_key(hunk));
+        Self::refresh(this);
+    }
+
+    fn accept_hunk(this: &Rc<Self>, hunk: &Hunk) {
+        this.dismissed.borrow_mut().insert(hunk_key(hunk));
+        Self::render_hunks(this);
+    }
+}
+
+fn show_file_editor(parent: &impl IsA<gtk::Window>, path: PathBuf) {
+    let title = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    let contents = std::fs::read_to_string(&path).unwrap_or_default();
+    let panel = adw::Window::builder()
+        .title(&title)
+        .transient_for(parent)
+        .default_width(1000)
+        .default_height(720)
+        .build();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    top.set_margin_top(8);
+    top.set_margin_bottom(8);
+    top.set_margin_start(12);
+    top.set_margin_end(12);
+    let path_label = gtk::Label::new(Some(&path.display().to_string()));
+    path_label.set_xalign(0.0);
+    path_label.set_hexpand(true);
+    path_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    path_label.set_selectable(true);
+    path_label.set_tooltip_text(Some(&path.to_string_lossy()));
+    let view_button = gtk::Button::with_label("Diff");
+    let split_button = gtk::Button::with_label("Split");
+    split_button.set_visible(false);
+    let close = gtk::Button::with_label("Close");
+    let save = gtk::Button::with_label("Save");
+    save.add_css_class("suggested-action");
+    save.set_sensitive(false);
+    for button in [&view_button, &split_button, &close, &save] {
+        button.set_valign(gtk::Align::Center);
+    }
+    top.append(&path_label);
+    top.append(&view_button);
+    top.append(&split_button);
+    top.append(&close);
+    top.append(&save);
+
+    let editor = gtk::TextView::new();
+    editor.set_monospace(true);
+    editor.set_wrap_mode(gtk::WrapMode::None);
+    editor.set_top_margin(8);
+    editor.set_left_margin(8);
+    editor.buffer().set_text(&contents);
+    let editor_scroll = gtk::ScrolledWindow::builder()
+        .child(&editor)
+        .vexpand(true)
+        .hexpand(true)
+        .build();
+    editor_scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+
+    let unified = make_diff_view();
+    let unified_scroll = gtk::ScrolledWindow::builder()
+        .child(&unified)
+        .vexpand(true)
+        .hexpand(true)
+        .build();
+    unified_scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+    let split_left = make_diff_view();
+    let split_right = make_diff_view();
+    let left_scroll = gtk::ScrolledWindow::builder()
+        .child(&split_left)
+        .vexpand(true)
+        .hexpand(true)
+        .build();
+    let right_scroll = gtk::ScrolledWindow::builder()
+        .child(&split_right)
+        .vexpand(true)
+        .hexpand(true)
+        .build();
+    left_scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+    right_scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Automatic);
+    let split_box = gtk::Paned::new(gtk::Orientation::Horizontal);
+    split_box.set_start_child(Some(&left_scroll));
+    split_box.set_end_child(Some(&right_scroll));
+    split_box.set_position(480);
+    split_box.set_wide_handle(true);
+    let diff_stack = gtk::Stack::new();
+    diff_stack.add_named(&unified_scroll, Some("unified"));
+    diff_stack.add_named(&split_box, Some("split"));
+    diff_stack.set_visible_child_name("unified");
+    diff_stack.set_vexpand(true);
+    diff_stack.set_hexpand(true);
+    let hunk_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let hunk_summary = gtk::Label::new(Some("No pending hunks."));
+    hunk_summary.set_xalign(0.0);
+    hunk_summary.set_margin_start(4);
+    hunk_summary.add_css_class("dim-label");
+    let hunk_scroll = gtk::ScrolledWindow::builder()
+        .child(&hunk_box)
+        .min_content_height(80)
+        .max_content_height(200)
+        .propagate_natural_height(true)
+        .build();
+    hunk_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    let diff_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    diff_page.set_margin_start(8);
+    diff_page.set_margin_end(8);
+    diff_page.set_margin_bottom(8);
+    diff_page.append(&diff_stack);
+    diff_page.append(&hunk_summary);
+    diff_page.append(&hunk_scroll);
+    let stack = gtk::Stack::new();
+    stack.add_named(&editor_scroll, Some("edit"));
+    stack.add_named(&diff_page, Some("diff"));
+    stack.set_visible_child_name("edit");
+    stack.set_vexpand(true);
+    stack.set_hexpand(true);
+    let status = gtk::Label::new(Some("Saved"));
+    status.set_xalign(0.0);
+    status.set_margin_top(6);
+    status.set_margin_bottom(8);
+    status.set_margin_start(12);
+    status.add_css_class("dim-label");
+    content.append(&top);
+    content.append(&stack);
+    content.append(&status);
+
+    let state = Rc::new(FileEditorState {
+        original: RefCell::new(contents),
+        dismissed: RefCell::new(HashSet::new()),
+        editor: editor.clone(),
+        unified,
+        split_left,
+        split_right,
+        hunk_box,
+        hunk_summary,
+    });
+
+    let state_change = state.clone();
+    let save_change = save.clone();
+    let status_change = status.clone();
+    editor.buffer().connect_changed(move |_| {
+        let changed =
+            FileEditorState::content(&state_change) != *state_change.original.borrow();
+        save_change.set_sensitive(changed);
+        status_change.set_text(if changed { "Unsaved changes" } else { "Saved" });
+    });
+
+    let state_view = state.clone();
+    let stack_view = stack.clone();
+    let split_visible = split_button.clone();
+    let button_view = view_button.clone();
+    view_button.connect_clicked(move |_| {
+        let on_diff = stack_view
+            .visible_child_name()
+            .map(|name| name.as_str() == "diff")
+            .unwrap_or(false);
+        if on_diff {
+            stack_view.set_visible_child_name("edit");
+            button_view.set_label("Diff");
+            split_visible.set_visible(false);
+        } else {
+            stack_view.set_visible_child_name("diff");
+            button_view.set_label("Edit");
+            split_visible.set_visible(true);
+            FileEditorState::refresh(&state_view);
+        }
+    });
+
+    let split_stack = diff_stack.clone();
+    let split_label = split_button.clone();
+    split_button.connect_clicked(move |_| {
+        let on_split = split_stack
+            .visible_child_name()
+            .map(|name| name.as_str() == "split")
+            .unwrap_or(false);
+        if on_split {
+            split_stack.set_visible_child_name("unified");
+            split_label.set_label("Split");
+        } else {
+            split_stack.set_visible_child_name("split");
+            split_label.set_label("Unified");
+        }
+    });
+
+    let state_save = state.clone();
+    let path_save = path.clone();
+    let status_save = status.clone();
+    let save_button = save.clone();
+    save.connect_clicked(move |_| {
+        let content = FileEditorState::content(&state_save);
+        match std::fs::write(&path_save, content.as_bytes()) {
+            Ok(()) => {
+                *state_save.original.borrow_mut() = content;
+                state_save.dismissed.borrow_mut().clear();
+                save_button.set_sensitive(false);
+                status_save.set_text("Saved");
+                FileEditorState::refresh(&state_save);
+            }
+            Err(error) => status_save.set_text(&format!("Save failed: {error}")),
+        }
+    });
+    let panel_close = panel.clone();
+    close.connect_clicked(move |_| panel_close.close());
+
+    FileEditorState::refresh(&state);
+    toolbar.set_content(Some(&content));
     panel.set_content(Some(&toolbar));
     panel.present();
 }
@@ -4095,5 +4596,52 @@ mod permission_tests {
         assert!(scopes.permits("host_bash"));
         assert!(scopes.permits("plugin__anything"));
         assert!(scopes.permits("mcp__anything"));
+    }
+}
+
+#[cfg(test)]
+mod file_editor_tests {
+    use super::{build_hunks, line_diff, reject_hunk_text, DiffKind};
+
+    #[test]
+    fn line_diff_marks_replacements() {
+        let diff = line_diff("a\nb\nc", "a\nB\nc");
+        let kinds: Vec<DiffKind> = diff.iter().map(|line| line.kind).collect();
+        assert_eq!(
+            kinds,
+            vec![DiffKind::Same, DiffKind::Del, DiffKind::Add, DiffKind::Same]
+        );
+        assert_eq!(diff[1].text, "b");
+        assert_eq!(diff[2].text, "B");
+    }
+
+    #[test]
+    fn hunks_can_be_rejected_for_replacements_deletions_and_insertions() {
+        let replacement = build_hunks(&line_diff("a\nb\nc", "a\nB\nc"));
+        assert_eq!(replacement.len(), 1);
+        assert_eq!(replacement[0].before, "b");
+        assert_eq!(replacement[0].after, "B");
+        assert_eq!(reject_hunk_text("a\nB\nc", &replacement[0]), "a\nb\nc");
+
+        let deletion = build_hunks(&line_diff("a\nb\nc", "a\nc"));
+        assert_eq!(deletion[0].after, "");
+        assert_eq!(deletion[0].after_start, 1);
+        assert_eq!(deletion[0].after_line_count, 0);
+        assert_eq!(reject_hunk_text("a\nc", &deletion[0]), "a\nb\nc");
+
+        let insertion = build_hunks(&line_diff("a\nc", "a\nb\nc"));
+        assert_eq!(insertion[0].after_start, 1);
+        assert_eq!(insertion[0].after_line_count, 1);
+        assert_eq!(reject_hunk_text("a\nb\nc", &insertion[0]), "a\nc");
+    }
+
+    #[test]
+    fn separate_changes_become_separate_hunks() {
+        let hunks = build_hunks(&line_diff("a\nb\nc\nd", "A\nb\nc\nD"));
+        assert_eq!(hunks.len(), 2);
+        assert_eq!(hunks[0].before, "a");
+        assert_eq!(hunks[0].after, "A");
+        assert_eq!(hunks[1].before, "d");
+        assert_eq!(hunks[1].after, "D");
     }
 }

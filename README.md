@@ -171,6 +171,7 @@ need the `llama-server` prerequisites from
 - Text and image attachments, plus a workspace image browser with previews.
 - Sessions sidebar with search, pin, rename, delete, and Markdown/text export.
 - Searchable command palette with Ctrl+K.
+- File editor with unified/split diffs and per-hunk Accept/Reject.
 - Reasoning effort and named session-permission controls, with Full Access
   confirmation.
 - Streaming Markdown with headings, lists, links, inline code, and fenced code

@@ -40,6 +40,8 @@ Vega is the native desktop app for local llama.cpp models.
   browser with previews. Image attachments require a vision-capable local
   model.
 - Searchable command palette (Ctrl+K) for chats, panels, settings, and files.
+- Workspace file editor with unified and split diffs, per-hunk Accept/Reject,
+  and save support.
 - Right-click chat export as Markdown or plain text.
 - Markdown rendering with headings, lists, links, inline code, and fenced code
   blocks using the Golden Sand palette.
