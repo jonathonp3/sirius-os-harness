@@ -110,6 +110,7 @@ export function App() {
   const [exportFormat, setExportFormat] = useState(() => localStorage.getItem("altair-export-format") ?? "md");
   const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
   const [orchestrator, setOrchestrator] = useState(() => localStorage.getItem("altair-orchestrator") ?? "off");
+  const [plan, setPlan] = useState(() => localStorage.getItem("altair-plan") ?? "off");
   const [permission, setPermission] = useState(() => {
     const saved = localStorage.getItem("altair-permission");
     return saved === "read-only" ? saved : "workspace-write";
@@ -249,6 +250,7 @@ export function App() {
     localStorage.setItem("altair-effort", effort);
     localStorage.setItem("altair-teamwork", teamwork);
     localStorage.setItem("altair-orchestrator", orchestrator);
+    localStorage.setItem("altair-plan", plan);
     localStorage.setItem("altair-permission", permission === "full-access" ? "workspace-write" : permission);
     localStorage.setItem("altair-work-detail", workDetail);
     localStorage.setItem("altair-collapse-work", collapseWork);
@@ -263,7 +265,7 @@ export function App() {
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, orchestrator, permission, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins, shownProviders, showAllProviders]);
+  }, [effort, teamwork, orchestrator, plan, permission, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins, shownProviders, showAllProviders]);
 
   // Orchestrator mode is shared with Vega and Lyra: the server holds it.
   useEffect(() => {
@@ -541,6 +543,7 @@ export function App() {
         effort: effort as "off" | "low" | "high" | "max",
         teamwork: teamwork === "on",
         mode: orchestrator === "on" ? "orchestrator" : "chat",
+        plan: plan === "on",
         permission: permission as "read-only" | "workspace-write" | "full-access",
         disabledSkills,
         disabledPlugins,
@@ -1319,6 +1322,13 @@ export function App() {
                 </select>
               </label>
               <label className="setting-field">
+                <span>Plan mode</span>
+                <select className="profile-select" value={plan} onChange={(event) => setPlan(event.target.value)}>
+                  <option value="off">Off</option>
+                  <option value="on">Read-only planning</option>
+                </select>
+              </label>
+              <label className="setting-field">
                 <span>Default session permission</span>
                 <select
                   className="profile-select"
@@ -1353,7 +1363,7 @@ export function App() {
                   <option value="next">On next message</option>
                 </select>
               </label>
-              <div className="setting-note">Permission applies to the next request and is not persisted as Full Access. Workspace write stays inside the selected workspace. Effort is sent as reasoning_effort.</div>
+              <div className="setting-note">Permission applies to the next request and is not persisted as Full Access. Workspace write stays inside the selected workspace. Effort is sent as reasoning_effort. Plan mode is read-only and disables subagent delegation.</div>
               <div className="setting-field">
                 <span>Git commit/push repositories</span>
                 <button onClick={() => void addGitRepository()}>Add repository…</button>

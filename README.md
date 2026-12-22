@@ -161,6 +161,7 @@ need the `llama-server` prerequisites from
 - Electron shell over the bundled Harness backend and API providers.
 - DeepSeek, Kimi, and OpenAI ChatGPT profiles, sessions, workspaces, and attachments.
 - Markdown chat, tool cards, approvals, MCP panels, and exports.
+- Plan mode for read-only planning, with subagent delegation disabled.
 - AppImage builds, kept separate from the native GTK clients.
 
 ### Vega

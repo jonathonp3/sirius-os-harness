@@ -16,6 +16,7 @@ Deneb is the API-backed harness for DeepSeek and Kimi.
 - Tools start collapsed in the current reply; open a tool step to inspect its
   inputs and output.
 - “Until done” approval option for repeated tool approvals.
+- Plan mode: read-only planning that disables subagent delegation.
 - Per-repository Git `add`/`commit`/`push` permissions from **Settings → Git
   permissions**.
 
