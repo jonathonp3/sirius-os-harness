@@ -133,6 +133,15 @@ textarea:focus { border-color: #3d7dff; }
 .setting-row code { color: #aab4c4; font-size: .76rem; overflow-wrap: anywhere; text-align: right; }
 .setting-field { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .6rem; font-size: .86rem; }
 .setting-field select { max-width: 12rem; }
+.sync-field { display: flex; flex-direction: column; gap: .3rem; margin-top: .6rem; font-size: .86rem; }
+.sync-field input {
+  padding: .45rem .55rem;
+  color: #e8eaee;
+  background: #10141a;
+  border: 1px solid #2a3039;
+  border-radius: 8px;
+  font: inherit;
+}
 .setting-note { color: #7d8796; font-size: .8225rem; line-height: 1.5; margin-top: .6rem; }
 .ok { color: #79d99a; }
 .warn { color: #d6a84b; }
@@ -226,6 +235,7 @@ html[data-theme="light"] .muted, html[data-theme="light"] .session-meta, html[da
 html[data-theme="light"] button { background: #f0f2f5; border-color: #d5dbe3; color: #1b2028; }
 html[data-theme="light"] button:hover { background: #e6eaf0; }
 html[data-theme="light"] textarea, html[data-theme="light"] select, html[data-theme="light"] .profile-select, html[data-theme="light"] .session-search, html[data-theme="light"] .file-editor-text, html[data-theme="light"] .palette input, html[data-theme="light"] .feedback-reason input { background: #ffffff; color: #1b2028; border-color: #d5dbe3; }
+html[data-theme="light"] .sync-field input { background: #ffffff; color: #1b2028; border-color: #d5dbe3; }
 html[data-theme="light"] .session-row:hover, html[data-theme="light"] .session-row.active, html[data-theme="light"] .provider.active { background: #eef2f7; border-color: #d5dbe3; }
 html[data-theme="light"] details, html[data-theme="light"] .account-block, html[data-theme="light"] .hunk, html[data-theme="light"] .tool-entry pre, html[data-theme="light"] .file-preview pre, html[data-theme="light"] .diff-view, html[data-theme="light"] .diff-split, html[data-theme="light"] .palette, html[data-theme="light"] .palette input { background: #f8fafc; border-color: #dde2e8; }
 html[data-theme="light"] .content, html[data-theme="light"] .markdown { color: #1b2028; }

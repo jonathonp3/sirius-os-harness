@@ -58,6 +58,8 @@ The settings panel is local-only:
 - **Library** shares prompt templates and workflow presets with Vega.
 - **Compare** select two chats in the sidebar to view their transcripts side by
   side.
+- **Sync** uses a chosen cloud-synced folder and owner name to sync sessions
+  and list shared sessions from other owners.
 - API-key and billing sections are intentionally absent.
 
 The composer's **Copy chat** button (also available from the command palette)

@@ -102,6 +102,8 @@ settings panel has no API-key or billing sections.
 - **Local only:** `http://127.0.0.1:8080`, remote providers hidden.
 - **Copy chat:** copy the full transcript from the composer or command palette.
 - **Compare chats:** select two chats and compare their transcripts side by side.
+- **Sync:** share a folder and owner name with Vega to sync chats and import
+  shared sessions.
 - **Work details:** Compact, Standard, Detailed, and Verbose, with collapse on
   completion or the next message.
 - **Web research:** opt-in read-only search and page fetch.
@@ -185,6 +187,8 @@ need the `llama-server` prerequisites from
 - Sessions sidebar with full-message search and snippets, pin, rename, delete, and
   Markdown/JSON/HTML/text export, including bulk export.
 - Side-by-side comparison of two selected chats.
+- Shared/cloud session sync through a chosen folder, with owner namespaces and
+  shared-session import.
 - Searchable command palette with Ctrl+K.
 - File editor with unified/split diffs and per-hunk Accept/Reject.
 - Agent teamwork toggle and a live subagent status/terminate panel.

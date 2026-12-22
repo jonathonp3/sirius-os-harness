@@ -175,6 +175,10 @@ pub async fn run(
         .route("/api/sessions/export", get(export_sessions))
         .route("/api/sessions/{id}/export", get(export_session))
         .route("/api/sessions/{id}/branch", post(branch_session))
+        .route("/api/sync", get(sync_status))
+        .route("/api/sync/config", post(sync_save_config))
+        .route("/api/sync/run", post(sync_run))
+        .route("/api/sync/import", post(sync_import))
         .route("/api/feedback", post(submit_feedback))
         .route("/api/workspaces", get(list_workspaces).post(create_workspace))
         .route("/api/workspaces/{id}", delete(delete_workspace))
@@ -2053,6 +2057,93 @@ async fn list_sessions(
             Json(json!({ "error": format!("{error:#}") })),
         )
             .into_response(),
+    }
+}
+
+async fn sync_status(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let config = match harness_engine::sync::load_sync_config() {
+        Ok(config) => config,
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response()
+        }
+    };
+    let shared = match harness_engine::sync::list_shared_sessions().await {
+        Ok(shared) => shared,
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response()
+        }
+    };
+    Json(json!({ "config": config, "shared": shared })).into_response()
+}
+
+#[derive(Deserialize)]
+struct SyncConfigBody {
+    folder: String,
+    owner: String,
+}
+
+async fn sync_save_config(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<SyncConfigBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::sync::save_sync_config(&body.folder, &body.owner) {
+        Ok(config) => Json(json!({ "config": config })).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+}
+
+async fn sync_run(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let _guard = state.session_lock.lock().await;
+    match harness_engine::sync::sync_now(&state.data_dir).await {
+        Ok(report) => Json(json!({ "report": report })).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct SyncImportBody {
+    owner_id: String,
+    session_id: String,
+}
+
+async fn sync_import(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<SyncImportBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let _guard = state.session_lock.lock().await;
+    match harness_engine::sync::import_shared_session(
+        &state.data_dir,
+        &body.owner_id,
+        &body.session_id,
+    )
+    .await
+    {
+        Ok(session) => Json(json!({ "session": session })).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
     }
 }
 

@@ -16,6 +16,7 @@ import { HelpPanel } from "./HelpPanel";
 import { DocumentsPanel } from "./DocumentsPanel";
 import { LibraryPanel } from "./LibraryPanel";
 import { SessionComparePanel } from "./SessionComparePanel";
+import { SyncPanel } from "./SyncPanel";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
@@ -130,6 +131,7 @@ export function App() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [syncOpen, setSyncOpen] = useState(false);
   const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -1051,6 +1053,7 @@ export function App() {
             <button className="ghost" onClick={() => void refresh()}>Refresh</button>
             <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
             <button className="ghost" onClick={() => setDocumentsOpen(true)}>Docs</button>
+            <button className="ghost" onClick={() => setSyncOpen(true)}>Sync</button>
             <button className="ghost" onClick={() => setImagesOpen(true)}>Images</button>
             <button className="ghost" onClick={() => setMcpOpen(true)}>MCP</button>
             <button className="ghost" onClick={() => setTasksOpen(true)}>Tasks</button>
@@ -1390,6 +1393,11 @@ export function App() {
         rightId={compareIds[1]}
         onClose={() => setCompareOpen(false)}
       />
+      <SyncPanel
+        open={syncOpen}
+        onClose={() => setSyncOpen(false)}
+        onSessionsChanged={() => void refresh()}
+      />
       <TasksPanel open={tasksOpen} onClose={() => setTasksOpen(false)} />
       <HelpPanel
         open={helpOpen}
@@ -1428,6 +1436,7 @@ export function App() {
           { id: "refresh", label: "Refresh providers and sessions", run: () => void refresh() },
           { id: "files", label: "Browse workspace files", run: () => setFilesOpen(true) },
           { id: "documents", label: "Manage documents", run: () => setDocumentsOpen(true) },
+          { id: "sync", label: "Sync and sharing", run: () => setSyncOpen(true) },
           { id: "library", label: "Prompt and workflow library", run: () => setLibraryOpen(true) },
           { id: "tools", label: "Open tool calls", run: () => setToolsOpen(true) },
           { id: "restart", label: "Restart Lyra", hint: "service", run: () => void restart() },

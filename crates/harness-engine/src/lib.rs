@@ -26,6 +26,7 @@ pub mod registry;
 pub mod session;
 pub mod snapshot;
 pub mod staged;
+pub mod sync;
 pub mod tools;
 pub mod tunables;
 pub mod web;

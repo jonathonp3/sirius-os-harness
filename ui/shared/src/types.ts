@@ -201,6 +201,38 @@ export type SessionDetail = {
   messages: SessionMessage[];
 };
 
+export type SyncConfig = {
+  folder: string;
+  owner: string;
+  last_sync_at: number;
+};
+
+export type SharedSession = {
+  owner: string;
+  owner_id: string;
+  id: string;
+  title: string;
+  model: string;
+  workspace_name: string;
+  message_count: number;
+  updated_at: number;
+};
+
+export type SyncReport = {
+  owner: string;
+  folder: string;
+  pushed: number;
+  pulled: number;
+  unchanged: number;
+  shared: SharedSession[];
+  synced_at: number;
+};
+
+export type SyncStatus = {
+  config: SyncConfig;
+  shared: SharedSession[];
+};
+
 export type SkillInfo = { name: string; description: string };
 export type PluginInfo = { name: string; description: string };
 export type McpVerifyResult = {

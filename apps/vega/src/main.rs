@@ -2833,6 +2833,268 @@ fn show_session_compare(
     dialog.present();
 }
 
+fn reload_vega_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
+    let (runtime, data) = {
+        let st = state.borrow();
+        (st.runtime.clone(), st.data.clone())
+    };
+    if let Ok((sessions, _)) = runtime.block_on(harness_engine::session::list_sessions(&data)) {
+        state.borrow_mut().sessions = sessions;
+        refresh_sessions(state, list);
+    }
+}
+
+fn sync_report_summary(report: &harness_engine::sync::SyncReport) -> String {
+    format!(
+        "Synced as {} · pushed {} · pulled {} · unchanged {} · {} shared",
+        report.owner,
+        report.pushed,
+        report.pulled,
+        report.unchanged,
+        report.shared.len()
+    )
+}
+
+fn refresh_sync_shared_list(
+    list: &gtk::ListBox,
+    status: &gtk::Label,
+    state: &Rc<RefCell<AppState>>,
+    session_list: &gtk::ListBox,
+) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let runtime = {
+        let st = state.borrow();
+        st.runtime.clone()
+    };
+    let shared = match runtime.block_on(harness_engine::sync::list_shared_sessions()) {
+        Ok(shared) => shared,
+        Err(error) => {
+            status.set_text(&format!("Could not read shared sessions: {error:#}"));
+            return;
+        }
+    };
+    if shared.is_empty() {
+        let empty = gtk::Label::new(Some("No shared sessions from other owners yet."));
+        empty.set_xalign(0.0);
+        empty.set_margin_top(8);
+        empty.add_css_class("dim-label");
+        list.append(&empty);
+        return;
+    }
+    for session in shared {
+        let row = gtk::ListBoxRow::new();
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        body.set_margin_top(5);
+        body.set_margin_bottom(5);
+        body.set_margin_start(8);
+        body.set_margin_end(8);
+        let title = gtk::Label::new(Some(&format!("{} · {}", session.owner, session.title)));
+        title.set_xalign(0.0);
+        title.set_wrap(true);
+        title.add_css_class("heading");
+        let meta = gtk::Label::new(Some(&format!(
+            "{} · {} · {} message(s)",
+            session.model, session.workspace_name, session.message_count
+        )));
+        meta.set_xalign(0.0);
+        meta.set_wrap(true);
+        meta.add_css_class("dim-label");
+        let import = gtk::Button::with_label("Import copy");
+        import.add_css_class("flat");
+        let import_state = state.clone();
+        let import_session_list = session_list.clone();
+        let import_status = status.clone();
+        let import_owner = session.owner_id.clone();
+        let import_id = session.id.clone();
+        import.connect_clicked(move |_| {
+            let (runtime, data) = {
+                let st = import_state.borrow();
+                (st.runtime.clone(), st.data.clone())
+            };
+            match runtime.block_on(harness_engine::sync::import_shared_session(
+                &data,
+                &import_owner,
+                &import_id,
+            )) {
+                Ok(summary) => {
+                    import_status.set_text(&format!("Imported: {}", summary.title));
+                    reload_vega_sessions(&import_state, &import_session_list);
+                }
+                Err(error) => import_status.set_text(&format!("Import failed: {error:#}")),
+            }
+        });
+        body.append(&title);
+        body.append(&meta);
+        body.append(&import);
+        row.set_child(Some(&body));
+        list.append(&row);
+    }
+}
+
+fn show_sync(
+    parent: &impl IsA<gtk::Window>,
+    state: Rc<RefCell<AppState>>,
+    session_list: gtk::ListBox,
+) {
+    let config = harness_engine::sync::load_sync_config().unwrap_or_default();
+    let dialog = adw::Window::builder()
+        .title("Sync & sharing")
+        .transient_for(parent)
+        .default_width(760)
+        .default_height(650)
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let intro = gtk::Label::new(Some(
+        "Sessions are copied into a shared folder you choose, such as a mounted cloud drive or network folder. Each owner gets a separate namespace; other owners' chats appear below as shared sessions. Changing your name starts a new namespace.",
+    ));
+    intro.set_xalign(0.0);
+    intro.set_wrap(true);
+    intro.add_css_class("dim-label");
+    content.append(&intro);
+
+    let owner_label = gtk::Label::new(Some("Your name"));
+    owner_label.set_xalign(0.0);
+    content.append(&owner_label);
+    let owner_entry = gtk::Entry::new();
+    owner_entry.set_placeholder_text(Some("Owner name shown to other people"));
+    owner_entry.set_text(&config.owner);
+    content.append(&owner_entry);
+
+    let folder_label = gtk::Label::new(Some("Sync folder"));
+    folder_label.set_xalign(0.0);
+    content.append(&folder_label);
+    let folder_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let folder_entry = gtk::Entry::new();
+    folder_entry.set_hexpand(true);
+    folder_entry.set_placeholder_text(Some("/path/to/a/cloud-synced/folder"));
+    folder_entry.set_text(&config.folder);
+    let browse = gtk::Button::with_label("Browse…");
+    let browse_window = dialog.clone();
+    let browse_entry = folder_entry.clone();
+    browse.connect_clicked(move |_| {
+        let chooser = gtk::FileChooserNative::builder()
+            .title("Choose sync folder")
+            .transient_for(&browse_window)
+            .action(gtk::FileChooserAction::SelectFolder)
+            .build();
+        let entry = browse_entry.clone();
+        chooser.connect_response(move |chooser, response| {
+            if response == gtk::ResponseType::Accept {
+                if let Some(path) = chooser.file().and_then(|file| file.path()) {
+                    entry.set_text(&path.display().to_string());
+                }
+            }
+            chooser.destroy();
+        });
+        chooser.show();
+    });
+    folder_row.append(&folder_entry);
+    folder_row.append(&browse);
+    content.append(&folder_row);
+
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let save = gtk::Button::with_label("Save");
+    let run = gtk::Button::with_label("Sync now");
+    run.add_css_class("suggested-action");
+    buttons.append(&save);
+    buttons.append(&run);
+    content.append(&buttons);
+    let status = gtk::Label::new(Some(if config.last_sync_at > 0 {
+        "Sync has run before."
+    } else {
+        "Not synced yet."
+    }));
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    status.add_css_class("dim-label");
+    content.append(&status);
+
+    let shared_heading = gtk::Label::new(Some("Shared sessions"));
+    shared_heading.set_xalign(0.0);
+    shared_heading.add_css_class("heading");
+    content.append(&shared_heading);
+    let shared_list = gtk::ListBox::new();
+    shared_list.set_selection_mode(gtk::SelectionMode::None);
+    let shared_scroll = gtk::ScrolledWindow::builder().child(&shared_list).vexpand(true).build();
+    content.append(&shared_scroll);
+    dialog.set_content(Some(&content));
+    refresh_sync_shared_list(&shared_list, &status, &state, &session_list);
+
+    let save_owner = owner_entry.clone();
+    let save_folder = folder_entry.clone();
+    let save_status = status.clone();
+    let save_shared = shared_list.clone();
+    let save_state = state.clone();
+    let save_sessions = session_list.clone();
+    save.connect_clicked(move |_| {
+        match harness_engine::sync::save_sync_config(
+            &save_folder.text(),
+            &save_owner.text(),
+        ) {
+            Ok(_) => {
+                save_status.set_text("Sync settings saved.");
+                refresh_sync_shared_list(&save_shared, &save_status, &save_state, &save_sessions);
+            }
+            Err(error) => save_status.set_text(&format!("Save failed: {error:#}")),
+        }
+    });
+
+    let run_owner = owner_entry.clone();
+    let run_folder = folder_entry.clone();
+    let run_status = status.clone();
+    let run_shared = shared_list.clone();
+    let run_state = state.clone();
+    let run_sessions = session_list.clone();
+    run.connect_clicked(move |_| {
+        if let Err(error) = harness_engine::sync::save_sync_config(
+            &run_folder.text(),
+            &run_owner.text(),
+        ) {
+            run_status.set_text(&format!("Save failed: {error:#}"));
+            return;
+        }
+        let (runtime, data) = {
+            let st = run_state.borrow();
+            (st.runtime.clone(), st.data.clone())
+        };
+        run_status.set_text("Syncing…");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        runtime.spawn(async move {
+            let _ = sender.send(harness_engine::sync::sync_now(&data).await);
+        });
+        let poll_state = run_state.clone();
+        let poll_sessions = run_sessions.clone();
+        let poll_status = run_status.clone();
+        let poll_shared = run_shared.clone();
+        gtk::glib::timeout_add_local(Duration::from_millis(200), move || {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    poll_status.set_text(&sync_report_summary(&report));
+                    reload_vega_sessions(&poll_state, &poll_sessions);
+                    refresh_sync_shared_list(&poll_shared, &poll_status, &poll_state, &poll_sessions);
+                    gtk::glib::ControlFlow::Break
+                }
+                Ok(Err(error)) => {
+                    poll_status.set_text(&format!("Sync failed: {error:#}"));
+                    gtk::glib::ControlFlow::Break
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    poll_status.set_text("Sync task stopped.");
+                    gtk::glib::ControlFlow::Break
+                }
+            }
+        });
+    });
+    dialog.present();
+}
+
 fn start_download_monitor(
     dialog: adw::Window,
     status: gtk::Label,
@@ -3591,6 +3853,7 @@ fn main() -> anyhow::Result<()> {
         let images_button = gtk::Button::with_label("Images");
         let memory_button = gtk::Button::with_label("Memory");
         let documents_button = gtk::Button::with_label("Documents");
+        let sync_button = gtk::Button::with_label("Sync");
         let help_button = gtk::Button::with_label("Help");
         let models_button = gtk::Button::with_label("Models");
         let settings_button = gtk::Button::with_label("Settings");
@@ -3603,11 +3866,12 @@ fn main() -> anyhow::Result<()> {
         header_actions.append(&images_button);
         header_actions.append(&memory_button);
         header_actions.append(&documents_button);
+        header_actions.append(&sync_button);
         harness_gtk::overflow::install(&window, &header_actions, vec![
             help_button.clone().upcast(), settings_button.clone().upcast(), models_button.clone().upcast(),
             mcp_button.clone().upcast(), tasks_button.clone().upcast(), files_button.clone().upcast(),
             images_button.clone().upcast(), memory_button.clone().upcast(),
-            documents_button.clone().upcast(),
+            documents_button.clone().upcast(), sync_button.clone().upcast(),
         ], 1050, None);
         {
             let documents_state = state.clone();
@@ -3747,6 +4011,18 @@ fn main() -> anyhow::Result<()> {
                     ids[1].clone(),
                 );
                 compare_status.set_text("");
+            });
+        }
+        {
+            let sync_state = state.clone();
+            let sync_window = window.clone();
+            let sync_session_list = session_list.clone();
+            sync_button.connect_clicked(move |_| {
+                show_sync(
+                    &sync_window,
+                    sync_state.clone(),
+                    sync_session_list.clone(),
+                );
             });
         }
         let session_scroll = gtk::ScrolledWindow::builder().child(&session_list).vexpand(true).build();
@@ -6330,6 +6606,7 @@ fn main() -> anyhow::Result<()> {
         let palette_images = images_button.clone();
         let palette_memory = memory_button.clone();
         let palette_documents = documents_button.clone();
+        let palette_sync = sync_button.clone();
         let palette_library = library.clone();
         let palette_mcp = mcp_button.clone();
         let palette_tasks = tasks_button.clone();
@@ -6347,6 +6624,7 @@ fn main() -> anyhow::Result<()> {
                 ("Images".into(), Box::new({ let button = palette_images.clone(); move || button.emit_clicked() })),
                 ("Memory".into(), Box::new({ let button = palette_memory.clone(); move || button.emit_clicked() })),
                 ("Documents".into(), Box::new({ let button = palette_documents.clone(); move || button.emit_clicked() })),
+                ("Sync and sharing".into(), Box::new({ let button = palette_sync.clone(); move || button.emit_clicked() })),
                 ("Library".into(), Box::new({ let button = palette_library.clone(); move || button.emit_clicked() })),
                 ("MCP servers".into(), Box::new({ let button = palette_mcp.clone(); move || button.emit_clicked() })),
                 ("Tasks".into(), Box::new({ let button = palette_tasks.clone(); move || button.emit_clicked() })),
