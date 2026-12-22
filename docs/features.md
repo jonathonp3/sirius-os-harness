@@ -46,7 +46,8 @@ Vega is the native desktop app for local llama.cpp models.
 - Agent teamwork toggle for subagent delegation in normal chats, with a live
   Subagents sidebar showing child state and a Terminate control. Orchestrator
   mode always enables delegation.
-- Right-click chat export as Markdown or plain text.
+- Right-click chat export as Markdown, JSON, HTML, or plain text. Bulk-export
+  selected chats through the sidebar.
 - Markdown rendering with headings, lists, links, inline code, and fenced code
   blocks using the Golden Sand palette.
 - Temporary reasoning block shown while working, removed when the answer is

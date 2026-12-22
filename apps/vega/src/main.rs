@@ -1737,26 +1737,55 @@ fn apply_font_settings(provider: &Rc<RefCell<Option<gtk::CssProvider>>>, file: &
     let _ = std::fs::write(file, format!("{family}|{size}"));
 }
 
-fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &std::path::Path, id: &str, markdown: bool) {
-    let session = match runtime.block_on(Session::open(data, id)) { Ok(session) => session, Err(_) => return };
-    let messages = match runtime.block_on(session.load_messages()) { Ok(messages) => messages, Err(_) => return };
-    let mut body = String::new();
-    let mut title = "Chat".to_string();
+fn html_escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+fn format_session(runtime: &Runtime, data: &Path, id: &str, format: &str) -> Option<(String, String)> {
+    let session = runtime.block_on(Session::open(data, id)).ok()?;
+    let messages = runtime.block_on(session.load_messages()).ok()?;
+    let title = runtime.block_on(session::list_sessions(data)).ok()
+        .and_then(|(items, _)| items.into_iter().find(|item| item.id == id).map(|item| item.title))
+        .unwrap_or_else(|| "Vega chat".to_string());
+    let mut text = String::new();
+    if format == "md" { text.push_str(&format!("# {title}\n\n")); }
+    else if format == "txt" { text.push_str(&format!("{title}\n\n")); }
+    else if format == "html" { text.push_str(&format!("<h1>{}</h1>", html_escape(&title))); }
     for message in &messages {
         if message.role == "system" { continue; }
-        let role = if message.role == "assistant" { "Agent" } else { "You" };
-        if title == "Chat" && message.role == "user" {
-            if let Some(content) = &message.content { title = content.lines().next().unwrap_or("Chat").chars().take(60).collect(); }
+        let role = if message.role == "assistant" { "Agent" } else if message.role == "user" { "You" } else { "Tool" };
+        let content = message.content.clone().unwrap_or_default();
+        match format {
+            "md" => text.push_str(&format!("## {role}\n\n{content}\n\n")),
+            "html" => text.push_str(&format!("<h3>{role}</h3><pre>{}</pre>", html_escape(&content))),
+            "json" => {}
+            _ => text.push_str(&format!("{role}:\n{content}\n\n")),
         }
-        body.push_str(&format!("{role}:\n{}\n\n", message.content.clone().unwrap_or_default()));
     }
-    let content = if markdown { format!("# {title}\n\n{body}") } else { format!("{title}\n\n{body}") };
+    if format == "json" {
+        text = serde_json::to_string_pretty(&serde_json::json!({"title": title, "session": id, "messages": messages})).unwrap_or_default();
+    }
+    if format == "html" {
+        text = format!("<!doctype html><meta charset=\"utf-8\"><title>{}</title><body>{}</body>", html_escape(&title), text);
+    }
+    Some((title, text))
+}
+
+fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &Path, id: &str, format: &str) {
+    let Some((title, content)) = format_session(runtime, data, id, format) else { return; };
+    let (label, extension) = match format {
+        "md" => ("Markdown", "md"),
+        "json" => ("JSON", "json"),
+        "html" => ("HTML", "html"),
+        _ => ("text", "txt"),
+    };
+    let dialog_title = format!("Export chat as {label}");
     let chooser = gtk::FileChooserNative::builder()
-        .title(if markdown { "Export chat as Markdown" } else { "Export chat as text" })
+        .title(&dialog_title)
         .transient_for(parent)
         .action(gtk::FileChooserAction::Save)
         .build();
-    let suggested = format!("{}.{}", title.replace(['/', '\\'], "-"), if markdown { "md" } else { "txt" });
+    let suggested = format!("{}.{}", title.replace(['/', '\\'], "-"), extension);
     chooser.set_current_name(&suggested);
     chooser.connect_response(move |chooser, response| {
         if response == gtk::ResponseType::Accept {
@@ -2455,6 +2484,22 @@ fn main() -> anyhow::Result<()> {
         let delete_chat = gtk::Button::with_label("Delete");
         for button in [&select_all, &rename_chat, &pin_chat, &delete_chat] { button.add_css_class("flat"); actions.append(button); }
         sidebar.append(&actions);
+        let export_row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        export_row.set_margin_start(8);
+        export_row.set_margin_end(8);
+        export_row.set_margin_bottom(4);
+        let export_format_combo = gtk::ComboBoxText::new();
+        for (id, label) in [("md", "Markdown"), ("json", "JSON"), ("html", "HTML"), ("txt", "Text")] {
+            export_format_combo.append(Some(id), label);
+        }
+        export_format_combo.set_active_id(Some("md"));
+        export_format_combo.set_hexpand(true);
+        let export_selected = gtk::Button::with_label("Export");
+        export_selected.add_css_class("flat");
+        export_selected.set_tooltip_text(Some("Export selected chats"));
+        export_row.append(&export_format_combo);
+        export_row.append(&export_selected);
+        sidebar.append(&export_row);
         let session_list = gtk::ListBox::new();
         session_list.add_css_class("navigation-sidebar");
         session_list.set_selection_mode(gtk::SelectionMode::Multiple);
@@ -2836,9 +2881,22 @@ fn main() -> anyhow::Result<()> {
             let rename = gtk::Button::with_label("Rename");
             let pin = gtk::Button::with_label("Pin / unpin");
             let delete = gtk::Button::with_label("Delete");
-            let export_md = gtk::Button::with_label("Export Markdown");
-            let export_txt = gtk::Button::with_label("Export text");
-            for button in [&rename, &pin, &delete, &export_md, &export_txt] { button.add_css_class("flat"); button.set_halign(gtk::Align::Start); menu.append(button); }
+            for button in [&rename, &pin, &delete] { button.add_css_class("flat"); button.set_halign(gtk::Align::Start); menu.append(button); }
+            for (label, format) in [("Export Markdown", "md"), ("Export JSON", "json"), ("Export HTML", "html"), ("Export text", "txt")] {
+                let button = gtk::Button::with_label(label);
+                button.add_css_class("flat");
+                button.set_halign(gtk::Align::Start);
+                menu.append(&button);
+                let state_export = state_context_chat.clone();
+                let window_export = window_context_chat.clone();
+                let id_export = id.clone();
+                let pop_export = popover.clone();
+                button.connect_clicked(move |_| {
+                    pop_export.popdown();
+                    let (runtime, data) = { let st = state_export.borrow(); (st.runtime.clone(), st.data.clone()) };
+                    export_session(&window_export, &runtime, &data, &id_export, format);
+                });
+            }
             popover.set_child(Some(&menu));
 
             let state_rename = state_context_chat.clone(); let list_rename = list_context_chat.clone(); let window_rename = window_context_chat.clone(); let id_rename = id.clone(); let pop_rename = popover.clone();
@@ -2857,10 +2915,6 @@ fn main() -> anyhow::Result<()> {
             });
             let state_delete = state_context_chat.clone(); let list_delete = list_context_chat.clone(); let id_delete = id.clone(); let pop_delete = popover.clone();
             delete.connect_clicked(move |_| { pop_delete.popdown(); delete_session_file(&state_delete, &id_delete); refresh_sessions(&state_delete, &list_delete); });
-            let state_md = state_context_chat.clone(); let window_md = window_context_chat.clone(); let id_md = id.clone(); let pop_md = popover.clone();
-            export_md.connect_clicked(move |_| { pop_md.popdown(); let (runtime, data) = { let st = state_md.borrow(); (st.runtime.clone(), st.data.clone()) }; export_session(&window_md, &runtime, &data, &id_md, true); });
-            let state_txt = state_context_chat.clone(); let window_txt = window_context_chat.clone(); let id_txt = id.clone(); let pop_txt = popover.clone();
-            export_txt.connect_clicked(move |_| { pop_txt.popdown(); let (runtime, data) = { let st = state_txt.borrow(); (st.runtime.clone(), st.data.clone()) }; export_session(&window_txt, &runtime, &data, &id_txt, false); });
             popover.popup();
         });
         session_list.add_controller(chat_context);
@@ -2905,6 +2959,49 @@ fn main() -> anyhow::Result<()> {
             let ids = selected_session_ids(&state_delete, &list_delete_chat);
             for id in ids { delete_session_file(&state_delete, &id); }
             refresh_sessions(&state_delete, &list_delete_chat);
+        });
+        let state_export = state.clone();
+        let list_export = session_list.clone();
+        let window_export = window.clone();
+        let status_export = status.clone();
+        let format_export = export_format_combo.clone();
+        export_selected.connect_clicked(move |_| {
+            let mut ids = selected_session_ids(&state_export, &list_export);
+            ids.sort();
+            if ids.is_empty() {
+                status_export.set_text("select one or more chats first");
+                return;
+            }
+            let format = format_export.active_id().unwrap_or_else(|| "md".into()).to_string();
+            let chooser = gtk::FileChooserNative::builder()
+                .title("Export selected chats")
+                .transient_for(&window_export)
+                .action(gtk::FileChooserAction::SelectFolder)
+                .build();
+            let state_write = state_export.clone();
+            let status_write = status_export.clone();
+            let format_write = format;
+            chooser.connect_response(move |chooser, response| {
+                if response == gtk::ResponseType::Accept {
+                    if let Some(dir) = chooser.file().and_then(|file| file.path()) {
+                        let (runtime, data) = {
+                            let st = state_write.borrow();
+                            (st.runtime.clone(), st.data.clone())
+                        };
+                        let mut written = 0;
+                        for (index, id) in ids.iter().enumerate() {
+                            if let Some((title, text)) = format_session(&runtime, &data, id, &format_write) {
+                                let stem = title.replace(['/', '\\'], "-");
+                                let path = dir.join(format!("{stem}-{index}.{format_write}"));
+                                if std::fs::write(path, text).is_ok() { written += 1; }
+                            }
+                        }
+                        status_write.set_text(&format!("exported {written}/{} chats", ids.len()));
+                    }
+                }
+                chooser.destroy();
+            });
+            chooser.show();
         });
 
         let state_ws = state.clone();
@@ -5186,5 +5283,65 @@ mod teamwork_tests {
         custom.max_depth = 5;
         custom.max_children = 8;
         assert_eq!(delegation_limits(false, true, false, &custom), (5, 8));
+    }
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::format_session;
+    use harness_engine::llm::Message;
+    use harness_engine::session::Session;
+    use std::path::PathBuf;
+    use tokio::runtime::Runtime;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "vega-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn markdown_json_html_and_text_exports_contain_messages() {
+        let data = temp_dir("exports");
+        let runtime = Runtime::new().unwrap();
+        let session = runtime.block_on(Session::create(&data, "deepseek-chat")).unwrap();
+        runtime.block_on(session.append(serde_json::json!({
+            "type": "message",
+            "message": Message::user("hello from qa"),
+        }))).unwrap();
+        runtime.block_on(session.append(serde_json::json!({
+            "type": "message",
+            "message": Message::assistant("world from qa".into(), Vec::new()),
+        }))).unwrap();
+        let md = format_session(&runtime, &data, &session.id, "md").unwrap().1;
+        let json = format_session(&runtime, &data, &session.id, "json").unwrap().1;
+        let html = format_session(&runtime, &data, &session.id, "html").unwrap().1;
+        let txt = format_session(&runtime, &data, &session.id, "txt").unwrap().1;
+        assert!(md.contains("## You") && md.contains("hello from qa"));
+        assert!(json.contains("\"messages\"") && json.contains("world from qa"));
+        assert!(html.contains("<pre>hello from qa</pre>"));
+        assert!(txt.contains("You:\nhello from qa"));
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[test]
+    fn html_export_escapes_message_content() {
+        let data = temp_dir("html-escape");
+        let runtime = Runtime::new().unwrap();
+        let session = runtime.block_on(Session::create(&data, "deepseek-chat")).unwrap();
+        runtime.block_on(session.append(serde_json::json!({
+            "type": "message",
+            "message": Message::user("a < b & c"),
+        }))).unwrap();
+        let html = format_session(&runtime, &data, &session.id, "html").unwrap().1;
+        assert!(html.contains("a &lt; b &amp; c"));
+        let _ = std::fs::remove_dir_all(data);
     }
 }
