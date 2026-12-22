@@ -1,7 +1,7 @@
 # Document RAG: indexing and retrieval design
 
-Status: **Phase 1 implemented in the engine**; the Documents UI, server APIs,
-and per-request enablement are Phase 2.
+Status: **Phases 1 and 2 implemented** in the engine, server APIs, and the
+Vega/Lyra Documents panels. Phase 3 remains optional enhancements.
 
 ## Recommendation
 
@@ -243,27 +243,30 @@ the initial prompt.
 The tool and automatic context are disabled when no document sources are
 indexed. Plan/read-only modes may use the read-only retrieval path.
 
-An opt-in `documents` flag now exists on the engine config, defaulting to off.
-The server chat request flag and UI workspace setting are Phase 2 work.
+An opt-in `documents` flag exists on the engine config and server chat request,
+defaulting to off. Vega and Lyra expose **Use documents in chat** settings.
 
-## UI and API (Phase 2)
+## UI and API (implemented)
 
-Add a **Documents** (or **Knowledge**) panel to Vega and Lyra:
+Vega and Lyra include a **Documents** panel:
 
 - Add file / Add folder
-- List of sources with path, type, file count, chunk count, last indexed time,
-  and error state
-- Reindex / Rebuild / Remove
+- List of sources with path and type
+- Indexed files with chunk counts and per-file errors
+- Reindex and Remove
 - "Use documents in chat" toggle with a short explanation of the local index
   and prompt-budget limit
 - Optional "Test search" box later
+
+The retrieval toggle is currently app-wide per app; source selections are
+per-workspace. Rebuild and Test search are not implemented yet.
 
 Server endpoints for the shared clients:
 
 ```text
 GET    /api/documents?workspace=...
 POST   /api/documents/sources
-DELETE /api/documents/sources/{id}
+DELETE /api/documents/sources
 POST   /api/documents/reindex
 GET    /api/documents/search?q=...
 ```
@@ -298,12 +301,12 @@ client through the existing shared types where practical.
 - Not yet covered by tests: direct fallback ranking and the context token
   budget edge cases.
 
-### Phase 2: app UI and persistence
+### Phase 2: app UI and persistence (implemented)
 
 - Vega and Lyra Documents panels.
 - Server endpoints and shared client types.
-- Per-workspace persistence of source selections and the "Use documents in
-  chat" toggle.
+- Server-side workspace scoping of source selections and an app-wide "Use
+  documents in chat" toggle.
 - End-to-end check that retrieval never crosses workspace boundaries.
 
 ### Phase 3: optional enhancements

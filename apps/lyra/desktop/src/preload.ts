@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("altairDesktop", {
   readTheme: (id: string) => ipcRenderer.invoke("altair:read-theme", id),
   openExternal: (url: string) => ipcRenderer.invoke("altair:open-external", url),
   pickFolder: () => ipcRenderer.invoke("altair:pick-folder"),
+  pickFile: () => ipcRenderer.invoke("altair:pick-file"),
   getTunables: () => ipcRenderer.invoke("altair:get-tunables"),
   saveTunables: (value: unknown) => ipcRenderer.invoke("altair:save-tunables", value),
   appInfo: () => ipcRenderer.invoke("altair:app-info"),

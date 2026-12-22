@@ -500,6 +500,26 @@ ipcMain.handle("altair:pick-folder", async (event) => {
   return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
 });
 
+ipcMain.handle("altair:pick-file", async (event) => {
+  const owner = BrowserWindow.fromWebContents(event.sender);
+  const result = owner
+    ? await dialog.showOpenDialog(owner, {
+        properties: ["openFile"],
+        filters: [
+          { name: "Documents", extensions: ["md", "markdown", "txt", "rst", "adoc", "org", "html", "htm", "json", "csv", "yaml", "yml", "toml", "pdf"] },
+          { name: "All files", extensions: ["*"] },
+        ],
+      })
+    : await dialog.showOpenDialog({
+        properties: ["openFile"],
+        filters: [
+          { name: "Documents", extensions: ["md", "markdown", "txt", "rst", "adoc", "org", "html", "htm", "json", "csv", "yaml", "yml", "toml", "pdf"] },
+          { name: "All files", extensions: ["*"] },
+        ],
+      });
+  return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
+});
+
 ipcMain.handle("altair:open-external", async (_event, url: unknown) => {
   if (typeof url !== "string") return { ok: false, error: "invalid url" };
   if (/^https?:\/\//i.test(url)) {

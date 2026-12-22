@@ -37,6 +37,7 @@ export interface DesktopBridge {
   readTheme?: (id: string) => Promise<{ ok: boolean; css?: string; error?: string }>;
   openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>;
   pickFolder?: () => Promise<string | null>;
+  pickFile?: () => Promise<string | null>;
   getTunables?: () => Promise<TunableValues>;
   saveTunables?: (value: TunableValues) => Promise<TunableValues>;
   appInfo?: () => Promise<AppInfo>;

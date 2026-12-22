@@ -1,6 +1,6 @@
 import { readSse } from "./sse";
 import type { SkillInfo, PluginInfo, McpStatus, McpVerifyResult, AutomationTask } from "./types";
-import type { ChatRequest, DiscoveredModel, HarnessEvent, LocalRuntime, ManagedModel, ManagedProvider, MemoryEntry, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
+import type { ChatRequest, DiscoveredModel, DocumentHit, DocumentIndexReport, DocumentsResponse, HarnessEvent, LocalRuntime, ManagedModel, ManagedProvider, MemoryEntry, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 /// Read an error response, preferring the server's `error` field over raw JSON.
 async function errorText(response: Response): Promise<string> {
@@ -526,6 +526,59 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await errorText(response));
     const data = (await response.json()) as { entries?: MemoryEntry[] };
     return data.entries ?? [];
+  }
+
+  async documents(workspace: string): Promise<DocumentsResponse> {
+    const url = new URL(this.url("/api/documents"));
+    url.searchParams.set("workspace", workspace);
+    const response = await fetch(url.toString(), { headers: this.headers() });
+    if (!response.ok) throw new Error(await errorText(response));
+    const data = await response.json();
+    return { sources: data.sources ?? [], files: data.files ?? [] };
+  }
+
+  async addDocumentSource(workspace: string, path: string): Promise<DocumentIndexReport> {
+    const response = await fetch(this.url("/api/documents/sources"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ workspace, path }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    const data = await response.json();
+    return data.report;
+  }
+
+  async removeDocumentSource(workspace: string, path: string): Promise<DocumentIndexReport> {
+    const response = await fetch(this.url("/api/documents/sources"), {
+      method: "DELETE",
+      headers: this.headers(),
+      body: JSON.stringify({ workspace, path }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    const data = await response.json();
+    return data.report;
+  }
+
+  async reindexDocuments(workspace: string): Promise<DocumentIndexReport> {
+    const response = await fetch(this.url("/api/documents/reindex"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ workspace }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    const data = await response.json();
+    return data.report;
+  }
+
+  async searchDocuments(workspace: string, query: string, limit = 5): Promise<DocumentHit[]> {
+    const url = new URL(this.url("/api/documents/search"));
+    url.searchParams.set("workspace", workspace);
+    url.searchParams.set("q", query);
+    url.searchParams.set("limit", String(limit));
+    const response = await fetch(url.toString(), { headers: this.headers() });
+    if (!response.ok) throw new Error(await errorText(response));
+    const data = await response.json();
+    return data.hits ?? [];
   }
 
   async pinMemory(id: number, pinned: boolean): Promise<void> {

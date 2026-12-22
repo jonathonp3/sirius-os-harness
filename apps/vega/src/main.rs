@@ -160,6 +160,7 @@ struct AppState {
     plan_mode: bool,
     teamwork: bool,
     web_research: bool,
+    documents: bool,
     reasoning_effort: String,
     permission_mode: String,
     /// Non-Full permission, persisted across launches.
@@ -1715,13 +1716,14 @@ fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<Str
 }
 
 fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
-    let (effort, permission, teamwork, web_research, path) = {
+    let (effort, permission, teamwork, web_research, documents, path) = {
         let st = state.borrow();
         (
             st.reasoning_effort.clone(),
             st.permission_saved.clone(),
             st.teamwork,
             st.web_research,
+            st.documents,
             st.agent_file.clone(),
         )
     };
@@ -1735,12 +1737,13 @@ fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
             "permission": permission,
             "teamwork": teamwork,
             "web_research": web_research,
+            "documents": documents,
         }))
         .unwrap_or_default(),
     );
 }
 
-fn load_agent_settings(path: &std::path::Path) -> (String, String, bool, bool) {
+fn load_agent_settings(path: &std::path::Path) -> (String, String, bool, bool, bool) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let value: serde_json::Value =
         serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
@@ -1765,7 +1768,11 @@ fn load_agent_settings(path: &std::path::Path) -> (String, String, bool, bool) {
         .get("web_research")
         .and_then(|entry| entry.as_bool())
         .unwrap_or(false);
-    (effort.to_string(), permission.to_string(), teamwork, web_research)
+    let documents = value
+        .get("documents")
+        .and_then(|entry| entry.as_bool())
+        .unwrap_or(false);
+    (effort.to_string(), permission.to_string(), teamwork, web_research, documents)
 }
 
 fn refresh_subagent_panel(
@@ -2343,6 +2350,266 @@ fn show_hf_search(parent: &impl IsA<gtk::Window>, data: &serde_json::Value) {
     dialog.present();
 }
 
+fn document_relative_path(workspace: &Path, path: &str) -> String {
+    Path::new(path)
+        .strip_prefix(workspace)
+        .unwrap_or_else(|_| Path::new(path))
+        .to_string_lossy()
+        .to_string()
+}
+
+fn document_report_text(report: &harness_engine::documents::IndexReport) -> String {
+    let mut text = format!(
+        "Indexed {} · unchanged {} · removed {} · {} chunk(s).",
+        report.indexed, report.unchanged, report.removed, report.chunks
+    );
+    if !report.errors.is_empty() {
+        text.push_str(&format!(" Errors: {}", report.errors.join("; ")));
+    }
+    text
+}
+
+fn refresh_documents_panel(
+    data: &Path,
+    workspace: &Path,
+    list: &gtk::ListBox,
+    status: &gtk::Label,
+) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let sources = harness_engine::documents::list_sources(data, workspace).unwrap_or_default();
+    let files = harness_engine::documents::list_files(data, workspace).unwrap_or_default();
+    if sources.is_empty() {
+        let empty = gtk::Label::new(Some("No document sources yet. Add a file or folder."));
+        empty.set_xalign(0.0);
+        empty.set_margin_top(8);
+        empty.set_margin_bottom(8);
+        empty.add_css_class("dim-label");
+        list.append(&empty);
+    }
+    for source in &sources {
+        let row = gtk::ListBoxRow::new();
+        let body = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        body.set_margin_top(6);
+        body.set_margin_bottom(6);
+        body.set_margin_start(8);
+        body.set_margin_end(8);
+        let label = gtk::Label::new(Some(&format!(
+            "{}  ({})",
+            document_relative_path(workspace, &source.path),
+            source.kind
+        )));
+        label.set_xalign(0.0);
+        label.set_hexpand(true);
+        label.set_wrap(true);
+        label.set_selectable(true);
+        let remove = gtk::Button::with_label("Remove");
+        remove.add_css_class("flat");
+        let remove_data = data.to_path_buf();
+        let remove_workspace = workspace.to_path_buf();
+        let remove_path = source.path.clone();
+        let remove_list = list.clone();
+        let remove_status = status.clone();
+        remove.connect_clicked(move |_| {
+            let result = harness_engine::documents::remove_source(
+                &remove_data,
+                &remove_workspace,
+                Path::new(&remove_path),
+            );
+            refresh_documents_panel(&remove_data, &remove_workspace, &remove_list, &remove_status);
+            match result {
+                Ok(report) => remove_status.set_text(&document_report_text(&report)),
+                Err(error) => remove_status.set_text(&format!("Remove failed: {error:#}")),
+            }
+        });
+        body.append(&label);
+        body.append(&remove);
+        row.set_child(Some(&body));
+        list.append(&row);
+    }
+    if !sources.is_empty() {
+        let heading = gtk::Label::new(Some("Indexed files"));
+        heading.set_xalign(0.0);
+        heading.set_margin_top(10);
+        heading.set_margin_start(8);
+        heading.add_css_class("heading");
+        list.append(&heading);
+    }
+    let chunks: usize = files.iter().map(|file| file.chunks).sum();
+    for file in &files {
+        let row = gtk::ListBoxRow::new();
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        body.set_margin_top(5);
+        body.set_margin_bottom(5);
+        body.set_margin_start(8);
+        body.set_margin_end(8);
+        let label = gtk::Label::new(Some(&format!(
+            "{}  · {} chunk(s)",
+            document_relative_path(workspace, &file.path),
+            file.chunks
+        )));
+        label.set_xalign(0.0);
+        label.set_wrap(true);
+        label.set_selectable(true);
+        body.append(&label);
+        if let Some(error) = &file.error {
+            let error_label = gtk::Label::new(Some(error));
+            error_label.set_xalign(0.0);
+            error_label.set_wrap(true);
+            error_label.add_css_class("dim-label");
+            body.append(&error_label);
+        }
+        row.set_child(Some(&body));
+        list.append(&row);
+    }
+    if files.is_empty() {
+        let empty = gtk::Label::new(Some("No files indexed yet."));
+        empty.set_xalign(0.0);
+        empty.set_margin_start(8);
+        empty.add_css_class("dim-label");
+        list.append(&empty);
+    }
+    status.set_text(&format!(
+        "{} source(s) · {} indexed file(s) · {} chunk(s)",
+        sources.len(),
+        files.len(),
+        chunks
+    ));
+}
+
+fn show_documents(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState>>) {
+    let (data, workspace) = {
+        let st = state.borrow();
+        (st.data.clone(), st.workspace.clone())
+    };
+    let dialog = adw::Window::builder()
+        .title(format!("Documents — {}", workspace.display()))
+        .transient_for(parent)
+        .default_width(720)
+        .default_height(560)
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+
+    let intro = gtk::Label::new(Some(
+        "Only files and folders you add are indexed. The index stays local; retrieved passages are sent as untrusted reference text.",
+    ));
+    intro.set_xalign(0.0);
+    intro.set_wrap(true);
+    intro.add_css_class("dim-label");
+    content.append(&intro);
+
+    let enabled = gtk::CheckButton::with_label("Use documents in chat");
+    enabled.set_active(state.borrow().documents);
+    let enabled_state = state.clone();
+    enabled.connect_toggled(move |button| {
+        enabled_state.borrow_mut().documents = button.is_active();
+        save_agent_settings(&enabled_state);
+    });
+    content.append(&enabled);
+
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let add_file = gtk::Button::with_label("Add file…");
+    let add_folder = gtk::Button::with_label("Add folder…");
+    let reindex = gtk::Button::with_label("Reindex");
+    let status = gtk::Label::new(Some(""));
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    status.add_css_class("dim-label");
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::None);
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    controls.append(&add_file);
+    controls.append(&add_folder);
+    controls.append(&reindex);
+    content.append(&controls);
+    content.append(&status);
+    content.append(&scroll);
+
+    let file_data = data.clone();
+    let file_workspace = workspace.clone();
+    let file_list = list.clone();
+    let file_status = status.clone();
+    let file_parent = dialog.clone();
+    add_file.connect_clicked(move |_| {
+        let chooser = gtk::FileChooserNative::builder()
+            .title("Add document file")
+            .transient_for(&file_parent)
+            .action(gtk::FileChooserAction::Open)
+            .build();
+        let choose_data = file_data.clone();
+        let choose_workspace = file_workspace.clone();
+        let choose_list = file_list.clone();
+        let choose_status = file_status.clone();
+        chooser.connect_response(move |chooser, response| {
+            if response == gtk::ResponseType::Accept {
+                if let Some(path) = chooser.file().and_then(|file| file.path()) {
+                    let result = harness_engine::documents::add_source(&choose_data, &choose_workspace, &path);
+                    refresh_documents_panel(&choose_data, &choose_workspace, &choose_list, &choose_status);
+                    match result {
+                        Ok(report) => choose_status.set_text(&document_report_text(&report)),
+                        Err(error) => choose_status.set_text(&format!("Add failed: {error:#}")),
+                    }
+                }
+            }
+            chooser.destroy();
+        });
+        chooser.show();
+    });
+
+    let folder_data = data.clone();
+    let folder_workspace = workspace.clone();
+    let folder_list = list.clone();
+    let folder_status = status.clone();
+    let folder_parent = dialog.clone();
+    add_folder.connect_clicked(move |_| {
+        let chooser = gtk::FileChooserNative::builder()
+            .title("Add document folder")
+            .transient_for(&folder_parent)
+            .action(gtk::FileChooserAction::SelectFolder)
+            .build();
+        let choose_data = folder_data.clone();
+        let choose_workspace = folder_workspace.clone();
+        let choose_list = folder_list.clone();
+        let choose_status = folder_status.clone();
+        chooser.connect_response(move |chooser, response| {
+            if response == gtk::ResponseType::Accept {
+                if let Some(path) = chooser.file().and_then(|file| file.path()) {
+                    let result = harness_engine::documents::add_source(&choose_data, &choose_workspace, &path);
+                    refresh_documents_panel(&choose_data, &choose_workspace, &choose_list, &choose_status);
+                    match result {
+                        Ok(report) => choose_status.set_text(&document_report_text(&report)),
+                        Err(error) => choose_status.set_text(&format!("Add failed: {error:#}")),
+                    }
+                }
+            }
+            chooser.destroy();
+        });
+        chooser.show();
+    });
+
+    let reindex_data = data.clone();
+    let reindex_workspace = workspace.clone();
+    let reindex_list = list.clone();
+    let reindex_status = status.clone();
+    reindex.connect_clicked(move |_| {
+        let result = harness_engine::documents::reindex(&reindex_data, &reindex_workspace);
+        refresh_documents_panel(&reindex_data, &reindex_workspace, &reindex_list, &reindex_status);
+        match result {
+            Ok(report) => reindex_status.set_text(&document_report_text(&report)),
+            Err(error) => reindex_status.set_text(&format!("Reindex failed: {error:#}")),
+        }
+    });
+
+    refresh_documents_panel(&data, &workspace, &list, &status);
+    dialog.set_content(Some(&content));
+    dialog.present();
+}
+
 fn refresh_git_repository_list(list: &gtk::ListBox) {
     while let Some(child) = list.first_child() {
         list.remove(&child);
@@ -2385,7 +2652,8 @@ fn main() -> anyhow::Result<()> {
     let work_file = harness_engine::config_home().join("sirius-harness/gtk-work.json");
     let (initial_work, initial_collapse, saved_workspace, initial_composer) = load_work_settings(&work_file);
     let agent_file = harness_engine::config_home().join("sirius-harness/gtk-agent.json");
-    let (initial_effort, initial_permission, initial_teamwork, initial_web_research) = load_agent_settings(&agent_file);
+    let (initial_effort, initial_permission, initial_teamwork, initial_web_research, initial_documents) =
+        load_agent_settings(&agent_file);
     let ws_list = runtime.block_on(workspaces::list(&data, &base)).unwrap_or_default();
     let home_ws = workspaces::home_workspace(&base);
     let workspace = saved_workspace.as_deref()
@@ -2453,6 +2721,7 @@ fn main() -> anyhow::Result<()> {
         plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator, plan_mode: false,
         teamwork: initial_teamwork,
         web_research: initial_web_research,
+        documents: initial_documents,
         reasoning_effort: initial_effort,
         permission_mode: initial_permission.clone(),
         permission_saved: initial_permission,
@@ -2559,6 +2828,7 @@ fn main() -> anyhow::Result<()> {
         let files_button = gtk::Button::with_label("Files");
         let images_button = gtk::Button::with_label("Images");
         let memory_button = gtk::Button::with_label("Memory");
+        let documents_button = gtk::Button::with_label("Documents");
         let help_button = gtk::Button::with_label("Help");
         let models_button = gtk::Button::with_label("Models");
         let settings_button = gtk::Button::with_label("Settings");
@@ -2570,11 +2840,20 @@ fn main() -> anyhow::Result<()> {
         header_actions.append(&files_button);
         header_actions.append(&images_button);
         header_actions.append(&memory_button);
+        header_actions.append(&documents_button);
         harness_gtk::overflow::install(&window, &header_actions, vec![
             help_button.clone().upcast(), settings_button.clone().upcast(), models_button.clone().upcast(),
             mcp_button.clone().upcast(), tasks_button.clone().upcast(), files_button.clone().upcast(),
             images_button.clone().upcast(), memory_button.clone().upcast(),
+            documents_button.clone().upcast(),
         ], 1050, None);
+        {
+            let documents_state = state.clone();
+            let documents_window = window.clone();
+            documents_button.connect_clicked(move |_| {
+                show_documents(&documents_window, documents_state.clone());
+            });
+        }
         {
             let memory_state = state.clone();
             let memory_window = window.clone();
@@ -3523,6 +3802,7 @@ fn main() -> anyhow::Result<()> {
             let orchestrator = st.orchestrator;
             let teamwork = st.teamwork;
             let web_research = st.web_research;
+            let documents_enabled = st.documents;
             let plan_mode = st.plan_mode;
             let permission_mode = st.permission_mode.clone();
             let reasoning_effort = (st.reasoning_effort != "off")
@@ -3637,7 +3917,7 @@ fn main() -> anyhow::Result<()> {
                     cancel: Some(cancel), depth: 0,
                     max_depth,
                     max_children,
-                    web: web_research, documents: false, allow_downloads: false,
+                    web: web_research, documents: documents_enabled, allow_downloads: false,
                     mode,
                     hide_tool_result_get: true, automation_mode: false,
                 };
@@ -4758,6 +5038,17 @@ fn main() -> anyhow::Result<()> {
             });
             agent_group.add(&web_row);
 
+            let documents_row = adw::SwitchRow::new();
+            documents_row.set_title("Use documents in chat");
+            documents_row.set_subtitle("Search files and folders explicitly added in Documents. Matches are sent as untrusted reference text; the index stays local.");
+            documents_row.set_active(st.documents);
+            let state_documents = state_settings.clone();
+            documents_row.connect_active_notify(move |row| {
+                state_documents.borrow_mut().documents = row.is_active();
+                save_agent_settings(&state_documents);
+            });
+            agent_group.add(&documents_row);
+
             let permission_row = adw::ActionRow::new();
             permission_row.set_title("Session permission");
             permission_row.set_subtitle("Read Only inspects. Workspace write edits here. Accept edits asks for shell. Full Access is session-only and requires confirmation.");
@@ -5222,6 +5513,7 @@ fn main() -> anyhow::Result<()> {
         let palette_files = files_button.clone();
         let palette_images = images_button.clone();
         let palette_memory = memory_button.clone();
+        let palette_documents = documents_button.clone();
         let palette_mcp = mcp_button.clone();
         let palette_tasks = tasks_button.clone();
         let palette_help = help_button.clone();
@@ -5237,6 +5529,7 @@ fn main() -> anyhow::Result<()> {
                 ("Files".into(), Box::new({ let button = palette_files.clone(); move || button.emit_clicked() })),
                 ("Images".into(), Box::new({ let button = palette_images.clone(); move || button.emit_clicked() })),
                 ("Memory".into(), Box::new({ let button = palette_memory.clone(); move || button.emit_clicked() })),
+                ("Documents".into(), Box::new({ let button = palette_documents.clone(); move || button.emit_clicked() })),
                 ("MCP servers".into(), Box::new({ let button = palette_mcp.clone(); move || button.emit_clicked() })),
                 ("Tasks".into(), Box::new({ let button = palette_tasks.clone(); move || button.emit_clicked() })),
                 ("Help".into(), Box::new({ let button = palette_help.clone(); move || button.emit_clicked() })),
@@ -5663,12 +5956,13 @@ mod agent_settings_tests {
         let path = temp_file("agent-web");
         std::fs::write(&path, r#"{"effort":"high","permission":"workspace-write","teamwork":false}"#).unwrap();
         assert!(!load_agent_settings(&path).3);
-        std::fs::write(&path, r#"{"effort":"off","permission":"read-only","teamwork":true,"web_research":true}"#).unwrap();
-        let (effort, permission, teamwork, web) = load_agent_settings(&path);
+        std::fs::write(&path, r#"{"effort":"off","permission":"read-only","teamwork":true,"web_research":true,"documents":true}"#).unwrap();
+        let (effort, permission, teamwork, web, documents) = load_agent_settings(&path);
         assert_eq!(effort, "off");
         assert_eq!(permission, "read-only");
         assert!(teamwork);
         assert!(web);
+        assert!(documents);
         let _ = std::fs::remove_file(path);
     }
 }

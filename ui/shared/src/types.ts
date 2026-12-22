@@ -28,6 +28,7 @@ export type ChatRequest = {
   mode?: "chat" | "orchestrator";
   plan?: boolean;
   web?: boolean;
+  documents?: boolean;
   permission?: "read-only" | "workspace-write" | "full-access" | "accept-edits";
   disabledSkills?: string[];
   disabled_skills?: string[];
@@ -98,6 +99,45 @@ export type LocalRuntime = {
   vision?: boolean;
   projector?: string | null;
   tune?: Record<string, unknown> | null;
+};
+
+export type DocumentSource = {
+  workspace: string;
+  path: string;
+  kind: string;
+  added_at: number;
+};
+
+export type DocumentFile = {
+  path: string;
+  source: string;
+  title: string;
+  size: number;
+  chunks: number;
+  indexed_at: number;
+  error?: string | null;
+};
+
+export type DocumentIndexReport = {
+  indexed: number;
+  unchanged: number;
+  removed: number;
+  chunks: number;
+  errors: string[];
+};
+
+export type DocumentHit = {
+  path: string;
+  heading: string;
+  start_line: number;
+  end_line: number;
+  text: string;
+  token_estimate: number;
+};
+
+export type DocumentsResponse = {
+  sources: DocumentSource[];
+  files: DocumentFile[];
 };
 
 export type SessionMessage = {

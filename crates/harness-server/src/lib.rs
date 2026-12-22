@@ -191,6 +191,13 @@ pub async fn run(
         .route("/api/memory", get(memory_list))
         .route("/api/memory/pin", post(memory_pin))
         .route("/api/memory/{id}", delete(memory_forget))
+        .route("/api/documents", get(documents_list))
+        .route(
+            "/api/documents/sources",
+            post(documents_add_source).delete(documents_remove_source),
+        )
+        .route("/api/documents/reindex", post(documents_reindex))
+        .route("/api/documents/search", get(documents_search))
         .route("/api/undo", post(undo))
         .route("/api/orchestrator/plans", get(orchestrator_plans))
         .route("/api/orchestrator/tasks", get(orchestrator_tasks))
@@ -2468,6 +2475,9 @@ async fn chat(
         if let Some(web) = body.web {
             config.web = web;
         }
+        if let Some(documents) = body.documents {
+            config.documents = documents;
+        }
         if let Some(path) = workspace_path {
             if !std::path::Path::new(&path).is_dir() {
                 let _ = tx.send(SseEvent::Error { message: format!("workspace is not a directory: {path}") });
@@ -2635,6 +2645,192 @@ async fn memory_forget(
     match harness_engine::memory::forget(&state.data_dir, id) {
         Ok(true) => Json(json!({"ok": true})).into_response(),
         Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error": "memory entry not found"}))).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct DocumentsQuery {
+    #[serde(default)]
+    token: Option<String>,
+    workspace: String,
+}
+
+#[derive(Deserialize)]
+struct DocumentSourceBody {
+    workspace: String,
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct DocumentWorkspaceBody {
+    workspace: String,
+}
+
+#[derive(Deserialize)]
+struct DocumentSearchQuery {
+    #[serde(default)]
+    token: Option<String>,
+    workspace: String,
+    q: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+async fn document_workspace(
+    state: &AppState,
+    id: &str,
+) -> std::result::Result<harness_engine::workspaces::Workspace, Response> {
+    match harness_engine::workspaces::get(&state.data_dir, &state.config.workspace, id).await {
+        Ok(Some(workspace)) => Ok(workspace),
+        Ok(None) => Err((StatusCode::NOT_FOUND, Json(json!({"error": "unknown workspace"}))).into_response()),
+        Err(error) => Err(
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": error.to_string()}))).into_response(),
+        ),
+    }
+}
+
+async fn documents_list(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<DocumentsQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    let workspace = match document_workspace(&state, &query.workspace).await {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let path = std::path::Path::new(&workspace.path);
+    match (
+        harness_engine::documents::list_sources(&state.data_dir, path),
+        harness_engine::documents::list_files(&state.data_dir, path),
+    ) {
+        (Ok(sources), Ok(files)) => Json(json!({ "sources": sources, "files": files })).into_response(),
+        (Err(error), _) | (_, Err(error)) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response()
+        }
+    }
+}
+
+async fn documents_add_source(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<DocumentSourceBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let workspace = match document_workspace(&state, &body.workspace).await {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let data = state.data_dir.clone();
+    let workspace_path = workspace.path;
+    let source = body.path;
+    let result = tokio::task::spawn_blocking(move || {
+        harness_engine::documents::add_source(
+            std::path::Path::new(&data),
+            std::path::Path::new(&workspace_path),
+            std::path::Path::new(&source),
+        )
+    })
+    .await;
+    match result {
+        Ok(Ok(report)) => Json(json!({ "report": report })).into_response(),
+        Ok(Err(error)) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+        Err(error) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": error.to_string()}))).into_response()
+        }
+    }
+}
+
+async fn documents_remove_source(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<DocumentSourceBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let workspace = match document_workspace(&state, &body.workspace).await {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let data = state.data_dir.clone();
+    let workspace_path = workspace.path;
+    let source = body.path;
+    let result = tokio::task::spawn_blocking(move || {
+        harness_engine::documents::remove_source(
+            std::path::Path::new(&data),
+            std::path::Path::new(&workspace_path),
+            std::path::Path::new(&source),
+        )
+    })
+    .await;
+    match result {
+        Ok(Ok(report)) => Json(json!({ "report": report })).into_response(),
+        Ok(Err(error)) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+        Err(error) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": error.to_string()}))).into_response()
+        }
+    }
+}
+
+async fn documents_reindex(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<DocumentWorkspaceBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let workspace = match document_workspace(&state, &body.workspace).await {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let data = state.data_dir.clone();
+    let workspace_path = workspace.path;
+    let result = tokio::task::spawn_blocking(move || {
+        harness_engine::documents::reindex(
+            std::path::Path::new(&data),
+            std::path::Path::new(&workspace_path),
+        )
+    })
+    .await;
+    match result {
+        Ok(Ok(report)) => Json(json!({ "report": report })).into_response(),
+        Ok(Err(error)) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+        Err(error) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": error.to_string()}))).into_response()
+        }
+    }
+}
+
+async fn documents_search(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<DocumentSearchQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    let workspace = match document_workspace(&state, &query.workspace).await {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let limit = query.limit.unwrap_or(5).clamp(1, 8);
+    match harness_engine::documents::search(
+        &state.data_dir,
+        std::path::Path::new(&workspace.path),
+        &query.q,
+        limit,
+    ) {
+        Ok(hits) => Json(json!({ "hits": hits })).into_response(),
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response(),
     }
 }
@@ -3307,6 +3503,8 @@ struct ChatBody {
     plan: Option<bool>,
     #[serde(default)]
     web: Option<bool>,
+    #[serde(default)]
+    documents: Option<bool>,
     #[serde(default)]
     teamwork: Option<bool>,
     #[serde(default)]
