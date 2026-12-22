@@ -802,6 +802,83 @@ fn show_image_browser(parent: &impl IsA<gtk::Window>, root: &Path) {
     panel.present();
 }
 
+fn fill_palette(list: &gtk::ListBox, commands: &Rc<Vec<(String, Box<dyn Fn()>)>>, query: &str) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let query = query.to_lowercase();
+    for (index, (name, _)) in commands.iter().enumerate() {
+        if !query.is_empty() && !name.to_lowercase().contains(&query) {
+            continue;
+        }
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&gtk::Label::new(Some(name))));
+        row.set_widget_name(&index.to_string());
+        list.append(&row);
+    }
+}
+
+fn show_command_palette(
+    parent: &impl IsA<gtk::Window>,
+    commands: Vec<(String, Box<dyn Fn()>)>,
+) {
+    let window = gtk::Window::builder()
+        .title("Commands")
+        .transient_for(parent)
+        .modal(true)
+        .default_width(520)
+        .default_height(420)
+        .build();
+    let header = adw::HeaderBar::new();
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some("Type a command…"));
+    header.set_title_widget(Some(&search));
+    let list = gtk::ListBox::new();
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&list)
+        .vexpand(true)
+        .build();
+    let commands = Rc::new(commands);
+    fill_palette(&list, &commands, "");
+    let commands_search = commands.clone();
+    let list_search = list.clone();
+    search.connect_search_changed(move |entry| {
+        fill_palette(&list_search, &commands_search, &entry.text())
+    });
+    let commands_activate = commands.clone();
+    let window_activate = window.clone();
+    list.connect_row_activated(move |_, row| {
+        if let Ok(index) = row.widget_name().parse::<usize>() {
+            if let Some((_, action)) = commands_activate.get(index) {
+                action();
+            }
+        }
+        window_activate.close();
+    });
+    let list_activate = list.clone();
+    search.connect_activate(move |_| {
+        if let Some(row) = list_activate.row_at_index(0) {
+            list_activate.emit_by_name::<()>("row-activated", &[&row]);
+        }
+    });
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    toolbar.set_content(Some(&scroll));
+    window.set_child(Some(&toolbar));
+    let key = gtk::EventControllerKey::new();
+    let window_key = window.clone();
+    key.connect_key_pressed(move |_, key, _, _| {
+        if key == gtk::gdk::Key::Escape {
+            window_key.close();
+            return gtk::glib::Propagation::Stop;
+        }
+        gtk::glib::Propagation::Proceed
+    });
+    window.add_controller(key);
+    window.present();
+    search.grab_focus();
+}
+
 
 fn update_session_meta(state: &Rc<RefCell<AppState>>, id: &str, title: Option<String>, pinned: Option<bool>) {
     let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };
@@ -2862,7 +2939,7 @@ fn main() -> anyhow::Result<()> {
             view.set_left_margin(16); view.set_right_margin(16); view.set_top_margin(12);
             let failures = st.mcp_failures.iter().map(|failure| format!("{}: {}", failure.name, failure.error)).collect::<Vec<_>>().join("\n");
             let text = format!(
-                "Vega\n\nVersion {}\nData: {}\nWorkspace: {}\nModel: {}\nEndpoint: {}\nMCP servers: {}\nTasks: {}\n\nTroubleshooting\n\n• Local model not responding: check that the llama.cpp server is running at the endpoint above.\n• MCP tool errors: open MCP and use Reload; verify host binaries exist.\n• Theme looks wrong: switch Theme → System, then choose a theme.\n\nMCP failures:\n{}\n",
+                "Vega\n\nVersion {}\nData: {}\nWorkspace: {}\nModel: {}\nEndpoint: {}\nMCP servers: {}\nTasks: {}\n\nTroubleshooting\n\n• Local model not responding: check that the llama.cpp server is running at the endpoint above.\n• MCP tool errors: open MCP and use Reload; verify host binaries exist.\n• Theme looks wrong: switch Theme → System, then choose a theme.\n• Command palette: press Ctrl+K.\n\nMCP failures:\n{}\n",
                 env!("CARGO_PKG_VERSION"),
                 st.data.display(), st.workspace.display(), if st.model.trim().is_empty() { "not connected" } else { st.model.as_str() }, st.endpoint, st.mcp_servers.len(), st.tasks.len(), if failures.is_empty() { "none".to_string() } else { failures }
             );
@@ -3782,6 +3859,46 @@ fn main() -> anyhow::Result<()> {
             *active_settings.borrow_mut() = Some(panel.clone());
             panel.present();
         });
+
+        let palette_new = new_chat.clone();
+        let palette_settings = settings_button.clone();
+        let palette_models = models_button.clone();
+        let palette_files = files_button.clone();
+        let palette_images = images_button.clone();
+        let palette_memory = memory_button.clone();
+        let palette_mcp = mcp_button.clone();
+        let palette_tasks = tasks_button.clone();
+        let palette_help = help_button.clone();
+        let palette_sidebar = sidebar_toggle.clone();
+        let palette_input = entry.clone();
+        let palette_window = window.clone();
+        let palette_open = Rc::new(move || {
+            let commands: Vec<(String, Box<dyn Fn()>)> = vec![
+                ("New chat".into(), Box::new({ let button = palette_new.clone(); move || button.emit_clicked() })),
+                ("Focus composer".into(), Box::new({ let input = palette_input.clone(); move || { input.grab_focus(); } })),
+                ("Settings".into(), Box::new({ let button = palette_settings.clone(); move || button.emit_clicked() })),
+                ("Models".into(), Box::new({ let button = palette_models.clone(); move || button.emit_clicked() })),
+                ("Files".into(), Box::new({ let button = palette_files.clone(); move || button.emit_clicked() })),
+                ("Images".into(), Box::new({ let button = palette_images.clone(); move || button.emit_clicked() })),
+                ("Memory".into(), Box::new({ let button = palette_memory.clone(); move || button.emit_clicked() })),
+                ("MCP servers".into(), Box::new({ let button = palette_mcp.clone(); move || button.emit_clicked() })),
+                ("Tasks".into(), Box::new({ let button = palette_tasks.clone(); move || button.emit_clicked() })),
+                ("Help".into(), Box::new({ let button = palette_help.clone(); move || button.emit_clicked() })),
+                ("Toggle sidebar".into(), Box::new({ let toggle = palette_sidebar.clone(); move || toggle.set_active(!toggle.is_active()) })),
+            ];
+            show_command_palette(&palette_window, commands);
+        });
+        let palette_key = palette_open.clone();
+        let key = gtk::EventControllerKey::new();
+        key.set_propagation_phase(gtk::PropagationPhase::Capture);
+        key.connect_key_pressed(move |_, key, _, state| {
+            if state.contains(gtk::gdk::ModifierType::CONTROL_MASK) && key == gtk::gdk::Key::k {
+                palette_key();
+                return gtk::glib::Propagation::Stop;
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        window.add_controller(key);
 
         apply_theme(initial_theme, &theme_provider, &home, initial_custom.as_deref());
         let close_app = app.clone();
