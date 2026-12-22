@@ -56,6 +56,8 @@ The settings panel is local-only:
   code folders, with background progress; **Use documents in chat** controls
   whether retrieved passages are sent.
 - **Library** shares prompt templates and workflow presets with Vega.
+- **Compare** select two chats in the sidebar to view their transcripts side by
+  side.
 - API-key and billing sections are intentionally absent.
 
 The composer's **Copy chat** button (also available from the command palette)

@@ -15,6 +15,7 @@ import { MemoryPanel } from "./MemoryPanel";
 import { HelpPanel } from "./HelpPanel";
 import { DocumentsPanel } from "./DocumentsPanel";
 import { LibraryPanel } from "./LibraryPanel";
+import { SessionComparePanel } from "./SessionComparePanel";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
@@ -127,6 +128,8 @@ export function App() {
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [documentsOpen, setDocumentsOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
   const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -941,6 +944,20 @@ export function App() {
           {selectMode && <button onClick={() => setSelected(new Set(visibleSessions.map((item) => item.id)))}>Select all</button>}
           {selectMode && <button onClick={() => void exportSelected()} disabled={!selected.size}>Export</button>}
           {selectMode && <button onClick={() => void deleteSelected()} disabled={!selected.size}>Delete</button>}
+          {selectMode && (
+            <button
+              onClick={() => {
+                const ids = Array.from(selected);
+                if (ids.length !== 2) return;
+                setCompareIds(ids);
+                setCompareOpen(true);
+              }}
+              disabled={selected.size !== 2}
+              title="Select exactly two chats to compare"
+            >
+              Compare
+            </button>
+          )}
         </div>
         <div className="sessions">
           {visibleSessions.map((item) => (
@@ -1366,6 +1383,12 @@ export function App() {
         onPromptChange={setPrompt}
         onApplySettings={applyWorkflowSettings}
         onClose={() => setLibraryOpen(false)}
+      />
+      <SessionComparePanel
+        open={compareOpen}
+        leftId={compareIds[0]}
+        rightId={compareIds[1]}
+        onClose={() => setCompareOpen(false)}
       />
       <TasksPanel open={tasksOpen} onClose={() => setTasksOpen(false)} />
       <HelpPanel

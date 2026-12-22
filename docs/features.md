@@ -50,6 +50,7 @@ Vega is the native desktop app for local llama.cpp models.
   mode always enables delegation.
 - Right-click chat export as Markdown, JSON, HTML, or plain text. Bulk-export
   selected chats through the sidebar.
+- Compare exactly two selected chats side by side in a dedicated window.
 - Prompt-template library with built-in templates, saved user prompts, and
   reusable workflow presets for the prompt plus agent settings. Presets never
   store or grant Full Access.
@@ -120,6 +121,7 @@ Lyra is the local-model edition of Deneb.
   palette.
 - Work-detail and collapse settings for reasoning and tool steps: Compact,
   Standard, Detailed, Verbose, On completion, and On next message.
+- Compare exactly two selected chats side by side.
 - Opt-in web research with read-only search and page fetch; downloads stay
   disabled.
 - Documents manager and local hybrid document retrieval for explicitly added

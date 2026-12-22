@@ -2687,6 +2687,152 @@ fn show_library(
     dialog.present();
 }
 
+fn load_comparison_session(
+    state: &Rc<RefCell<AppState>>,
+    id: &str,
+) -> (String, String, Vec<harness_engine::llm::Message>, Option<String>) {
+    let (runtime, data, summary) = {
+        let st = state.borrow();
+        let summary = st.sessions.iter().find(|session| session.id == id).cloned();
+        (st.runtime.clone(), st.data.clone(), summary)
+    };
+    let title = summary
+        .as_ref()
+        .map(|session| session.title.clone())
+        .filter(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| id.to_string());
+    let meta = summary
+        .as_ref()
+        .map(|session| {
+            format!(
+                "{} · {} · {} message(s)",
+                session.model,
+                if session.workspace_name.is_empty() { &session.workspace } else { &session.workspace_name },
+                session.message_count
+            )
+        })
+        .unwrap_or_else(|| id.to_string());
+    let result = runtime.block_on(async {
+        let session = harness_engine::session::Session::open(&data, id).await?;
+        session.load_messages().await
+    });
+    match result {
+        Ok(messages) => (title, meta, messages, None),
+        Err(error) => (title, meta, Vec::new(), Some(format!("{error:#}"))),
+    }
+}
+
+fn comparison_column(
+    title: String,
+    meta: String,
+    messages: Vec<harness_engine::llm::Message>,
+    error: Option<String>,
+) -> gtk::ScrolledWindow {
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_vexpand(true);
+    scroll.set_hexpand(true);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    body.set_margin_top(8);
+    body.set_margin_bottom(8);
+    body.set_margin_start(10);
+    body.set_margin_end(10);
+    let title_label = gtk::Label::new(Some(&title));
+    title_label.set_xalign(0.0);
+    title_label.set_wrap(true);
+    title_label.add_css_class("heading");
+    let meta_label = gtk::Label::new(Some(&meta));
+    meta_label.set_xalign(0.0);
+    meta_label.set_wrap(true);
+    meta_label.add_css_class("dim-label");
+    body.append(&title_label);
+    body.append(&meta_label);
+    if let Some(error) = error {
+        let label = gtk::Label::new(Some(&format!("Could not load this chat: {error}")));
+        label.set_xalign(0.0);
+        label.set_wrap(true);
+        label.add_css_class("dim-label");
+        body.append(&label);
+    } else {
+        let mut shown = 0usize;
+        for message in messages.iter().filter(|message| message.role != "system") {
+            if shown > 0 {
+                body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            }
+            let role = match message.role.as_str() {
+                "user" => "User",
+                "assistant" => "Assistant",
+                "tool" => "Tool",
+                other => other,
+            };
+            let content = message.content.clone().unwrap_or_default();
+            let content = if content.trim().is_empty() {
+                if message.tool_calls.is_some() { "(tool call)" } else { "(empty)" }
+            } else {
+                content.as_str()
+            };
+            let role_label = gtk::Label::new(Some(role));
+            role_label.set_xalign(0.0);
+            role_label.add_css_class("caption");
+            role_label.add_css_class("dim-label");
+            let text = gtk::Label::new(Some(content));
+            text.set_xalign(0.0);
+            text.set_wrap(true);
+            text.set_selectable(true);
+            body.append(&role_label);
+            body.append(&text);
+            shown += 1;
+        }
+        if shown == 0 {
+            let empty = gtk::Label::new(Some("No messages in this chat."));
+            empty.set_xalign(0.0);
+            empty.add_css_class("dim-label");
+            body.append(&empty);
+        }
+    }
+    scroll.set_child(Some(&body));
+    scroll
+}
+
+fn show_session_compare(
+    parent: &impl IsA<gtk::Window>,
+    state: Rc<RefCell<AppState>>,
+    left_id: String,
+    right_id: String,
+) {
+    let (left_title, left_meta, left_messages, left_error) =
+        load_comparison_session(&state, &left_id);
+    let (right_title, right_meta, right_messages, right_error) =
+        load_comparison_session(&state, &right_id);
+    let left = comparison_column(left_title, left_meta, left_messages, left_error);
+    let right = comparison_column(right_title, right_meta, right_messages, right_error);
+    let dialog = adw::Window::builder()
+        .title("Compare chats")
+        .transient_for(parent)
+        .default_width(1240)
+        .default_height(780)
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let intro = gtk::Label::new(Some(
+        "Messages are shown in order; the two columns scroll independently. System prompts are omitted.",
+    ));
+    intro.set_xalign(0.0);
+    intro.set_wrap(true);
+    intro.add_css_class("dim-label");
+    content.append(&intro);
+    let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
+    paned.set_vexpand(true);
+    paned.set_position(600);
+    paned.set_start_child(Some(&left));
+    paned.set_end_child(Some(&right));
+    content.append(&paned);
+    dialog.set_content(Some(&content));
+    dialog.present();
+}
+
 fn start_download_monitor(
     dialog: adw::Window,
     status: gtk::Label,
@@ -3552,8 +3698,18 @@ fn main() -> anyhow::Result<()> {
         let rename_chat = gtk::Button::with_label("Rename");
         let pin_chat = gtk::Button::with_label("Pin");
         let delete_chat = gtk::Button::with_label("Delete");
-        for button in [&select_all, &rename_chat, &pin_chat, &delete_chat] { button.add_css_class("flat"); actions.append(button); }
+        let compare_chat = gtk::Button::with_label("Compare");
+        compare_chat.set_tooltip_text(Some("Compare exactly two selected chats side by side"));
+        for button in [&select_all, &rename_chat, &pin_chat, &delete_chat, &compare_chat] { button.add_css_class("flat"); actions.append(button); }
         sidebar.append(&actions);
+        let compare_status = gtk::Label::new(None);
+        compare_status.set_xalign(0.0);
+        compare_status.set_wrap(true);
+        compare_status.set_margin_start(8);
+        compare_status.set_margin_end(8);
+        compare_status.set_margin_bottom(4);
+        compare_status.add_css_class("dim-label");
+        sidebar.append(&compare_status);
         let export_row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         export_row.set_margin_start(8);
         export_row.set_margin_end(8);
@@ -3573,6 +3729,26 @@ fn main() -> anyhow::Result<()> {
         let session_list = gtk::ListBox::new();
         session_list.add_css_class("navigation-sidebar");
         session_list.set_selection_mode(gtk::SelectionMode::Multiple);
+        {
+            let compare_state = state.clone();
+            let compare_window = window.clone();
+            let compare_list = session_list.clone();
+            let compare_status = compare_status.clone();
+            compare_chat.connect_clicked(move |_| {
+                let ids = selected_session_ids(&compare_state, &compare_list);
+                if ids.len() != 2 {
+                    compare_status.set_text("Select exactly two chats to compare.");
+                    return;
+                }
+                show_session_compare(
+                    &compare_window,
+                    compare_state.clone(),
+                    ids[0].clone(),
+                    ids[1].clone(),
+                );
+                compare_status.set_text("");
+            });
+        }
         let session_scroll = gtk::ScrolledWindow::builder().child(&session_list).vexpand(true).build();
         sidebar.append(&session_scroll);
         let subagent_section = gtk::Box::new(gtk::Orientation::Vertical, 0);
