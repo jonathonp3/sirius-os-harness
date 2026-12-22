@@ -202,6 +202,7 @@ fn config(endpoint: String, data_dir: &std::path::Path, workspace: &std::path::P
         max_depth: 1,
         max_children: 0,
         web: false,
+        documents: false,
         allow_downloads: false,
         hide_tool_result_get: false,
         automation_mode: false,

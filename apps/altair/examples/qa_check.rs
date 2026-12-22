@@ -84,6 +84,7 @@ impl Check {
             depth: 0, max_depth: 0, max_children: 0,
             mode: harness_engine::agent::AgentMode::Chat,
             web,
+            documents: false,
             allow_downloads: false,
             hide_tool_result_get: true,
             automation_mode: false,

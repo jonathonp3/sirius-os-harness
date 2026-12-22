@@ -531,8 +531,9 @@ fn build_config(workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Ar
             .ok()
             .and_then(|value| harness_engine::agent::AgentMode::parse(&value))
             .unwrap_or(harness_engine::agent::AgentMode::Chat),
-        web: false,
-        allow_downloads: false,
+            web: false,
+            documents: false,
+            allow_downloads: false,
         hide_tool_result_get: true,
         automation_mode: false,
     })

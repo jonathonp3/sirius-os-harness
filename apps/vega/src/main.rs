@@ -3614,6 +3614,7 @@ fn main() -> anyhow::Result<()> {
                         allow: [
                             "read_file", "list_dir", "glob", "grep", "skill",
                             "web_search", "web_fetch",
+                            "doc_search",
                             "write_file", "append_file", "edit_file", "patch",
                             "bash", "host_bash", "remember", "recall", "forget",
                         ].iter().map(|name| name.to_string()).collect(),
@@ -3636,7 +3637,7 @@ fn main() -> anyhow::Result<()> {
                     cancel: Some(cancel), depth: 0,
                     max_depth,
                     max_children,
-                    web: web_research, allow_downloads: false,
+                    web: web_research, documents: false, allow_downloads: false,
                     mode,
                     hide_tool_result_get: true, automation_mode: false,
                 };

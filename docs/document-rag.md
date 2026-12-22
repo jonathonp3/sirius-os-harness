@@ -1,7 +1,7 @@
 # Document RAG: indexing and retrieval design
 
-Status: **proposal, not implemented**. This is the design for adding local
-document ingestion and retrieval to the shared engine and the Vega/Lyra UIs.
+Status: **Phase 1 implemented in the engine**; the Documents UI, server APIs,
+and per-request enablement are Phase 2.
 
 ## Recommendation
 
@@ -72,8 +72,15 @@ Tables:
 document_sources
   workspace      TEXT NOT NULL   -- normalized absolute workspace path
   path           TEXT NOT NULL   -- normalized absolute source path
-  title          TEXT
   kind           TEXT            -- file or folder source
+  added_at       INTEGER
+  PRIMARY KEY (workspace, path)
+
+document_files
+  workspace      TEXT NOT NULL
+  path           TEXT NOT NULL   -- indexed file path
+  source         TEXT NOT NULL   -- selected file/folder that contributed it
+  title          TEXT
   size           INTEGER
   mtime          INTEGER
   sha256         TEXT
@@ -132,16 +139,18 @@ documents. Adding code is a later product decision.
 
 ## Indexing flow
 
-1. The user adds a file or folder through the Documents panel or API.
-2. The engine resolves the path and verifies it is inside the selected
-   workspace.
-3. For each candidate file, compare `(mtime, size)` with the stored source. If
+1. `documents::add_source` (or the future Documents panel/API) adds a file or
+   folder selection to the workspace source list.
+2. `documents::reindex` resolves all selected sources and verifies they remain
+   inside the workspace.
+3. For each candidate file, compare `(mtime, size)` with the stored file. If
    those match, skip it.
 4. For changed files, compute SHA-256 and compare with the stored hash. If the
    hash matches, update metadata and skip re-chunking.
 5. Delete old chunks for the file, extract text, chunk it, and insert the new
    chunks in one transaction.
-6. Remove stored sources and chunks for files that disappeared.
+6. Remove stored files and chunks that are no longer reachable from any
+   selected source.
 7. Record `indexed_at`, chunk count, and any per-file error.
 
 Expose both **Reindex** (incremental; the normal action) and **Rebuild** (delete
@@ -151,20 +160,21 @@ optimization if large folders make it necessary.
 
 ## Chunking
 
-Chunking should preserve document structure and source references:
+Phase 1 uses a line-oriented chunker that preserves document structure and
+source references:
 
-- Markdown: split on heading boundaries first, then on blank-line paragraphs.
-- Plain text: split on paragraphs.
-- Long paragraphs: split on sentence boundaries, then on word boundaries.
-- Keep a heading path with each chunk, for example
-  `"Installation > llama.cpp"`.
-- Target **800–1,200 characters** (roughly 200–300 tokens) per chunk, with
-  about **120 characters of overlap** for long paragraphs.
-- Minimum chunk size of about 80 characters; merge tiny adjacent fragments
-  within the same heading.
+- Markdown: headings create sections and carry a heading path, for example
+  `"Installation > llama.cpp"`. Heading parsing ignores fenced code blocks.
+- Plain text: the same line-oriented chunker runs without heading metadata.
+- Chunks target up to **1,200 characters**, prefer a blank-line break after
+  roughly **400 characters**, and carry up to **120 characters** of trailing
+  lines as overlap.
 - Record `start_line` and `end_line` from the original file.
-- Never split inside a Markdown code fence unless a code block exceeds the
-  chunk limit.
+- Long single lines are split at character boundaries with overlap.
+
+Phase 1 does not yet guarantee that a chunk never splits inside a Markdown
+code fence, and it does not split on sentence boundaries. Those refinements
+can follow after retrieval quality is measured.
 
 Chunk text sent to the model should include the heading path as plain text so
 the source context is visible even without a separate UI.
@@ -179,7 +189,7 @@ For FTS5:
 - Normalize the query to lowercase.
 - Use quoted terms with OR semantics, then rank with BM25.
 - Boost heading matches over body matches.
-- Exclude very short/stopword-only queries.
+- Phase 1 does not apply stopword filtering.
 
 If FTS5 is unavailable, tokenize the query and rank chunks by term overlap,
 heading matches, and a small recency/source-size tie-breaker.
@@ -230,14 +240,13 @@ It returns ranked snippets with `path:start-end` and headings. The tool lets
 the agent ask follow-up questions without putting every candidate chunk into
 the initial prompt.
 
-The tool and automatic context should be disabled when no document sources are
+The tool and automatic context are disabled when no document sources are
 indexed. Plan/read-only modes may use the read-only retrieval path.
 
-Add an opt-in `documents` flag to the engine config and the server chat request,
-following the same pattern as web research. The UI sends the workspace setting
-with each request. The default is off.
+An opt-in `documents` flag now exists on the engine config, defaulting to off.
+The server chat request flag and UI workspace setting are Phase 2 work.
 
-## UI and API
+## UI and API (Phase 2)
 
 Add a **Documents** (or **Knowledge**) panel to Vega and Lyra:
 
@@ -279,13 +288,15 @@ client through the existing shared types where practical.
 
 ## Delivery phases
 
-### Phase 1: engine and tool
+### Phase 1: engine and tool (implemented)
 
 - `documents` module with SQLite schema, indexing, chunking, FTS5 search, and
   LIKE fallback.
 - `doc_search` tool and automatic context injection behind a config flag.
-- Unit tests for chunk boundaries, incremental reindex, deletions, fallback
-  search, and token budgets.
+- Unit tests for indexing/search/removal, incremental reindex and pruning,
+  workspace isolation, heading paths, and tool exposure/execution.
+- Not yet covered by tests: direct fallback ranking and the context token
+  budget edge cases.
 
 ### Phase 2: app UI and persistence
 
