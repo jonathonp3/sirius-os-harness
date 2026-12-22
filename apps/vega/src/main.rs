@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -18,7 +18,7 @@ use harness_engine::governor::ModelInfo;
 use harness_engine::session::{self, Session, SessionSummary};
 use harness_engine::mcp::{self, McpFailure, McpServer};
 use harness_engine::automations::{self, AutomationTask};
-use harness_engine::tools::{ToolPolicy, ToolScopes};
+use harness_engine::tools::{PermissionEffect, PermissionRule, ToolPolicy, ToolScopes};
 use harness_engine::workspaces::{self, Workspace};
 use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, MessageActions, ToolCard, WorkDetail};
 use tokio::runtime::Runtime;
@@ -120,6 +120,11 @@ struct AppState {
     disabled_file: PathBuf,
     orchestrator: bool,
     plan_mode: bool,
+    reasoning_effort: String,
+    permission_mode: String,
+    /// Non-Full permission, persisted across launches.
+    permission_saved: String,
+    agent_file: PathBuf,
     /// Text files staged for the next message.
     attachments: Vec<(String, String)>,
     /// Image data URLs staged for the next message.
@@ -949,6 +954,78 @@ fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<Str
     (detail, collapse, workspace, composer)
 }
 
+fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
+    let (effort, permission, path) = {
+        let st = state.borrow();
+        (
+            st.reasoning_effort.clone(),
+            st.permission_saved.clone(),
+            st.agent_file.clone(),
+        )
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(
+        path,
+        serde_json::to_string_pretty(&serde_json::json!({
+            "effort": effort,
+            "permission": permission,
+        }))
+        .unwrap_or_default(),
+    );
+}
+
+fn load_agent_settings(path: &std::path::Path) -> (String, String) {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let value: serde_json::Value =
+        serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+    let effort = match value.get("effort").and_then(|entry| entry.as_str()) {
+        Some("low") => "low",
+        Some("high") => "high",
+        Some("max") => "max",
+        _ => "off",
+    };
+    let permission = match value.get("permission").and_then(|entry| entry.as_str()) {
+        Some("read-only") => "read-only",
+        Some("accept-edits") => "accept-edits",
+        Some("workspace-write") => "workspace-write",
+        // Full Access is never persisted; it must be confirmed per session.
+        _ => "workspace-write",
+    };
+    (effort.to_string(), permission.to_string())
+}
+
+fn permission_policy(mode: &str, plan_mode: bool, scopes: &mut ToolScopes) -> ToolPolicy {
+    if plan_mode {
+        return ToolPolicy::ReadOnly;
+    }
+    match mode {
+        "read-only" => ToolPolicy::ReadOnly,
+        "workspace-write" => {
+            for pattern in ["host_bash", "mcp__*", "plugin__*"] {
+                if !scopes.deny.iter().any(|item| item == pattern) {
+                    scopes.deny.push(pattern.to_string());
+                }
+            }
+            ToolPolicy::Full
+        }
+        "accept-edits" => {
+            scopes.deny.retain(|item| item != "host_bash");
+            scopes.rules.retain(|rule| rule.action != "shell");
+            scopes
+                .rules
+                .push(PermissionRule::new("shell", "*", PermissionEffect::Ask));
+            ToolPolicy::Full
+        }
+        "full-access" => {
+            scopes.deny.retain(|item| item != "host_bash");
+            ToolPolicy::Full
+        }
+        _ => ToolPolicy::ReadOnly,
+    }
+}
+
 /// Scale the whole interface by a percentage.
 ///
 /// GTK has no single "zoom" property, so the scale is applied through the
@@ -1212,6 +1289,8 @@ fn main() -> anyhow::Result<()> {
     let data = harness_engine::data_root();
     let work_file = harness_engine::config_home().join("sirius-harness/gtk-work.json");
     let (initial_work, initial_collapse, saved_workspace, initial_composer) = load_work_settings(&work_file);
+    let agent_file = harness_engine::config_home().join("sirius-harness/gtk-agent.json");
+    let (initial_effort, initial_permission) = load_agent_settings(&agent_file);
     let ws_list = runtime.block_on(workspaces::list(&data, &base)).unwrap_or_default();
     let home_ws = workspaces::home_workspace(&base);
     let workspace = saved_workspace.as_deref()
@@ -1274,6 +1353,10 @@ fn main() -> anyhow::Result<()> {
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator, plan_mode: false,
+        reasoning_effort: initial_effort,
+        permission_mode: initial_permission.clone(),
+        permission_saved: initial_permission,
+        agent_file,
         attachments: Vec::new(), images: Vec::new(),
     }));
     let tx_ready = state.borrow().tx.clone();
@@ -2207,6 +2290,9 @@ fn main() -> anyhow::Result<()> {
             let disabled_plugins: Vec<String> = st.disabled_plugins.iter().cloned().collect();
             let orchestrator = st.orchestrator;
             let plan_mode = st.plan_mode;
+            let permission_mode = st.permission_mode.clone();
+            let reasoning_effort = (st.reasoning_effort != "off")
+                .then(|| st.reasoning_effort.clone());
             let cancel = Arc::new(AtomicBool::new(false));
             st.cancel = Some(cancel.clone());
             let (tx, rx) = unbounded_channel(); st.tx = tx.clone(); st.rx = Some(rx);
@@ -2270,7 +2356,7 @@ fn main() -> anyhow::Result<()> {
                 // room for a task. Keep the coding surface and let 32k+ slots
                 // retain the complete catalog.
                 let lean = model_ctx <= 24_576;
-                let scopes = if lean {
+                let mut scopes = if lean {
                     ToolScopes {
                         allow: [
                             "read_file", "list_dir", "glob", "grep", "skill",
@@ -2283,13 +2369,14 @@ fn main() -> anyhow::Result<()> {
                 } else {
                     ToolScopes { allow: Vec::new(), deny: Vec::new(), rules: Vec::new() }
                 };
+                let policy = permission_policy(&permission_mode, plan_mode, &mut scopes);
                 let config = Config {
                     endpoint, model: model.clone(), api_key: None, remote: false, workspace, data_dir: data,
                     max_steps: tunables.max_steps,
                     max_tokens: tunables.max_tokens, temperature: tunables.temperature,
-                    policy: if plan_mode { ToolPolicy::ReadOnly } else { ToolPolicy::Full },
+                    policy,
                     plugins: plugins, mcp: mcp_servers, scopes,
-                    approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort: None,
+                    approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort,
                     disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
                     governor: tunables.governor(ModelInfo { model, n_ctx: model_ctx, slots: model_slots }, local_context),
                     cancel: Some(cancel), depth: 0,
@@ -3301,6 +3388,83 @@ fn main() -> anyhow::Result<()> {
             let agent_group = adw::PreferencesGroup::new();
             agent_group.set_title("Agent");
 
+            let effort_row = adw::ActionRow::new();
+            effort_row.set_title("Reasoning effort");
+            effort_row.set_subtitle("Off keeps local thinking disabled; Low, High, and Max enable the model's reasoning path.");
+            let effort_combo = gtk::ComboBoxText::new();
+            for (id, label) in [("off", "Off"), ("low", "Low"), ("high", "High"), ("max", "Max")] {
+                effort_combo.append(Some(id), label);
+            }
+            effort_combo.set_active_id(Some(&st.reasoning_effort));
+            effort_combo.set_valign(gtk::Align::Center);
+            let state_effort = state_settings.clone();
+            effort_combo.connect_changed(move |combo| {
+                let effort = combo.active_id().unwrap_or_else(|| "off".into()).to_string();
+                state_effort.borrow_mut().reasoning_effort = effort;
+                save_agent_settings(&state_effort);
+            });
+            effort_row.add_suffix(&effort_combo);
+            agent_group.add(&effort_row);
+
+            let permission_row = adw::ActionRow::new();
+            permission_row.set_title("Session permission");
+            permission_row.set_subtitle("Read Only inspects. Workspace write edits here. Accept edits asks for shell. Full Access is session-only and requires confirmation.");
+            let permission_combo = gtk::ComboBoxText::new();
+            for (id, label) in [
+                ("read-only", "Read Only"),
+                ("workspace-write", "Workspace write"),
+                ("accept-edits", "Accept edits, ask for shell"),
+                ("full-access", "Full Access"),
+            ] {
+                permission_combo.append(Some(id), label);
+            }
+            permission_combo.set_active_id(Some(&st.permission_mode));
+            permission_combo.set_valign(gtk::Align::Center);
+            let state_permission = state_settings.clone();
+            let window_permission = window_settings.clone();
+            let permission_guard = Rc::new(Cell::new(false));
+            let permission_guard_changed = permission_guard.clone();
+            permission_combo.connect_changed(move |combo| {
+                if permission_guard_changed.get() {
+                    return;
+                }
+                let id = combo.active_id().unwrap_or_else(|| "workspace-write".into()).to_string();
+                if id == "full-access" {
+                    let current = state_permission.borrow().permission_mode.clone();
+                    permission_guard_changed.set(true);
+                    combo.set_active_id(Some(&current));
+                    permission_guard_changed.set(false);
+                    let dialog = adw::MessageDialog::new(
+                        Some(&window_permission),
+                        Some("Enable Full Access?"),
+                        Some("Full Access allows host-level tools and tools outside the selected workspace. It is active for this session only and is not saved."),
+                    );
+                    dialog.add_response("cancel", "Cancel");
+                    dialog.add_response("enable", "Accept risk");
+                    dialog.set_response_appearance("enable", adw::ResponseAppearance::Destructive);
+                    let state_dialog = state_permission.clone();
+                    let combo_dialog = combo.clone();
+                    let guard_dialog = permission_guard_changed.clone();
+                    dialog.connect_response(None, move |_, response| {
+                        if response == "enable" {
+                            guard_dialog.set(true);
+                            combo_dialog.set_active_id(Some("full-access"));
+                            guard_dialog.set(false);
+                            state_dialog.borrow_mut().permission_mode = "full-access".to_string();
+                        }
+                    });
+                    dialog.present();
+                    return;
+                }
+                let mut st = state_permission.borrow_mut();
+                st.permission_mode = id.clone();
+                st.permission_saved = id;
+                drop(st);
+                save_agent_settings(&state_permission);
+            });
+            permission_row.add_suffix(&permission_combo);
+            agent_group.add(&permission_row);
+
             // Work detail and collapse behaviour, matching Altair's Behavior
             // group. Without these Vega always used the default level, which
             // streamed the reasoning trace expanded in a narrow column.
@@ -3756,5 +3920,63 @@ mod shard_tests {
         assert!(is_later_shard(Path::new("/m/Model-00003-of-00007.gguf")));
         assert!(!is_later_shard(Path::new("/m/Model-2bit.gguf")));
         assert!(!is_later_shard(Path::new("/m/Model-00001-of-00002.GGUF")));
+    }
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::permission_policy;
+    use harness_engine::tools::{PermissionEffect, ToolPolicy, ToolScopes};
+
+    #[test]
+    fn workspace_write_keeps_shell_but_blocks_host_mcp_and_plugins() {
+        let mut scopes = ToolScopes::default();
+        assert_eq!(
+            permission_policy("workspace-write", false, &mut scopes),
+            ToolPolicy::Full
+        );
+        assert!(scopes.permits("bash"));
+        assert!(!scopes.permits("host_bash"));
+        assert!(!scopes.permits("mcp__anything"));
+        assert!(!scopes.permits("plugin__anything"));
+    }
+
+    #[test]
+    fn accept_edits_asks_before_shell() {
+        let mut scopes = ToolScopes::default();
+        assert_eq!(
+            permission_policy("accept-edits", false, &mut scopes),
+            ToolPolicy::Full
+        );
+        assert!(scopes.permits("host_bash"));
+        assert_eq!(
+            scopes.decision("shell", "*"),
+            Some(PermissionEffect::Ask)
+        );
+    }
+
+    #[test]
+    fn read_only_and_plan_mode_block_writes() {
+        let mut scopes = ToolScopes::default();
+        assert_eq!(
+            permission_policy("read-only", false, &mut scopes),
+            ToolPolicy::ReadOnly
+        );
+        assert_eq!(
+            permission_policy("full-access", true, &mut scopes),
+            ToolPolicy::ReadOnly
+        );
+    }
+
+    #[test]
+    fn full_access_adds_no_host_or_plugin_denials() {
+        let mut scopes = ToolScopes::default();
+        assert_eq!(
+            permission_policy("full-access", false, &mut scopes),
+            ToolPolicy::Full
+        );
+        assert!(scopes.permits("host_bash"));
+        assert!(scopes.permits("plugin__anything"));
+        assert!(scopes.permits("mcp__anything"));
     }
 }

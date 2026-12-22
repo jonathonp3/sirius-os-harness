@@ -61,6 +61,9 @@ Vega is the native desktop app for local llama.cpp models.
 
 ### Tools and settings
 
+- Agent effort (Off, Low, High, Max) and session permission controls:
+  Read Only, Workspace write (default), Accept edits (asks before shell), and
+  Full Access (confirmed per session and never persisted).
 - MCP server, tool, and failure browser with per-server **Verify**.
 - Each server shows `running` or `idle`. `idle` is healthy: servers start on the
   first tool call, so nothing spawns at startup.

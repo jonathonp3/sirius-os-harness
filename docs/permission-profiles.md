@@ -32,6 +32,15 @@ GET  /api/permission-profile
 POST /api/permission-profile   {"name":"auto"}
 ```
 
+## Vega session controls
+
+Vega exposes a session-level permission selector in **Settings → Agent**:
+Read Only, Workspace write (the default), Accept edits, and Full Access.
+Workspace write allows workspace edits and shell commands but blocks host
+shell, MCP, and plugin tools. Accept edits adds a shell approval rule.
+Full Access requires confirmation and is not saved across launches. Plan mode
+still overrides the session permission with read-only behavior.
+
 ## Guardian reviewer
 
 With the `auto` profile, a destructive shell or edit action is reviewed by the

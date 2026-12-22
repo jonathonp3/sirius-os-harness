@@ -170,6 +170,8 @@ need the `llama-server` prerequisites from
 - Hugging Face GGUF search, file selection, download progress, and cancel.
 - Text and image attachments, plus a workspace image browser with previews.
 - Sessions sidebar with search, pin, rename, delete, and Markdown/text export.
+- Reasoning effort and named session-permission controls, with Full Access
+  confirmation.
 - Streaming Markdown with headings, lists, links, inline code, and fenced code
   blocks styled with the Golden Sand palette.
 - Temporary “Thinking…” block that is removed when the final answer arrives.
