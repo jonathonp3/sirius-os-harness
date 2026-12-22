@@ -159,6 +159,7 @@ struct AppState {
     orchestrator: bool,
     plan_mode: bool,
     teamwork: bool,
+    web_research: bool,
     reasoning_effort: String,
     permission_mode: String,
     /// Non-Full permission, persisted across launches.
@@ -1714,12 +1715,13 @@ fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<Str
 }
 
 fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
-    let (effort, permission, teamwork, path) = {
+    let (effort, permission, teamwork, web_research, path) = {
         let st = state.borrow();
         (
             st.reasoning_effort.clone(),
             st.permission_saved.clone(),
             st.teamwork,
+            st.web_research,
             st.agent_file.clone(),
         )
     };
@@ -1732,12 +1734,13 @@ fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
             "effort": effort,
             "permission": permission,
             "teamwork": teamwork,
+            "web_research": web_research,
         }))
         .unwrap_or_default(),
     );
 }
 
-fn load_agent_settings(path: &std::path::Path) -> (String, String, bool) {
+fn load_agent_settings(path: &std::path::Path) -> (String, String, bool, bool) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let value: serde_json::Value =
         serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
@@ -1758,7 +1761,11 @@ fn load_agent_settings(path: &std::path::Path) -> (String, String, bool) {
         .get("teamwork")
         .and_then(|entry| entry.as_bool())
         .unwrap_or(false);
-    (effort.to_string(), permission.to_string(), teamwork)
+    let web_research = value
+        .get("web_research")
+        .and_then(|entry| entry.as_bool())
+        .unwrap_or(false);
+    (effort.to_string(), permission.to_string(), teamwork, web_research)
 }
 
 fn refresh_subagent_panel(
@@ -2378,7 +2385,7 @@ fn main() -> anyhow::Result<()> {
     let work_file = harness_engine::config_home().join("sirius-harness/gtk-work.json");
     let (initial_work, initial_collapse, saved_workspace, initial_composer) = load_work_settings(&work_file);
     let agent_file = harness_engine::config_home().join("sirius-harness/gtk-agent.json");
-    let (initial_effort, initial_permission, initial_teamwork) = load_agent_settings(&agent_file);
+    let (initial_effort, initial_permission, initial_teamwork, initial_web_research) = load_agent_settings(&agent_file);
     let ws_list = runtime.block_on(workspaces::list(&data, &base)).unwrap_or_default();
     let home_ws = workspaces::home_workspace(&base);
     let workspace = saved_workspace.as_deref()
@@ -2445,6 +2452,7 @@ fn main() -> anyhow::Result<()> {
         cancel: None, task: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator, plan_mode: false,
         teamwork: initial_teamwork,
+        web_research: initial_web_research,
         reasoning_effort: initial_effort,
         permission_mode: initial_permission.clone(),
         permission_saved: initial_permission,
@@ -3514,6 +3522,7 @@ fn main() -> anyhow::Result<()> {
             let disabled_plugins: Vec<String> = st.disabled_plugins.iter().cloned().collect();
             let orchestrator = st.orchestrator;
             let teamwork = st.teamwork;
+            let web_research = st.web_research;
             let plan_mode = st.plan_mode;
             let permission_mode = st.permission_mode.clone();
             let reasoning_effort = (st.reasoning_effort != "off")
@@ -3604,6 +3613,7 @@ fn main() -> anyhow::Result<()> {
                     ToolScopes {
                         allow: [
                             "read_file", "list_dir", "glob", "grep", "skill",
+                            "web_search", "web_fetch",
                             "write_file", "append_file", "edit_file", "patch",
                             "bash", "host_bash", "remember", "recall", "forget",
                         ].iter().map(|name| name.to_string()).collect(),
@@ -3626,7 +3636,7 @@ fn main() -> anyhow::Result<()> {
                     cancel: Some(cancel), depth: 0,
                     max_depth,
                     max_children,
-                    web: false, allow_downloads: false,
+                    web: web_research, allow_downloads: false,
                     mode,
                     hide_tool_result_get: true, automation_mode: false,
                 };
@@ -4736,6 +4746,17 @@ fn main() -> anyhow::Result<()> {
             });
             agent_group.add(&teamwork_row);
 
+            let web_row = adw::SwitchRow::new();
+            web_row.set_title("Web research");
+            web_row.set_subtitle("Allow read-only web_search and web_fetch. Results are untrusted; sources must be cited. Web downloads stay disabled.");
+            web_row.set_active(st.web_research);
+            let state_web = state_settings.clone();
+            web_row.connect_active_notify(move |row| {
+                state_web.borrow_mut().web_research = row.is_active();
+                save_agent_settings(&state_web);
+            });
+            agent_group.add(&web_row);
+
             let permission_row = adw::ActionRow::new();
             permission_row.set_title("Session permission");
             permission_row.set_subtitle("Read Only inspects. Workspace write edits here. Accept edits asks for shell. Full Access is session-only and requires confirmation.");
@@ -5617,5 +5638,36 @@ mod prompt_template_tests {
         assert!(PROMPT_TEMPLATES[0].2.contains("## Goal"));
         assert!(PROMPT_TEMPLATES[1].2.contains("prompt architect"));
         assert!(PROMPT_TEMPLATES[2].2.contains("Rough request"));
+    }
+}
+
+#[cfg(test)]
+mod agent_settings_tests {
+    use super::load_agent_settings;
+    use std::path::PathBuf;
+
+    fn temp_file(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "vega-{tag}-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn web_research_defaults_off_and_loads_when_enabled() {
+        let path = temp_file("agent-web");
+        std::fs::write(&path, r#"{"effort":"high","permission":"workspace-write","teamwork":false}"#).unwrap();
+        assert!(!load_agent_settings(&path).3);
+        std::fs::write(&path, r#"{"effort":"off","permission":"read-only","teamwork":true,"web_research":true}"#).unwrap();
+        let (effort, permission, teamwork, web) = load_agent_settings(&path);
+        assert_eq!(effort, "off");
+        assert_eq!(permission, "read-only");
+        assert!(teamwork);
+        assert!(web);
+        let _ = std::fs::remove_file(path);
     }
 }

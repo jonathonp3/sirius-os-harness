@@ -50,6 +50,8 @@ The settings panel is local-only:
   an install, and shows download progress.
 - **Work details** controls how reasoning and tool steps are shown; **Collapse
   work details** closes them on completion or on the next message.
+- **Web research** enables read-only web search and page fetch; downloads stay
+  disabled.
 - API-key and billing sections are intentionally absent.
 
 The composer's **Copy chat** button (also available from the command palette)

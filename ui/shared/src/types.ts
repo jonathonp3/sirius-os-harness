@@ -27,6 +27,7 @@ export type ChatRequest = {
   teamwork?: boolean;
   mode?: "chat" | "orchestrator";
   plan?: boolean;
+  web?: boolean;
   permission?: "read-only" | "workspace-write" | "full-access" | "accept-edits";
   disabledSkills?: string[];
   disabled_skills?: string[];

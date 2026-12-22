@@ -111,6 +111,7 @@ export function App() {
   const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
   const [orchestrator, setOrchestrator] = useState(() => localStorage.getItem("altair-orchestrator") ?? "off");
   const [plan, setPlan] = useState(() => localStorage.getItem("altair-plan") ?? "off");
+  const [webResearch, setWebResearch] = useState(() => localStorage.getItem("altair-web-research") === "on" ? "on" : "off");
   const [permissionMode, setPermissionMode] = useState(() => localStorage.getItem("altair-permission") ?? "full-access");
   const [workDetail, setWorkDetail] = useState(() => {
     const saved = localStorage.getItem("altair-work-detail");
@@ -272,6 +273,7 @@ export function App() {
     localStorage.setItem("altair-teamwork", teamwork);
     localStorage.setItem("altair-orchestrator", orchestrator);
     localStorage.setItem("altair-plan", plan);
+    localStorage.setItem("altair-web-research", webResearch);
     localStorage.setItem("altair-permission", permissionMode);
     localStorage.setItem("altair-work-detail", workDetail);
     localStorage.setItem("altair-collapse-work", collapseWork);
@@ -284,7 +286,7 @@ export function App() {
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, orchestrator, plan, permissionMode, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
+  }, [effort, teamwork, orchestrator, plan, webResearch, permissionMode, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
 
   // Orchestrator mode is shared with Vega and Deneb: the server holds it, the
   // local value is only a cache for the first paint.
@@ -600,6 +602,7 @@ export function App() {
         teamwork: teamwork === "on",
         mode: orchestrator === "on" ? "orchestrator" : "chat",
         plan: plan === "on",
+        web: webResearch === "on",
         permission: permissionMode as "read-only" | "workspace-write" | "full-access" | "accept-edits",
         disabledSkills,
         disabledPlugins,
@@ -1544,6 +1547,13 @@ export function App() {
                 </select>
               </label>
               <label className="setting-field">
+                <span>Web research</span>
+                <select className="profile-select" value={webResearch} onChange={(event) => setWebResearch(event.target.value)}>
+                  <option value="off">Off</option>
+                  <option value="on">Enabled (search + fetch)</option>
+                </select>
+              </label>
+              <label className="setting-field">
                 <span>Edit permissions</span>
                 <select className="profile-select" value={permissionMode} onChange={(event) => setPermissionMode(event.target.value)}>
                   <option value="full-access">Full access</option>
@@ -1569,6 +1579,7 @@ export function App() {
                 </select>
               </label>
               <div className="setting-note">Effort is sent as reasoning_effort. Orchestrator exposes only the subagent tool; it plans and delegates instead of editing files.</div>
+              <div className="setting-note">Web research enables read-only web_search and web_fetch. Web results are untrusted; sources must be cited. Downloads stay disabled.</div>
               <div className="setting-note">Compact hides work details; Standard shows collapsed work summaries; Detailed and Verbose open work until it is collapsed. Collapse work details controls when open work closes.</div>
               <div className="setting-field">
                 <span>Git commit/push repositories</span>

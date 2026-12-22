@@ -2465,6 +2465,9 @@ async fn chat(
             config.max_children = 0;
             config.max_depth = 0;
         }
+        if let Some(web) = body.web {
+            config.web = web;
+        }
         if let Some(path) = workspace_path {
             if !std::path::Path::new(&path).is_dir() {
                 let _ = tx.send(SseEvent::Error { message: format!("workspace is not a directory: {path}") });
@@ -3302,6 +3305,8 @@ struct ChatBody {
     mode: Option<String>,
     #[serde(default)]
     plan: Option<bool>,
+    #[serde(default)]
+    web: Option<bool>,
     #[serde(default)]
     teamwork: Option<bool>,
     #[serde(default)]
