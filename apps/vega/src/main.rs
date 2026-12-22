@@ -15,6 +15,9 @@ use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::plugins::{self, Plugin};
 use harness_engine::approval::{ApprovalRequest, Approver};
 use harness_engine::governor::ModelInfo;
+use harness_engine::provider_manager::{self, ManagedModel, ManagedProvider};
+use harness_engine::providers;
+use harness_engine::registry::{self, Profile};
 use harness_engine::session::{self, Session, SessionSummary};
 use harness_engine::mcp::{self, McpFailure, McpServer};
 use harness_engine::automations::{self, AutomationTask};
@@ -46,6 +49,12 @@ struct RemoteProviderSettings {
     provider: String,
     endpoint: String,
     model: String,
+    profile: String,
+}
+
+struct ProfileEntry {
+    name: String,
+    profile: Profile,
 }
 
 fn remote_settings_path() -> PathBuf {
@@ -75,6 +84,76 @@ fn remote_key_present(provider: &str) -> bool {
         .is_some()
 }
 
+fn vega_registry_path() -> PathBuf {
+    harness_engine::config_root().join("models.json")
+}
+
+fn load_vega_profiles() -> Vec<ProfileEntry> {
+    let path = vega_registry_path();
+    let bundled = serde_json::from_str::<registry::Registry>(include_str!("../../deneb/config/models.json")).ok();
+    let registry = registry::load(&path).ok().flatten().or_else(|| bundled.clone());
+    let Some(mut registry) = registry else { return Vec::new(); };
+    registry::migrate_profile_names(&mut registry);
+    if let Some(bundled) = bundled {
+        for (name, profile) in bundled.models {
+            registry.models.entry(name).or_insert(profile);
+        }
+    }
+    let default = registry.default.clone();
+    let mut entries: Vec<_> = registry.models.into_iter()
+        .map(|(name, profile)| ProfileEntry { name, profile })
+        .collect();
+    entries.sort_by(|left, right| left.name.cmp(&right.name));
+    entries.sort_by_key(|entry| provider_manager::order_rank(
+        &path,
+        entry.profile.provider.as_deref().unwrap_or(""),
+        &entry.profile.model,
+    ));
+    if let Some(default) = default {
+        if let Some(index) = entries.iter().position(|entry| entry.name == default) {
+            entries.rotate_left(index);
+        }
+    }
+    entries
+}
+
+fn profile_provider(profile: &Profile) -> providers::Spec {
+    profile.provider.as_deref().and_then(providers::spec)
+        .or_else(|| providers::PROVIDERS.iter().copied().find(|spec| {
+            spec.id != "local" && profile.endpoint.as_deref() == Some(spec.endpoint)
+        }))
+        .unwrap_or(providers::PROVIDERS[1])
+}
+
+fn profile_key(profile: &Profile) -> Option<String> {
+    let spec = profile_provider(profile);
+    providers::api_key_with(&spec, profile.api_key_env.as_deref()).ok().flatten()
+}
+
+fn refresh_remote_profile_combo(state: &Rc<RefCell<AppState>>) {
+    let (combo, names, selected) = {
+        let st = state.borrow();
+        (
+            st.remote_profile_combo.take(),
+            st.profiles.iter().map(|entry| entry.name.clone()).collect::<Vec<_>>(),
+            st.remote.profile.clone(),
+        )
+    };
+    if let Some(combo) = combo {
+        state.borrow().remote_profile_refreshing.set(true);
+        combo.remove_all();
+        combo.append(Some(""), "Use compact provider");
+        for name in &names {
+            combo.append(Some(name), name);
+        }
+        let selected = if names.iter().any(|name| name == &selected) { selected } else { String::new() };
+        state.borrow_mut().remote.profile = selected.clone();
+        combo.set_active_id(Some(selected.as_str()));
+        state.borrow().remote_profile_refreshing.set(false);
+        state.borrow().remote_profile_combo.set(Some(combo));
+    }
+}
+
 fn load_remote_settings() -> RemoteProviderSettings {
     let value = std::fs::read_to_string(remote_settings_path())
         .ok()
@@ -94,6 +173,7 @@ fn load_remote_settings() -> RemoteProviderSettings {
         provider,
         endpoint: value.get("endpoint").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
         model: value.get("model").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
+        profile: value.get("profile").and_then(serde_json::Value::as_str).unwrap_or("").to_string(),
     }
 }
 
@@ -109,6 +189,7 @@ fn save_remote_settings(settings: &RemoteProviderSettings) -> std::io::Result<()
             "provider": settings.provider,
             "endpoint": settings.endpoint,
             "model": settings.model,
+            "profile": settings.profile,
         }))? + "\n",
     )?;
     std::fs::rename(temp, path)?;
@@ -170,6 +251,7 @@ struct AppState {
     workspace: PathBuf,
     workspace_id: String,
     workspaces: Vec<Workspace>,
+    open_workspaces: Vec<String>,
     composer_height: i32,
     theme: Theme,
     /// Id of the active custom scheme, when `theme` is `Theme::Custom`.
@@ -179,6 +261,9 @@ struct AppState {
     model_pending: bool,
     remote: RemoteProviderSettings,
     remote_enabled: bool,
+    profiles: Vec<ProfileEntry>,
+    remote_profile_combo: Cell<Option<gtk::ComboBoxText>>,
+    remote_profile_refreshing: Cell<bool>,
     session: Option<String>,
     sessions: Vec<SessionSummary>,
     rx: Option<UnboundedReceiver<UiEvent>>,
@@ -423,6 +508,79 @@ fn selected_model_projector() -> Option<String> {
         .map(str::trim)
         .filter(|projector| !projector.is_empty())
         .map(str::to_string)
+}
+
+fn refresh_workspace_tabs(
+    state: &Rc<RefCell<AppState>>,
+    tabs: &gtk::Box,
+    combo: &gtk::ComboBoxText,
+) {
+    let (open, workspaces, active) = {
+        let st = state.borrow();
+        (st.open_workspaces.clone(), st.workspaces.clone(), st.workspace_id.clone())
+    };
+    let can_close = open.len() > 1;
+    while let Some(child) = tabs.first_child() {
+        tabs.remove(&child);
+    }
+    for id in open {
+        let name = workspaces
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.name.clone())
+            .unwrap_or_else(|| id.clone());
+        let tab = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        tab.add_css_class("vega-workspace-tab");
+        if id == active {
+            tab.add_css_class("active");
+        }
+        let select = gtk::Button::with_label(&name);
+        select.add_css_class("flat");
+        select.set_tooltip_text(Some(&workspaces.iter().find(|item| item.id == id).map(|item| item.path.clone()).unwrap_or_default()));
+        let combo_select = combo.clone();
+        let id_select = id.clone();
+        select.connect_clicked(move |_| {
+            combo_select.set_active_id(Some(&id_select));
+        });
+        let close = gtk::Button::with_label("×");
+        close.add_css_class("flat");
+        close.set_visible(can_close);
+        close.set_tooltip_text(Some("Close workspace tab"));
+        let state_close = state.clone();
+        let combo_close = combo.clone();
+        let tabs_close = tabs.clone();
+        let id_close = id.clone();
+        close.connect_clicked(move |_| {
+            let switch_to = {
+                let mut st = state_close.borrow_mut();
+                let Some(index) = st.open_workspaces.iter().position(|item| item == &id_close) else {
+                    return;
+                };
+                if st.open_workspaces.len() <= 1 {
+                    return;
+                }
+                st.open_workspaces.remove(index);
+                if st.workspace_id == id_close {
+                    let next_index = index.saturating_sub(1);
+                    st.open_workspaces
+                        .get(next_index)
+                        .cloned()
+                        .or_else(|| st.open_workspaces.first().cloned())
+                } else {
+                    None
+                }
+            };
+            if let Some(next_id) = switch_to {
+                combo_close.set_active_id(Some(&next_id));
+            } else {
+                refresh_workspace_tabs(&state_close, &tabs_close, &combo_close);
+                save_work_settings(&state_close);
+            }
+        });
+        tab.append(&select);
+        tab.append(&close);
+        tabs.append(&tab);
+    }
 }
 
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
@@ -810,7 +968,49 @@ fn selected_session_ids(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) -> V
     state.borrow().session.iter().cloned().collect()
 }
 
-fn fill_mcp(list: &gtk::ListBox, servers: &[Arc<McpServer>], failures: &[McpFailure]) {
+fn verify_mcp_server(
+    button: &gtk::Button,
+    status: &gtk::Label,
+    server: Arc<McpServer>,
+    state: &Rc<RefCell<AppState>>,
+) {
+    let runtime = state.borrow().runtime.clone();
+    button.set_sensitive(false);
+    status.set_text("Verifying…");
+    let (sender, receiver) = std::sync::mpsc::channel();
+    runtime.spawn(async move {
+        let _ = sender.send(server.verify().await);
+    });
+    let button = button.clone();
+    let status = status.clone();
+    gtk::glib::timeout_add_local(Duration::from_millis(200), move || {
+        match receiver.try_recv() {
+            Ok(Ok(tools)) => {
+                status.set_text(&format!("verified · {} tools", tools.len()));
+                button.set_sensitive(true);
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                status.set_text(&format!("verify failed: {error:#}"));
+                button.set_sensitive(true);
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                status.set_text("verification stopped");
+                button.set_sensitive(true);
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
+}
+
+fn fill_mcp(
+    list: &gtk::ListBox,
+    servers: &[Arc<McpServer>],
+    failures: &[McpFailure],
+    state: &Rc<RefCell<AppState>>,
+) {
     while let Some(child) = list.first_child() { list.remove(&child); }
     for server in servers {
         let frame = gtk::Frame::new(None);
@@ -819,7 +1019,22 @@ fn fill_mcp(list: &gtk::ListBox, servers: &[Arc<McpServer>], failures: &[McpFail
         let content = gtk::Box::new(gtk::Orientation::Vertical, 4);
         content.set_margin_top(12); content.set_margin_bottom(12); content.set_margin_start(14); content.set_margin_end(14);
         let title = gtk::Label::new(Some(&server.name)); title.set_xalign(0.0); title.add_css_class("title-3"); content.append(&title);
-        let transport = gtk::Label::new(Some(server.transport_name())); transport.set_xalign(0.0); transport.add_css_class("dim-label"); content.append(&transport);
+        let transport = gtk::Label::new(Some(&format!("{} · {}", server.transport_name(), server.state()))); transport.set_xalign(0.0); transport.add_css_class("dim-label"); content.append(&transport);
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let verify = gtk::Button::with_label("Verify");
+        let verify_status = gtk::Label::new(None);
+        verify_status.set_xalign(0.0);
+        verify_status.set_wrap(true);
+        verify_status.add_css_class("dim-label");
+        actions.append(&verify);
+        actions.append(&verify_status);
+        content.append(&actions);
+        let verify_label = verify_status.clone();
+        let verify_server = server.clone();
+        let verify_state = state.clone();
+        verify.connect_clicked(move |button| {
+            verify_mcp_server(button, &verify_label, verify_server.clone(), &verify_state);
+        });
         for tool in &server.tools {
             let line = gtk::Label::new(Some(&format!("{} — {}", tool.call_name, tool.description)));
             line.set_xalign(0.0); line.set_wrap(true); line.set_selectable(true); line.set_margin_top(4); content.append(&line);
@@ -1745,32 +1960,36 @@ fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
 
 /// Persist the work-detail level and collapse behaviour, matching Altair.
 fn save_work_settings(state: &Rc<RefCell<AppState>>) {
-    let (detail, collapse, path, workspace, composer_height) = {
+    let (detail, collapse, path, workspace, open_workspaces, composer_height) = {
         let st = state.borrow();
         let detail = match st.work_detail {
             WorkDetail::Compact => "compact", WorkDetail::Standard => "standard",
             WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose",
         };
-        (detail.to_string(), st.collapse_work.clone(), st.work_file.clone(), st.workspace_id.clone(), st.composer_height)
+        (detail.to_string(), st.collapse_work.clone(), st.work_file.clone(), st.workspace_id.clone(), st.open_workspaces.clone(), st.composer_height)
     };
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     let _ = std::fs::write(path, serde_json::to_string_pretty(&serde_json::json!({
         "detail": detail,
         "collapse": collapse,
         "workspace": workspace,
+        "open_workspaces": open_workspaces,
         "composer_height": composer_height,
     })).unwrap_or_default());
 }
 
 /// Read the saved work settings, falling back to Altair's defaults.
-fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<String>, i32) {
+fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<String>, i32, Vec<String>) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let value: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
     let detail = value.get("detail").and_then(|v| v.as_str()).and_then(WorkDetail::parse).unwrap_or_default();
     let collapse = value.get("collapse").and_then(|v| v.as_str()).unwrap_or("completion").to_string();
     let workspace = value.get("workspace").and_then(|v| v.as_str()).map(str::to_string);
+    let open_workspaces = value.get("open_workspaces").and_then(|v| v.as_array())
+        .map(|items| items.iter().filter_map(|value| value.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
     let composer = value.get("composer_height").and_then(|v| v.as_i64()).unwrap_or(110).clamp(96, 1200) as i32;
-    (detail, collapse, workspace, composer)
+    (detail, collapse, workspace, composer, open_workspaces)
 }
 
 fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
@@ -3987,6 +4206,607 @@ fn show_model_compare(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState
     dialog.present();
 }
 
+fn parse_provider_models(text: &str) -> Vec<ManagedModel> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .filter_map(|line| {
+            let mut parts = line.split('|').map(str::trim);
+            let id = parts.next()?.to_string();
+            if id.is_empty() {
+                return None;
+            }
+            let name = parts.next().unwrap_or("").to_string();
+            let context = parts.next().and_then(|value| value.parse::<usize>().ok());
+            let max = parts.next().and_then(|value| value.parse::<u32>().ok());
+            Some(ManagedModel { id, name, context_window: context, max_tokens: max })
+        })
+        .collect()
+}
+
+fn open_provider_form(
+    parent: &impl IsA<gtk::Window>,
+    manager: &impl IsA<gtk::Window>,
+    state: &Rc<RefCell<AppState>>,
+    path: &std::path::Path,
+    existing: Option<ManagedProvider>,
+) {
+    let window = adw::Window::builder()
+        .title("Model provider")
+        .transient_for(manager)
+        .modal(true)
+        .default_width(560)
+        .default_height(500)
+        .build();
+    let header = adw::HeaderBar::new();
+    let cancel = gtk::Button::with_label("Cancel");
+    let delete = gtk::Button::with_label("Delete provider");
+    let save = gtk::Button::with_label("Save");
+    save.add_css_class("suggested-action");
+    delete.set_visible(existing.is_some());
+    delete.add_css_class("destructive-action");
+    header.pack_start(&cancel);
+    header.pack_start(&delete);
+    header.pack_end(&save);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    body.set_margin_top(12);
+    body.set_margin_bottom(12);
+    body.set_margin_start(12);
+    body.set_margin_end(12);
+    let id = gtk::Entry::new();
+    id.set_text(existing.as_ref().map(|provider| provider.id.as_str()).unwrap_or(""));
+    id.set_editable(existing.is_none());
+    let display = gtk::Entry::new();
+    display.set_text(existing.as_ref().map(|provider| provider.display_name.as_str()).unwrap_or(""));
+    let base = gtk::Entry::new();
+    base.set_text(existing.as_ref().map(|provider| provider.base_url.as_str()).unwrap_or("https://"));
+    let key = gtk::Entry::new();
+    key.set_visibility(false);
+    key.set_placeholder_text(Some("leave blank to keep saved key"));
+    let models = gtk::TextView::new();
+    models.set_wrap_mode(gtk::WrapMode::WordChar);
+    models.buffer().set_text(
+        &existing
+            .as_ref()
+            .map(|provider| {
+                provider
+                    .models
+                    .iter()
+                    .map(|model| {
+                        format!(
+                            "{} | {} | {} | {}",
+                            model.id,
+                            model.name,
+                            model.context_window.unwrap_or(131072),
+                            model.max_tokens.unwrap_or(8192)
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default(),
+    );
+    let scroller = gtk::ScrolledWindow::builder()
+        .child(&models)
+        .min_content_height(120)
+        .build();
+    let model_order_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let move_up = gtk::Button::with_label("Move model up");
+    let move_down = gtk::Button::with_label("Move model down");
+    model_order_row.append(&move_up);
+    model_order_row.append(&move_down);
+    for (label, widget) in [
+        ("Provider ID", id.clone().upcast::<gtk::Widget>()),
+        ("Display name", display.clone().upcast()),
+        ("Base URL", base.clone().upcast()),
+        ("API protocol", gtk::Label::new(Some("OpenAI Chat Completions")).upcast()),
+        ("API key", key.clone().upcast()),
+        ("Models · id | name | context | max output", scroller.clone().upcast()),
+    ] {
+        let label = gtk::Label::new(Some(label));
+        label.set_xalign(0.0);
+        label.add_css_class("dim-label");
+        body.append(&label);
+        body.append(&widget);
+    }
+    let body_scroll = gtk::ScrolledWindow::builder().child(&body).vexpand(true).build();
+    let fetch = gtk::Button::with_label("Fetch available models");
+    body.append(&fetch);
+    let discovered_list = gtk::ListBox::new();
+    let discovered_search = gtk::SearchEntry::new();
+    discovered_search.set_placeholder_text(Some("Search discovered models, e.g. nemo free"));
+    let list_filter = discovered_list.clone();
+    discovered_search.connect_search_changed(move |entry| {
+        let query = entry.text().to_lowercase();
+        let terms: Vec<String> = query.split_whitespace().map(str::to_string).collect();
+        let mut child = list_filter.first_child();
+        while let Some(widget) = child {
+            if let Some(row) = widget.downcast_ref::<gtk::ListBoxRow>() {
+                let haystack = row.widget_name().to_lowercase();
+                row.set_visible(terms.iter().all(|term| haystack.contains(term)));
+            }
+            child = widget.next_sibling();
+        }
+    });
+    let discovered_scroll = gtk::ScrolledWindow::builder()
+        .child(&discovered_list)
+        .min_content_height(100)
+        .max_content_height(180)
+        .build();
+    let apply_discovered = gtk::Button::with_label("Apply selected models");
+    apply_discovered.set_sensitive(false);
+    let discovered_checks: Rc<RefCell<Vec<(ManagedModel, gtk::CheckButton)>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let state_fetch = state.clone();
+    let base_fetch = base.clone();
+    let key_fetch = key.clone();
+    let models_fetch = models.clone();
+    let window_fetch = window.clone();
+    let existing_id = existing.as_ref().map(|provider| provider.id.clone());
+    let list_fetch = discovered_list.clone();
+    let checks_fetch = discovered_checks.clone();
+    let apply_fetch = apply_discovered.clone();
+    let scroll_fetch = body_scroll.clone();
+    fetch.connect_clicked(move |_| {
+        let runtime = state_fetch.borrow().runtime.clone();
+        let base_url = base_fetch.text().to_string();
+        let key_value = key_fetch.text().to_string();
+        let key_value = if key_value.trim().is_empty() {
+            existing_id
+                .as_deref()
+                .and_then(provider_manager::keychain_get)
+                .unwrap_or_default()
+        } else {
+            key_value
+        };
+        match runtime.block_on(provider_manager::discover(
+            &base_url,
+            Some(key_value.as_str()).filter(|value| !value.trim().is_empty()),
+        )) {
+            Ok(found) => {
+                while let Some(child) = list_fetch.first_child() {
+                    list_fetch.remove(&child);
+                }
+                let mut checks = checks_fetch.borrow_mut();
+                checks.clear();
+                let existing_text = models_fetch.buffer().text(
+                    &models_fetch.buffer().start_iter(),
+                    &models_fetch.buffer().end_iter(),
+                    true,
+                ).to_string();
+                let existing_ids: std::collections::HashSet<String> =
+                    parse_provider_models(&existing_text).into_iter().map(|model| model.id).collect();
+                for model in found {
+                    let check = gtk::CheckButton::new();
+                    check.set_active(existing_ids.contains(&model.id));
+                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    row.set_margin_top(4);
+                    row.set_margin_bottom(4);
+                    row.append(&check);
+                    let id = gtk::Label::new(Some(&model.id));
+                    id.set_xalign(0.0);
+                    id.set_hexpand(true);
+                    row.append(&id);
+                    let item = gtk::ListBoxRow::new();
+                    item.set_widget_name(&model.id);
+                    item.set_child(Some(&row));
+                    list_fetch.append(&item);
+                    checks.push((
+                        ManagedModel {
+                            id: model.id,
+                            name: model.name,
+                            context_window: model.context_window,
+                            max_tokens: model.max_tokens,
+                        },
+                        check,
+                    ));
+                }
+                apply_fetch.set_sensitive(true);
+                let adjustment = scroll_fetch.vadjustment();
+                adjustment.set_value(adjustment.upper());
+            }
+            Err(error) => {
+                let dialog = adw::MessageDialog::new(
+                    Some(&window_fetch),
+                    Some("Model discovery failed"),
+                    Some(&format!("{error:#}")),
+                );
+                dialog.add_response("close", "Close");
+                dialog.present();
+            }
+        }
+    });
+    let fetch_base = fetch.clone();
+    let fetch_key = fetch.clone();
+    base.connect_activate(move |_| fetch_base.emit_clicked());
+    key.connect_activate(move |_| fetch_key.emit_clicked());
+    let fetch_controller = fetch.clone();
+    let base_controller = base.clone();
+    let key_controller = key.clone();
+    let key_events = gtk::EventControllerKey::new();
+    key_events.set_propagation_phase(gtk::PropagationPhase::Capture);
+    key_events.connect_key_pressed(move |_, key, _, _| {
+        if (key == gtk::gdk::Key::Return || key == gtk::gdk::Key::KP_Enter)
+            && (base_controller.has_focus() || key_controller.has_focus())
+        {
+            fetch_controller.emit_clicked();
+            return gtk::glib::Propagation::Stop;
+        }
+        gtk::glib::Propagation::Proceed
+    });
+    window.add_controller(key_events);
+    let checks_apply = discovered_checks.clone();
+    let models_apply = models.clone();
+    apply_discovered.connect_clicked(move |_| {
+        let selected: Vec<ManagedModel> = checks_apply
+            .borrow()
+            .iter()
+            .filter(|(_, check)| check.is_active())
+            .map(|(model, _)| model.clone())
+            .collect();
+        let text = selected
+            .iter()
+            .map(|model| {
+                format!(
+                    "{} | {} | {} | {}",
+                    model.id,
+                    model.name,
+                    model.context_window.unwrap_or(131072),
+                    model.max_tokens.unwrap_or(8192)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        models_apply.buffer().set_text(&text);
+    });
+    let discovered_label = gtk::Label::new(Some("Discovered models"));
+    discovered_label.set_xalign(0.0);
+    discovered_label.add_css_class("dim-label");
+    body.append(&discovered_label);
+    body.append(&discovered_search);
+    body.append(&discovered_scroll);
+    body.append(&apply_discovered);
+    let models_up = models.clone();
+    move_up.connect_clicked(move |_| {
+        let buffer = models_up.buffer();
+        let text = buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), true)
+            .to_string();
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let iter = buffer.iter_at_mark(&buffer.get_insert());
+        let line = iter.line() as usize;
+        if line > 0 && line < lines.len() {
+            lines.swap(line, line - 1);
+            buffer.set_text(&lines.join("\n"));
+            if let Some(next) = buffer.iter_at_line((line - 1) as i32) {
+                buffer.place_cursor(&next);
+            }
+        }
+    });
+    let models_down = models.clone();
+    move_down.connect_clicked(move |_| {
+        let buffer = models_down.buffer();
+        let text = buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), true)
+            .to_string();
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let iter = buffer.iter_at_mark(&buffer.get_insert());
+        let line = iter.line() as usize;
+        if line + 1 < lines.len() {
+            lines.swap(line, line + 1);
+            buffer.set_text(&lines.join("\n"));
+            if let Some(next) = buffer.iter_at_line((line + 1) as i32) {
+                buffer.place_cursor(&next);
+            }
+        }
+    });
+    body.append(&model_order_row);
+    let content = adw::ToolbarView::new();
+    content.add_top_bar(&header);
+    content.set_content(Some(&body_scroll));
+    window.set_content(Some(&content));
+    window.set_resizable(true);
+    let state_save = state.clone();
+    let path_save = path.to_path_buf();
+    let parent_save = parent.clone();
+    let manager_save = manager.clone();
+    let window_save = window.clone();
+    let checks_save = discovered_checks.clone();
+    save.connect_clicked(move |_| {
+        let id_value = id.text().to_string();
+        let mut models_value = parse_provider_models(
+            &models.buffer().text(
+                &models.buffer().start_iter(),
+                &models.buffer().end_iter(),
+                true,
+            ).to_string(),
+        );
+        for (model, check) in checks_save.borrow().iter() {
+            let present = models_value.iter().any(|item| item.id == model.id);
+            if check.is_active() && !present {
+                models_value.push(model.clone());
+            } else if !check.is_active() && present {
+                models_value.retain(|item| item.id != model.id);
+            }
+        }
+        let provider = ManagedProvider {
+            id: id_value.trim().to_string(),
+            display_name: if display.text().trim().is_empty() {
+                id_value.trim().to_string()
+            } else {
+                display.text().to_string()
+            },
+            base_url: base.text().to_string(),
+            api: "openai-completions".to_string(),
+            api_key_env: String::new(),
+            key_present: false,
+            models: models_value,
+        };
+        if let Err(error) = provider_manager::save(
+            &path_save,
+            &provider,
+            Some(key.text().as_str()).filter(|value| !value.trim().is_empty()),
+        ) {
+            let dialog = adw::MessageDialog::new(
+                Some(&window_save),
+                Some("Could not save provider"),
+                Some(&format!("{error:#}")),
+            );
+            dialog.add_response("close", "Close");
+            dialog.present();
+            return;
+        }
+        let profiles_save = load_vega_profiles();
+        state_save.borrow_mut().profiles = profiles_save;
+        refresh_remote_profile_combo(&state_save);
+        window_save.close();
+        let manager_defer = manager_save.clone();
+        let parent_defer = parent_save.clone();
+        let state_defer = state_save.clone();
+        gtk::glib::idle_add_local_once(move || {
+            manager_defer.close();
+            show_provider_manager(&parent_defer, &state_defer);
+        });
+    });
+    let window_cancel = window.clone();
+    cancel.connect_clicked(move |_| window_cancel.close());
+    if let Some(provider_id) = existing.as_ref().map(|provider| provider.id.clone()) {
+        let parent_delete = parent.clone();
+        let manager_delete = manager.clone();
+        let state_delete = state.clone();
+        let path_delete = path.to_path_buf();
+        let window_delete = window.clone();
+        delete.connect_clicked(move |_| {
+            let dialog = adw::MessageDialog::new(
+                Some(&window_delete),
+                Some("Delete provider?"),
+                Some(&format!("Delete provider “{provider_id}” and all of its models?")),
+            );
+            dialog.add_response("cancel", "Cancel");
+            dialog.add_response("delete", "Delete");
+            dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+            let provider_id = provider_id.clone();
+            let state_after = state_delete.clone();
+            let parent_after = parent_delete.clone();
+            let manager_after = manager_delete.clone();
+            let path_after = path_delete.clone();
+            let window_after = window_delete.clone();
+            dialog.connect_response(None, move |_, response| {
+                if response != "delete" {
+                    return;
+                }
+                let _ = provider_manager::remove(&path_after, &provider_id);
+                let profiles = load_vega_profiles();
+                state_after.borrow_mut().profiles = profiles;
+                refresh_remote_profile_combo(&state_after);
+                window_after.close();
+                manager_after.close();
+                let parent_defer = parent_after.clone();
+                let state_defer = state_after.clone();
+                gtk::glib::idle_add_local_once(move || {
+                    show_provider_manager(&parent_defer, &state_defer)
+                });
+            });
+            dialog.present();
+        });
+    }
+    window.present();
+}
+
+fn move_managed_provider(
+    parent: &impl IsA<gtk::Window>,
+    manager: &impl IsA<gtk::Window>,
+    state: &Rc<RefCell<AppState>>,
+    path: &std::path::Path,
+    id: &str,
+    delta: i32,
+) {
+    let mut providers = provider_manager::list(path).unwrap_or_default();
+    let Some(position) = providers.iter().position(|provider| provider.id == id) else {
+        return;
+    };
+    let target = position as i32 + delta;
+    if target < 0 || target as usize >= providers.len() {
+        return;
+    }
+    providers.swap(position, target as usize);
+    let order: Vec<(String, Vec<String>)> = providers
+        .iter()
+        .map(|provider| {
+            (
+                provider.id.clone(),
+                provider.models.iter().map(|model| model.id.clone()).collect(),
+            )
+        })
+        .collect();
+    let _ = provider_manager::set_order(path, &order);
+    let parent_defer = parent.clone();
+    let state_defer = state.clone();
+    manager.close();
+    gtk::glib::idle_add_local_once(move || {
+        show_provider_manager(&parent_defer, &state_defer)
+    });
+}
+
+fn show_provider_manager(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
+    let window = adw::Window::builder()
+        .title("Model providers")
+        .transient_for(parent)
+        .modal(true)
+        .default_width(620)
+        .default_height(560)
+        .resizable(true)
+        .build();
+    let header = adw::HeaderBar::new();
+    let add = gtk::Button::with_label("Add provider");
+    let gateway = gtk::Button::with_label("Add OpenRouter");
+    header.pack_end(&add);
+    header.pack_end(&gateway);
+    let list = gtk::ListBox::new();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    let path = vega_registry_path();
+    let providers = provider_manager::list(&path).unwrap_or_default();
+    if providers.is_empty() {
+        let row = gtk::ListBoxRow::new();
+        row.set_child(Some(&gtk::Label::new(Some("No custom providers yet"))));
+        list.append(&row);
+    }
+    for provider in providers {
+        let row = gtk::ListBoxRow::new();
+        let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        content.set_margin_top(6);
+        content.set_margin_bottom(6);
+        content.set_margin_start(8);
+        content.set_margin_end(8);
+        let label = gtk::Label::new(Some(&format!(
+            "{} · {} · {} model(s) · key {}",
+            provider.display_name,
+            provider.id,
+            provider.models.len(),
+            if provider.key_present { "saved" } else { "missing" }
+        )));
+        label.set_xalign(0.0);
+        label.set_hexpand(true);
+        let up = gtk::Button::with_label("↑");
+        let down = gtk::Button::with_label("↓");
+        let edit = gtk::Button::with_label("Edit");
+        let remove = gtk::Button::with_label("Remove");
+        content.append(&label);
+        content.append(&up);
+        content.append(&down);
+        content.append(&edit);
+        content.append(&remove);
+        row.set_child(Some(&content));
+        list.append(&row);
+        let parent_edit = parent.clone();
+        let state_edit = state.clone();
+        let path_edit = path.clone();
+        let manager_edit = window.clone();
+        let provider_edit = provider.clone();
+        edit.connect_clicked(move |_| {
+            open_provider_form(
+                &parent_edit,
+                &manager_edit,
+                &state_edit,
+                &path_edit,
+                Some(provider_edit.clone()),
+            )
+        });
+        for (button, delta) in [(&up, -1), (&down, 1)] {
+            let parent_move = parent.clone();
+            let state_move = state.clone();
+            let path_move = path.clone();
+            let manager_move = window.clone();
+            let id_move = provider.id.clone();
+            button.connect_clicked(move |_| {
+                move_managed_provider(
+                    &parent_move,
+                    &manager_move,
+                    &state_move,
+                    &path_move,
+                    &id_move,
+                    delta,
+                )
+            });
+        }
+        let state_remove = state.clone();
+        let parent_remove = parent.clone();
+        let manager_remove = window.clone();
+        let path_remove = path.clone();
+        let id_remove = provider.id.clone();
+        remove.connect_clicked(move |_| {
+            let dialog = adw::MessageDialog::new(
+                Some(&manager_remove),
+                Some("Remove provider?"),
+                Some(&format!("Remove {} and its models?", id_remove)),
+            );
+            dialog.add_response("cancel", "Cancel");
+            dialog.add_response("remove", "Remove");
+            dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+            let state_after = state_remove.clone();
+            let parent_after = parent_remove.clone();
+            let path_after = path_remove.clone();
+            let manager_after = manager_remove.clone();
+            let id_after = id_remove.clone();
+            dialog.connect_response(None, move |_, response| {
+                if response != "remove" {
+                    return;
+                }
+                let _ = provider_manager::remove(&path_after, &id_after);
+                let profiles_after = load_vega_profiles();
+                state_after.borrow_mut().profiles = profiles_after;
+                refresh_remote_profile_combo(&state_after);
+                manager_after.close();
+                let parent_defer = parent_after.clone();
+                let state_defer = state_after.clone();
+                gtk::glib::idle_add_local_once(move || {
+                    show_provider_manager(&parent_defer, &state_defer)
+                });
+            });
+            dialog.present();
+        });
+    }
+    let state_add = state.clone();
+    let path_add = path.clone();
+    let parent_add = parent.clone();
+    let manager_add = window.clone();
+    add.connect_clicked(move |_| {
+        open_provider_form(&parent_add, &manager_add, &state_add, &path_add, None)
+    });
+    let state_gateway = state.clone();
+    let path_gateway = path.clone();
+    let parent_gateway = parent.clone();
+    let manager_gateway = window.clone();
+    gateway.connect_clicked(move |_| {
+        let preset = ManagedProvider {
+            id: "openrouter".into(),
+            display_name: "OpenRouter gateway".into(),
+            base_url: "https://openrouter.ai/api/v1".into(),
+            api: "openai-completions".into(),
+            api_key_env: String::new(),
+            key_present: false,
+            models: vec![ManagedModel {
+                id: "openrouter/auto".into(),
+                name: "OpenRouter Auto".into(),
+                context_window: Some(200000),
+                max_tokens: Some(8192),
+            }],
+        };
+        open_provider_form(
+            &parent_gateway,
+            &manager_gateway,
+            &state_gateway,
+            &path_gateway,
+            Some(preset),
+        );
+    });
+    let content = adw::ToolbarView::new();
+    content.add_top_bar(&header);
+    content.set_content(Some(&scroll));
+    window.set_content(Some(&content));
+    window.present();
+}
+
 fn start_download_monitor(
     dialog: adw::Window,
     status: gtk::Label,
@@ -4566,7 +5386,7 @@ fn main() -> anyhow::Result<()> {
     let base = home.clone();
     let data = harness_engine::data_root();
     let work_file = harness_engine::config_home().join("sirius-harness/gtk-work.json");
-    let (initial_work, initial_collapse, saved_workspace, initial_composer) = load_work_settings(&work_file);
+    let (initial_work, initial_collapse, saved_workspace, initial_composer, saved_open_workspaces) = load_work_settings(&work_file);
     let agent_file = harness_engine::config_home().join("sirius-harness/gtk-agent.json");
     let (initial_effort, initial_permission, initial_teamwork, initial_web_research, initial_documents) =
         load_agent_settings(&agent_file);
@@ -4578,7 +5398,15 @@ fn main() -> anyhow::Result<()> {
         .unwrap_or(home_ws);
     let workspace_id = workspace.id.clone();
     let workspace = PathBuf::from(&workspace.path);
+    let mut open_workspaces: Vec<String> = saved_open_workspaces
+        .into_iter()
+        .filter(|id| ws_list.iter().any(|item| &item.id == id))
+        .collect();
+    if !open_workspaces.iter().any(|id| id == &workspace_id) {
+        open_workspaces.push(workspace_id.clone());
+    }
     let config_home = harness_engine::config_home();
+    provider_manager::preload_keychain(&vega_registry_path());
     let _ = plugins::bootstrap_bundled();
     let update_report = match runtime.block_on(plugins::auto_update()) {
         Ok(report) => Some(report),
@@ -4624,15 +5452,22 @@ fn main() -> anyhow::Result<()> {
         Some(name) => (name, false),
         None => (selected_alias.unwrap_or_else(|| configured_model.clone()), true),
     };
-    let remote = load_remote_settings();
+    let profiles = load_vega_profiles();
+    let mut remote = load_remote_settings();
+    if !remote.profile.trim().is_empty() && !profiles.iter().any(|entry| entry.name == remote.profile) {
+        remote.profile.clear();
+    }
     let remote_enabled = harness_engine::providers::remote_opt_in();
     let state = Rc::new(RefCell::new(AppState {
-        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, composer_height: initial_composer, theme: Theme::System, custom_theme: None,
+        runtime, data, base: base.clone(), workspace, workspace_id, workspaces: ws_list, open_workspaces, composer_height: initial_composer, theme: Theme::System, custom_theme: None,
         endpoint,
         model,
         model_pending,
         remote,
         remote_enabled,
+        profiles,
+        remote_profile_combo: Cell::new(None),
+        remote_profile_refreshing: Cell::new(false),
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(),
         search_hits: HashMap::new(), search_key: String::new(), search_pending_key: String::new(),
@@ -4701,6 +5536,9 @@ fn main() -> anyhow::Result<()> {
             let provider = gtk::CssProvider::new();
             provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; } window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; } window.settings-window headerbar { background-color: #ffffff; color: #202020; border-bottom: 1px solid #e0e0e0; box-shadow: none; } window.settings-window headerbar label, window.settings-window headerbar button { color: #202020; } .settings-page label, .settings-page .title, .settings-page .subtitle, .settings-page .heading, .settings-page .dim-label { color: #202020; } .settings-page entry, .settings-page spinbutton, .settings-page button { color: #202020; } popover, popover.background, popover contents, popover list, popover row { background-color: #ffffff; color: #202020; } popover label, popover button { color: #202020; } frame.model-active { border: 2px solid #3584e4; border-radius: 10px; background-color: alpha(#3584e4, 0.12); } label.active-badge { background-color: #3584e4; color: #ffffff; border-radius: 6px; padding: 2px 6px; } expander.tool-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; padding: 4px 8px; margin: 4px 12px; } frame.file-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; } expander.analysis-complete { border-bottom: 1px solid #dddddd; margin: 4px 12px 8px 12px; }");
             gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+            let workspace_provider = gtk::CssProvider::new();
+            workspace_provider.load_from_data(".vega-workspace-tab-row { padding: 3px 8px; border-bottom: 1px solid alpha(@theme_fg_color, 0.12); } .vega-workspace-tab { background-color: alpha(@theme_fg_color, 0.06); border-radius: 6px 6px 0 0; padding: 1px 2px; } .vega-workspace-tab.active { background-color: alpha(@theme_selected_bg_color, 0.22); } .vega-workspace-tab button { padding: 2px 6px; min-height: 0; }");
+            gtk::style_context_add_provider_for_display(&display, &workspace_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 2);
         }
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
         let header = adw::HeaderBar::new();
@@ -4959,6 +5797,21 @@ fn main() -> anyhow::Result<()> {
         sidebar.append(&subagent_section);
 
         let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        let workspace_tab_row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        workspace_tab_row.add_css_class("vega-workspace-tab-row");
+        let workspace_tabs = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        workspace_tabs.add_css_class("vega-workspace-tabs");
+        let add_tab = gtk::Button::with_label("+ Workspace");
+        add_tab.add_css_class("flat");
+        add_tab.set_tooltip_text(Some("Add a workspace folder"));
+        let add_from_tab = add_workspace.clone();
+        add_tab.connect_clicked(move |_| {
+            add_from_tab.emit_clicked();
+        });
+        workspace_tab_row.append(&workspace_tabs);
+        workspace_tab_row.append(&add_tab);
+        main.append(&workspace_tab_row);
+        refresh_workspace_tabs(&state, &workspace_tabs, &workspace_combo);
         main.set_widget_name("chat-area");
         let chat_view = ChatView::new_with_palette(shared_palette(state.borrow().theme));
         register_chat_view(&chat_view);
@@ -5482,6 +6335,7 @@ fn main() -> anyhow::Result<()> {
         let state_ws = state.clone();
         let list_ws = session_list.clone();
         let remove_ws_button = remove_workspace.clone();
+        let tabs_ws = workspace_tabs.clone();
         workspace_combo.connect_changed(move |combo| {
             let Some(id) = combo.active_id() else { return; };
             let mut st = state_ws.borrow_mut();
@@ -5489,6 +6343,10 @@ fn main() -> anyhow::Result<()> {
                 st.workspace_id = new_id;
                 st.workspace = PathBuf::from(new_path);
                 st.session = None;
+                let current_id = st.workspace_id.clone();
+                if !st.open_workspaces.iter().any(|item| item == &current_id) {
+                    st.open_workspaces.push(current_id);
+                }
             }
             let can_remove = st.workspaces.iter().any(|item| item.id == st.workspace_id && !item.builtin);
             drop(st);
@@ -5499,6 +6357,7 @@ fn main() -> anyhow::Result<()> {
             }
             refresh_sessions(&state_ws, &list_ws);
             save_work_settings(&state_ws);
+            refresh_workspace_tabs(&state_ws, &tabs_ws, combo);
         });
 
         let state_add_ws = state.clone();
@@ -5573,6 +6432,7 @@ fn main() -> anyhow::Result<()> {
         let status_remove = status.clone();
         let button_remove = remove_workspace.clone();
         let list_remove = session_list.clone();
+        let tabs_remove = workspace_tabs.clone();
         remove_workspace.connect_clicked(move |_| {
             let (workspace, runtime, data) = {
                 let st = state_remove.borrow();
@@ -5598,6 +6458,7 @@ fn main() -> anyhow::Result<()> {
             let status_response = status_remove.clone();
             let button_response = button_remove.clone();
             let list_response = list_remove.clone();
+            let tabs_response = tabs_remove.clone();
             let ws_id = workspace.id.clone();
             let ws_name = workspace.name.clone();
             dialog.connect_response(None, move |_, response| {
@@ -5618,6 +6479,11 @@ fn main() -> anyhow::Result<()> {
                                 }
                                 st.session = None;
                             }
+                            st.open_workspaces.retain(|item| item != &ws_id);
+                            let current_id = st.workspace_id.clone();
+                            if !st.open_workspaces.iter().any(|item| item == &current_id) {
+                                st.open_workspaces.push(current_id);
+                            }
                             let can_remove = st.workspaces.iter().any(|item| item.id == st.workspace_id && !item.builtin);
                             (st.workspace_id.clone(), can_remove)
                         };
@@ -5633,6 +6499,7 @@ fn main() -> anyhow::Result<()> {
                         }
                         refresh_sessions(&state_response, &list_response);
                         save_work_settings(&state_response);
+                        refresh_workspace_tabs(&state_response, &tabs_response, &combo_response);
                         status_response.set_text(&format!("removed workspace: {ws_name}"));
                     }
                     Ok(false) => status_response.set_text("workspace not found"),
@@ -5736,35 +6603,65 @@ fn main() -> anyhow::Result<()> {
             if prompt.trim().is_empty() { return; }
             let mut st = state_send.borrow_mut();
             if st.busy { return; }
-            let remote_spec = st.remote_enabled.then(|| remote_provider_spec(&st.remote));
-            let remote_endpoint = remote_spec
-                .map(|spec| {
-                    if st.remote.endpoint.trim().is_empty() {
-                        spec.endpoint.to_string()
-                    } else {
-                        st.remote.endpoint.clone()
-                    }
+            let selected_profile = st.remote_enabled && !st.remote.profile.trim().is_empty();
+            let remote_profile = selected_profile.then(|| {
+                st.profiles.iter()
+                    .find(|entry| entry.name == st.remote.profile)
+                    .map(|entry| entry.profile.clone())
+            }).flatten();
+            if selected_profile && remote_profile.is_none() {
+                status_send.set_text("selected remote profile was not found; choose another profile");
+                return;
+            }
+            let profile_spec = remote_profile.as_ref().map(profile_provider);
+            let remote_spec = if profile_spec.is_some() {
+                profile_spec
+            } else {
+                st.remote_enabled.then(|| remote_provider_spec(&st.remote))
+            };
+            let remote_endpoint = if let Some(profile) = &remote_profile {
+                profile.endpoint.clone().or_else(|| profile_spec.map(|spec| spec.endpoint.to_string())).unwrap_or_default()
+            } else {
+                remote_spec
+                    .map(|spec| {
+                        if st.remote.endpoint.trim().is_empty() {
+                            spec.endpoint.to_string()
+                        } else {
+                            st.remote.endpoint.clone()
+                        }
+                    })
+                    .unwrap_or_default()
+            };
+            let remote_model = if let Some(profile) = &remote_profile {
+                profile.model.clone()
+            } else {
+                remote_spec
+                    .map(|spec| {
+                        if st.remote.model.trim().is_empty() {
+                            spec.model.to_string()
+                        } else {
+                            st.remote.model.clone()
+                        }
+                    })
+                    .unwrap_or_default()
+            };
+            let remote_api_key = if let Some(profile) = &remote_profile {
+                profile_key(profile)
+            } else {
+                remote_spec.and_then(|spec| {
+                    let explicit = (st.remote.provider == "custom").then_some("CUSTOM_API_KEY");
+                    harness_engine::providers::api_key_with(&spec, explicit).ok().flatten()
                 })
-                .unwrap_or_default();
-            let remote_model = remote_spec
-                .map(|spec| {
-                    if st.remote.model.trim().is_empty() {
-                        spec.model.to_string()
-                    } else {
-                        st.remote.model.clone()
-                    }
-                })
-                .unwrap_or_default();
-            let remote_api_key = remote_spec.and_then(|spec| {
-                let explicit = (st.remote.provider == "custom").then_some("CUSTOM_API_KEY");
-                harness_engine::providers::api_key_with(&spec, explicit).ok().flatten()
-            });
+            };
             if remote_spec.is_some() {
                 if remote_endpoint.trim().is_empty() || remote_model.trim().is_empty() {
                     status_send.set_text("remote provider endpoint/model is not configured");
                     return;
                 }
-                if remote_spec.is_some_and(|spec| spec.key_env.is_some()) && remote_api_key.is_none() {
+                let needs_key = remote_profile.as_ref().is_some_and(|profile| {
+                    profile.api_key_env.is_some() || remote_spec.is_some_and(|spec| spec.key_env.is_some())
+                }) || remote_spec.is_some_and(|spec| spec.key_env.is_some());
+                if needs_key && remote_api_key.is_none() {
                     status_send.set_text("missing API key for the remote provider");
                     return;
                 }
@@ -5873,7 +6770,7 @@ fn main() -> anyhow::Result<()> {
                 } else {
                     None
                 };
-                let remote_defaults = remote_spec.map(|spec| spec.defaults_with(None));
+                let remote_defaults = remote_spec.map(|spec| spec.defaults_with(remote_profile.as_ref()));
                 let model_ctx = remote_defaults
                     .map(|defaults| defaults.context_limit)
                     .or_else(|| probed.as_ref().map(|info| info.n_ctx))
@@ -6210,7 +7107,7 @@ fn main() -> anyhow::Result<()> {
             let list = gtk::ListBox::new();
             {
                 let st = state_mcp.borrow();
-                fill_mcp(&list, &st.mcp_servers, &st.mcp_failures);
+                fill_mcp(&list, &st.mcp_servers, &st.mcp_failures, &state_mcp);
             }
             let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
             toolbar.set_content(Some(&scroll));
@@ -6229,7 +7126,7 @@ fn main() -> anyhow::Result<()> {
                         st.mcp_failures = failures;
                     }
                     let st = state_reload.borrow();
-                    fill_mcp(&list_reload, &st.mcp_servers, &st.mcp_failures);
+                    fill_mcp(&list_reload, &st.mcp_servers, &st.mcp_failures, &state_reload);
                 }
             });
             *active_mcp.borrow_mut() = Some(panel.clone());
@@ -7256,6 +8153,46 @@ fn main() -> anyhow::Result<()> {
             remote_provider_row.add_suffix(&remote_combo);
             remote_group.add(&remote_provider_row);
 
+            let remote_profile_row = adw::ActionRow::new();
+            remote_profile_row.set_title("Managed profile");
+            remote_profile_row.set_subtitle("A custom provider profile from the manager. When selected, it overrides the compact provider fields.");
+            let remote_profile_combo = gtk::ComboBoxText::new();
+            remote_profile_combo.append(Some(""), "Use compact provider");
+            for entry in &st.profiles {
+                remote_profile_combo.append(Some(&entry.name), &entry.name);
+            }
+            let selected_profile = if st.profiles.iter().any(|entry| entry.name == initial_remote.profile) {
+                initial_remote.profile.as_str()
+            } else {
+                ""
+            };
+            remote_profile_combo.set_active_id(Some(selected_profile));
+            let state_profile_combo = state_settings.clone();
+            remote_profile_combo.connect_changed(move |combo| {
+                let state = state_profile_combo.borrow();
+                if state.remote_profile_refreshing.get() {
+                    return;
+                }
+                let profile = combo.active_id().map(|id| id.to_string()).unwrap_or_default();
+                drop(state);
+                state_profile_combo.borrow_mut().remote.profile = profile;
+            });
+            st.remote_profile_combo.set(Some(remote_profile_combo.clone()));
+            remote_profile_row.add_suffix(&remote_profile_combo);
+            remote_group.add(&remote_profile_row);
+
+            let remote_manager_row = adw::ActionRow::new();
+            remote_manager_row.set_title("Custom providers");
+            remote_manager_row.set_subtitle("Add, edit, reorder, remove, or discover models for custom OpenAI-compatible providers.");
+            let remote_manager_button = gtk::Button::with_label("Manage…");
+            remote_manager_row.add_suffix(&remote_manager_button);
+            remote_group.add(&remote_manager_row);
+            let state_manager = state_settings.clone();
+            let window_manager = window_settings.clone();
+            remote_manager_button.connect_clicked(move |_| {
+                show_provider_manager(&window_manager, &state_manager);
+            });
+
             let remote_endpoint_entry = gtk::Entry::new();
             remote_endpoint_entry.set_text(if initial_remote.endpoint.trim().is_empty() {
                 initial_spec.endpoint
@@ -7339,6 +8276,7 @@ fn main() -> anyhow::Result<()> {
             let remote_save_endpoint = remote_endpoint_entry.clone();
             let remote_save_model = remote_model_entry.clone();
             let remote_save_key = remote_key_entry.clone();
+            let remote_save_profile = remote_profile_combo.clone();
             let remote_save_status = remote_status.clone();
             let remote_save_key_status = remote_key_status.clone();
             remote_save.connect_clicked(move |_| {
@@ -7350,6 +8288,7 @@ fn main() -> anyhow::Result<()> {
                     provider: provider.clone(),
                     endpoint: remote_save_endpoint.text().to_string(),
                     model: remote_save_model.text().to_string(),
+                    profile: remote_save_profile.active_id().map(|id| id.to_string()).unwrap_or_default(),
                 };
                 let key = remote_save_key.text().to_string();
                 if !key.trim().is_empty() {

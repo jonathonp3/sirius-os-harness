@@ -21,10 +21,16 @@ prefers a local profile; restart Lyra to return to fully local operation.
 
 1. Open **Settings → Remote providers**.
 2. Enable **Allow remote providers**.
-3. Choose a built-in provider or **Custom OpenAI-compatible**.
-4. Save the endpoint, model, and optional API key. The key is stored in the
+3. Choose a built-in provider or **Custom OpenAI-compatible**, or use
+   **Custom providers → Manage…** to add custom OpenAI-compatible providers,
+   discover models, reorder providers/models, and save keys in the desktop
+   keychain.
+4. Pick a **Managed profile** to use a custom-provider profile instead of the
+   compact endpoint/model fields. Saving persists the selected profile.
+5. Save the endpoint, model, and optional API key. The key is stored in the
    desktop keychain; the secrets file is also shown in Settings.
-5. New chat requests use the remote provider while remote mode is enabled.
+6. New chat requests use the remote provider/profile while remote mode is
+   enabled.
 
 Turning remote mode off returns new sends to local llama.cpp.
 

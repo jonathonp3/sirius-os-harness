@@ -59,6 +59,8 @@ The settings panel is local-first:
   side. **Compare models** runs the same prompt on two local models and restores
   the original selection.
 - **Performance** shows benchmark/tune history and can run a new benchmark.
+- **Composer** has an emoji picker that inserts at the caret, alongside
+  attachments, images, copy-chat, and the prompt library.
 - **Sync** supports a chosen cloud-synced folder or an authenticated hosted
   server, and lists shared sessions from other owners/accounts.
 - **Remote providers** is an explicit opt-in. It reveals remote built-in

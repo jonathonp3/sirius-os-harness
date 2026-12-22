@@ -37,6 +37,8 @@ Vega is the native desktop app for local llama.cpp models.
 
 - Native GTK4/libadwaita interface with no local web server.
 - Sessions sidebar with search, pin, rename, delete, and bulk selection.
+- Workspace tabs with persisted open tabs and close controls alongside the
+  workspace picker.
 - Sidebar search matches chat titles and message content, showing a message
   snippet for content matches.
 - Text and image attachments for the next message, plus a workspace image
@@ -99,8 +101,10 @@ Vega is the native desktop app for local llama.cpp models.
 - Performance dashboard with cold/warm benchmark history, last tune results,
   and an on-demand benchmark run.
 - Local-first by default; **Settings → Remote providers** opts into a built-in
-  or custom OpenAI-compatible provider for chat requests.
-- MCP server, tool, and failure browser with reload and failure reporting.
+  or custom OpenAI-compatible provider for chat requests, with a full custom
+  provider manager, model discovery, ordering, and managed-profile selection.
+- MCP server, tool, and failure browser with reload, failure reporting, and
+  per-server Verify.
 - Each server shows `running` or `idle`. `idle` is healthy: servers start on the
   first tool call, so nothing spawns at startup.
 - Skills and plugins switches, persisted in
@@ -118,8 +122,8 @@ Lyra is the local-model edition of Deneb.
 
 - Same Deneb chat, workspace, tool, and export interface.
 - Markdown chat, reasoning and tool cards, work-detail/collapse controls, text
-  and image attachments, stop, undo, approvals, per-message feedback, branch
-  from response, copy chat, and spell check.
+  and image attachments, emoji picker, stop, undo, approvals, per-message
+  feedback, branch from response, copy chat, and spell check.
 - Workspace tabs, full-message search with snippets, pin/rename/delete, select
   all, bulk export/delete, and Markdown/JSON/HTML/text export.
 - Compare exactly two selected chats side by side.

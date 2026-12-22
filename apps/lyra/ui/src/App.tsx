@@ -83,6 +83,8 @@ function transcriptText(items: Item[]): string {
     .join("\n\n");
 }
 
+const EMOJIS = ["😀", "😄", "😁", "😂", "🤣", "😊", "😍", "🤔", "👍", "👎", "👏", "🙏", "❤️", "🔥", "✅", "❌", "⚠️", "💡", "📌", "🚀", "🎉", "👀", "💬", "📎"];
+
 export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
@@ -137,6 +139,7 @@ export function App() {
   const [syncOpen, setSyncOpen] = useState(false);
   const [performanceOpen, setPerformanceOpen] = useState(false);
   const [modelCompareOpen, setModelCompareOpen] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -157,6 +160,7 @@ export function App() {
   const [images, setImages] = useState<{ name: string; data: string }[]>([]);
   const attachInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const [items, setItems] = useState<Item[]>([]);
@@ -595,6 +599,19 @@ export function App() {
     } catch (err) {
       setError(`Copy failed: ${String(err)}`);
     }
+  }
+
+  function insertEmoji(value: string) {
+    const element = textareaRef.current;
+    const start = element?.selectionStart ?? prompt.length;
+    const end = element?.selectionEnd ?? start;
+    const next = `${prompt.slice(0, start)}${value}${prompt.slice(end)}`;
+    setPrompt(next);
+    setEmojiOpen(false);
+    requestAnimationFrame(() => {
+      element?.focus();
+      element?.setSelectionRange(start + value.length, start + value.length);
+    });
   }
 
   async function send() {
@@ -1280,6 +1297,7 @@ export function App() {
             </div>
           )}
           <textarea
+            ref={textareaRef}
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
             onKeyDown={(event) => {
@@ -1295,6 +1313,23 @@ export function App() {
           />
           <div className="composer-actions">
             <span className="composer-tools">
+              <span className="emoji-anchor">
+                <button className="ghost" onClick={() => setEmojiOpen((value) => !value)}>Emoji</button>
+                {emojiOpen && (
+                  <div className="emoji-popover" role="menu" aria-label="Emoji picker">
+                    {EMOJIS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        role="menuitem"
+                        onClick={() => insertEmoji(emoji)}
+                        title={`Insert ${emoji}`}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </span>
               <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
               <button className="ghost" onClick={() => setMemoryOpen(true)}>Memory</button>
               <button className="ghost" onClick={() => attachInput.current?.click()}>Attach</button>

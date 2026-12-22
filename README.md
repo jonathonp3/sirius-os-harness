@@ -195,11 +195,14 @@ need the `llama-server` prerequisites from
   the llama.cpp service.
 - Performance dashboard with benchmark history, tune results, and a run action.
 - Local-first remote providers: opt-in built-in or custom OpenAI-compatible
-  provider with keychain-backed API keys.
+  provider with keychain-backed API keys, a full custom provider manager, model
+  discovery, ordering, and managed-profile selection.
 - Text and image attachments, plus a workspace image browser with previews.
 - Prompt-template library and reusable workflow presets.
 - Sessions sidebar with full-message search and snippets, pin, rename, delete, and
   Markdown/JSON/HTML/text export, including bulk export.
+- Lyra-style workspace tabs with persisted open tabs, close controls, and the
+  workspace picker for adding or switching workspaces.
 - Side-by-side comparison of two selected chats.
 - Side-by-side local model comparison with automatic original-model restore.
 - Shared/cloud session sync through a chosen folder, with owner namespaces and
@@ -216,7 +219,8 @@ need the `llama-server` prerequisites from
 - Temporary “Thinking…” block that is removed when the final answer arrives.
 - Stop button that aborts the active agent task immediately.
 - Approvals with **Deny**, **Until done**, and **Approve**.
-- MCP server and tool browser, including reload and failure reporting.
+- MCP server and tool browser, including reload, failure reporting, and
+  per-server Verify.
 - Skills and plugins toggles that persist across launches.
 - Spell checking with libspelling.
 - Themes: System, Light, Dark, Sepia, Golden Sand, Xterm, Dracula, Nord,
@@ -236,7 +240,7 @@ need the `llama-server` prerequisites from
   side-by-side local model comparison with automatic original-model restore.
 - **Chat:** Markdown, reasoning and tool cards, work-detail/collapse settings,
   text/image attachments, stop, undo, approvals, feedback, branch from response,
-  copy chat, and spell check.
+  copy chat, spell check, and an emoji picker.
 - **Sessions and workspaces:** workspace tabs, full-message search with
   snippets, pin/rename/delete, bulk export/delete, Markdown/JSON/HTML/text
   export, session comparison, shared-folder or hosted sync, and the
