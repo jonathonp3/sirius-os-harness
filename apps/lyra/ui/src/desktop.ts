@@ -40,6 +40,7 @@ export interface DesktopBridge {
   getTunables?: () => Promise<TunableValues>;
   saveTunables?: (value: TunableValues) => Promise<TunableValues>;
   appInfo?: () => Promise<AppInfo>;
+  copyText?: (text: string) => Promise<boolean>;
 }
 
 export function desktop(): DesktopBridge | undefined {

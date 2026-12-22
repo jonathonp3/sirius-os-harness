@@ -418,6 +418,12 @@ ipcMain.handle("altair:app-info", () => ({
   chrome: process.versions.chrome,
 }));
 
+ipcMain.handle("altair:copy-text", (_event, text: unknown) => {
+  if (typeof text !== "string") throw new Error("invalid clipboard text");
+  clipboard.writeText(text);
+  return true;
+});
+
 /// Resolve a `file://` URL to a path the app is willing to open.
 ///
 /// Only files under the home directory or the temp directory are allowed, the

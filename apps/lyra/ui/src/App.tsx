@@ -66,6 +66,16 @@ function approvalPreview(text: string, maxLines = 6, maxChars = 400): string {
   return preview;
 }
 
+function transcriptText(items: Item[]): string {
+  return items
+    .filter((item) => item.text.trim())
+    .map((item) => {
+      const role = item.role === "assistant" ? "Lyra" : item.role === "user" ? "You" : "Tool";
+      return `${role}:\n${item.text}`;
+    })
+    .join("\n\n");
+}
+
 export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
@@ -144,6 +154,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("");
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const session = useRef<string | undefined>(undefined);
   const approvalMode = useRef<"none" | "count" | "session">("none");
@@ -530,6 +541,29 @@ export function App() {
           }
         }
       }).catch(() => { /* branch still falls back to the end of the session */ });
+    }
+  }
+
+  async function copyChat() {
+    const text = transcriptText(items);
+    if (!text.trim()) {
+      setError("Nothing to copy yet.");
+      return;
+    }
+    try {
+      const bridge = desktop();
+      if (bridge?.copyText) {
+        await bridge.copyText(text);
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error("clipboard is unavailable");
+      }
+      setError("");
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch (err) {
+      setError(`Copy failed: ${String(err)}`);
     }
   }
 
@@ -1206,6 +1240,14 @@ export function App() {
               <button className="ghost" onClick={() => setMemoryOpen(true)}>Memory</button>
               <button className="ghost" onClick={() => attachInput.current?.click()}>Attach</button>
               <button className="ghost" onClick={() => imageInput.current?.click()}>Image</button>
+              <button
+                className="ghost"
+                onClick={() => void copyChat()}
+                title="Copy the full chat transcript"
+                disabled={!items.some((item) => item.text.trim())}
+              >
+                {copied ? "Copied" : "Copy chat"}
+              </button>
               <input
                 ref={imageInput}
                 type="file"
@@ -1308,6 +1350,7 @@ export function App() {
         onClose={() => setPaletteOpen(false)}
         commands={[
           { id: "new", label: "New chat", hint: "⌘N", run: newChat },
+          { id: "copy-chat", label: "Copy chat transcript", run: () => void copyChat() },
           { id: "settings", label: "Open settings", hint: "⌘,", run: () => setSettingsOpen(true) },
           { id: "help", label: "Help and diagnostics", run: () => setHelpOpen(true) },
           { id: "refresh", label: "Refresh providers and sessions", run: () => void refresh() },

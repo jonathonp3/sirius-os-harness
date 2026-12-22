@@ -13,4 +13,5 @@ contextBridge.exposeInMainWorld("altairDesktop", {
   getTunables: () => ipcRenderer.invoke("altair:get-tunables"),
   saveTunables: (value: unknown) => ipcRenderer.invoke("altair:save-tunables", value),
   appInfo: () => ipcRenderer.invoke("altair:app-info"),
+  copyText: (text: string) => ipcRenderer.invoke("altair:copy-text", text),
 });

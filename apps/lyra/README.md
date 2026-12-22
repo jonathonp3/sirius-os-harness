@@ -51,3 +51,6 @@ The settings panel is local-only:
 - **Work details** controls how reasoning and tool steps are shown; **Collapse
   work details** closes them on completion or on the next message.
 - API-key and billing sections are intentionally absent.
+
+The composer's **Copy chat** button (also available from the command palette)
+copies the role-labelled transcript to the system clipboard.

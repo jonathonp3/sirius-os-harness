@@ -100,6 +100,7 @@ settings panel has no API-key or billing sections.
 - **Hugging Face:** search GGUF repositories, inspect files, install, and watch
   download progress.
 - **Local only:** `http://127.0.0.1:8080`, remote providers hidden.
+- **Copy chat:** copy the full transcript from the composer or command palette.
 - **Work details:** Compact, Standard, Detailed, and Verbose, with collapse on
   completion or the next message.
 
