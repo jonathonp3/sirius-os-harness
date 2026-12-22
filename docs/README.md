@@ -21,6 +21,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Features](features.md)
 - [Provider manager and current app state](provider-manager.md)
 - [Models and providers](models.md)
+- [Document RAG: indexing and retrieval design](document-rag.md)
 - [Verification and routing](verification-routing.md)
 - [Worker pool](worker-pool.md)
 - [Worker agent](worker-agent.md)
