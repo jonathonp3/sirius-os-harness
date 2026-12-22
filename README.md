@@ -96,7 +96,8 @@ interface. The local llama.cpp provider is the only provider shown; the
 settings panel has no API-key or billing sections.
 
 - **Models:** select an installed GGUF with **Use model**; llama-server
-  restarts and Lyra reloads.
+  restarts and Lyra reloads. **Details** shows shards, the projector, and the
+  extra PLE shard.
 - **Hugging Face:** search GGUF repositories, inspect files, install, and watch
   download progress.
 - **Local only:** `http://127.0.0.1:8080`, remote providers hidden.
@@ -178,7 +179,8 @@ need the `llama-server` prerequisites from
 
 - Native GTK4 and libadwaita app; no local web server required.
 - Local llama.cpp GGUF models, active-model highlighting, and model restart.
-- Model cards with alias, size, quantization, and vision metadata.
+- Model cards with alias, size, quantization, and vision metadata, plus a
+  dedicated shard/projector details view.
 - Hugging Face GGUF search, file selection, download progress, and cancel.
 - Local runtime status, Start/Stop/Restart controls, and setup validation for
   the llama.cpp service.

@@ -148,6 +148,7 @@ pub async fn run(
         .route("/api/providers/select", post(select_provider))
         .route("/api/providers/restart", post(restart_provider))
         .route("/api/local-models", get(local_models))
+        .route("/api/local-models/details", get(local_model_details))
         .route("/api/local-models/tags", post(set_local_model_tags))
         .route("/api/local-models/select", post(select_local_model))
         .route("/api/local-models/rename", post(rename_local_model))
@@ -954,6 +955,36 @@ async fn local_models(
             Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("invalid model helper output: {error}") }))).into_response(),
         },
         Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct LocalModelDetailsQuery {
+    #[serde(default)]
+    token: Option<String>,
+    path: String,
+}
+
+async fn local_model_details(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<LocalModelDetailsQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token }, &headers) {
+        return unauthorized();
+    }
+    match modelctl(&["details", &query.path]).await {
+        Ok(output) => match serde_json::from_str::<Value>(&output) {
+            Ok(value) => Json(value).into_response(),
+            Err(error) => (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("invalid model detail output: {error}") })),
+            )
+                .into_response(),
+        },
+        Err(error) => {
+            (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
     }
 }
 

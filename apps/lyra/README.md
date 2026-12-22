@@ -44,8 +44,8 @@ Lyra stores its own settings in `~/.config/lyra`. Its bundled registry is
 The settings panel is local-only:
 
 - **Models** lists installed GGUF models with alias, size, quantization, and
-  vision metadata. **Use model** switches llama-server immediately and restarts
-  Lyra.
+  vision metadata. **Details** shows every shard, the projector, and the extra
+  PLE shard. **Use model** switches llama-server immediately and restarts Lyra.
 - **Hugging Face** searches GGUF repositories, lists their GGUF files, downloads
   an install, and shows download progress.
 - **Work details** controls how reasoning and tool steps are shown; **Collapse

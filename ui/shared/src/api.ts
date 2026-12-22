@@ -1,6 +1,6 @@
 import { readSse } from "./sse";
 import type { SkillInfo, PluginInfo, McpStatus, McpVerifyResult, AutomationTask } from "./types";
-import type { ChatRequest, DiscoveredModel, DocumentHit, DocumentIndexProgress, DocumentIndexReport, DocumentsResponse, HarnessEvent, LocalRuntime, LocalRuntimeDoctor, ManagedModel, ManagedProvider, MemoryEntry, PromptTemplate, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, SyncConfig, SyncReport, SyncStatus, WorkflowPreset, WorkflowSettings, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
+import type { ChatRequest, DiscoveredModel, DocumentHit, DocumentIndexProgress, DocumentIndexReport, DocumentsResponse, HarnessEvent, LocalModelDetails, LocalRuntime, LocalRuntimeDoctor, ManagedModel, ManagedProvider, MemoryEntry, PromptTemplate, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, SyncConfig, SyncReport, SyncStatus, WorkflowPreset, WorkflowSettings, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 /// Read an error response, preferring the server's `error` field over raw JSON.
 async function errorText(response: Response): Promise<string> {
@@ -104,6 +104,15 @@ export class HarnessClient {
     const response = await fetch(this.url("/api/local-models"), { headers: this.headers() });
     if (!response.ok) throw new Error(await response.text());
     return response.json()
+  }
+
+  async localModelDetails(path: string): Promise<LocalModelDetails> {
+    const response = await fetch(
+      this.url(`/api/local-models/details?path=${encodeURIComponent(path)}`),
+      { headers: this.headers() },
+    );
+    if (!response.ok) throw new Error(await response.text());
+    return response.json() as Promise<LocalModelDetails>;
   }
 
   async models(): Promise<unknown> {

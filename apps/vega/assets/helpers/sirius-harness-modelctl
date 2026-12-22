@@ -166,6 +166,51 @@ def companion(path, key):
     return None
 
 
+def companion_info(path, key):
+    """Companion details for the model/projector view, including missing files."""
+    candidates = []
+    sidecar = Path(f"{path}.{key}")
+    if sidecar.is_file():
+        try:
+            candidates.append(("sidecar", Path(sidecar.read_text(encoding="utf-8").strip()).expanduser()))
+        except OSError:
+            pass
+    selected = read_selected()
+    if selected.get(key) and selected.get("path") == str(path):
+        candidates.append(("selected", Path(str(selected[key])).expanduser()))
+    for source, candidate in candidates:
+        if candidate.is_file():
+            return {
+                "path": str(candidate),
+                "name": candidate.name,
+                "size": candidate.stat().st_size,
+                "source": source,
+                "present": True,
+            }
+    if candidates:
+        source, candidate = candidates[-1]
+        return {
+            "path": str(candidate),
+            "name": candidate.name,
+            "size": 0,
+            "source": source,
+            "present": False,
+        }
+    return None
+
+
+def split_shard_files(path):
+    """Every shard path for a split model, including files that are missing."""
+    parts = split_parts(path)
+    if parts is None:
+        return []
+    _index, count, stem = parts
+    return [
+        path.parent / f"{stem}-{number:05d}-of-{count:05d}.gguf"
+        for number in range(1, count + 1)
+    ]
+
+
 def model_layers(path):
     """The extra shard a model needs passed as --ple."""
     return companion(path, "ple")
@@ -1142,6 +1187,75 @@ def cmd_status(_args):
     }))
 
 
+def cmd_details(args):
+    target = Path(args.path).expanduser().resolve()
+    if not target.is_file() or target.suffix != ".gguf":
+        fail(f"not a model file: {target}")
+    try:
+        target.relative_to(MODELS)
+    except ValueError:
+        fail("model must be under the llama.cpp models directory")
+    parts = split_parts(target)
+    if parts is not None and parts[0] != 1:
+        target = target.parent / f"{parts[2]}-00001-of-{parts[1]:05d}.gguf"
+    if not target.is_file() or not is_model(target):
+        fail(f"not a loadable model (no architecture): {target}")
+    parts = split_parts(target)
+    name = parts[2] if parts else target.stem
+    selected = read_selected()
+    selected_here = str(selected.get("path")) == str(target)
+    shard_paths = split_shard_files(target) if parts else [target]
+    shards = []
+    for path in shard_paths:
+        shard_parts = split_parts(path)
+        shards.append({
+            "index": shard_parts[0] if shard_parts else 1,
+            "count": shard_parts[1] if shard_parts else 1,
+            "name": path.name,
+            "path": str(path),
+            "size": path.stat().st_size if path.is_file() else 0,
+            "present": path.is_file(),
+        })
+    total_size = sum(shard["size"] for shard in shards)
+    architecture = gguf_meta(target, {"general.architecture"}).get("general.architecture") or ""
+    mmproj = companion_info(target, "mmproj")
+    ple = companion_info(target, "ple")
+    active_now = active_alias()
+    healthy_now = healthy()
+    tuning = {}
+    if selected_here:
+        for key in (
+            "alias",
+            "ctx_size",
+            "gpu_layers",
+            "parallel",
+            "kv_type",
+            "mmproj_offload",
+            "mmproj_vram_mb",
+            "ple",
+        ):
+            if key in selected:
+                tuning[key] = selected[key]
+    print(json.dumps({
+        "name": name,
+        "alias": selected.get("alias") if selected_here else name,
+        "path": str(target),
+        "size": total_size,
+        "quant": quant_from_name(target) or None,
+        "architecture": architecture or None,
+        "split_count": parts[1] if parts else 1,
+        "shards": shards,
+        "missing_shards": [shard["name"] for shard in shards if not shard["present"]],
+        "mmproj": mmproj,
+        "ple": ple,
+        "vision": bool(mmproj and mmproj.get("present")),
+        "selected": selected_here,
+        "tuning": tuning,
+        "active": healthy_now and active_now == (selected.get("alias") if selected_here else name),
+        "healthy": healthy_now,
+    }, indent=2))
+
+
 def cmd_select(args):
     target = Path(args.path).expanduser().resolve()
     if not target.is_file() or target.suffix != ".gguf" or target.name.startswith("ggml-vocab-"):
@@ -1370,6 +1484,8 @@ def main():
     sub.add_parser("stop", help="stop llama-server")
     sub.add_parser("restart", help="restart llama-server and wait for /health")
     sub.add_parser("doctor", help="validate llama.cpp service setup and health")
+    details = sub.add_parser("details", help="show shards, projector, and model details")
+    details.add_argument("path")
     acquire = sub.add_parser("acquire", help="hold a lease; starts the service if needed")
     acquire.add_argument("--pid", type=int, default=None)
     release = sub.add_parser("release", help="drop a lease; stops the service when none remain")
@@ -1417,6 +1533,8 @@ def main():
         cmd_restart(args)
     elif args.command == "doctor":
         cmd_doctor(args)
+    elif args.command == "details":
+        cmd_details(args)
     elif args.command == "acquire":
         cmd_acquire(args)
     elif args.command == "release":

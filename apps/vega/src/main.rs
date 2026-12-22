@@ -3095,6 +3095,217 @@ fn show_sync(
     dialog.present();
 }
 
+fn human_bytes(bytes: u64) -> String {
+    if bytes >= 1_073_741_824 {
+        format!("{:.2} GB", bytes as f64 / 1_073_741_824.0)
+    } else if bytes >= 1_048_576 {
+        format!("{:.0} MB", bytes as f64 / 1_048_576.0)
+    } else if bytes > 0 {
+        format!("{:.0} KB", bytes as f64 / 1024.0)
+    } else {
+        "missing or unknown size".to_string()
+    }
+}
+
+fn detail_row(content: &gtk::Box, label: &str, value: &str) {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let key = gtk::Label::new(Some(label));
+    key.set_xalign(0.0);
+    key.add_css_class("dim-label");
+    let value = gtk::Label::new(Some(value));
+    value.set_xalign(0.0);
+    value.set_hexpand(true);
+    value.set_wrap(true);
+    value.set_selectable(true);
+    row.append(&key);
+    row.append(&value);
+    content.append(&row);
+}
+
+fn detail_heading(content: &gtk::Box, text: &str) {
+    let heading = gtk::Label::new(Some(text));
+    heading.set_xalign(0.0);
+    heading.set_margin_top(8);
+    heading.add_css_class("heading");
+    content.append(&heading);
+}
+
+fn detail_companion(
+    content: &gtk::Box,
+    heading: &str,
+    value: Option<&serde_json::Value>,
+) {
+    detail_heading(content, heading);
+    let Some(companion) = value.filter(|value| value.is_object()) else {
+        let none = gtk::Label::new(Some("Not configured or found."));
+        none.set_xalign(0.0);
+        none.add_css_class("dim-label");
+        content.append(&none);
+        return;
+    };
+    let present = companion.get("present").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let name = companion.get("name").and_then(serde_json::Value::as_str).unwrap_or("unknown");
+    let source = companion.get("source").and_then(serde_json::Value::as_str).unwrap_or("unknown");
+    let size = companion.get("size").and_then(serde_json::Value::as_u64).unwrap_or(0);
+    let path = companion.get("path").and_then(serde_json::Value::as_str).unwrap_or("");
+    detail_row(
+        content,
+        "Status",
+        if present { "present" } else { "missing" },
+    );
+    detail_row(content, "File", &format!("{name} · {} · source: {source}", human_bytes(size)));
+    if !path.is_empty() {
+        detail_row(content, "Path", path);
+    }
+}
+
+fn show_model_details(parent: &impl IsA<gtk::Window>, path: &Path) {
+    let path_string = path.to_string_lossy().to_string();
+    let value = modelctl_json(&["details", &path_string]);
+    let dialog = adw::Window::builder()
+        .title("Model details")
+        .transient_for(parent)
+        .default_width(800)
+        .default_height(720)
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    match value {
+        Err(error) => {
+            let label = gtk::Label::new(Some(&format!("Could not load model details: {error}")));
+            label.set_xalign(0.0);
+            label.set_wrap(true);
+            content.append(&label);
+        }
+        Ok(value) => {
+            let alias = value.get("alias").and_then(serde_json::Value::as_str).unwrap_or("Model");
+            let title = gtk::Label::new(Some(alias));
+            title.set_xalign(0.0);
+            title.add_css_class("title-3");
+            content.append(&title);
+            let path_label = gtk::Label::new(Some(&path_string));
+            path_label.set_xalign(0.0);
+            path_label.set_wrap(true);
+            path_label.set_selectable(true);
+            path_label.add_css_class("dim-label");
+            content.append(&path_label);
+
+            let missing = value
+                .get("missing_shards")
+                .and_then(serde_json::Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(serde_json::Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            if !missing.is_empty() {
+                let warning = gtk::Label::new(Some(&format!(
+                    "Incomplete split model; missing: {missing}"
+                )));
+                warning.set_xalign(0.0);
+                warning.set_wrap(true);
+                warning.set_selectable(true);
+                warning.add_css_class("heading");
+                content.append(&warning);
+            }
+
+            detail_heading(&content, "Model");
+            let size = value.get("size").and_then(serde_json::Value::as_u64).unwrap_or(0);
+            let quant = value.get("quant").and_then(serde_json::Value::as_str).unwrap_or("unknown quant");
+            let architecture = value
+                .get("architecture")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("unknown architecture");
+            let split_count = value.get("split_count").and_then(serde_json::Value::as_u64).unwrap_or(1);
+            detail_row(
+                &content,
+                "Files",
+                &format!("{} · {quant} · {architecture} · {split_count} shard(s)", human_bytes(size)),
+            );
+            let selected = value.get("selected").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let active = value.get("active").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let healthy = value.get("healthy").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            detail_row(&content, "Selected", if selected { "yes" } else { "no" });
+            detail_row(
+                &content,
+                "Runtime",
+                if active {
+                    "active and healthy"
+                } else if healthy {
+                    "healthy, not active"
+                } else {
+                    "not healthy"
+                },
+            );
+
+            detail_heading(&content, "Shards");
+            if let Some(shards) = value.get("shards").and_then(serde_json::Value::as_array) {
+                if shards.is_empty() {
+                    let none = gtk::Label::new(Some("No shard information."));
+                    none.set_xalign(0.0);
+                    none.add_css_class("dim-label");
+                    content.append(&none);
+                }
+                for shard in shards {
+                    let index = shard.get("index").and_then(serde_json::Value::as_u64).unwrap_or(1);
+                    let count = shard.get("count").and_then(serde_json::Value::as_u64).unwrap_or(1);
+                    let name = shard.get("name").and_then(serde_json::Value::as_str).unwrap_or("unknown");
+                    let present = shard.get("present").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                    let shard_size = shard.get("size").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                    let shard_path = shard.get("path").and_then(serde_json::Value::as_str).unwrap_or("");
+                    detail_row(
+                        &content,
+                        &format!("Shard {index} of {count}"),
+                        &format!(
+                            "{name} · {} · {}",
+                            human_bytes(shard_size),
+                            if present { "present" } else { "MISSING" }
+                        ),
+                    );
+                    if !shard_path.is_empty() {
+                        detail_row(&content, "Path", shard_path);
+                    }
+                }
+            }
+
+            detail_companion(
+                &content,
+                "Vision projector",
+                value.get("mmproj"),
+            );
+            detail_companion(
+                &content,
+                "Extra shard (PLE)",
+                value.get("ple"),
+            );
+
+            if let Some(tuning) = value.get("tuning").and_then(serde_json::Value::as_object) {
+                if !tuning.is_empty() {
+                    detail_heading(&content, "Selected tuning");
+                    let mut entries = tuning.iter().collect::<Vec<_>>();
+                    entries.sort_by_key(|(key, _)| key.as_str());
+                    for (key, value) in entries {
+                        let text = value
+                            .as_str()
+                            .map(str::to_string)
+                            .unwrap_or_else(|| value.to_string());
+                        detail_row(&content, key, &text);
+                    }
+                }
+            }
+        }
+    }
+    let scroll = gtk::ScrolledWindow::builder().child(&content).vexpand(true).build();
+    dialog.set_content(Some(&scroll));
+    dialog.present();
+}
+
 fn start_download_monitor(
     dialog: adw::Window,
     status: gtk::Label,
@@ -5595,6 +5806,13 @@ fn main() -> anyhow::Result<()> {
                 let panel_restart = panel.clone(); let status_restart = model_status.clone(); let state_restart = state_models.clone(); let refresh_restart = models_refresh.clone(); let path_restart = active.clone();
                 restart.connect_clicked(move |_| switch_model(&panel_restart, &status_restart, &state_restart, &refresh_restart, path_restart.clone()));
                 active_controls.append(&restart);
+                let active_details = gtk::Button::with_label("Details");
+                let path_active_details = active.clone();
+                let panel_active_details = panel.clone();
+                active_details.connect_clicked(move |_| {
+                    show_model_details(&panel_active_details, &path_active_details);
+                });
+                active_controls.append(&active_details);
 
                 // The active model used to have no Rename or Delete at all, so
                 // the file you were most likely to want gone was the one you
@@ -5711,6 +5929,13 @@ fn main() -> anyhow::Result<()> {
                     let name_copy = name.clone();
                     copy.connect_clicked(move |_| { if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&name_copy); } });
                     controls.append(&copy);
+                    let details = gtk::Button::with_label("Details");
+                    let path_details = path.clone();
+                    let panel_details = panel.clone();
+                    details.connect_clicked(move |_| {
+                        show_model_details(&panel_details, &path_details);
+                    });
+                    controls.append(&details);
                     if selectable {
                         let use_button = gtk::Button::with_label(if active { "Restart model" } else { "Use model" }); use_button.add_css_class("suggested-action");
                         controls.append(&use_button);

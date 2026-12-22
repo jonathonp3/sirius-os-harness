@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
 import type { LocalRuntime, LocalRuntimeDoctor } from "@sirius/harness-ui";
+import { ModelDetailsPanel } from "./ModelDetailsPanel";
 
 type LocalModel = {
   name: string;
@@ -44,6 +45,7 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
   const [doctor, setDoctor] = useState<LocalRuntimeDoctor | null>(null);
   const [doctorBusy, setDoctorBusy] = useState(false);
   const [doctorError, setDoctorError] = useState("");
+  const [detailsPath, setDetailsPath] = useState<string | null>(null);
   const poll = useRef<number | null>(null);
 
   async function loadModels() {
@@ -306,6 +308,7 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
               </span>
               <span className="active-label">ACTIVE</span>
               <span className="model-actions">
+                <button className="ghost" onClick={() => setDetailsPath(activeModel.path)}>Details</button>
                 <button className="ghost" onClick={() => void renameModel(activeModel)} disabled={busy}>Rename</button>
                 <button className="ghost" onClick={() => void deleteModel(activeModel)} disabled={busy}>Delete</button>
               </span>
@@ -324,6 +327,7 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
                 </span>
               </div>
               <span className="model-actions">
+                <button className="ghost" onClick={() => setDetailsPath(model.path)}>Details</button>
                 <button
                   className="primary"
                   onClick={() => void switchModel(model)}
@@ -341,6 +345,12 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
         {modelMessage && <div className="setting-note">{modelMessage}</div>}
         <div className="setting-note">Use model switches llama-server immediately and reloads Lyra.</div>
       </section>
+
+      <ModelDetailsPanel
+        open={detailsPath !== null}
+        path={detailsPath ?? undefined}
+        onClose={() => setDetailsPath(null)}
+      />
 
       <section>
         <h3>Local runtime</h3>

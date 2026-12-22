@@ -116,6 +116,42 @@ export type LocalRuntimeDoctor = {
   checks: LocalRuntimeCheck[];
 };
 
+export type ModelShard = {
+  index: number;
+  count: number;
+  name: string;
+  path: string;
+  size: number;
+  present: boolean;
+};
+
+export type ModelCompanion = {
+  path: string;
+  name: string;
+  size: number;
+  source: string;
+  present: boolean;
+};
+
+export type LocalModelDetails = {
+  name: string;
+  alias: string;
+  path: string;
+  size: number;
+  quant?: string | null;
+  architecture?: string | null;
+  split_count: number;
+  shards: ModelShard[];
+  missing_shards: string[];
+  mmproj?: ModelCompanion | null;
+  ple?: ModelCompanion | null;
+  vision: boolean;
+  selected: boolean;
+  tuning: Record<string, unknown>;
+  active: boolean;
+  healthy: boolean;
+};
+
 export type DocumentSource = {
   workspace: string;
   path: string;

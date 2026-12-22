@@ -303,10 +303,15 @@ Use the same helper on every PC:
 ```bash
 ~/.local/bin/sirius-harness-modelctl list
 ~/.local/bin/sirius-harness-modelctl select /absolute/path/to/model.gguf
+~/.local/bin/sirius-harness-modelctl details /absolute/path/to/model.gguf
 ```
 
 `select` updates `selected-model.json`, restarts `llama-server.service`, waits
 for `/health`, and rolls back on failure. If invoking a restart manually:
+
+`details` reports every shard (including missing ones), the vision projector,
+the extra PLE shard, and the selected tuning. Vega and Lyra expose the same
+inventory from **Models → Details**.
 
 ```bash
 systemctl --user restart llama-server.service

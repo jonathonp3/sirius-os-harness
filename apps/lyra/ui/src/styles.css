@@ -852,8 +852,18 @@ html body .composer-actions .spell-toggle.active {
  * label, so pressing Rename or Delete cannot also toggle the radio and switch
  * the active model as a side effect. */
 .model-row-label { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex: 1; min-width: 0; cursor: pointer; }
-.model-actions { display: flex; gap: .3rem; flex: none; }
+.model-actions { display: flex; flex-wrap: wrap; gap: .3rem; flex: none; }
 .model-actions button { font-size: .74rem; padding: .25rem .5rem; }
+.model-detail-path {
+  margin: .35rem 0;
+  padding: .45rem .55rem;
+  overflow-wrap: anywhere;
+  font-size: .74rem;
+  background: #0d1117;
+  border: 1px solid #252c37;
+  border-radius: 7px;
+}
+.model-detail-path code { overflow-wrap: anywhere; }
 .models-total { color: #9aa3b2; font-size: .76rem; margin: .2rem 0 .1rem; }
 .model-subhead { color: #9aa3b2; font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; margin-top: .55rem; }
 .model-search-row { display: flex; gap: .4rem; margin-bottom: .5rem; }
@@ -877,6 +887,7 @@ html body .composer-actions .spell-toggle.active {
 html[data-theme="light"] .model-row, html[data-theme="light"] .catalog-row { border-color: #d5dbe3; }
 html[data-theme="light"] .model-dialog { background: #fff; color: #1b2028; border-color: #d5dbe3; }
 html[data-theme="light"] .model-search-row input { background: #fff; color: #1b2028; border-color: #d5dbe3; }
+html[data-theme="light"] .model-detail-path { background: #f8fafc; border-color: #dde2e8; }
 
 /* Clickable file paths in agent output. */
 .path-links {

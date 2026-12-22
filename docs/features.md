@@ -71,7 +71,8 @@ Vega is the native desktop app for local llama.cpp models.
 
 - Installed GGUF cards with active-model highlighting.
 - Model cards show alias, size, quantization, and vision capability; the
-  active card adds context and the vision projector path. Vocabulary files are
+  active card adds context and the vision projector path. **Details** shows
+  shard presence, the projector/extra shard, and tuning. Vocabulary files are
   not shown as selectable models.
 - Restart the active model through `sirius-harness-modelctl`.
 - Hugging Face GGUF repository search.
@@ -108,7 +109,8 @@ Lyra is the local-model edition of Deneb.
 
 - Same Deneb chat, workspace, tool, and export interface.
 - Local llama.cpp provider only; remote providers are hidden.
-- Model cards show alias, size, quantization, and vision metadata.
+- Model cards show alias, size, quantization, and vision metadata; **Details**
+  shows the shard and projector inventory.
 - **Use model** switches llama-server immediately and restarts Lyra.
 - Hugging Face GGUF search, file listing, install, and download progress.
 - Cancel an in-progress Hugging Face model download.
