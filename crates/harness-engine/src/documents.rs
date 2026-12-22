@@ -22,10 +22,17 @@ const CONTEXT_MAX_CHUNKS: usize = 4;
 const CONTEXT_MAX_TOKENS: usize = 1_800;
 const MAX_CHUNKS_PER_SOURCE: usize = 2;
 const MAX_SEARCH_RESULTS: usize = 8;
+const VECTOR_DIMS: usize = 256;
 
 const SUPPORTED_EXTENSIONS: &[&str] = &[
     "md", "markdown", "txt", "rst", "adoc", "org", "html", "htm", "json", "csv", "yaml",
     "yml", "toml", "pdf",
+];
+const CODE_EXTENSIONS: &[&str] = &[
+    "rs", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "sh", "bash", "zsh", "go", "java",
+    "c", "h", "cc", "cpp", "hpp", "cs", "rb", "php", "swift", "kt", "kts", "sql", "css",
+    "scss", "sass", "less", "vue", "svelte", "lua", "r", "pl", "ex", "exs", "dart", "scala",
+    "groovy", "gradle",
 ];
 const IGNORED_DIRS: &[&str] = &[".git", "node_modules", "target", "dist", "build", "vendor", ".cache"];
 
@@ -65,6 +72,13 @@ pub struct IndexReport {
     pub removed: usize,
     pub chunks: usize,
     pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct IndexProgress {
+    pub processed: usize,
+    pub total: usize,
+    pub current: String,
 }
 
 #[derive(Debug, Clone)]
@@ -128,7 +142,19 @@ fn open(data_dir: &Path) -> Result<Connection> {
              token_estimate INTEGER NOT NULL
          );
          CREATE INDEX IF NOT EXISTS document_chunks_scope_idx
-             ON document_chunks(workspace, path);",
+             ON document_chunks(workspace, path);
+         CREATE TABLE IF NOT EXISTS document_vectors (
+             chunk_id INTEGER PRIMARY KEY,
+             vector BLOB NOT NULL
+         );
+         CREATE TRIGGER IF NOT EXISTS document_vector_delete
+             AFTER DELETE ON document_chunks BEGIN
+             DELETE FROM document_vectors WHERE chunk_id = old.id;
+         END;
+         CREATE TRIGGER IF NOT EXISTS document_vector_update
+             AFTER UPDATE ON document_chunks BEGIN
+             DELETE FROM document_vectors WHERE chunk_id = old.id;
+         END;",
     )?;
     // FTS5 is optional at build time, matching the memory store's fallback.
     let _ = conn.execute_batch(
@@ -201,11 +227,13 @@ fn source_key(workspace: &Path, source: &Path) -> String {
         .to_string()
 }
 
-fn supported_extension(path: &Path) -> bool {
-    path.extension()
-        .and_then(|value| value.to_str())
-        .map(|value| SUPPORTED_EXTENSIONS.contains(&value.to_ascii_lowercase().as_str()))
-        .unwrap_or(false)
+fn supported_extension(path: &Path, include_code: bool) -> bool {
+    let Some(extension) = path.extension().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    let extension = extension.to_ascii_lowercase();
+    SUPPORTED_EXTENSIONS.contains(&extension.as_str())
+        || (include_code && CODE_EXTENSIONS.contains(&extension.as_str()))
 }
 
 fn is_ignored_dir(name: &str) -> bool {
@@ -224,7 +252,7 @@ fn is_secret_name(name: &str) -> bool {
         || lower.ends_with(".pfx")
 }
 
-fn collect_files(dir: &Path, out: &mut Vec<PathBuf>, errors: &mut Vec<String>) {
+fn collect_files(dir: &Path, include_code: bool, out: &mut Vec<PathBuf>, errors: &mut Vec<String>) {
     let Ok(metadata) = fs::symlink_metadata(dir) else {
         errors.push(format!("cannot read {}", dir.display()));
         return;
@@ -234,7 +262,7 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>, errors: &mut Vec<String>) {
     }
     if metadata.is_file() {
         let name = dir.file_name().and_then(|value| value.to_str()).unwrap_or("");
-        if supported_extension(dir) && !is_secret_name(name) && metadata.len() <= MAX_FILE_BYTES {
+        if supported_extension(dir, include_code) && !is_secret_name(name) && metadata.len() <= MAX_FILE_BYTES {
             out.push(dir.to_path_buf());
         }
         return;
@@ -257,8 +285,12 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>, errors: &mut Vec<String>) {
             continue;
         }
         if metadata.is_dir() {
-            collect_files(&path, out, errors);
-        } else if metadata.is_file() && supported_extension(&path) && !is_secret_name(&name) && metadata.len() <= MAX_FILE_BYTES {
+            collect_files(&path, include_code, out, errors);
+        } else if metadata.is_file()
+            && supported_extension(&path, include_code)
+            && !is_secret_name(&name)
+            && metadata.len() <= MAX_FILE_BYTES
+        {
             out.push(path);
         }
     }
@@ -274,8 +306,26 @@ fn strip_html(text: &str) -> String {
         .replace("&amp;", "&")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
-        .replace("&quot;", "\"");
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'");
     cleaned
+}
+
+fn clean_text(text: &str) -> String {
+    let normalised = text.replace("\r\n", "\n").replace('\r', "\n");
+    normalised
+        .trim_start_matches('\u{feff}')
+        .chars()
+        .map(|character| {
+            if character == '\n' || character == '\t' || !character.is_control() {
+                character
+            } else {
+                ' '
+            }
+        })
+        .collect()
 }
 
 fn extract_text(path: &Path) -> Result<String> {
@@ -286,6 +336,7 @@ fn extract_text(path: &Path) -> Result<String> {
         .to_ascii_lowercase();
     if extension == "pdf" {
         let output = Command::new("pdftotext")
+            .args(["-enc", "UTF-8", "-nopgbrk"])
             .arg(path)
             .arg("-")
             .output()
@@ -293,7 +344,8 @@ fn extract_text(path: &Path) -> Result<String> {
         if !output.status.success() {
             bail!("pdftotext failed for {}", path.display());
         }
-        return String::from_utf8(output.stdout).context("PDF text was not UTF-8");
+        let text = String::from_utf8(output.stdout).context("PDF text was not UTF-8")?;
+        return Ok(clean_text(&text));
     }
     let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     if bytes.len() > MAX_FILE_BYTES as usize {
@@ -304,9 +356,9 @@ fn extract_text(path: &Path) -> Result<String> {
     }
     let text = String::from_utf8(bytes).context("document is not UTF-8 text")?;
     if extension == "html" || extension == "htm" {
-        Ok(strip_html(&text))
+        Ok(clean_text(&strip_html(&text)))
     } else {
-        Ok(text)
+        Ok(clean_text(&text))
     }
 }
 
@@ -481,6 +533,93 @@ fn token_estimate(text: &str) -> usize {
     text.chars().count().saturating_add(3) / 4
 }
 
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in bytes {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn add_feature(vector: &mut [f32], prefix: &str, token: &str, weight: f32) {
+    let mut bytes = Vec::with_capacity(prefix.len() + token.len());
+    bytes.extend_from_slice(prefix.as_bytes());
+    bytes.extend_from_slice(token.as_bytes());
+    let hash = fnv1a(&bytes);
+    let index = (hash % VECTOR_DIMS as u64) as usize;
+    let sign = if (hash >> 63) & 1 == 1 { -1.0 } else { 1.0 };
+    vector[index] += sign * weight;
+}
+
+fn vectorize(text: &str) -> Vec<f32> {
+    let mut vector = vec![0.0f32; VECTOR_DIMS];
+    let lower = text.to_lowercase();
+    for token in lower.split(|character: char| !character.is_alphanumeric()) {
+        if token.is_empty() {
+            continue;
+        }
+        add_feature(&mut vector, "w:", token, 1.0);
+        let chars = token.chars().collect::<Vec<_>>();
+        for window in chars.windows(3) {
+            let gram = window.iter().collect::<String>();
+            add_feature(&mut vector, "c:", &gram, 0.25);
+        }
+    }
+    let norm = vector.iter().map(|value| value * value).sum::<f32>().sqrt();
+    if norm > 0.0 {
+        for value in &mut vector {
+            *value /= norm;
+        }
+    }
+    vector
+}
+
+fn vector_bytes(vector: &[f32]) -> Vec<u8> {
+    vector
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
+fn vector_from_bytes(bytes: &[u8]) -> Vec<f32> {
+    bytes
+        .chunks_exact(4)
+        .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+        .collect()
+}
+
+fn cosine(left: &[f32], right: &[f32]) -> f32 {
+    if left.len() != right.len() || left.is_empty() {
+        return 0.0;
+    }
+    left.iter().zip(right).map(|(a, b)| a * b).sum()
+}
+
+fn ensure_vectors(conn: &Connection, workspace: &str) -> Result<usize> {
+    let rows = {
+        let mut statement = conn.prepare(
+            "SELECT c.id, c.text
+             FROM document_chunks c
+             LEFT JOIN document_vectors v ON v.chunk_id = c.id
+             WHERE c.workspace = ?1 AND v.chunk_id IS NULL",
+        )?;
+        let rows = statement.query_map(params![workspace], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.filter_map(Result::ok).collect::<Vec<_>>()
+    };
+    let mut inserted = 0usize;
+    for (id, text) in rows {
+        conn.execute(
+            "INSERT OR REPLACE INTO document_vectors (chunk_id, vector) VALUES (?1, ?2)",
+            params![id, vector_bytes(&vectorize(&text))],
+        )?;
+        inserted += 1;
+    }
+    Ok(inserted)
+}
+
 fn relative_path(workspace: &str, path: &str) -> String {
     Path::new(path)
         .strip_prefix(workspace)
@@ -536,9 +675,33 @@ pub fn list_files(data_dir: &Path, workspace: &Path) -> Result<Vec<DocumentFile>
 }
 
 pub fn add_source(data_dir: &Path, workspace: &Path, source: &Path) -> Result<IndexReport> {
+    add_source_with_options(data_dir, workspace, source, false)
+}
+
+pub fn add_source_with_options(
+    data_dir: &Path,
+    workspace: &Path,
+    source: &Path,
+    include_code: bool,
+) -> Result<IndexReport> {
+    add_source_with_progress(data_dir, workspace, source, include_code, &mut |_| {})
+}
+
+pub fn add_source_with_progress(
+    data_dir: &Path,
+    workspace: &Path,
+    source: &Path,
+    include_code: bool,
+    progress: &mut dyn FnMut(&IndexProgress),
+) -> Result<IndexReport> {
     let workspace = canonical_workspace(workspace)?;
     let source = canonical_source(&workspace, source)?;
-    let kind = if source.is_dir() { "folder" } else { "file" };
+    let kind = match (source.is_dir(), include_code) {
+        (true, true) => "code_folder",
+        (true, false) => "folder",
+        (false, true) => "code_file",
+        (false, false) => "file",
+    };
     let conn = open(data_dir)?;
     conn.execute(
         "INSERT OR IGNORE INTO document_sources (workspace, path, kind, added_at)
@@ -551,10 +714,19 @@ pub fn add_source(data_dir: &Path, workspace: &Path, source: &Path) -> Result<In
         ],
     )?;
     drop(conn);
-    reindex(data_dir, &workspace)
+    reindex_with_progress(data_dir, &workspace, progress)
 }
 
 pub fn remove_source(data_dir: &Path, workspace: &Path, source: &Path) -> Result<IndexReport> {
+    remove_source_with_progress(data_dir, workspace, source, &mut |_| {})
+}
+
+pub fn remove_source_with_progress(
+    data_dir: &Path,
+    workspace: &Path,
+    source: &Path,
+    progress: &mut dyn FnMut(&IndexProgress),
+) -> Result<IndexReport> {
     let workspace = canonical_workspace(workspace)?;
     let source = source_key(&workspace, source);
     let conn = open(data_dir)?;
@@ -563,7 +735,7 @@ pub fn remove_source(data_dir: &Path, workspace: &Path, source: &Path) -> Result
         params![workspace.to_string_lossy().to_string(), source],
     )?;
     drop(conn);
-    reindex(data_dir, &workspace)
+    reindex_with_progress(data_dir, &workspace, progress)
 }
 
 fn upsert_file(
@@ -663,26 +835,44 @@ fn replace_chunks(
 }
 
 pub fn reindex(data_dir: &Path, workspace: &Path) -> Result<IndexReport> {
+    reindex_with_progress(data_dir, workspace, &mut |_| {})
+}
+
+pub fn reindex_with_progress(
+    data_dir: &Path,
+    workspace: &Path,
+    progress: &mut dyn FnMut(&IndexProgress),
+) -> Result<IndexReport> {
     let workspace_path = canonical_workspace(workspace)?;
     let workspace = workspace_path.to_string_lossy().to_string();
     let conn = open(data_dir)?;
     let mut report = IndexReport::default();
 
     let sources = {
-        let mut statement = conn.prepare("SELECT path FROM document_sources WHERE workspace = ?1")?;
-        let rows = statement.query_map(params![workspace], |row| row.get::<_, String>(0))?;
+        let mut statement = conn.prepare(
+            "SELECT path, kind FROM document_sources WHERE workspace = ?1",
+        )?;
+        let rows = statement.query_map(params![workspace], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
         rows.filter_map(Result::ok).collect::<Vec<_>>()
     };
 
+    progress(&IndexProgress {
+        processed: 0,
+        total: 0,
+        current: "scanning sources".to_string(),
+    });
     let mut candidates: HashMap<String, (PathBuf, String)> = HashMap::new();
-    for source in sources {
+    for (source, kind) in sources {
         let source_path = PathBuf::from(&source);
         if !source_path.exists() {
             report.errors.push(format!("missing source: {source}"));
             continue;
         }
         let mut files = Vec::new();
-        collect_files(&source_path, &mut files, &mut report.errors);
+        let include_code = matches!(kind.as_str(), "code_folder" | "code_file");
+        collect_files(&source_path, include_code, &mut files, &mut report.errors);
         for file in files {
             let key = file.to_string_lossy().to_string();
             candidates.entry(key).or_insert((file, source.clone()));
@@ -707,7 +897,13 @@ pub fn reindex(data_dir: &Path, workspace: &Path) -> Result<IndexReport> {
     };
 
     let mut seen = HashSet::new();
-    for (path, (_, source)) in candidates.iter() {
+    let total = candidates.len();
+    for (index, (path, (_, source))) in candidates.iter().enumerate() {
+        progress(&IndexProgress {
+            processed: index,
+            total,
+            current: path.clone(),
+        });
         seen.insert(path.clone());
         let path_buf = PathBuf::from(path);
         let Ok(metadata) = fs::metadata(&path_buf) else {
@@ -805,6 +1001,17 @@ pub fn reindex(data_dir: &Path, workspace: &Path) -> Result<IndexReport> {
         }
     }
 
+    progress(&IndexProgress {
+        processed: total,
+        total,
+        current: "building vector index".to_string(),
+    });
+    ensure_vectors(&conn, &workspace)?;
+    progress(&IndexProgress {
+        processed: total,
+        total,
+        current: String::new(),
+    });
     for path in existing.keys() {
         if seen.contains(path) {
             continue;
@@ -835,12 +1042,12 @@ fn existing_chunk_count(conn: &Connection, workspace: &str, path: &str) -> usize
     .max(0) as usize
 }
 
-fn fallback_search(
+fn lexical_ids(
     conn: &Connection,
     workspace: &str,
     query: &str,
     limit: usize,
-) -> Result<Vec<DocumentHit>> {
+) -> Result<Vec<i64>> {
     let terms = query
         .split_whitespace()
         .map(|term| term.to_lowercase())
@@ -849,23 +1056,38 @@ fn fallback_search(
     if terms.is_empty() {
         return Ok(Vec::new());
     }
+    if has_fts(conn) {
+        let fts = terms
+            .iter()
+            .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
+            .collect::<Vec<_>>()
+            .join(" OR ");
+        let mut statement = conn.prepare(
+            "SELECT c.id
+             FROM document_fts
+             JOIN document_chunks c ON c.id = document_fts.rowid
+             WHERE c.workspace = ?1 AND document_fts MATCH ?2
+             ORDER BY bm25(document_fts, 1.0, 4.0, 1.0)
+             LIMIT ?3",
+        )?;
+        let rows = statement.query_map(params![workspace, fts, limit as i64], |row| {
+            row.get::<_, i64>(0)
+        })?;
+        return Ok(rows.filter_map(Result::ok).collect());
+    }
     let mut statement = conn.prepare(
-        "SELECT path, heading, start_line, end_line, text, token_estimate
-         FROM document_chunks WHERE workspace = ?1",
+        "SELECT id, heading, text FROM document_chunks WHERE workspace = ?1",
     )?;
-    let mut hits = statement
+    let mut scored = statement
         .query_map(params![workspace], |row| {
             Ok((
-                row.get::<_, String>(0)?,
+                row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, i64>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, i64>(5)?,
+                row.get::<_, String>(2)?,
             ))
         })?
         .filter_map(Result::ok)
-        .filter_map(|(path, heading, start_line, end_line, text, tokens)| {
+        .filter_map(|(id, heading, text)| {
             let lower_text = text.to_lowercase();
             let lower_heading = heading.to_lowercase();
             let mut score = 0usize;
@@ -878,21 +1100,66 @@ fn fallback_search(
                     score += 4;
                 }
             }
-            (score > 0).then_some((
-                score,
-                DocumentHit {
-                    path: relative_path(workspace, &path),
-                    heading,
-                    start_line: start_line as u32,
-                    end_line: end_line as u32,
-                    text,
-                    token_estimate: tokens as usize,
-                },
-            ))
+            (score > 0).then_some((id, score))
         })
         .collect::<Vec<_>>();
-    hits.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.path.cmp(&right.1.path)));
-    Ok(hits.into_iter().take(limit).map(|(_, hit)| hit).collect())
+    scored.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+    Ok(scored.into_iter().take(limit).map(|(id, _)| id).collect())
+}
+
+fn vector_scores(conn: &Connection, workspace: &str, query: &[f32]) -> Result<Vec<(i64, f32)>> {
+    let mut statement = conn.prepare(
+        "SELECT c.id, v.vector
+         FROM document_chunks c
+         JOIN document_vectors v ON v.chunk_id = c.id
+         WHERE c.workspace = ?1",
+    )?;
+    let mut scores = statement
+        .query_map(params![workspace], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?
+        .filter_map(Result::ok)
+        .map(|(id, bytes)| {
+            let vector = vector_from_bytes(&bytes);
+            (id, cosine(query, &vector))
+        })
+        .filter(|(_, score)| *score > 0.01)
+        .collect::<Vec<_>>();
+    scores.sort_by(|left, right| {
+        right
+            .1
+            .total_cmp(&left.1)
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    Ok(scores)
+}
+
+fn fetch_hit(conn: &Connection, id: i64, workspace: &str) -> Result<Option<DocumentHit>> {
+    let row = conn
+        .query_row(
+            "SELECT path, heading, start_line, end_line, text, token_estimate
+             FROM document_chunks WHERE id = ?1",
+            params![id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, i64>(5)?,
+                ))
+            },
+        )
+        .optional()?;
+    Ok(row.map(|(path, heading, start_line, end_line, text, tokens)| DocumentHit {
+        path: relative_path(workspace, &path),
+        heading,
+        start_line: start_line as u32,
+        end_line: end_line as u32,
+        text,
+        token_estimate: tokens as usize,
+    }))
 }
 
 pub fn search(
@@ -908,46 +1175,31 @@ pub fn search(
     let workspace = workspace_key(workspace);
     let limit = limit.clamp(1, MAX_SEARCH_RESULTS);
     let conn = open(data_dir)?;
-    if !has_fts(&conn) {
-        return fallback_search(&conn, &workspace, &query, limit);
+    let candidate_limit = (limit * 4).max(MAX_SEARCH_RESULTS);
+    let lexical = lexical_ids(&conn, &workspace, &query, candidate_limit)?;
+    let query_vector = vectorize(&query);
+    let vector = vector_scores(&conn, &workspace, &query_vector)?;
+    let mut fused: HashMap<i64, f64> = HashMap::new();
+    for (rank, id) in lexical.iter().enumerate() {
+        *fused.entry(*id).or_default() += 1.0 / (60.0 + rank as f64 + 1.0);
     }
-    let terms = query
-        .split_whitespace()
-        .map(|term| format!("\"{}\"", term.replace('"', "\"\"")))
-        .collect::<Vec<_>>();
-    if terms.is_empty() {
-        return Ok(Vec::new());
+    for (rank, (id, _)) in vector.iter().take(candidate_limit).enumerate() {
+        *fused.entry(*id).or_default() += 0.55 / (60.0 + rank as f64 + 1.0);
     }
-    let fts = terms.join(" OR ");
-    let mut statement = conn.prepare(
-        "SELECT c.path, c.heading, c.start_line, c.end_line, c.text, c.token_estimate
-         FROM document_fts
-         JOIN document_chunks c ON c.id = document_fts.rowid
-         WHERE c.workspace = ?1 AND document_fts MATCH ?2
-         ORDER BY bm25(document_fts, 1.0, 4.0, 1.0)
-         LIMIT ?3",
-    )?;
-    let rows = statement.query_map(params![workspace, fts, limit as i64], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, i64>(2)?,
-            row.get::<_, i64>(3)?,
-            row.get::<_, String>(4)?,
-            row.get::<_, i64>(5)?,
-        ))
-    })?;
-    Ok(rows
-        .filter_map(Result::ok)
-        .map(|(path, heading, start_line, end_line, text, tokens)| DocumentHit {
-            path: relative_path(&workspace, &path),
-            heading,
-            start_line: start_line as u32,
-            end_line: end_line as u32,
-            text,
-            token_estimate: tokens as usize,
-        })
-        .collect())
+    let mut ranked = fused.into_iter().collect::<Vec<_>>();
+    ranked.sort_by(|left, right| {
+        right
+            .1
+            .total_cmp(&left.1)
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    let mut hits = Vec::new();
+    for (id, _) in ranked.into_iter().take(limit) {
+        if let Some(hit) = fetch_hit(&conn, id, &workspace)? {
+            hits.push(hit);
+        }
+    }
+    Ok(hits)
 }
 
 pub fn context(data_dir: &Path, workspace: &Path, query: &str) -> Result<String> {
@@ -1087,5 +1339,67 @@ mod tests {
         let chunks = chunk_document(Path::new("doc.md"), text);
         assert!(chunks.iter().any(|chunk| chunk.heading == "Top" && chunk.text.contains("first section")));
         assert!(chunks.iter().any(|chunk| chunk.heading == "Top > Inner" && chunk.text.contains("second section")));
+    }
+
+    #[test]
+    fn extraction_normalises_text_and_strips_html_scripts() {
+        let (data, workspace) = setup();
+        let _ = data;
+        let text_path = workspace.path().join("notes.txt");
+        std::fs::write(&text_path, "\u{feff}line one\r\nline two\u{0007}\n").unwrap();
+        assert_eq!(extract_text(&text_path).unwrap(), "line one\nline two \n");
+
+        let html_path = workspace.path().join("page.html");
+        std::fs::write(&html_path, "<style>.x{}</style><h1>Hello &amp; bye</h1><script>bad()</script>").unwrap();
+        let html = extract_text(&html_path).unwrap();
+        assert!(html.contains("Hello & bye"));
+        assert!(!html.contains("bad()"));
+    }
+
+    #[test]
+    fn code_sources_are_opt_in() {
+        let (data, workspace) = setup();
+        let mixed = workspace.path().join("mixed");
+        std::fs::create_dir_all(&mixed).unwrap();
+        std::fs::write(mixed.join("guide.md"), "document-only phrase").unwrap();
+        std::fs::write(mixed.join("lib.rs"), "fn unique_code_handler() {}").unwrap();
+        add_source(data.path(), workspace.path(), &mixed).unwrap();
+        assert!(search(data.path(), workspace.path(), "unique_code_handler", 5).unwrap().is_empty());
+        assert!(search(data.path(), workspace.path(), "document-only", 5).unwrap().iter().any(|hit| hit.path.ends_with("guide.md")));
+
+        let code = workspace.path().join("code");
+        std::fs::create_dir_all(&code).unwrap();
+        std::fs::write(code.join("main.rs"), "fn code_only_handler() {}").unwrap();
+        add_source_with_options(data.path(), workspace.path(), &code, true).unwrap();
+        assert!(search(data.path(), workspace.path(), "code_only_handler", 5).unwrap().iter().any(|hit| hit.path.ends_with("main.rs")));
+    }
+
+    #[test]
+    fn local_vectors_contribute_to_hybrid_ranking() {
+        let (data, workspace) = setup();
+        let file = workspace.path().join("guide.md");
+        std::fs::write(&file, "# Guide\n\nInstallation instructions and setup steps.\n").unwrap();
+        add_source(data.path(), workspace.path(), &file).unwrap();
+        let hits = search(data.path(), workspace.path(), "installing", 5).unwrap();
+        assert!(hits.iter().any(|hit| hit.path == "guide.md"));
+        assert!(hits.iter().any(|hit| hit.text.contains("Installation instructions")));
+    }
+
+    #[test]
+    fn indexing_reports_progress() {
+        let (data, workspace) = setup();
+        let file = workspace.path().join("progress.md");
+        std::fs::write(&file, "progress test content").unwrap();
+        let mut events = Vec::new();
+        add_source_with_progress(
+            data.path(),
+            workspace.path(),
+            &file,
+            false,
+            &mut |progress| events.push(progress.clone()),
+        )
+        .unwrap();
+        assert!(events.iter().any(|progress| progress.total >= 1));
+        assert!(events.iter().any(|progress| progress.processed >= 1));
     }
 }

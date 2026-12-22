@@ -1,7 +1,7 @@
 # Document RAG: indexing and retrieval design
 
-Status: **Phases 1 and 2 implemented** in the engine, server APIs, and the
-Vega/Lyra Documents panels. Phase 3 remains optional enhancements.
+Status: **Phases 1–3 implemented** in the engine, server APIs, and the
+Vega/Lyra Documents panels.
 
 ## Recommendation
 
@@ -72,7 +72,7 @@ Tables:
 document_sources
   workspace      TEXT NOT NULL   -- normalized absolute workspace path
   path           TEXT NOT NULL   -- normalized absolute source path
-  kind           TEXT            -- file or folder source
+  kind           TEXT            -- file, folder, code_file, or code_folder
   added_at       INTEGER
   PRIMARY KEY (workspace, path)
 
@@ -100,6 +100,10 @@ document_chunks
   text           TEXT NOT NULL
   char_count     INTEGER NOT NULL
   token_estimate INTEGER NOT NULL
+
+document_vectors
+  chunk_id       INTEGER PRIMARY KEY
+  vector         BLOB NOT NULL    -- normalized local hashing vector
 
 document_fts                     -- FTS5 when available
   path, heading, text
@@ -133,9 +137,9 @@ Initial exclusions:
 - Symlinks that escape the workspace
 - Files larger than a configured limit (start with 2 MB per file)
 
-Code files are intentionally not indexed initially. Existing `grep` and
-`search_files` tools already cover code lookup; RAG is for prose and reference
-documents. Adding code is a later product decision.
+Code files are opt-in. **Add file** accepts an explicit code file, and
+**Add code folder** indexes code extensions in addition to documents. A normal
+**Add folder** continues to index prose and reference documents only.
 
 ## Indexing flow
 
@@ -181,18 +185,30 @@ the source context is visible even without a separate UI.
 
 ## Retrieval
 
-The query is the current user turn. For the first version, do not combine
-multiple turns or rewrite the query with the model.
+The query is the current user turn. It is not rewritten with the model.
 
-For FTS5:
+Lexical ranking:
 
 - Normalize the query to lowercase.
 - Use quoted terms with OR semantics, then rank with BM25.
 - Boost heading matches over body matches.
-- Phase 1 does not apply stopword filtering.
+- Stopword filtering is not applied.
 
 If FTS5 is unavailable, tokenize the query and rank chunks by term overlap,
-heading matches, and a small recency/source-size tie-breaker.
+heading matches, and term frequency.
+
+Local vector ranking:
+
+- Build a 256-dimensional normalized feature-hashing vector from lowercased
+  words and character trigrams.
+- Store one vector per chunk in `document_vectors`.
+- Backfill missing vectors during reindex, so existing indexes upgrade without
+  a full rebuild.
+- Score chunks by cosine similarity to the query vector.
+
+The final result uses reciprocal rank fusion over the lexical and vector
+rankings. Vector-only matches can surface when the lexical query misses, and
+lexical matches still win when the vectorizer has nothing useful.
 
 Selection rules:
 
@@ -309,12 +325,17 @@ client through the existing shared types where practical.
   documents in chat" toggle.
 - End-to-end check that retrieval never crosses workspace boundaries.
 
-### Phase 3: optional enhancements
+### Phase 3: optional enhancements (implemented)
 
-- PDF/text extraction hardening.
-- Local embedding model and hybrid BM25/vector ranking.
-- Background indexing progress.
-- Optional "search code" source types.
+- Text extraction now normalizes BOM/line endings/control characters, strips
+  HTML scripts/styles, and requests UTF-8 page-break-free PDF text.
+- Local hashing-vector ranking is combined with BM25 using reciprocal rank
+  fusion. A future neural embedding model can replace the vectorizer behind
+  the same vector table.
+- Index operations run off the UI thread and expose processed/total/current
+  progress through the engine callback and `/api/documents/progress`.
+- Explicit code files and code folders are supported alongside document
+  sources.
 
 ## Acceptance tests for phase 1
 

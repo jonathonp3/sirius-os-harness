@@ -104,8 +104,8 @@ settings panel has no API-key or billing sections.
 - **Work details:** Compact, Standard, Detailed, and Verbose, with collapse on
   completion or the next message.
 - **Web research:** opt-in read-only search and page fetch.
-- **Docs:** index explicitly added files and folders locally, with document
-  retrieval optional per chat.
+- **Docs:** index explicitly added files, folders, and opt-in code folders
+  locally, with progress and optional document retrieval per chat.
 
 **Why local only:** Lyra is the Electron equivalent of Vega. It deliberately
 omits remote-provider, API-key, secrets, and billing UI so a local-model user
@@ -185,7 +185,7 @@ need the `llama-server` prerequisites from
 - File editor with unified/split diffs and per-hunk Accept/Reject.
 - Agent teamwork toggle and a live subagent status/terminate panel.
 - Opt-in web research with read-only web search and page fetch.
-- Documents manager for local, opt-in file and folder retrieval.
+- Documents manager for local, opt-in document/code retrieval with progress.
 - Reasoning effort and named session-permission controls, with Full Access
   confirmation.
 - Streaming Markdown with headings, lists, links, inline code, and fenced code

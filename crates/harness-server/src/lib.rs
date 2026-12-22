@@ -79,6 +79,7 @@ struct AppState {
     undoing: Arc<StdMutex<HashSet<String>>>,
     mcp_failures: Arc<Vec<harness_engine::mcp::McpFailure>>,
     automations: Arc<Mutex<Vec<AutomationTask>>>,
+    document_progress: Arc<StdMutex<HashMap<String, harness_engine::documents::IndexProgress>>>,
     bundles: Arc<Vec<Bundle>>,
     ui: UiAssets,
 }
@@ -128,6 +129,7 @@ pub async fn run(
         undoing: Arc::new(StdMutex::new(HashSet::new())),
         mcp_failures,
         automations: Arc::new(Mutex::new(automation_tasks)),
+        document_progress: Arc::new(StdMutex::new(HashMap::new())),
         bundles: Arc::new(bundles::load()),
         ui,
     });
@@ -198,6 +200,7 @@ pub async fn run(
         )
         .route("/api/documents/reindex", post(documents_reindex))
         .route("/api/documents/search", get(documents_search))
+        .route("/api/documents/progress", get(documents_progress))
         .route("/api/undo", post(undo))
         .route("/api/orchestrator/plans", get(orchestrator_plans))
         .route("/api/orchestrator/tasks", get(orchestrator_tasks))
@@ -2660,6 +2663,8 @@ struct DocumentsQuery {
 struct DocumentSourceBody {
     workspace: String,
     path: String,
+    #[serde(default)]
+    include_code: bool,
 }
 
 #[derive(Deserialize)]
@@ -2714,6 +2719,66 @@ async fn documents_list(
     }
 }
 
+enum DocumentAction {
+    Add { source: String, include_code: bool },
+    Remove { source: String },
+    Reindex,
+}
+
+fn spawn_document_action(
+    state: &Arc<AppState>,
+    workspace_id: &str,
+    workspace_path: &str,
+    action: DocumentAction,
+) -> tokio::task::JoinHandle<std::result::Result<harness_engine::documents::IndexReport, String>> {
+    let data = state.data_dir.clone();
+    let workspace = workspace_path.to_string();
+    let progress_key = workspace_id.to_string();
+    let progress_state = state.clone();
+    if let Ok(mut map) = state.document_progress.lock() {
+        map.insert(
+            progress_key.clone(),
+            harness_engine::documents::IndexProgress {
+                processed: 0,
+                total: 0,
+                current: "starting".to_string(),
+            },
+        );
+    }
+    tokio::task::spawn_blocking(move || {
+        let mut progress = |value: &harness_engine::documents::IndexProgress| {
+            if let Ok(mut map) = progress_state.document_progress.lock() {
+                map.insert(progress_key.clone(), value.clone());
+            }
+        };
+        let data = std::path::Path::new(&data);
+        let workspace = std::path::Path::new(&workspace);
+        let result = match action {
+            DocumentAction::Add { source, include_code } => {
+                harness_engine::documents::add_source_with_progress(
+                    data,
+                    workspace,
+                    std::path::Path::new(&source),
+                    include_code,
+                    &mut progress,
+                )
+            }
+            DocumentAction::Remove { source } => {
+                harness_engine::documents::remove_source_with_progress(
+                    data,
+                    workspace,
+                    std::path::Path::new(&source),
+                    &mut progress,
+                )
+            }
+            DocumentAction::Reindex => {
+                harness_engine::documents::reindex_with_progress(data, workspace, &mut progress)
+            }
+        };
+        result.map_err(|error| format!("{error:#}"))
+    })
+}
+
 async fn documents_add_source(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AuthQuery>,
@@ -2727,20 +2792,23 @@ async fn documents_add_source(
         Ok(workspace) => workspace,
         Err(response) => return response,
     };
-    let data = state.data_dir.clone();
-    let workspace_path = workspace.path;
-    let source = body.path;
-    let result = tokio::task::spawn_blocking(move || {
-        harness_engine::documents::add_source(
-            std::path::Path::new(&data),
-            std::path::Path::new(&workspace_path),
-            std::path::Path::new(&source),
-        )
-    })
+    let workspace_id = body.workspace.clone();
+    let result = spawn_document_action(
+        &state,
+        &workspace_id,
+        &workspace.path,
+        DocumentAction::Add {
+            source: body.path,
+            include_code: body.include_code,
+        },
+    )
     .await;
+    if let Ok(mut map) = state.document_progress.lock() {
+        map.remove(&workspace_id);
+    }
     match result {
         Ok(Ok(report)) => Json(json!({ "report": report })).into_response(),
-        Ok(Err(error)) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+        Ok(Err(error)) => (StatusCode::BAD_REQUEST, Json(json!({"error": error}))).into_response(),
         Err(error) => {
             (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": error.to_string()}))).into_response()
         }
@@ -2760,20 +2828,20 @@ async fn documents_remove_source(
         Ok(workspace) => workspace,
         Err(response) => return response,
     };
-    let data = state.data_dir.clone();
-    let workspace_path = workspace.path;
-    let source = body.path;
-    let result = tokio::task::spawn_blocking(move || {
-        harness_engine::documents::remove_source(
-            std::path::Path::new(&data),
-            std::path::Path::new(&workspace_path),
-            std::path::Path::new(&source),
-        )
-    })
+    let workspace_id = body.workspace.clone();
+    let result = spawn_document_action(
+        &state,
+        &workspace_id,
+        &workspace.path,
+        DocumentAction::Remove { source: body.path },
+    )
     .await;
+    if let Ok(mut map) = state.document_progress.lock() {
+        map.remove(&workspace_id);
+    }
     match result {
         Ok(Ok(report)) => Json(json!({ "report": report })).into_response(),
-        Ok(Err(error)) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+        Ok(Err(error)) => (StatusCode::BAD_REQUEST, Json(json!({"error": error}))).into_response(),
         Err(error) => {
             (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": error.to_string()}))).into_response()
         }
@@ -2793,18 +2861,14 @@ async fn documents_reindex(
         Ok(workspace) => workspace,
         Err(response) => return response,
     };
-    let data = state.data_dir.clone();
-    let workspace_path = workspace.path;
-    let result = tokio::task::spawn_blocking(move || {
-        harness_engine::documents::reindex(
-            std::path::Path::new(&data),
-            std::path::Path::new(&workspace_path),
-        )
-    })
-    .await;
+    let workspace_id = body.workspace.clone();
+    let result = spawn_document_action(&state, &workspace_id, &workspace.path, DocumentAction::Reindex).await;
+    if let Ok(mut map) = state.document_progress.lock() {
+        map.remove(&workspace_id);
+    }
     match result {
         Ok(Ok(report)) => Json(json!({ "report": report })).into_response(),
-        Ok(Err(error)) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+        Ok(Err(error)) => (StatusCode::BAD_REQUEST, Json(json!({"error": error}))).into_response(),
         Err(error) => {
             (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": error.to_string()}))).into_response()
         }
@@ -2833,6 +2897,27 @@ async fn documents_search(
         Ok(hits) => Json(json!({ "hits": hits })).into_response(),
         Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response(),
     }
+}
+
+async fn documents_progress(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<DocumentsQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &AuthQuery { token: query.token.clone() }, &headers) {
+        return unauthorized();
+    }
+    let workspace = match document_workspace(&state, &query.workspace).await {
+        Ok(workspace) => workspace,
+        Err(response) => return response,
+    };
+    let _ = workspace;
+    let progress = state
+        .document_progress
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&query.workspace).cloned());
+    Json(json!({ "progress": progress })).into_response()
 }
 
 #[derive(Deserialize)]

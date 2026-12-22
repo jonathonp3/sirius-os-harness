@@ -2369,6 +2369,100 @@ fn document_report_text(report: &harness_engine::documents::IndexReport) -> Stri
     text
 }
 
+enum VegaDocumentAction {
+    Add { source: PathBuf, include_code: bool },
+    Remove { source: PathBuf },
+    Reindex,
+}
+
+enum VegaDocumentEvent {
+    Progress(harness_engine::documents::IndexProgress),
+    Finished(std::result::Result<harness_engine::documents::IndexReport, String>),
+}
+
+fn run_document_action(
+    data: PathBuf,
+    workspace: PathBuf,
+    list: gtk::ListBox,
+    status: gtk::Label,
+    action: VegaDocumentAction,
+) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let progress_sender = sender.clone();
+    let thread_data = data.clone();
+    let thread_workspace = workspace.clone();
+    std::thread::spawn(move || {
+        let mut progress = |value: &harness_engine::documents::IndexProgress| {
+            let _ = progress_sender.send(VegaDocumentEvent::Progress(value.clone()));
+        };
+        let result = match action {
+            VegaDocumentAction::Add { source, include_code } => {
+                harness_engine::documents::add_source_with_progress(
+                    &thread_data,
+                    &thread_workspace,
+                    &source,
+                    include_code,
+                    &mut progress,
+                )
+            }
+            VegaDocumentAction::Remove { source } => {
+                harness_engine::documents::remove_source_with_progress(
+                    &thread_data,
+                    &thread_workspace,
+                    &source,
+                    &mut progress,
+                )
+            }
+            VegaDocumentAction::Reindex => harness_engine::documents::reindex_with_progress(
+                &thread_data,
+                &thread_workspace,
+                &mut progress,
+            ),
+        };
+        let _ = sender.send(VegaDocumentEvent::Finished(
+            result.map_err(|error| format!("{error:#}")),
+        ));
+    });
+    gtk::glib::timeout_add_local(Duration::from_millis(100), move || {
+        let mut finished = false;
+        loop {
+            match receiver.try_recv() {
+                Ok(VegaDocumentEvent::Progress(progress)) => {
+                    let current = if progress.current.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · {}", document_relative_path(&workspace, &progress.current))
+                    };
+                    let text = if progress.total == 0 {
+                        progress.current
+                    } else {
+                        format!("Indexing {}/{}{}", progress.processed, progress.total, current)
+                    };
+                    status.set_text(&text);
+                }
+                Ok(VegaDocumentEvent::Finished(result)) => {
+                    let text = match result {
+                        Ok(report) => document_report_text(&report),
+                        Err(error) => format!("Document operation failed: {error}"),
+                    };
+                    refresh_documents_panel(&data, &workspace, &list, &status);
+                    status.set_text(&text);
+                    finished = true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    return gtk::glib::ControlFlow::Break;
+                }
+            }
+        }
+        if finished {
+            gtk::glib::ControlFlow::Break
+        } else {
+            gtk::glib::ControlFlow::Continue
+        }
+    });
+}
+
 fn refresh_documents_panel(
     data: &Path,
     workspace: &Path,
@@ -2412,16 +2506,15 @@ fn refresh_documents_panel(
         let remove_list = list.clone();
         let remove_status = status.clone();
         remove.connect_clicked(move |_| {
-            let result = harness_engine::documents::remove_source(
-                &remove_data,
-                &remove_workspace,
-                Path::new(&remove_path),
+            run_document_action(
+                remove_data.clone(),
+                remove_workspace.clone(),
+                remove_list.clone(),
+                remove_status.clone(),
+                VegaDocumentAction::Remove {
+                    source: PathBuf::from(remove_path.clone()),
+                },
             );
-            refresh_documents_panel(&remove_data, &remove_workspace, &remove_list, &remove_status);
-            match result {
-                Ok(report) => remove_status.set_text(&document_report_text(&report)),
-                Err(error) => remove_status.set_text(&format!("Remove failed: {error:#}")),
-            }
         });
         body.append(&label);
         body.append(&remove);
@@ -2515,6 +2608,7 @@ fn show_documents(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState>>) 
     let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let add_file = gtk::Button::with_label("Add file…");
     let add_folder = gtk::Button::with_label("Add folder…");
+    let add_code_folder = gtk::Button::with_label("Add code folder…");
     let reindex = gtk::Button::with_label("Reindex");
     let status = gtk::Label::new(Some(""));
     status.set_xalign(0.0);
@@ -2525,6 +2619,7 @@ fn show_documents(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState>>) 
     let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
     controls.append(&add_file);
     controls.append(&add_folder);
+    controls.append(&add_code_folder);
     controls.append(&reindex);
     content.append(&controls);
     content.append(&status);
@@ -2548,12 +2643,13 @@ fn show_documents(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState>>) 
         chooser.connect_response(move |chooser, response| {
             if response == gtk::ResponseType::Accept {
                 if let Some(path) = chooser.file().and_then(|file| file.path()) {
-                    let result = harness_engine::documents::add_source(&choose_data, &choose_workspace, &path);
-                    refresh_documents_panel(&choose_data, &choose_workspace, &choose_list, &choose_status);
-                    match result {
-                        Ok(report) => choose_status.set_text(&document_report_text(&report)),
-                        Err(error) => choose_status.set_text(&format!("Add failed: {error:#}")),
-                    }
+                    run_document_action(
+                        choose_data.clone(),
+                        choose_workspace.clone(),
+                        choose_list.clone(),
+                        choose_status.clone(),
+                        VegaDocumentAction::Add { source: path, include_code: true },
+                    );
                 }
             }
             chooser.destroy();
@@ -2579,12 +2675,45 @@ fn show_documents(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState>>) 
         chooser.connect_response(move |chooser, response| {
             if response == gtk::ResponseType::Accept {
                 if let Some(path) = chooser.file().and_then(|file| file.path()) {
-                    let result = harness_engine::documents::add_source(&choose_data, &choose_workspace, &path);
-                    refresh_documents_panel(&choose_data, &choose_workspace, &choose_list, &choose_status);
-                    match result {
-                        Ok(report) => choose_status.set_text(&document_report_text(&report)),
-                        Err(error) => choose_status.set_text(&format!("Add failed: {error:#}")),
-                    }
+                    run_document_action(
+                        choose_data.clone(),
+                        choose_workspace.clone(),
+                        choose_list.clone(),
+                        choose_status.clone(),
+                        VegaDocumentAction::Add { source: path, include_code: false },
+                    );
+                }
+            }
+            chooser.destroy();
+        });
+        chooser.show();
+    });
+
+    let code_data = data.clone();
+    let code_workspace = workspace.clone();
+    let code_list = list.clone();
+    let code_status = status.clone();
+    let code_parent = dialog.clone();
+    add_code_folder.connect_clicked(move |_| {
+        let chooser = gtk::FileChooserNative::builder()
+            .title("Add code folder")
+            .transient_for(&code_parent)
+            .action(gtk::FileChooserAction::SelectFolder)
+            .build();
+        let choose_data = code_data.clone();
+        let choose_workspace = code_workspace.clone();
+        let choose_list = code_list.clone();
+        let choose_status = code_status.clone();
+        chooser.connect_response(move |chooser, response| {
+            if response == gtk::ResponseType::Accept {
+                if let Some(path) = chooser.file().and_then(|file| file.path()) {
+                    run_document_action(
+                        choose_data.clone(),
+                        choose_workspace.clone(),
+                        choose_list.clone(),
+                        choose_status.clone(),
+                        VegaDocumentAction::Add { source: path, include_code: true },
+                    );
                 }
             }
             chooser.destroy();
@@ -2597,12 +2726,13 @@ fn show_documents(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState>>) 
     let reindex_list = list.clone();
     let reindex_status = status.clone();
     reindex.connect_clicked(move |_| {
-        let result = harness_engine::documents::reindex(&reindex_data, &reindex_workspace);
-        refresh_documents_panel(&reindex_data, &reindex_workspace, &reindex_list, &reindex_status);
-        match result {
-            Ok(report) => reindex_status.set_text(&document_report_text(&report)),
-            Err(error) => reindex_status.set_text(&format!("Reindex failed: {error:#}")),
-        }
+        run_document_action(
+            reindex_data.clone(),
+            reindex_workspace.clone(),
+            reindex_list.clone(),
+            reindex_status.clone(),
+            VegaDocumentAction::Reindex,
+        );
     });
 
     refresh_documents_panel(&data, &workspace, &list, &status);

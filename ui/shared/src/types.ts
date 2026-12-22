@@ -126,6 +126,12 @@ export type DocumentIndexReport = {
   errors: string[];
 };
 
+export type DocumentIndexProgress = {
+  processed: number;
+  total: number;
+  current: string;
+};
+
 export type DocumentHit = {
   path: string;
   heading: string;

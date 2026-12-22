@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { client } from "@sirius/harness-ui";
-import type { DocumentFile, DocumentIndexReport, DocumentSource } from "@sirius/harness-ui";
+import type { DocumentFile, DocumentIndexProgress, DocumentIndexReport, DocumentSource } from "@sirius/harness-ui";
 import { desktop } from "./desktop";
 
 function relativePath(path: string, workspacePath: string): string {
@@ -39,6 +39,7 @@ export function DocumentsPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [progress, setProgress] = useState<DocumentIndexProgress | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -60,7 +61,20 @@ export function DocumentsPanel({
     setError(report.errors.join("\n"));
   }
 
-  async function addSource(kind: "file" | "folder") {
+  async function withProgress<T>(operation: Promise<T>): Promise<T> {
+    setProgress(null);
+    const timer = window.setInterval(() => {
+      void client().documentProgress(workspace).then(setProgress).catch(() => { /* progress is optional */ });
+    }, 250);
+    try {
+      return await operation;
+    } finally {
+      window.clearInterval(timer);
+      setProgress(null);
+    }
+  }
+
+  async function addSource(kind: "file" | "folder" | "code") {
     const bridge = desktop();
     const path = kind === "file"
       ? (bridge?.pickFile ? await bridge.pickFile() : window.prompt("Document file path"))
@@ -70,7 +84,7 @@ export function DocumentsPanel({
     setMessage("");
     setError("");
     try {
-      const report = await client().addDocumentSource(workspace, path);
+      const report = await withProgress(client().addDocumentSource(workspace, path, kind !== "folder"));
       await refresh();
       showReport(report);
     } catch (err) {
@@ -86,7 +100,7 @@ export function DocumentsPanel({
     setMessage("");
     setError("");
     try {
-      const report = await client().removeDocumentSource(workspace, source.path);
+      const report = await withProgress(client().removeDocumentSource(workspace, source.path));
       await refresh();
       showReport(report);
     } catch (err) {
@@ -101,7 +115,7 @@ export function DocumentsPanel({
     setMessage("");
     setError("");
     try {
-      const report = await client().reindexDocuments(workspace);
+      const report = await withProgress(client().reindexDocuments(workspace));
       await refresh();
       showReport(report);
     } catch (err) {
@@ -134,9 +148,18 @@ export function DocumentsPanel({
         <div className="action-row">
           <button className="primary" onClick={() => void addSource("file")} disabled={busy}>Add file…</button>
           <button className="primary" onClick={() => void addSource("folder")} disabled={busy}>Add folder…</button>
+          <button className="primary" onClick={() => void addSource("code")} disabled={busy}>Add code folder…</button>
           <button className="ghost" onClick={() => void reindex()} disabled={busy}>Reindex</button>
         </div>
-        {busy && <div className="muted small">Indexing…</div>}
+        {busy && (
+          <div className="muted small">
+            {progress
+              ? progress.total
+                ? `Indexing ${progress.processed}/${progress.total}${progress.current ? ` · ${relativePath(progress.current, workspacePath)}` : ""}`
+                : progress.current || "Indexing…"
+              : "Indexing…"}
+          </div>
+        )}
         {error && <div className="error">{error}</div>}
         {message && <div className="setting-note">{message}</div>}
 

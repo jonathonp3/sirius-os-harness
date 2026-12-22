@@ -1,6 +1,6 @@
 import { readSse } from "./sse";
 import type { SkillInfo, PluginInfo, McpStatus, McpVerifyResult, AutomationTask } from "./types";
-import type { ChatRequest, DiscoveredModel, DocumentHit, DocumentIndexReport, DocumentsResponse, HarnessEvent, LocalRuntime, ManagedModel, ManagedProvider, MemoryEntry, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
+import type { ChatRequest, DiscoveredModel, DocumentHit, DocumentIndexProgress, DocumentIndexReport, DocumentsResponse, HarnessEvent, LocalRuntime, ManagedModel, ManagedProvider, MemoryEntry, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 /// Read an error response, preferring the server's `error` field over raw JSON.
 async function errorText(response: Response): Promise<string> {
@@ -537,11 +537,11 @@ export class HarnessClient {
     return { sources: data.sources ?? [], files: data.files ?? [] };
   }
 
-  async addDocumentSource(workspace: string, path: string): Promise<DocumentIndexReport> {
+  async addDocumentSource(workspace: string, path: string, includeCode = false): Promise<DocumentIndexReport> {
     const response = await fetch(this.url("/api/documents/sources"), {
       method: "POST",
       headers: this.headers(),
-      body: JSON.stringify({ workspace, path }),
+      body: JSON.stringify({ workspace, path, include_code: includeCode }),
     });
     if (!response.ok) throw new Error(await errorText(response));
     const data = await response.json();
@@ -579,6 +579,15 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await errorText(response));
     const data = await response.json();
     return data.hits ?? [];
+  }
+
+  async documentProgress(workspace: string): Promise<DocumentIndexProgress | null> {
+    const url = new URL(this.url("/api/documents/progress"));
+    url.searchParams.set("workspace", workspace);
+    const response = await fetch(url.toString(), { headers: this.headers() });
+    if (!response.ok) throw new Error(await errorText(response));
+    const data = await response.json();
+    return data.progress ?? null;
   }
 
   async pinMemory(id: number, pinned: boolean): Promise<void> {

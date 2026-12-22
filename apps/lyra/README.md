@@ -52,8 +52,9 @@ The settings panel is local-only:
   work details** closes them on completion or on the next message.
 - **Web research** enables read-only web search and page fetch; downloads stay
   disabled.
-- **Docs** manages a local index of explicitly added files and folders;
-  **Use documents in chat** controls whether retrieved passages are sent.
+- **Docs** manages a local index of explicitly added files, folders, and opt-in
+  code folders, with background progress; **Use documents in chat** controls
+  whether retrieved passages are sent.
 - API-key and billing sections are intentionally absent.
 
 The composer's **Copy chat** button (also available from the command palette)
