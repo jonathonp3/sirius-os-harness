@@ -50,6 +50,8 @@ Vega is the native desktop app for local llama.cpp models.
   mode always enables delegation.
 - Right-click chat export as Markdown, JSON, HTML, or plain text. Bulk-export
   selected chats through the sidebar.
+- Prompt-template picker in the composer for the task brief, task formatter,
+  and website-from-README example.
 - Markdown rendering with headings, lists, links, inline code, and fenced code
   blocks using the Golden Sand palette.
 - Temporary reasoning block shown while working, removed when the answer is

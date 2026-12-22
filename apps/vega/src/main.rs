@@ -28,6 +28,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 fn last_session_path(data_dir: &Path) -> PathBuf { data_dir.join("last-session") }
 
+const PROMPT_TEMPLATES: [(&str, &str, &str); 3] = [
+    (
+        "Task brief",
+        "Blank structure for writing a clear Vega task prompt by hand.",
+        include_str!("../../../prompt-templates/vega-task-brief.md"),
+    ),
+    (
+        "Task formatter",
+        "Turn a rough request into a bounded, verifiable Vega prompt.",
+        include_str!("../../../prompt-templates/vega-task-formatter.md"),
+    ),
+    (
+        "Example — website from README",
+        "A filled example for building a project website from its README.",
+        include_str!("../../../prompt-templates/example-website-from-readme.md"),
+    ),
+];
+
 fn load_last_session(data_dir: &Path) -> Option<String> {
     std::fs::read_to_string(last_session_path(data_dir)).ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
 }
@@ -2749,6 +2767,44 @@ fn main() -> anyhow::Result<()> {
         }
         emoji_popover.set_child(Some(&emoji_box));
         emoji.set_popover(Some(&emoji_popover));
+        let templates = gtk::MenuButton::new();
+        templates.set_label("Templates");
+        templates.set_tooltip_text(Some("Insert a prompt template into the composer"));
+        let templates_popover = gtk::Popover::new();
+        let templates_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let templates_heading = gtk::Label::new(Some("Prompt templates"));
+        templates_heading.set_xalign(0.0);
+        templates_heading.add_css_class("heading");
+        templates_heading.set_margin_start(6);
+        templates_heading.set_margin_end(6);
+        templates_heading.set_margin_top(4);
+        templates_box.append(&templates_heading);
+        for (title, description, content) in PROMPT_TEMPLATES {
+            let button = gtk::Button::with_label(title);
+            button.add_css_class("flat");
+            button.set_tooltip_text(Some(description));
+            let buffer = source_buffer.clone();
+            let popover = templates_popover.clone();
+            button.connect_clicked(move |_| {
+                let mut iter = buffer.iter_at_mark(&buffer.get_insert());
+                buffer.begin_user_action();
+                buffer.insert(&mut iter, content);
+                buffer.place_cursor(&iter);
+                buffer.end_user_action();
+                popover.popdown();
+            });
+            templates_box.append(&button);
+        }
+        let templates_note = gtk::Label::new(Some("Inserted at the cursor"));
+        templates_note.set_xalign(0.0);
+        templates_note.add_css_class("dim-label");
+        templates_note.add_css_class("caption");
+        templates_note.set_margin_start(6);
+        templates_note.set_margin_end(6);
+        templates_note.set_margin_bottom(4);
+        templates_box.append(&templates_note);
+        templates_popover.set_child(Some(&templates_box));
+        templates.set_popover(Some(&templates_popover));
         let plan = gtk::ToggleButton::with_label("Plan");
         plan.set_tooltip_text(Some("Read-only planning mode: no edits or shell commands"));
         plan.set_valign(gtk::Align::Center);
@@ -2944,9 +3000,9 @@ fn main() -> anyhow::Result<()> {
         row.set_margin_top(8); row.set_margin_bottom(8); row.set_margin_start(12); row.set_margin_end(12);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         actions.set_valign(gtk::Align::End);
-        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&plan); actions.append(&spell); actions.append(&undo); actions.append(&copy_chat);
+        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&templates); actions.append(&plan); actions.append(&spell); actions.append(&undo); actions.append(&copy_chat);
         harness_gtk::overflow::install(&window, &actions, vec![
-            emoji.clone().upcast(), plan.clone().upcast(), spell.clone().upcast(),
+            emoji.clone().upcast(), templates.clone().upcast(), plan.clone().upcast(), spell.clone().upcast(),
             undo.clone().upcast(), copy_chat.clone().upcast(),
         ], 1050, Some(170));
         row.set_vexpand(true);
@@ -5543,5 +5599,23 @@ mod session_search_tests {
         assert_eq!(hits[0].0, matching.id);
         assert!(hits[0].1.to_lowercase().contains("needle"));
         let _ = std::fs::remove_dir_all(data);
+    }
+}
+
+#[cfg(test)]
+mod prompt_template_tests {
+    use super::PROMPT_TEMPLATES;
+
+    #[test]
+    fn embedded_prompt_templates_are_available() {
+        assert_eq!(PROMPT_TEMPLATES.len(), 3);
+        for (title, description, content) in PROMPT_TEMPLATES {
+            assert!(!title.is_empty());
+            assert!(!description.is_empty());
+            assert!(!content.trim().is_empty());
+        }
+        assert!(PROMPT_TEMPLATES[0].2.contains("## Goal"));
+        assert!(PROMPT_TEMPLATES[1].2.contains("prompt architect"));
+        assert!(PROMPT_TEMPLATES[2].2.contains("Rough request"));
     }
 }

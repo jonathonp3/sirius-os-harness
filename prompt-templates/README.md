@@ -3,6 +3,9 @@
 Use these when you want ChatGPT or DeepSeek Chat to turn a rough idea into a
 well-formed prompt for Vega / DeepSeek Harness.
 
+Vega's composer **Templates** menu embeds these three prompt files for quick
+insertion.
+
 ## Files
 
 | File | Purpose |
