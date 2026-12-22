@@ -27,6 +27,11 @@ DEFAULT = MODELS / "Qwen3.5-9B-Q4_K_M.gguf"
 SERVICE = "llama-server.service"
 HF = "https://huggingface.co"
 DOWNLOAD = CONFIG / "download.json"
+LAUNCHER = HOME / ".local" / "bin" / "sirius-harness-llama-start"
+HEALTH_HELPER = HOME / ".local" / "bin" / "sirius-harness-health"
+MODEL_HELPER = HOME / ".local" / "bin" / "sirius-harness-modelctl"
+UNIT = Path(os.environ.get("XDG_CONFIG_HOME", HOME / ".config")) / "systemd" / "user" / SERVICE
+LLAMA_ROOT = HOME / ".local" / "share" / "llama.cpp"
 
 # llama.cpp names the shards of a split model NAME-00001-of-000NN.gguf and
 # discovers the rest by that convention, so shard 1 is the one to start from.
@@ -303,6 +308,21 @@ def run_systemctl(action):
         stderr=subprocess.PIPE,
         text=True,
     )
+
+
+def service_state():
+    try:
+        result = subprocess.run(
+            ["systemctl", "--user", "is-active", SERVICE],
+            env=env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        state = (result.stdout or result.stderr or "").strip().splitlines()
+        return state[0] if state else "unknown"
+    except OSError:
+        return "unknown"
 
 
 def wait_healthy(seconds=120):
@@ -883,6 +903,190 @@ def cmd_stop(_args):
     print(json.dumps({"ok": True, "healthy": healthy()}))
 
 
+def cmd_restart(_args):
+    result = run_systemctl("restart")
+    if result.returncode != 0:
+        fail((result.stderr or "systemctl restart failed").strip())
+    if not wait_healthy(120):
+        fail("llama-server did not become healthy after restart")
+    print(json.dumps({"ok": True, "healthy": True, "model": active_alias()}))
+
+
+def cmd_doctor(_args):
+    checks = []
+
+    def check(identifier, label, status, detail):
+        checks.append({"id": identifier, "label": label, "status": status, "detail": detail})
+
+    helper_ok = MODEL_HELPER.is_file() and os.access(MODEL_HELPER, os.X_OK)
+    check(
+        "modelctl",
+        "Model helper",
+        "ok" if helper_ok else "error",
+        str(MODEL_HELPER) if helper_ok else f"not installed at {MODEL_HELPER}",
+    )
+
+    launch_ok = LAUNCHER.is_file() and os.access(LAUNCHER, os.X_OK)
+    check(
+        "launcher",
+        "llama start helper",
+        "ok" if launch_ok else "error",
+        str(LAUNCHER) if launch_ok else f"not installed at {LAUNCHER}",
+    )
+    health_helper_ok = HEALTH_HELPER.is_file() and os.access(HEALTH_HELPER, os.X_OK)
+    check(
+        "health_helper",
+        "Health helper",
+        "ok" if health_helper_ok else "warn",
+        str(HEALTH_HELPER) if health_helper_ok else f"not installed at {HEALTH_HELPER}",
+    )
+
+    unit_ok = UNIT.is_file()
+    check(
+        "unit",
+        "systemd user unit",
+        "ok" if unit_ok else "error",
+        str(UNIT) if unit_ok else f"missing at {UNIT}",
+    )
+
+    direct = os.environ.get("HARNESS_LLAMA_DIRECT", "0") == "1"
+    binary = Path(
+        os.environ.get(
+            "HARNESS_LLAMA_BINARY",
+            str(LLAMA_ROOT / "build" / "bin" / "llama-server"),
+        )
+    ).expanduser()
+    binary_ok = binary.is_file() and os.access(binary, os.X_OK)
+    check(
+        "llama_binary",
+        "llama-server binary",
+        "ok" if binary_ok else "error",
+        str(binary) if binary_ok else f"not found or not executable: {binary}",
+    )
+    distrobox = Path("/usr/bin/distrobox")
+    if direct:
+        check("distrobox", "Distrobox", "ok", "direct-binary mode is enabled")
+    else:
+        check(
+            "distrobox",
+            "Distrobox",
+            "ok" if distrobox.is_file() else "error",
+            str(distrobox) if distrobox.is_file() else "not installed at /usr/bin/distrobox",
+        )
+
+    raw_selected = {}
+    selected_error = None
+    try:
+        raw_selected = json.loads(SELECTED.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raw_selected = {}
+    except Exception as error:
+        selected_error = str(error)
+    selected = read_selected()
+    selected_path = Path(str(raw_selected.get("path") or selected["path"])).expanduser()
+    if not selected_path.is_file():
+        selected_path = Path(selected["path"])
+    if selected_error:
+        check("selected_model", "Selected model", "error", f"cannot read {SELECTED}: {selected_error}")
+    elif not selected_path.is_file():
+        check(
+            "selected_model",
+            "Selected model",
+            "error",
+            f"model file missing: {selected_path}",
+        )
+    elif not raw_selected:
+        check(
+            "selected_model",
+            "Selected model",
+            "warn",
+            f"{SELECTED} is missing or empty; using default {selected_path}",
+        )
+    else:
+        check("selected_model", "Selected model", "ok", str(selected_path))
+
+    configured_mmproj = raw_selected.get("mmproj")
+    if configured_mmproj:
+        projector = Path(str(configured_mmproj)).expanduser()
+        check(
+            "projector",
+            "Vision projector",
+            "ok" if projector.is_file() else "warn",
+            str(projector) if projector.is_file() else f"configured projector missing: {projector}",
+        )
+    else:
+        check("projector", "Vision projector", "ok", "not configured")
+
+    configured_ple = raw_selected.get("ple")
+    if configured_ple:
+        ple_path = Path(str(configured_ple)).expanduser()
+        check(
+            "ple",
+            "Extra shard",
+            "ok" if ple_path.is_file() else "warn",
+            str(ple_path) if ple_path.is_file() else f"configured extra shard missing: {ple_path}",
+        )
+
+    if MODELS.is_dir():
+        model_count = sum(1 for path in MODELS.rglob("*.gguf") if listable(path))
+        check("model_directory", "Model directory", "ok", f"{model_count} model(s) in {MODELS}")
+    else:
+        check("model_directory", "Model directory", "error", f"missing: {MODELS}")
+
+    state = service_state()
+    with LeaseLock():
+        leases = live_leases()
+    healthy_now = healthy()
+    active = active_alias()
+    if state == "active" and healthy_now:
+        service_status = "ok"
+        service_detail = "active and healthy"
+    elif state == "active":
+        service_status = "error"
+        service_detail = "unit is active but /health is not responding"
+    elif state == "failed":
+        service_status = "error"
+        service_detail = "unit is in the failed state"
+    elif state == "inactive" and healthy_now:
+        service_status = "error"
+        service_detail = "port 8080 is responding but llama-server.service is inactive; another process owns it"
+    elif state == "inactive" and leases:
+        service_status = "error"
+        service_detail = "app lease(s) exist but llama-server.service is inactive"
+    elif state == "inactive":
+        service_status = "warn"
+        service_detail = "stopped (normal when no app holds a lease)"
+    else:
+        service_status = "warn"
+        service_detail = f"service state: {state}"
+    check("service", "llama-server service", service_status, service_detail)
+    check(
+        "health",
+        "Health endpoint",
+        "ok" if healthy_now else "warn",
+        "http://127.0.0.1:8080/health is healthy" if healthy_now else "not responding",
+    )
+    if healthy_now and active:
+        selected_alias = str(selected.get("alias") or "")
+        check(
+            "active_model",
+            "Active model",
+            "ok" if not selected_alias or active == selected_alias else "warn",
+            active
+            if not selected_alias or active == selected_alias
+            else f"serving {active}, selected {selected_alias}",
+        )
+    check(
+        "leases",
+        "App leases",
+        "ok",
+        f"{len(leases)} live lease(s)" if leases else "no app currently holds a lease",
+    )
+
+    ok = not any(entry["status"] == "error" for entry in checks)
+    print(json.dumps({"ok": ok, "healthy": healthy_now, "service": state, "active": active, "checks": checks}))
+
+
 def cmd_acquire(args):
     pid = args.pid or os.getppid()
     with LeaseLock():
@@ -1164,6 +1368,8 @@ def main():
     install.add_argument("--ple", default=None)
     sub.add_parser("start", help="start llama-server and wait for /health")
     sub.add_parser("stop", help="stop llama-server")
+    sub.add_parser("restart", help="restart llama-server and wait for /health")
+    sub.add_parser("doctor", help="validate llama.cpp service setup and health")
     acquire = sub.add_parser("acquire", help="hold a lease; starts the service if needed")
     acquire.add_argument("--pid", type=int, default=None)
     release = sub.add_parser("release", help="drop a lease; stops the service when none remain")
@@ -1207,6 +1413,10 @@ def main():
         cmd_start(args)
     elif args.command == "stop":
         cmd_stop(args)
+    elif args.command == "restart":
+        cmd_restart(args)
+    elif args.command == "doctor":
+        cmd_doctor(args)
     elif args.command == "acquire":
         cmd_acquire(args)
     elif args.command == "release":

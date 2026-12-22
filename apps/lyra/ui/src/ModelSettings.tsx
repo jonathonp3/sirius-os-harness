@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
-import type { LocalRuntime } from "@sirius/harness-ui";
+import type { LocalRuntime, LocalRuntimeDoctor } from "@sirius/harness-ui";
 
 type LocalModel = {
   name: string;
@@ -38,9 +38,12 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
   const [download, setDownload] = useState<Download>({});
   const [cancelling, setCancelling] = useState(false);
   const [runtime, setRuntime] = useState<LocalRuntime | null>(null);
-  const [runtimeBusy, setRuntimeBusy] = useState<"start" | "stop" | "refresh" | null>(null);
+  const [runtimeBusy, setRuntimeBusy] = useState<"start" | "stop" | "restart" | "refresh" | null>(null);
   const [runtimeError, setRuntimeError] = useState("");
   const [runtimeNotice, setRuntimeNotice] = useState("");
+  const [doctor, setDoctor] = useState<LocalRuntimeDoctor | null>(null);
+  const [doctorBusy, setDoctorBusy] = useState(false);
+  const [doctorError, setDoctorError] = useState("");
   const poll = useRef<number | null>(null);
 
   async function loadModels() {
@@ -63,14 +66,31 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
     }
   }
 
-  async function runtimeAction(action: "start" | "stop") {
+  async function loadDoctor() {
+    setDoctorBusy(true);
+    setDoctorError("");
+    try {
+      setDoctor(await client().localRuntimeDoctor());
+    } catch (error) {
+      setDoctorError(String(error));
+    } finally {
+      setDoctorBusy(false);
+    }
+  }
+
+  async function runtimeAction(action: "start" | "stop" | "restart") {
     if (action === "stop" && !window.confirm("Stop llama-server? Chats will fail until it is started again.")) return;
+    if (action === "restart" && !window.confirm("Restart llama-server? The current model will be reloaded.")) return;
     setRuntimeBusy(action);
-    setRuntimeNotice(action === "start" ? "Starting llama-server…" : "Stopping llama-server…");
+    setRuntimeNotice(
+      action === "start" ? "Starting llama-server…" : action === "stop" ? "Stopping llama-server…" : "Restarting llama-server…",
+    );
     try {
       await client().localRuntimeAction(action);
       await loadRuntime();
-      setRuntimeNotice(action === "start" ? "llama-server started." : "llama-server stopped.");
+      setRuntimeNotice(
+        action === "start" ? "llama-server started." : action === "stop" ? "llama-server stopped." : "llama-server restarted.",
+      );
       onChanged?.();
     } catch (error) {
       setRuntimeNotice(String(error));
@@ -367,7 +387,36 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
           >
             {runtimeBusy === "stop" ? "Stopping…" : "Stop"}
           </button>
+          <button
+            onClick={() => void runtimeAction("restart")}
+            disabled={runtimeBusy !== null}
+          >
+            {runtimeBusy === "restart" ? "Restarting…" : "Restart"}
+          </button>
+          <button
+            onClick={() => void loadDoctor()}
+            disabled={doctorBusy}
+          >
+            {doctorBusy ? "Checking…" : "Setup check"}
+          </button>
         </div>
+        {doctorError && <div className="error">{doctorError}</div>}
+        {doctor && (
+          <div className="runtime-checks">
+            <div className="setting-note">
+              Setup check: <strong className={doctor.ok ? "ok" : "warn"}>{doctor.ok ? "ready" : "needs attention"}</strong>
+            </div>
+            {doctor.checks.map((check) => (
+              <div className="setting-row" key={check.id} title={check.detail}>
+                <span>
+                  {check.label}
+                  <small className="muted"> {check.detail}</small>
+                </span>
+                <strong className={check.status === "ok" ? "ok" : "warn"}>{check.status}</strong>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       <section>

@@ -334,6 +334,24 @@ model_alias and model_path present
 the same model id in /v1/models
 ```
 
+## In-app setup validation
+
+Vega and Lyra expose **Settings → Local runtime → Setup check**. It runs
+`sirius-harness-modelctl doctor`, which checks:
+
+- installed model/launch/health helpers
+- the systemd user unit and `llama-server` binary
+- Distrobox, or direct-binary mode
+- the selected model, projector, and extra shard
+- the model directory
+- service state, the `/health` endpoint, active model, and app leases
+
+The same checks are available from a shell:
+
+```bash
+~/.local/bin/sirius-harness-modelctl doctor
+```
+
 On PC2, the worker endpoint is `http://<worker-lan-ip>:8080`, so the bind must
 be `0.0.0.0`, not `127.0.0.1`.
 

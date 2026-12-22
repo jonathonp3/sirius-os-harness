@@ -2170,10 +2170,10 @@ fn run_runtime_action(
         labels.status.set_text("Stop the running chat first.");
         return;
     }
-    labels.status.set_text(if action == "start" {
-        "Starting llama-server…"
-    } else {
-        "Stopping llama-server…"
+    labels.status.set_text(match action {
+        "start" => "Starting llama-server…",
+        "stop" => "Stopping llama-server…",
+        _ => "Restarting llama-server…",
     });
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -2184,15 +2184,106 @@ fn run_runtime_action(
         match receiver.try_recv() {
             Ok(Ok(_)) => {
                 refresh_runtime_labels(&labels);
-                labels.status.set_text(if action == "start" {
-                    "llama-server started."
-                } else {
-                    "llama-server stopped."
+                labels.status.set_text(match action {
+                    "start" => "llama-server started.",
+                    "stop" => "llama-server stopped.",
+                    _ => "llama-server restarted.",
                 });
                 gtk::glib::ControlFlow::Break
             }
             Ok(Err(error)) => {
                 labels.status.set_text(&format!("{action} failed: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => gtk::glib::ControlFlow::Break,
+        }
+    });
+}
+
+fn show_setup_check(parent: &impl IsA<gtk::Window>) {
+    let dialog = adw::Window::builder()
+        .title("Setup check")
+        .transient_for(parent)
+        .default_width(680)
+        .default_height(560)
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let intro = gtk::Label::new(Some(
+        "Checks the model helper installation, systemd unit, model files, service state, and health endpoint.",
+    ));
+    intro.set_xalign(0.0);
+    intro.set_wrap(true);
+    intro.add_css_class("dim-label");
+    let status = gtk::Label::new(Some("Running setup checks…"));
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::None);
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    content.append(&intro);
+    content.append(&status);
+    content.append(&scroll);
+    dialog.set_content(Some(&content));
+    dialog.present();
+
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(modelctl_json(&["doctor"]));
+    });
+    gtk::glib::timeout_add_local(Duration::from_millis(200), move || {
+        match receiver.try_recv() {
+            Ok(Ok(value)) => {
+                while let Some(child) = list.first_child() {
+                    list.remove(&child);
+                }
+                let ok = value.get("ok").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                status.set_text(if ok { "Setup looks ready." } else { "Setup needs attention." });
+                for check in value
+                    .get("checks")
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    let label = check.get("label").and_then(serde_json::Value::as_str).unwrap_or("Check");
+                    let detail = check.get("detail").and_then(serde_json::Value::as_str).unwrap_or("");
+                    let state = check.get("status").and_then(serde_json::Value::as_str).unwrap_or("warn");
+                    let row = gtk::ListBoxRow::new();
+                    let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                    body.set_margin_top(5);
+                    body.set_margin_bottom(5);
+                    body.set_margin_start(8);
+                    body.set_margin_end(8);
+                    let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+                    let title = gtk::Label::new(Some(label));
+                    title.set_xalign(0.0);
+                    title.set_hexpand(true);
+                    let state_label = gtk::Label::new(Some(match state {
+                        "ok" => "OK",
+                        "error" => "ERROR",
+                        _ => "WARN",
+                    }));
+                    state_label.add_css_class("caption");
+                    title_row.append(&title);
+                    title_row.append(&state_label);
+                    let detail_label = gtk::Label::new(Some(detail));
+                    detail_label.set_xalign(0.0);
+                    detail_label.set_wrap(true);
+                    detail_label.set_selectable(true);
+                    detail_label.add_css_class("dim-label");
+                    body.append(&title_row);
+                    body.append(&detail_label);
+                    row.set_child(Some(&body));
+                    list.append(&row);
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                status.set_text(&format!("Setup check failed: {error}"));
                 gtk::glib::ControlFlow::Break
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
@@ -5325,9 +5416,13 @@ fn main() -> anyhow::Result<()> {
             let runtime_refresh = gtk::Button::with_label("Refresh");
             let runtime_start = gtk::Button::with_label("Start");
             let runtime_stop = gtk::Button::with_label("Stop");
+            let runtime_restart = gtk::Button::with_label("Restart");
+            let runtime_check = gtk::Button::with_label("Setup check");
             runtime_buttons.append(&runtime_refresh);
             runtime_buttons.append(&runtime_start);
             runtime_buttons.append(&runtime_stop);
+            runtime_buttons.append(&runtime_restart);
+            runtime_buttons.append(&runtime_check);
             runtime_group.add(&runtime_buttons);
             let runtime_status = gtk::Label::new(None);
             runtime_status.set_xalign(0.0);
@@ -5371,6 +5466,31 @@ fn main() -> anyhow::Result<()> {
                     }
                 });
                 dialog.present();
+            });
+            let restart_labels = runtime_labels.clone();
+            let restart_state = state_settings.clone();
+            let restart_window = window_settings.clone();
+            runtime_restart.connect_clicked(move |_| {
+                let dialog = adw::MessageDialog::new(
+                    Some(&restart_window),
+                    Some("Restart llama-server?"),
+                    Some("The current model will be reloaded."),
+                );
+                dialog.add_response("cancel", "Cancel");
+                dialog.add_response("restart", "Restart");
+                dialog.set_response_appearance("restart", adw::ResponseAppearance::Suggested);
+                let labels_dialog = restart_labels.clone();
+                let state_dialog = restart_state.clone();
+                dialog.connect_response(None, move |_, response| {
+                    if response == "restart" {
+                        run_runtime_action("restart", &labels_dialog, &state_dialog);
+                    }
+                });
+                dialog.present();
+            });
+            let check_window = window_settings.clone();
+            runtime_check.connect_clicked(move |_| {
+                show_setup_check(&check_window);
             });
             refresh_runtime_labels(&runtime_labels);
             page.add(&runtime_group);

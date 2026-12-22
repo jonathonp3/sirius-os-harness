@@ -176,7 +176,8 @@ need the `llama-server` prerequisites from
 - Local llama.cpp GGUF models, active-model highlighting, and model restart.
 - Model cards with alias, size, quantization, and vision metadata.
 - Hugging Face GGUF search, file selection, download progress, and cancel.
-- Local runtime status and Start/Stop controls for the llama.cpp service.
+- Local runtime status, Start/Stop/Restart controls, and setup validation for
+  the llama.cpp service.
 - Text and image attachments, plus a workspace image browser with previews.
 - Prompt-template picker in the composer.
 - Sessions sidebar with full-message search and snippets, pin, rename, delete, and
@@ -206,7 +207,8 @@ need the `llama-server` prerequisites from
 - Model picker with immediate **Use model** switching and llama-server restart.
 - Hugging Face GGUF search, file listing, install, and download progress.
 - Cancel in-progress model downloads from the Hugging Face section.
-- Local runtime status and Start/Stop/Refresh controls for the llama.cpp service.
+- Local runtime status, Start/Stop/Restart/Refresh controls, and setup
+  validation for the llama.cpp service.
 - Help and diagnostics panel with runtime details, model-server probing, and
   troubleshooting.
 - Per-message feedback and branch-from-response actions.

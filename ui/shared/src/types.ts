@@ -101,6 +101,21 @@ export type LocalRuntime = {
   tune?: Record<string, unknown> | null;
 };
 
+export type LocalRuntimeCheck = {
+  id: string;
+  label: string;
+  status: string;
+  detail: string;
+};
+
+export type LocalRuntimeDoctor = {
+  ok: boolean;
+  healthy: boolean;
+  service: string;
+  active: string;
+  checks: LocalRuntimeCheck[];
+};
+
 export type DocumentSource = {
   workspace: string;
   path: string;

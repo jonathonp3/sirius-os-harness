@@ -153,6 +153,7 @@ pub async fn run(
         .route("/api/local-models/rename", post(rename_local_model))
         .route("/api/local-models/delete", post(delete_local_model))
         .route("/api/local-runtime", get(local_runtime))
+        .route("/api/local-runtime/doctor", get(local_runtime_doctor))
         .route("/api/local-runtime/{action}", post(local_runtime_action))
         .route("/api/model-catalog/curated", get(model_catalog_curated))
         .route("/api/model-catalog/search", get(model_catalog_search))
@@ -1038,8 +1039,8 @@ async fn local_runtime_action(
     if !authorized(&state, &query, &headers) {
         return unauthorized();
     }
-    if action != "start" && action != "stop" {
-        return (StatusCode::BAD_REQUEST, "action must be start or stop").into_response();
+    if action != "start" && action != "stop" && action != "restart" {
+        return (StatusCode::BAD_REQUEST, "action must be start, stop, or restart").into_response();
     }
     let has_active_sessions = state
         .active_sessions
@@ -1053,15 +1054,36 @@ async fn local_runtime_action(
         )
             .into_response();
     }
-    let result = if action == "start" {
-        modelctl(&["start"]).await
-    } else {
-        modelctl(&["stop"]).await
+    let result = match action.as_str() {
+        "start" => modelctl(&["start"]).await,
+        "stop" => modelctl(&["stop"]).await,
+        _ => modelctl(&["restart"]).await,
     };
     match result {
         Ok(output) => Json(json!({ "ok": true, "action": action, "output": output })).into_response(),
         Err(error) => {
             (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    }
+}
+
+async fn local_runtime_doctor(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match modelctl(&["doctor"]).await {
+        Ok(output) => match serde_json::from_str::<Value>(&output) {
+            Ok(value) => Json(value).into_response(),
+            Err(error) => {
+                (StatusCode::BAD_GATEWAY, Json(json!({"error": format!("invalid doctor output: {error}")}))).into_response()
+            }
+        },
+        Err(error) => {
+            (StatusCode::BAD_GATEWAY, Json(json!({"error": format!("{error:#}")}))).into_response()
         }
     }
 }
