@@ -55,6 +55,7 @@ The settings panel is local-only:
 - **Docs** manages a local index of explicitly added files, folders, and opt-in
   code folders, with background progress; **Use documents in chat** controls
   whether retrieved passages are sent.
+- **Library** shares prompt templates and workflow presets with Vega.
 - API-key and billing sections are intentionally absent.
 
 The composer's **Copy chat** button (also available from the command palette)

@@ -28,24 +28,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 fn last_session_path(data_dir: &Path) -> PathBuf { data_dir.join("last-session") }
 
-const PROMPT_TEMPLATES: [(&str, &str, &str); 3] = [
-    (
-        "Task brief",
-        "Blank structure for writing a clear Vega task prompt by hand.",
-        include_str!("../../../prompt-templates/vega-task-brief.md"),
-    ),
-    (
-        "Task formatter",
-        "Turn a rough request into a bounded, verifiable Vega prompt.",
-        include_str!("../../../prompt-templates/vega-task-formatter.md"),
-    ),
-    (
-        "Example — website from README",
-        "A filled example for building a project website from its README.",
-        include_str!("../../../prompt-templates/example-website-from-readme.md"),
-    ),
-];
-
 fn load_last_session(data_dir: &Path) -> Option<String> {
     std::fs::read_to_string(last_session_path(data_dir)).ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
 }
@@ -2292,6 +2274,419 @@ fn show_setup_check(parent: &impl IsA<gtk::Window>) {
     });
 }
 
+fn composer_buffer_text(buffer: &sourceview5::Buffer) -> String {
+    buffer
+        .text(&buffer.start_iter(), &buffer.end_iter(), false)
+        .to_string()
+}
+
+fn populate_prompt_templates_box(
+    templates_box: &gtk::Box,
+    buffer: &sourceview5::Buffer,
+    popover: &gtk::Popover,
+) {
+    while let Some(child) = templates_box.first_child() {
+        templates_box.remove(&child);
+    }
+    let heading = gtk::Label::new(Some("Prompt templates"));
+    heading.set_xalign(0.0);
+    heading.add_css_class("heading");
+    heading.set_margin_start(6);
+    heading.set_margin_end(6);
+    heading.set_margin_top(4);
+    templates_box.append(&heading);
+    for template in harness_engine::presets::list_prompt_templates().unwrap_or_default() {
+        let button = gtk::Button::with_label(&template.title);
+        button.add_css_class("flat");
+        button.set_tooltip_text(Some(&template.description));
+        let insert_buffer = buffer.clone();
+        let insert_popover = popover.clone();
+        let content = template.content;
+        button.connect_clicked(move |_| {
+            let mut iter = insert_buffer.iter_at_mark(&insert_buffer.get_insert());
+            insert_buffer.begin_user_action();
+            insert_buffer.insert(&mut iter, &content);
+            insert_buffer.place_cursor(&iter);
+            insert_buffer.end_user_action();
+            insert_popover.popdown();
+        });
+        templates_box.append(&button);
+    }
+    let note = gtk::Label::new(Some("Inserted at the cursor"));
+    note.set_xalign(0.0);
+    note.add_css_class("dim-label");
+    note.add_css_class("caption");
+    note.set_margin_start(6);
+    note.set_margin_end(6);
+    note.set_margin_bottom(4);
+    templates_box.append(&note);
+}
+
+fn workflow_settings_summary(settings: &harness_engine::presets::WorkflowSettings) -> String {
+    let mut parts = vec![settings.effort.clone(), settings.permission.clone()];
+    if settings.teamwork {
+        parts.push("teamwork".into());
+    }
+    if settings.orchestrator {
+        parts.push("orchestrator".into());
+    }
+    if settings.plan {
+        parts.push("plan".into());
+    }
+    if settings.web {
+        parts.push("web".into());
+    }
+    if settings.documents {
+        parts.push("docs".into());
+    }
+    parts.join(" · ")
+}
+
+fn apply_library_preset(
+    state: &Rc<RefCell<AppState>>,
+    buffer: &sourceview5::Buffer,
+    plan_toggle: &gtk::ToggleButton,
+    preset: &harness_engine::presets::WorkflowPreset,
+) {
+    {
+        let mut st = state.borrow_mut();
+        st.reasoning_effort = preset.settings.effort.clone();
+        st.teamwork = preset.settings.teamwork;
+        st.orchestrator = preset.settings.orchestrator;
+        st.plan_mode = preset.settings.plan;
+        st.permission_mode = preset.settings.permission.clone();
+        st.permission_saved = preset.settings.permission.clone();
+        st.web_research = preset.settings.web;
+        st.documents = preset.settings.documents;
+    }
+    let mode = if preset.settings.orchestrator {
+        harness_engine::agent::AgentMode::Orchestrator
+    } else {
+        harness_engine::agent::AgentMode::Chat
+    };
+    let _ = mode.save();
+    plan_toggle.set_active(preset.settings.plan);
+    save_agent_settings(state);
+    if !preset.prompt.is_empty() {
+        buffer.set_text(&preset.prompt);
+    }
+}
+
+fn refresh_library_prompt_list(
+    buffer: &sourceview5::Buffer,
+    list: &gtk::ListBox,
+    status: &gtk::Label,
+) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let templates = match harness_engine::presets::list_prompt_templates() {
+        Ok(templates) => templates,
+        Err(error) => {
+            status.set_text(&format!("Prompt library unavailable: {error:#}"));
+            return;
+        }
+    };
+    for template in templates {
+        let row = gtk::ListBoxRow::new();
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        body.set_margin_top(5);
+        body.set_margin_bottom(5);
+        body.set_margin_start(8);
+        body.set_margin_end(8);
+        let title = gtk::Label::new(Some(&format!(
+            "{} ({})",
+            template.title,
+            if template.builtin { "built-in" } else { "custom" }
+        )));
+        title.set_xalign(0.0);
+        title.add_css_class("heading");
+        title.set_wrap(true);
+        let description = gtk::Label::new(Some(&template.description));
+        description.set_xalign(0.0);
+        description.set_wrap(true);
+        description.add_css_class("dim-label");
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let insert = gtk::Button::with_label("Insert");
+        insert.add_css_class("flat");
+        let insert_buffer = buffer.clone();
+        let insert_status = status.clone();
+        let insert_title = template.title.clone();
+        let content = template.content.clone();
+        insert.connect_clicked(move |_| {
+            let mut iter = insert_buffer.iter_at_mark(&insert_buffer.get_insert());
+            insert_buffer.begin_user_action();
+            insert_buffer.insert(&mut iter, &content);
+            insert_buffer.place_cursor(&iter);
+            insert_buffer.end_user_action();
+            insert_status.set_text(&format!("Inserted: {insert_title}"));
+        });
+        controls.append(&insert);
+        if !template.builtin {
+            let delete = gtk::Button::with_label("Delete");
+            delete.add_css_class("flat");
+            let delete_buffer = buffer.clone();
+            let delete_list = list.clone();
+            let delete_status = status.clone();
+            let delete_id = template.id.clone();
+            let delete_title = template.title.clone();
+            delete.connect_clicked(move |_| {
+                match harness_engine::presets::delete_prompt_template(&delete_id) {
+                    Ok(true) => delete_status.set_text(&format!("Deleted: {delete_title}")),
+                    Ok(false) => delete_status.set_text("Template was already removed"),
+                    Err(error) => delete_status.set_text(&format!("Delete failed: {error:#}")),
+                }
+                refresh_library_prompt_list(&delete_buffer, &delete_list, &delete_status);
+            });
+            controls.append(&delete);
+        }
+        body.append(&title);
+        body.append(&description);
+        body.append(&controls);
+        row.set_child(Some(&body));
+        list.append(&row);
+    }
+}
+
+fn refresh_library_preset_list(
+    state: &Rc<RefCell<AppState>>,
+    buffer: &sourceview5::Buffer,
+    plan_toggle: &gtk::ToggleButton,
+    list: &gtk::ListBox,
+    status: &gtk::Label,
+) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let presets = match harness_engine::presets::list_workflow_presets() {
+        Ok(presets) => presets,
+        Err(error) => {
+            status.set_text(&format!("Workflow presets unavailable: {error:#}"));
+            return;
+        }
+    };
+    if presets.is_empty() {
+        let empty = gtk::Label::new(Some("No workflow presets saved yet."));
+        empty.set_xalign(0.0);
+        empty.set_margin_top(8);
+        empty.add_css_class("dim-label");
+        list.append(&empty);
+        return;
+    }
+    for preset in presets {
+        let row = gtk::ListBoxRow::new();
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        body.set_margin_top(5);
+        body.set_margin_bottom(5);
+        body.set_margin_start(8);
+        body.set_margin_end(8);
+        let title = gtk::Label::new(Some(&preset.name));
+        title.set_xalign(0.0);
+        title.add_css_class("heading");
+        title.set_wrap(true);
+        let settings = gtk::Label::new(Some(&workflow_settings_summary(&preset.settings)));
+        settings.set_xalign(0.0);
+        settings.set_wrap(true);
+        settings.add_css_class("dim-label");
+        let description = gtk::Label::new(Some(&preset.description));
+        description.set_xalign(0.0);
+        description.set_wrap(true);
+        description.add_css_class("dim-label");
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+        let apply = gtk::Button::with_label("Apply");
+        apply.add_css_class("suggested-action");
+        let apply_state = state.clone();
+        let apply_buffer = buffer.clone();
+        let apply_plan = plan_toggle.clone();
+        let apply_status = status.clone();
+        let apply_preset = preset.clone();
+        apply.connect_clicked(move |_| {
+            apply_library_preset(&apply_state, &apply_buffer, &apply_plan, &apply_preset);
+            apply_status.set_text(&format!("Applied preset: {}", apply_preset.name));
+        });
+        controls.append(&apply);
+        let delete = gtk::Button::with_label("Delete");
+        delete.add_css_class("flat");
+        let delete_state = state.clone();
+        let delete_buffer = buffer.clone();
+        let delete_plan = plan_toggle.clone();
+        let delete_list = list.clone();
+        let delete_status = status.clone();
+        let delete_id = preset.id.clone();
+        let delete_name = preset.name.clone();
+        delete.connect_clicked(move |_| {
+            match harness_engine::presets::delete_workflow_preset(&delete_id) {
+                Ok(true) => delete_status.set_text(&format!("Deleted preset: {delete_name}")),
+                Ok(false) => delete_status.set_text("Preset was already removed"),
+                Err(error) => delete_status.set_text(&format!("Delete failed: {error:#}")),
+            }
+            refresh_library_preset_list(
+                &delete_state,
+                &delete_buffer,
+                &delete_plan,
+                &delete_list,
+                &delete_status,
+            );
+        });
+        controls.append(&delete);
+        body.append(&title);
+        body.append(&settings);
+        if !preset.description.is_empty() {
+            body.append(&description);
+        }
+        body.append(&controls);
+        row.set_child(Some(&body));
+        list.append(&row);
+    }
+}
+
+fn show_library(
+    parent: &impl IsA<gtk::Window>,
+    state: Rc<RefCell<AppState>>,
+    buffer: sourceview5::Buffer,
+    plan_toggle: gtk::ToggleButton,
+) {
+    let dialog = adw::Window::builder()
+        .title("Prompt & workflow library")
+        .transient_for(parent)
+        .default_width(740)
+        .default_height(650)
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let intro = gtk::Label::new(Some(
+        "Prompt templates can be inserted into the composer. Workflow presets save the prompt plus agent effort, permission, orchestration, and web/document settings. Full Access is never stored or granted by a preset.",
+    ));
+    intro.set_xalign(0.0);
+    intro.set_wrap(true);
+    intro.add_css_class("dim-label");
+    content.append(&intro);
+
+    let prompt_controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let prompt_heading = gtk::Label::new(Some("Prompt templates"));
+    prompt_heading.set_xalign(0.0);
+    prompt_heading.set_hexpand(true);
+    prompt_heading.add_css_class("heading");
+    let save_prompt = gtk::Button::with_label("Save current prompt…");
+    prompt_controls.append(&prompt_heading);
+    prompt_controls.append(&save_prompt);
+    content.append(&prompt_controls);
+    let prompt_list = gtk::ListBox::new();
+    prompt_list.set_selection_mode(gtk::SelectionMode::None);
+    content.append(&prompt_list);
+
+    let preset_controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let preset_heading = gtk::Label::new(Some("Workflow presets"));
+    preset_heading.set_xalign(0.0);
+    preset_heading.set_hexpand(true);
+    preset_heading.add_css_class("heading");
+    let save_workflow = gtk::Button::with_label("Save current workflow…");
+    preset_controls.append(&preset_heading);
+    preset_controls.append(&save_workflow);
+    content.append(&preset_controls);
+    let preset_list = gtk::ListBox::new();
+    preset_list.set_selection_mode(gtk::SelectionMode::None);
+    content.append(&preset_list);
+
+    let status = gtk::Label::new(Some(""));
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    status.add_css_class("dim-label");
+    content.append(&status);
+
+    let scroll = gtk::ScrolledWindow::builder().child(&content).vexpand(true).build();
+    dialog.set_content(Some(&scroll));
+
+    refresh_library_prompt_list(&buffer, &prompt_list, &status);
+    refresh_library_preset_list(&state, &buffer, &plan_toggle, &preset_list, &status);
+
+    let save_prompt_dialog = dialog.clone();
+    let save_prompt_buffer = buffer.clone();
+    let save_prompt_list = prompt_list.clone();
+    let save_prompt_status = status.clone();
+    save_prompt.connect_clicked(move |_| {
+        let prompt = composer_buffer_text(&save_prompt_buffer);
+        if prompt.trim().is_empty() {
+            save_prompt_status.set_text("Write a prompt before saving a template.");
+            return;
+        }
+        let parent_dialog = save_prompt_dialog.clone();
+        let buffer = save_prompt_buffer.clone();
+        let list = save_prompt_list.clone();
+        let status = save_prompt_status.clone();
+        prompt_name(&parent_dialog, "Save prompt template", "", move |name| {
+            if name.trim().is_empty() {
+                status.set_text("Template name is empty.");
+                return;
+            }
+            match harness_engine::presets::save_prompt_template(
+                None,
+                name.trim(),
+                "Saved from the composer.",
+                &prompt,
+            ) {
+                Ok(template) => {
+                    status.set_text(&format!("Saved template: {}", template.title));
+                    refresh_library_prompt_list(&buffer, &list, &status);
+                }
+                Err(error) => status.set_text(&format!("Save failed: {error:#}")),
+            }
+        });
+    });
+
+    let save_workflow_dialog = dialog.clone();
+    let save_workflow_state = state.clone();
+    let save_workflow_buffer = buffer.clone();
+    let save_workflow_list = preset_list.clone();
+    let save_workflow_status = status.clone();
+    let save_workflow_plan = plan_toggle.clone();
+    save_workflow.connect_clicked(move |_| {
+        let prompt = composer_buffer_text(&save_workflow_buffer);
+        let settings = {
+            let st = save_workflow_state.borrow();
+            harness_engine::presets::WorkflowSettings {
+                effort: st.reasoning_effort.clone(),
+                teamwork: st.teamwork,
+                orchestrator: st.orchestrator,
+                plan: st.plan_mode,
+                permission: st.permission_saved.clone(),
+                web: st.web_research,
+                documents: st.documents,
+            }
+        };
+        let parent_dialog = save_workflow_dialog.clone();
+        let state = save_workflow_state.clone();
+        let buffer = save_workflow_buffer.clone();
+        let list = save_workflow_list.clone();
+        let status = save_workflow_status.clone();
+        let plan = save_workflow_plan.clone();
+        prompt_name(&parent_dialog, "Save workflow preset", "", move |name| {
+            if name.trim().is_empty() {
+                status.set_text("Preset name is empty.");
+                return;
+            }
+            match harness_engine::presets::save_workflow_preset(
+                None,
+                name.trim(),
+                "Saved from the current chat.",
+                &prompt,
+                settings,
+            ) {
+                Ok(preset) => {
+                    status.set_text(&format!("Saved preset: {}", preset.name));
+                    refresh_library_preset_list(&state, &buffer, &plan, &list, &status);
+                }
+                Err(error) => status.set_text(&format!("Save failed: {error:#}")),
+            }
+        });
+    });
+
+    dialog.present();
+}
+
 fn start_download_monitor(
     dialog: adw::Window,
     status: gtk::Label,
@@ -3280,37 +3675,17 @@ fn main() -> anyhow::Result<()> {
         templates.set_tooltip_text(Some("Insert a prompt template into the composer"));
         let templates_popover = gtk::Popover::new();
         let templates_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        let templates_heading = gtk::Label::new(Some("Prompt templates"));
-        templates_heading.set_xalign(0.0);
-        templates_heading.add_css_class("heading");
-        templates_heading.set_margin_start(6);
-        templates_heading.set_margin_end(6);
-        templates_heading.set_margin_top(4);
-        templates_box.append(&templates_heading);
-        for (title, description, content) in PROMPT_TEMPLATES {
-            let button = gtk::Button::with_label(title);
-            button.add_css_class("flat");
-            button.set_tooltip_text(Some(description));
-            let buffer = source_buffer.clone();
-            let popover = templates_popover.clone();
-            button.connect_clicked(move |_| {
-                let mut iter = buffer.iter_at_mark(&buffer.get_insert());
-                buffer.begin_user_action();
-                buffer.insert(&mut iter, content);
-                buffer.place_cursor(&iter);
-                buffer.end_user_action();
-                popover.popdown();
-            });
-            templates_box.append(&button);
-        }
-        let templates_note = gtk::Label::new(Some("Inserted at the cursor"));
-        templates_note.set_xalign(0.0);
-        templates_note.add_css_class("dim-label");
-        templates_note.add_css_class("caption");
-        templates_note.set_margin_start(6);
-        templates_note.set_margin_end(6);
-        templates_note.set_margin_bottom(4);
-        templates_box.append(&templates_note);
+        populate_prompt_templates_box(&templates_box, &source_buffer, &templates_popover);
+        let refresh_templates_box = templates_box.clone();
+        let refresh_templates_buffer = source_buffer.clone();
+        let refresh_templates_popover = templates_popover.clone();
+        templates_popover.connect_map(move |_| {
+            populate_prompt_templates_box(
+                &refresh_templates_box,
+                &refresh_templates_buffer,
+                &refresh_templates_popover,
+            );
+        });
         templates_popover.set_child(Some(&templates_box));
         templates.set_popover(Some(&templates_popover));
         let plan = gtk::ToggleButton::with_label("Plan");
@@ -3508,9 +3883,24 @@ fn main() -> anyhow::Result<()> {
         row.set_margin_top(8); row.set_margin_bottom(8); row.set_margin_start(12); row.set_margin_end(12);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         actions.set_valign(gtk::Align::End);
-        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&templates); actions.append(&plan); actions.append(&spell); actions.append(&undo); actions.append(&copy_chat);
+        let library = gtk::Button::with_label("Library");
+        library.add_css_class("flat");
+        library.set_tooltip_text(Some("Prompt templates and workflow presets"));
+        let library_state = state.clone();
+        let library_buffer = source_buffer.clone();
+        let library_plan = plan.clone();
+        let library_window = window.clone();
+        library.connect_clicked(move |_| {
+            show_library(
+                &library_window,
+                library_state.clone(),
+                library_buffer.clone(),
+                library_plan.clone(),
+            );
+        });
+        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&templates); actions.append(&library); actions.append(&plan); actions.append(&spell); actions.append(&undo); actions.append(&copy_chat);
         harness_gtk::overflow::install(&window, &actions, vec![
-            emoji.clone().upcast(), templates.clone().upcast(), plan.clone().upcast(), spell.clone().upcast(),
+            emoji.clone().upcast(), templates.clone().upcast(), library.clone().upcast(), plan.clone().upcast(), spell.clone().upcast(),
             undo.clone().upcast(), copy_chat.clone().upcast(),
         ], 1050, Some(170));
         row.set_vexpand(true);
@@ -5764,6 +6154,7 @@ fn main() -> anyhow::Result<()> {
         let palette_images = images_button.clone();
         let palette_memory = memory_button.clone();
         let palette_documents = documents_button.clone();
+        let palette_library = library.clone();
         let palette_mcp = mcp_button.clone();
         let palette_tasks = tasks_button.clone();
         let palette_help = help_button.clone();
@@ -5780,6 +6171,7 @@ fn main() -> anyhow::Result<()> {
                 ("Images".into(), Box::new({ let button = palette_images.clone(); move || button.emit_clicked() })),
                 ("Memory".into(), Box::new({ let button = palette_memory.clone(); move || button.emit_clicked() })),
                 ("Documents".into(), Box::new({ let button = palette_documents.clone(); move || button.emit_clicked() })),
+                ("Library".into(), Box::new({ let button = palette_library.clone(); move || button.emit_clicked() })),
                 ("MCP servers".into(), Box::new({ let button = palette_mcp.clone(); move || button.emit_clicked() })),
                 ("Tasks".into(), Box::new({ let button = palette_tasks.clone(); move || button.emit_clicked() })),
                 ("Help".into(), Box::new({ let button = palette_help.clone(); move || button.emit_clicked() })),
@@ -6169,19 +6561,14 @@ mod session_search_tests {
 
 #[cfg(test)]
 mod prompt_template_tests {
-    use super::PROMPT_TEMPLATES;
-
     #[test]
-    fn embedded_prompt_templates_are_available() {
-        assert_eq!(PROMPT_TEMPLATES.len(), 3);
-        for (title, description, content) in PROMPT_TEMPLATES {
-            assert!(!title.is_empty());
-            assert!(!description.is_empty());
-            assert!(!content.trim().is_empty());
-        }
-        assert!(PROMPT_TEMPLATES[0].2.contains("## Goal"));
-        assert!(PROMPT_TEMPLATES[1].2.contains("prompt architect"));
-        assert!(PROMPT_TEMPLATES[2].2.contains("Rough request"));
+    fn builtin_prompt_templates_are_available() {
+        let templates = harness_engine::presets::list_prompt_templates().unwrap();
+        let builtins = templates.iter().filter(|template| template.builtin).collect::<Vec<_>>();
+        assert!(builtins.len() >= 3);
+        assert!(builtins.iter().any(|template| template.content.contains("## Goal")));
+        assert!(builtins.iter().any(|template| template.content.contains("prompt architect")));
+        assert!(builtins.iter().any(|template| template.content.contains("Rough request")));
     }
 }
 

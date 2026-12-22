@@ -202,6 +202,16 @@ pub async fn run(
         .route("/api/documents/reindex", post(documents_reindex))
         .route("/api/documents/search", get(documents_search))
         .route("/api/documents/progress", get(documents_progress))
+        .route(
+            "/api/prompt-templates",
+            get(prompt_templates).post(save_prompt_template),
+        )
+        .route("/api/prompt-templates/{id}", delete(delete_prompt_template))
+        .route(
+            "/api/workflow-presets",
+            get(workflow_presets).post(save_workflow_preset),
+        )
+        .route("/api/workflow-presets/{id}", delete(delete_workflow_preset))
         .route("/api/undo", post(undo))
         .route("/api/orchestrator/plans", get(orchestrator_plans))
         .route("/api/orchestrator/tasks", get(orchestrator_tasks))
@@ -2940,6 +2950,133 @@ async fn documents_progress(
         .ok()
         .and_then(|map| map.get(&query.workspace).cloned());
     Json(json!({ "progress": progress })).into_response()
+}
+
+#[derive(Deserialize)]
+struct PromptTemplateBody {
+    #[serde(default)]
+    id: Option<String>,
+    title: String,
+    #[serde(default)]
+    description: String,
+    content: String,
+}
+
+#[derive(Deserialize)]
+struct WorkflowPresetBody {
+    #[serde(default)]
+    id: Option<String>,
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    prompt: String,
+    settings: harness_engine::presets::WorkflowSettings,
+}
+
+async fn prompt_templates(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::presets::list_prompt_templates() {
+        Ok(templates) => Json(json!({ "templates": templates })).into_response(),
+        Err(error) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response()
+        }
+    }
+}
+
+async fn save_prompt_template(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<PromptTemplateBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::presets::save_prompt_template(
+        body.id.as_deref(),
+        &body.title,
+        &body.description,
+        &body.content,
+    ) {
+        Ok(template) => Json(json!({ "template": template })).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+}
+
+async fn delete_prompt_template(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::presets::delete_prompt_template(&id) {
+        Ok(true) => Json(json!({"ok": true})).into_response(),
+        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error": "prompt template not found"}))).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+}
+
+async fn workflow_presets(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::presets::list_workflow_presets() {
+        Ok(presets) => Json(json!({ "presets": presets })).into_response(),
+        Err(error) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response()
+        }
+    }
+}
+
+async fn save_workflow_preset(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<WorkflowPresetBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::presets::save_workflow_preset(
+        body.id.as_deref(),
+        &body.name,
+        &body.description,
+        &body.prompt,
+        body.settings,
+    ) {
+        Ok(preset) => Json(json!({ "preset": preset })).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+}
+
+async fn delete_workflow_preset(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::presets::delete_workflow_preset(&id) {
+        Ok(true) => Json(json!({"ok": true})).into_response(),
+        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({"error": "workflow preset not found"}))).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
 }
 
 #[derive(Deserialize)]

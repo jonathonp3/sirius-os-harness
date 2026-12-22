@@ -106,6 +106,7 @@ settings panel has no API-key or billing sections.
 - **Web research:** opt-in read-only search and page fetch.
 - **Docs:** index explicitly added files, folders, and opt-in code folders
   locally, with progress and optional document retrieval per chat.
+- **Library:** built-in and saved prompt templates plus named workflow presets.
 
 **Why local only:** Lyra is the Electron equivalent of Vega. It deliberately
 omits remote-provider, API-key, secrets, and billing UI so a local-model user
@@ -179,7 +180,7 @@ need the `llama-server` prerequisites from
 - Local runtime status, Start/Stop/Restart controls, and setup validation for
   the llama.cpp service.
 - Text and image attachments, plus a workspace image browser with previews.
-- Prompt-template picker in the composer.
+- Prompt-template library and reusable workflow presets.
 - Sessions sidebar with full-message search and snippets, pin, rename, delete, and
   Markdown/JSON/HTML/text export, including bulk export.
 - Searchable command palette with Ctrl+K.

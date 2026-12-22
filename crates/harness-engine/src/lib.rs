@@ -19,6 +19,7 @@ pub mod orchestrator;
 pub mod paths;
 pub mod permissions;
 pub mod plugins;
+pub mod presets;
 pub mod provider_manager;
 pub mod providers;
 pub mod registry;

@@ -14,12 +14,13 @@ import { TunablesSettings } from "./TunablesSettings";
 import { MemoryPanel } from "./MemoryPanel";
 import { HelpPanel } from "./HelpPanel";
 import { DocumentsPanel } from "./DocumentsPanel";
+import { LibraryPanel } from "./LibraryPanel";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
 import { useFollowScroll } from "./useFollowScroll";
 import { desktop } from "./desktop";
-import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
+import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, WorkflowSettings, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
 type Approval = { id: string; name: string; arguments: string; reason: string };
@@ -125,6 +126,7 @@ export function App() {
   const [gitPermissionStatus, setGitPermissionStatus] = useState("");
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [documentsOpen, setDocumentsOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -303,6 +305,18 @@ export function App() {
   function changeOrchestrator(value: string) {
     setOrchestrator(value);
     void client().setMode(value === "on" ? "orchestrator" : "chat").catch(() => { /* keep local */ });
+  }
+
+  function applyWorkflowSettings(settings: WorkflowSettings) {
+    setEffort(settings.effort);
+    setTeamwork(settings.teamwork ? "on" : "off");
+    setPlan(settings.plan ? "on" : "off");
+    setPermissionMode(settings.permission);
+    setWebResearch(settings.web ? "on" : "off");
+    setDocumentRag(settings.documents ? "on" : "off");
+    if (settings.orchestrator !== (orchestrator === "on")) {
+      changeOrchestrator(settings.orchestrator ? "on" : "off");
+    }
   }
 
   function startSidebarResize(event: React.PointerEvent) {
@@ -871,6 +885,15 @@ export function App() {
     ? searchResults
     : sessions.filter((item) => item.workspace === workspace || (workspace === "home" && !item.workspace))
   ).slice(0, 40);
+  const workflowSettings: WorkflowSettings = {
+    effort,
+    teamwork: teamwork === "on",
+    orchestrator: orchestrator === "on",
+    plan: plan === "on",
+    permission: permissionMode,
+    web: webResearch === "on",
+    documents: documentRag === "on",
+  };
 
   return (
     <div className="shell">
@@ -1257,6 +1280,7 @@ export function App() {
               >
                 {copied ? "Copied" : "Copy chat"}
               </button>
+              <button className="ghost" onClick={() => setLibraryOpen(true)}>Library</button>
               <input
                 ref={imageInput}
                 type="file"
@@ -1335,6 +1359,14 @@ export function App() {
         onEnabledChange={(enabled) => setDocumentRag(enabled ? "on" : "off")}
         onClose={() => setDocumentsOpen(false)}
       />
+      <LibraryPanel
+        open={libraryOpen}
+        prompt={prompt}
+        settings={workflowSettings}
+        onPromptChange={setPrompt}
+        onApplySettings={applyWorkflowSettings}
+        onClose={() => setLibraryOpen(false)}
+      />
       <TasksPanel open={tasksOpen} onClose={() => setTasksOpen(false)} />
       <HelpPanel
         open={helpOpen}
@@ -1373,6 +1405,7 @@ export function App() {
           { id: "refresh", label: "Refresh providers and sessions", run: () => void refresh() },
           { id: "files", label: "Browse workspace files", run: () => setFilesOpen(true) },
           { id: "documents", label: "Manage documents", run: () => setDocumentsOpen(true) },
+          { id: "library", label: "Prompt and workflow library", run: () => setLibraryOpen(true) },
           { id: "tools", label: "Open tool calls", run: () => setToolsOpen(true) },
           { id: "restart", label: "Restart Lyra", hint: "service", run: () => void restart() },
           ...(profiles?.profiles ?? []).map((profile) => ({

@@ -3,8 +3,8 @@
 Use these when you want ChatGPT or DeepSeek Chat to turn a rough idea into a
 well-formed prompt for Vega / DeepSeek Harness.
 
-Vega's composer **Templates** menu embeds these three prompt files for quick
-insertion.
+Vega's composer **Templates** menu and the Prompt & workflow library in Vega
+and Lyra embed these three prompt files for quick insertion.
 
 ## Files
 

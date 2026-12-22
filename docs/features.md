@@ -50,8 +50,9 @@ Vega is the native desktop app for local llama.cpp models.
   mode always enables delegation.
 - Right-click chat export as Markdown, JSON, HTML, or plain text. Bulk-export
   selected chats through the sidebar.
-- Prompt-template picker in the composer for the task brief, task formatter,
-  and website-from-README example.
+- Prompt-template library with built-in templates, saved user prompts, and
+  reusable workflow presets for the prompt plus agent settings. Presets never
+  store or grant Full Access.
 - Markdown rendering with headings, lists, links, inline code, and fenced code
   blocks using the Golden Sand palette.
 - Temporary reasoning block shown while working, removed when the answer is
@@ -123,6 +124,8 @@ Lyra is the local-model edition of Deneb.
   disabled.
 - Documents manager and local hybrid document retrieval for explicitly added
   files, folders, and opt-in code folders, with background indexing progress.
+- Prompt & workflow library shared with Vega, with built-in/user prompt
+  templates and named workflow presets.
 - No API-key, secrets, or billing settings.
 - Vega-family crescent icon with a plum, amber, ivory, and aqua palette.
 

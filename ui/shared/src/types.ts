@@ -161,6 +161,34 @@ export type DocumentsResponse = {
   files: DocumentFile[];
 };
 
+export type PromptTemplate = {
+  id: string;
+  title: string;
+  description: string;
+  content: string;
+  builtin: boolean;
+  updated_at: number;
+};
+
+export type WorkflowSettings = {
+  effort: string;
+  teamwork: boolean;
+  orchestrator: boolean;
+  plan: boolean;
+  permission: string;
+  web: boolean;
+  documents: boolean;
+};
+
+export type WorkflowPreset = {
+  id: string;
+  name: string;
+  description: string;
+  prompt: string;
+  settings: WorkflowSettings;
+  updated_at: number;
+};
+
 export type SessionMessage = {
   role: string;
   content?: string | null;
