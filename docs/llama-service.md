@@ -351,6 +351,11 @@ Leases live in `~/.local/share/sirius-harness/llama-leases/`; a lease whose
 process is gone is pruned on the next acquire or release. Two apps open means
 two leases, and the model stays loaded until both close.
 
+Both apps show the selected model, service health, context size, quantization,
+slots, vision projector, and last tune result in **Settings → Local runtime**.
+The Start and Stop buttons are manual overrides; they do not add or remove the
+app's own lease. Start or stop the model service while no chat is running.
+
 Because of this the unit is installed **disabled**: it starts with the first
 app and stops with the last. Installers run `systemctl --user disable
 llama-server.service` rather than `enable`. For a machine that should serve the

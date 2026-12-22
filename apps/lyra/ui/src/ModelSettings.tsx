@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
+import type { LocalRuntime } from "@sirius/harness-ui";
 
 type LocalModel = { name: string; alias: string; path: string; size: number; selected: boolean };
 type CatalogRepo = { id: string; downloads?: number; likes?: number; pipeline_tag?: string };
@@ -29,6 +30,9 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
   const [catalogBusy, setCatalogBusy] = useState(false);
   const [download, setDownload] = useState<Download>({});
   const [cancelling, setCancelling] = useState(false);
+  const [runtime, setRuntime] = useState<LocalRuntime | null>(null);
+  const [runtimeBusy, setRuntimeBusy] = useState<"start" | "stop" | "refresh" | null>(null);
+  const [runtimeError, setRuntimeError] = useState("");
   const poll = useRef<number | null>(null);
 
   async function loadModels() {
@@ -38,6 +42,31 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
       onChanged?.();
     } catch (error) {
       setMessage(String(error));
+    }
+  }
+
+  async function loadRuntime() {
+    try {
+      setRuntime(await client().localRuntime());
+      setRuntimeError("");
+    } catch (error) {
+      setRuntimeError(String(error));
+    }
+  }
+
+  async function runtimeAction(action: "start" | "stop") {
+    if (action === "stop" && !window.confirm("Stop llama-server? Chats will fail until it is started again.")) return;
+    setRuntimeBusy(action);
+    setMessage(action === "start" ? "Starting llama-server…" : "Stopping llama-server…");
+    try {
+      await client().localRuntimeAction(action);
+      await loadRuntime();
+      setMessage(action === "start" ? "llama-server started." : "llama-server stopped.");
+      onChanged?.();
+    } catch (error) {
+      setMessage(String(error));
+    } finally {
+      setRuntimeBusy(null);
     }
   }
 
@@ -82,6 +111,12 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
       }
     }).catch(() => { /* status is optional while opening the panel */ });
     return () => { if (poll.current) window.clearInterval(poll.current); };
+  }, []);
+
+  useEffect(() => {
+    void loadRuntime();
+    const timer = window.setInterval(() => { void loadRuntime(); }, 5000);
+    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -228,6 +263,22 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
   const activeModel = models.find((model) => model.selected);
   const otherModels = models.filter((model) => !model.selected);
   const totalBytes = models.reduce((sum, model) => sum + (model.size || 0), 0);
+  const selectedRuntime = runtime?.selected as {
+    alias?: string;
+    name?: string;
+    ctx_size?: number;
+  } | undefined;
+  const runtimeModel = runtime?.active || selectedRuntime?.alias || selectedRuntime?.name || "—";
+  const runtimeContext = runtime?.n_ctx ?? selectedRuntime?.ctx_size;
+  const tune = runtime?.tune as {
+    at?: string;
+    best?: Record<string, unknown>;
+    settings?: Record<string, unknown>;
+  } | null | undefined;
+  const tuneSettings = tune?.best ?? tune?.settings;
+  const tuneSummary = tuneSettings
+    ? Object.entries(tuneSettings).map(([key, value]) => `${key}=${String(value)}`).join(", ")
+    : "";
 
   return (
     <>
@@ -272,6 +323,53 @@ export function ModelSettings({ onChanged }: { onChanged?: () => void }) {
           {!models.length && <div className="muted small">No llama.cpp models installed.</div>}
         </div>
         <div className="setting-note">Selecting a model opens an 8-second confirmation. Save and restart applies it to llama-server and Lyra.</div>
+      </section>
+
+      <section>
+        <h3>Local runtime</h3>
+        {runtimeError && <div className="error">{runtimeError}</div>}
+        <div className="setting-row">
+          <span>Service</span>
+          <strong className={runtime?.healthy ? "ok" : "warn"}>
+            {!runtime ? "Checking…" : runtime.healthy ? "Healthy" : "Stopped"}
+          </strong>
+        </div>
+        <div className="setting-row"><span>Active model</span><code>{runtimeModel}</code></div>
+        <div className="setting-row"><span>Context</span><code>{runtimeContext ? `${runtimeContext} tokens` : "—"}</code></div>
+        <div className="setting-row"><span>Quantization</span><code>{runtime?.quant ?? "—"}</code></div>
+        <div className="setting-row"><span>Slots</span><code>{runtime?.slots ?? "—"}</code></div>
+        <div className="setting-row">
+          <span>Vision</span>
+          <code>{runtime?.vision ? runtime.projector ?? "available" : "no projector"}</code>
+        </div>
+        {tuneSummary && (
+          <div className="setting-note">
+            Last tune: {tuneSummary}{tune?.at ? ` · ${tune.at}` : ""}
+          </div>
+        )}
+        <div className="action-row">
+          <button
+            onClick={() => {
+              setRuntimeBusy("refresh");
+              void loadRuntime().finally(() => setRuntimeBusy(null));
+            }}
+            disabled={runtimeBusy !== null}
+          >
+            {runtimeBusy === "refresh" ? "Refreshing…" : "Refresh"}
+          </button>
+          <button
+            onClick={() => void runtimeAction("start")}
+            disabled={runtimeBusy !== null || !runtime || runtime.healthy}
+          >
+            {runtimeBusy === "start" ? "Starting…" : "Start"}
+          </button>
+          <button
+            onClick={() => void runtimeAction("stop")}
+            disabled={runtimeBusy !== null || !runtime?.healthy}
+          >
+            {runtimeBusy === "stop" ? "Stopping…" : "Stop"}
+          </button>
+        </div>
       </section>
 
       <section>

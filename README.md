@@ -169,6 +169,7 @@ need the `llama-server` prerequisites from
 - Native GTK4 and libadwaita app; no local web server required.
 - Local llama.cpp GGUF models, active-model highlighting, and model restart.
 - Hugging Face GGUF search, file selection, download progress, and cancel.
+- Local runtime status and Start/Stop controls for the llama.cpp service.
 - Text and image attachments, plus a workspace image browser with previews.
 - Sessions sidebar with search, pin, rename, delete, and Markdown/text export.
 - Searchable command palette with Ctrl+K.
@@ -194,6 +195,7 @@ need the `llama-server` prerequisites from
 - Settings model picker with an 8-second confirmation and save/restart.
 - Hugging Face GGUF search, file listing, install, and download progress.
 - Cancel in-progress model downloads from the Hugging Face section.
+- Local runtime status and Start/Stop/Refresh controls for the llama.cpp service.
 - Help and diagnostics panel with runtime details, model-server probing, and
   troubleshooting.
 - Per-message feedback and branch-from-response actions.

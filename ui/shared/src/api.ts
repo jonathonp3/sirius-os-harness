@@ -1,6 +1,6 @@
 import { readSse } from "./sse";
 import type { SkillInfo, PluginInfo, McpStatus, McpVerifyResult, AutomationTask } from "./types";
-import type { ChatRequest, DiscoveredModel, HarnessEvent, ManagedModel, ManagedProvider, MemoryEntry, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
+import type { ChatRequest, DiscoveredModel, HarnessEvent, LocalRuntime, ManagedModel, ManagedProvider, MemoryEntry, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 /// Read an error response, preferring the server's `error` field over raw JSON.
 async function errorText(response: Response): Promise<string> {
@@ -99,6 +99,20 @@ export class HarnessClient {
     const response = await fetch(this.url("/api/models"), { headers: this.headers() });
     if (!response.ok) throw new Error(await response.text());
     return response.json()
+  }
+
+  async localRuntime(): Promise<LocalRuntime> {
+    const response = await fetch(this.url("/api/local-runtime"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json()
+  }
+
+  async localRuntimeAction(action: "start" | "stop"): Promise<void> {
+    const response = await fetch(this.url(`/api/local-runtime/${action}`), {
+      method: "POST",
+      headers: this.headers(),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
   }
 
   async selectLocalModel(path: string): Promise<{ ok?: boolean; active?: string }> {

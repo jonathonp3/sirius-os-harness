@@ -71,6 +71,9 @@ Vega is the native desktop app for local llama.cpp models.
 - Agent effort (Off, Low, High, Max) and session permission controls:
   Read Only, Workspace write (default), Accept edits (asks before shell), and
   Full Access (confirmed per session and never persisted).
+- Local runtime panel showing service health, active model, context,
+  quantization, slots, vision projector, and last tune results, with
+  Start/Stop/Refresh controls.
 - MCP server, tool, and failure browser with per-server **Verify**.
 - Each server shows `running` or `idle`. `idle` is healthy: servers start on the
   first tool call, so nothing spawns at startup.
@@ -91,6 +94,8 @@ Lyra is the local-model edition of Deneb.
 - **Save and restart** switches llama-server and restarts Lyra.
 - Hugging Face GGUF search, file listing, install, and download progress.
 - Cancel an in-progress Hugging Face model download.
+- Local runtime status with service health, context, quantization, slots,
+  vision projector, last tune results, and Start/Stop/Refresh controls.
 - Help & diagnostics panel with runtime status, a model-server probe,
   update checks, and troubleshooting guidance.
 - Per-message feedback with an optional negative-rating reason.

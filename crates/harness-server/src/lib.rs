@@ -150,6 +150,8 @@ pub async fn run(
         .route("/api/local-models/select", post(select_local_model))
         .route("/api/local-models/rename", post(rename_local_model))
         .route("/api/local-models/delete", post(delete_local_model))
+        .route("/api/local-runtime", get(local_runtime))
+        .route("/api/local-runtime/{action}", post(local_runtime_action))
         .route("/api/model-catalog/curated", get(model_catalog_curated))
         .route("/api/model-catalog/search", get(model_catalog_search))
         .route("/api/model-catalog/files", get(model_catalog_files))
@@ -450,7 +452,7 @@ async fn modelctl(args: &[&str]) -> Result<String> {
     let helper = format!("{home}/.local/bin/sirius-harness-modelctl");
     let mut command = tokio::process::Command::new(&helper);
     command.args(args);
-    let output = tokio::time::timeout(Duration::from_secs(180), command.output())
+    let output = tokio::time::timeout(Duration::from_secs(300), command.output())
         .await
         .context("model helper timed out")?
         .context("running model helper")?;
@@ -928,6 +930,147 @@ async fn local_models(
         },
         Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response(),
     }
+}
+
+async fn local_runtime(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let status = match modelctl(&["status"]).await {
+        Ok(output) => serde_json::from_str::<Value>(&output).unwrap_or(Value::Null),
+        Err(error) => {
+            return (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    };
+    let selected = status.get("selected").cloned().unwrap_or(Value::Null);
+    let active = status
+        .get("active")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let healthy = status
+        .get("healthy")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let selected_alias = selected
+        .get("alias")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let health_path = local_data_home().join("sirius-harness/llama-health.jsonl");
+    let tune_path = local_data_home().join("sirius-harness/llama-tune.jsonl");
+    let mut quant = None;
+    let mut n_ctx = None;
+    let mut slots = None;
+    if healthy {
+        let url = format!("{}/props", state.config.endpoint.trim_end_matches('/'));
+        if let Ok(response) = state.http.get(url).timeout(Duration::from_secs(2)).send().await {
+            if let Ok(props) = response.json::<Value>().await {
+                quant = props
+                    .get("model_ftype")
+                    .and_then(Value::as_str)
+                    .map(ToString::to_string);
+                n_ctx = props
+                    .pointer("/default_generation_settings/n_ctx")
+                    .and_then(Value::as_u64);
+                slots = props.get("total_slots").and_then(Value::as_u64);
+            }
+        }
+    }
+    if let Some(last) = last_json_line(&health_path) {
+        let model = last.get("model").and_then(Value::as_str).unwrap_or("");
+        if model == selected_alias || (!active.is_empty() && model == active) {
+            if quant.is_none() {
+                quant = last.get("quant").and_then(Value::as_str).map(ToString::to_string);
+            }
+            if n_ctx.is_none() {
+                n_ctx = last.get("n_ctx").and_then(Value::as_u64);
+            }
+            if slots.is_none() {
+                slots = last.get("slots").and_then(Value::as_u64);
+            }
+        }
+    }
+    if n_ctx.is_none() {
+        n_ctx = selected.get("ctx_size").and_then(Value::as_u64);
+    }
+    if slots.is_none() {
+        slots = selected.get("parallel").and_then(Value::as_u64);
+    }
+    let projector = selected
+        .get("mmproj")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string);
+    Json(json!({
+        "selected": selected,
+        "active": active,
+        "healthy": healthy,
+        "quant": quant,
+        "n_ctx": n_ctx,
+        "slots": slots,
+        "vision": projector.is_some(),
+        "projector": projector,
+        "tune": last_json_line(&tune_path),
+    }))
+    .into_response()
+}
+
+async fn local_runtime_action(
+    State(state): State<Arc<AppState>>,
+    Path(action): Path<String>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    if action != "start" && action != "stop" {
+        return (StatusCode::BAD_REQUEST, "action must be start or stop").into_response();
+    }
+    let has_active_sessions = state
+        .active_sessions
+        .lock()
+        .map(|sessions| !sessions.is_empty())
+        .unwrap_or(true);
+    if has_active_sessions {
+        return (
+            StatusCode::CONFLICT,
+            "stop the running chat before changing the local model server",
+        )
+            .into_response();
+    }
+    let result = if action == "start" {
+        modelctl(&["start"]).await
+    } else {
+        modelctl(&["stop"]).await
+    };
+    match result {
+        Ok(output) => Json(json!({ "ok": true, "action": action, "output": output })).into_response(),
+        Err(error) => {
+            (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    }
+}
+
+fn local_data_home() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/share"))
+}
+
+fn last_json_line(path: &std::path::Path) -> Option<Value> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .and_then(|line| serde_json::from_str::<Value>(line).ok())
 }
 
 #[derive(Deserialize)]

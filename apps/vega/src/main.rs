@@ -1783,6 +1783,217 @@ fn modelctl_json(args: &[&str]) -> Result<serde_json::Value, String> {
     serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())
 }
 
+fn runtime_data_home() -> PathBuf {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"))
+}
+
+fn last_json_line(path: &Path) -> Option<serde_json::Value> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .and_then(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+}
+
+fn runtime_tune_summary(tune: Option<&serde_json::Value>) -> String {
+    let Some(tune) = tune else {
+        return "No tune result yet.".to_string();
+    };
+    let settings = tune.get("best").or_else(|| tune.get("settings"));
+    let mut summary = settings
+        .and_then(serde_json::Value::as_object)
+        .map(|settings| {
+            settings
+                .iter()
+                .map(|(key, value)| {
+                    format!(
+                        "{key}={}",
+                        value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string())
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default();
+    if summary.is_empty() {
+        summary = "No tune result yet.".to_string();
+    }
+    if let Some(at) = tune.get("at").and_then(serde_json::Value::as_str) {
+        summary.push_str(&format!(" · {at}"));
+    }
+    summary
+}
+
+fn local_runtime_snapshot() -> Result<serde_json::Value, String> {
+    let status = modelctl_json(&["status"])?;
+    let selected = status
+        .get("selected")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    let active = status
+        .get("active")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let healthy = status
+        .get("healthy")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let selected_alias = selected
+        .get("alias")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("");
+    let data_home = runtime_data_home();
+    let health = last_json_line(&data_home.join("sirius-harness/llama-health.jsonl"));
+    let health = health.filter(|entry| {
+        let model = entry.get("model").and_then(serde_json::Value::as_str).unwrap_or("");
+        model == selected_alias || (!active.is_empty() && model == active)
+    });
+    let quant = health
+        .as_ref()
+        .and_then(|entry| entry.get("quant").and_then(serde_json::Value::as_str))
+        .map(str::to_string);
+    let n_ctx = health
+        .as_ref()
+        .and_then(|entry| entry.get("n_ctx").and_then(serde_json::Value::as_u64))
+        .or_else(|| selected.get("ctx_size").and_then(serde_json::Value::as_u64));
+    let slots = health
+        .as_ref()
+        .and_then(|entry| entry.get("slots").and_then(serde_json::Value::as_u64))
+        .or_else(|| selected.get("parallel").and_then(serde_json::Value::as_u64));
+    let projector = selected
+        .get("mmproj")
+        .and_then(serde_json::Value::as_str)
+        .filter(|value| !value.is_empty());
+    let tune = last_json_line(&data_home.join("sirius-harness/llama-tune.jsonl"));
+    Ok(serde_json::json!({
+        "active": active,
+        "healthy": healthy,
+        "selected": selected,
+        "quant": quant,
+        "n_ctx": n_ctx,
+        "slots": slots,
+        "vision": projector.is_some(),
+        "projector": projector,
+        "tune": tune,
+    }))
+}
+
+fn runtime_value_label() -> gtk::Label {
+    let label = gtk::Label::new(None);
+    label.add_css_class("dim-label");
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    label.set_max_width_chars(56);
+    label.set_tooltip_text(None);
+    label
+}
+
+#[derive(Clone)]
+struct RuntimeLabels {
+    service: gtk::Label,
+    active: gtk::Label,
+    context: gtk::Label,
+    quant: gtk::Label,
+    slots: gtk::Label,
+    vision: gtk::Label,
+    tune: adw::ActionRow,
+    status: gtk::Label,
+}
+
+fn apply_runtime_labels(labels: &RuntimeLabels, snapshot: Result<serde_json::Value, String>) {
+    match snapshot {
+        Ok(value) => {
+            let healthy = value.get("healthy").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            labels.service.set_text(if healthy { "Healthy" } else { "Stopped" });
+            let selected = value.get("selected").cloned().unwrap_or(serde_json::Value::Null);
+            let active = value.get("active").and_then(serde_json::Value::as_str).unwrap_or("");
+            let selected_name = selected
+                .get("alias")
+                .and_then(serde_json::Value::as_str)
+                .or_else(|| selected.get("name").and_then(serde_json::Value::as_str))
+                .unwrap_or("—");
+            labels.active.set_text(if active.is_empty() { selected_name } else { active });
+            let context = value
+                .get("n_ctx")
+                .and_then(serde_json::Value::as_u64)
+                .or_else(|| selected.get("ctx_size").and_then(serde_json::Value::as_u64));
+            labels.context.set_text(&context.map(|n| format!("{n} tokens")).unwrap_or_else(|| "—".to_string()));
+            labels.quant.set_text(
+                value
+                    .get("quant")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("—"),
+            );
+            let slots = value
+                .get("slots")
+                .and_then(serde_json::Value::as_u64)
+                .or_else(|| selected.get("parallel").and_then(serde_json::Value::as_u64));
+            labels.slots.set_text(&slots.map(|n| n.to_string()).unwrap_or_else(|| "—".to_string()));
+            let projector = value.get("projector").and_then(serde_json::Value::as_str);
+            labels.vision.set_text(if projector.is_some() { "Ready" } else { "None" });
+            labels.vision.set_tooltip_text(projector);
+            labels.tune.set_subtitle(&runtime_tune_summary(value.get("tune")));
+            labels.status.set_text("");
+        }
+        Err(error) => {
+            labels.service.set_text("Unavailable");
+            labels.active.set_text("—");
+            labels.context.set_text("—");
+            labels.quant.set_text("—");
+            labels.slots.set_text("—");
+            labels.vision.set_text("—");
+            labels.vision.set_tooltip_text(None);
+            labels.tune.set_subtitle("No tune result yet.");
+            labels.status.set_text(&format!("Runtime status unavailable: {error}"));
+        }
+    }
+}
+
+fn refresh_runtime_labels(labels: &RuntimeLabels) {
+    apply_runtime_labels(labels, local_runtime_snapshot());
+}
+
+fn run_runtime_action(
+    action: &'static str,
+    labels: &RuntimeLabels,
+    state: &Rc<RefCell<AppState>>,
+) {
+    if state.borrow().busy {
+        labels.status.set_text("Stop the running chat first.");
+        return;
+    }
+    labels.status.set_text(if action == "start" {
+        "Starting llama-server…"
+    } else {
+        "Stopping llama-server…"
+    });
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(modelctl_json(&[action]));
+    });
+    let labels = labels.clone();
+    gtk::glib::timeout_add_local(Duration::from_millis(250), move || {
+        match receiver.try_recv() {
+            Ok(Ok(_)) => {
+                refresh_runtime_labels(&labels);
+                labels.status.set_text(if action == "start" {
+                    "llama-server started."
+                } else {
+                    "llama-server stopped."
+                });
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                labels.status.set_text(&format!("{action} failed: {error}"));
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => gtk::glib::ControlFlow::Break,
+        }
+    });
+}
+
 fn start_download_monitor(
     dialog: adw::Window,
     status: gtk::Label,
@@ -4277,6 +4488,87 @@ fn main() -> anyhow::Result<()> {
             });
             agent_group.add(&orchestrator_row);
             page.add(&agent_group);
+
+            let runtime_group = adw::PreferencesGroup::new();
+            runtime_group.set_title("Local runtime");
+            runtime_group.set_description(Some("Health, context, tuning and lifecycle for the local llama.cpp service."));
+            let runtime_service = runtime_value_label();
+            let runtime_active = runtime_value_label();
+            let runtime_context = runtime_value_label();
+            let runtime_quant = runtime_value_label();
+            let runtime_slots = runtime_value_label();
+            let runtime_vision = runtime_value_label();
+            let runtime_tune = adw::ActionRow::new();
+            runtime_tune.set_title("Last tune");
+            runtime_tune.set_subtitle("No tune result yet.");
+            runtime_tune.set_subtitle_selectable(true);
+            for (title, value) in [
+                ("Service", &runtime_service),
+                ("Active model", &runtime_active),
+                ("Context", &runtime_context),
+                ("Quantization", &runtime_quant),
+                ("Slots", &runtime_slots),
+                ("Vision", &runtime_vision),
+            ] {
+                let row = adw::ActionRow::new();
+                row.set_title(title);
+                row.add_suffix(value);
+                runtime_group.add(&row);
+            }
+            runtime_group.add(&runtime_tune);
+            let runtime_buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let runtime_refresh = gtk::Button::with_label("Refresh");
+            let runtime_start = gtk::Button::with_label("Start");
+            let runtime_stop = gtk::Button::with_label("Stop");
+            runtime_buttons.append(&runtime_refresh);
+            runtime_buttons.append(&runtime_start);
+            runtime_buttons.append(&runtime_stop);
+            runtime_group.add(&runtime_buttons);
+            let runtime_status = gtk::Label::new(None);
+            runtime_status.set_xalign(0.0);
+            runtime_status.set_wrap(true);
+            runtime_status.add_css_class("dim-label");
+            runtime_group.add(&runtime_status);
+            let runtime_labels = RuntimeLabels {
+                service: runtime_service,
+                active: runtime_active,
+                context: runtime_context,
+                quant: runtime_quant,
+                slots: runtime_slots,
+                vision: runtime_vision,
+                tune: runtime_tune,
+                status: runtime_status,
+            };
+            let refresh_labels = runtime_labels.clone();
+            runtime_refresh.connect_clicked(move |_| refresh_runtime_labels(&refresh_labels));
+            let start_labels = runtime_labels.clone();
+            let start_state = state_settings.clone();
+            runtime_start.connect_clicked(move |_| {
+                run_runtime_action("start", &start_labels, &start_state);
+            });
+            let stop_labels = runtime_labels.clone();
+            let stop_state = state_settings.clone();
+            let stop_window = window_settings.clone();
+            runtime_stop.connect_clicked(move |_| {
+                let dialog = adw::MessageDialog::new(
+                    Some(&stop_window),
+                    Some("Stop llama-server?"),
+                    Some("Chats will fail until the local model service is started again."),
+                );
+                dialog.add_response("cancel", "Cancel");
+                dialog.add_response("stop", "Stop");
+                dialog.set_response_appearance("stop", adw::ResponseAppearance::Destructive);
+                let labels_dialog = stop_labels.clone();
+                let state_dialog = stop_state.clone();
+                dialog.connect_response(None, move |_, response| {
+                    if response == "stop" {
+                        run_runtime_action("stop", &labels_dialog, &state_dialog);
+                    }
+                });
+                dialog.present();
+            });
+            refresh_runtime_labels(&runtime_labels);
+            page.add(&runtime_group);
 
             let git_group = adw::PreferencesGroup::new();
             git_group.set_title("Git permissions");

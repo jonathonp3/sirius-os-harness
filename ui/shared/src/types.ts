@@ -87,6 +87,18 @@ export type ProfilesResponse = {
   source: string;
 };
 
+export type LocalRuntime = {
+  selected?: Record<string, unknown>;
+  active?: string;
+  healthy?: boolean;
+  quant?: string | null;
+  n_ctx?: number | null;
+  slots?: number | null;
+  vision?: boolean;
+  projector?: string | null;
+  tune?: Record<string, unknown> | null;
+};
+
 export type SessionMessage = {
   role: string;
   content?: string | null;
