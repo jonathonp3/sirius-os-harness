@@ -2827,6 +2827,7 @@ version = "1.2.39"
 dependencies = [
  "anyhow",
  "async-trait",
+ "base64 0.22.1",
  "gtk4",
  "harness-engine",
  "harness-gtk",

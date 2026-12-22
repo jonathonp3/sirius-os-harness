@@ -168,6 +168,7 @@ need the `llama-server` prerequisites from
 - Native GTK4 and libadwaita app; no local web server required.
 - Local llama.cpp GGUF models, active-model highlighting, and model restart.
 - Hugging Face GGUF search, file selection, download progress, and cancel.
+- Text and image attachments, plus a workspace image browser with previews.
 - Sessions sidebar with search, pin, rename, delete, and Markdown/text export.
 - Streaming Markdown with headings, lists, links, inline code, and fenced code
   blocks styled with the Golden Sand palette.

@@ -9,7 +9,8 @@ use libadwaita as adw;
 use adw::prelude::*;
 use gtk4 as gtk;
 use gtk::prelude::*;
-use harness_engine::agent::{self, Config, EventSink};
+use base64::Engine;
+use harness_engine::agent::{self, run_with_images, Config, EventSink};
 use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::plugins::{self, Plugin};
 use harness_engine::approval::{ApprovalRequest, Approver};
@@ -119,6 +120,10 @@ struct AppState {
     disabled_file: PathBuf,
     orchestrator: bool,
     plan_mode: bool,
+    /// Text files staged for the next message.
+    attachments: Vec<(String, String)>,
+    /// Image data URLs staged for the next message.
+    images: Vec<(String, String)>,
 }
 
 /// Ask for a single line of text. Used by the model panel to rename a file.
@@ -287,6 +292,32 @@ fn input_text(view: &sourceview5::View) -> String {
 
 fn input_clear(view: &sourceview5::View) {
     view.buffer().set_text("");
+}
+
+fn attachments_summary(state: &Rc<RefCell<AppState>>) -> String {
+    let st = state.borrow();
+    let mut parts = Vec::new();
+    for (name, _) in &st.attachments {
+        parts.push(format!("📄 {name}"));
+    }
+    for (name, _) in &st.images {
+        parts.push(format!("🖼 {name}"));
+    }
+    parts.join("   ")
+}
+
+fn selected_model_projector() -> Option<String> {
+    let value = std::fs::read_to_string(
+        harness_engine::config_home().join("sirius-harness/selected-model.json"),
+    )
+    .ok()
+    .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())?;
+    value
+        .get("mmproj")
+        .and_then(|projector| projector.as_str())
+        .map(str::trim)
+        .filter(|projector| !projector.is_empty())
+        .map(str::to_string)
 }
 
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
@@ -650,6 +681,118 @@ fn show_preview(parent: &impl IsA<gtk::Window>, path: std::path::PathBuf) {
         boxed.append(&gtk::ScrolledWindow::builder().child(&view).vexpand(true).build());
         toolbar.set_content(Some(&boxed));
     }
+    panel.set_content(Some(&toolbar));
+    panel.present();
+}
+
+fn collect_image_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth > 3 || out.len() >= 300 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return; };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let hidden = path.file_name().map(|name| name.to_string_lossy().starts_with('.')).unwrap_or(false);
+        if path.is_dir() {
+            if !hidden {
+                collect_image_files(&path, depth + 1, out);
+            }
+            continue;
+        }
+        let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+        if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
+            out.push(path);
+        }
+    }
+}
+
+fn show_image_browser(parent: &impl IsA<gtk::Window>, root: &Path) {
+    let panel = adw::Window::builder()
+        .title("Images")
+        .transient_for(parent)
+        .default_width(900)
+        .default_height(620)
+        .build();
+    let header = adw::HeaderBar::new();
+    let list = gtk::ListBox::new();
+    list.add_css_class("navigation-sidebar");
+    let list_scroll = gtk::ScrolledWindow::builder()
+        .child(&list)
+        .min_content_width(250)
+        .vexpand(true)
+        .build();
+    let caption = gtk::Label::new(Some("Select an image"));
+    caption.set_xalign(0.0);
+    caption.add_css_class("dim-label");
+    caption.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+    caption.set_margin_start(8);
+    caption.set_margin_end(8);
+    caption.set_margin_top(6);
+    caption.set_margin_bottom(6);
+    let picture = gtk::Picture::new();
+    picture.set_can_shrink(true);
+    picture.set_hexpand(true);
+    picture.set_vexpand(true);
+    let preview = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    preview.append(&caption);
+    preview.append(&picture);
+    let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
+    paned.set_start_child(Some(&list_scroll));
+    paned.set_end_child(Some(&preview));
+    paned.set_position(270);
+    paned.set_resize_start_child(false);
+    paned.set_wide_handle(true);
+
+    let mut images = Vec::new();
+    collect_image_files(root, 0, &mut images);
+    images.sort();
+    if images.is_empty() {
+        let row = gtk::ListBoxRow::new();
+        let label = gtk::Label::new(Some("No images in this workspace"));
+        label.add_css_class("dim-label");
+        label.set_margin_top(8);
+        label.set_margin_bottom(8);
+        label.set_margin_start(8);
+        label.set_margin_end(8);
+        row.set_child(Some(&label));
+        list.append(&row);
+    } else {
+        for path in &images {
+            let row = gtk::ListBoxRow::new();
+            let label = gtk::Label::new(Some(
+                &path.strip_prefix(root).unwrap_or(path).to_string_lossy(),
+            ));
+            label.set_xalign(0.0);
+            label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+            label.set_tooltip_text(Some(&path.to_string_lossy()));
+            label.set_margin_top(5);
+            label.set_margin_bottom(5);
+            label.set_margin_start(8);
+            label.set_margin_end(8);
+            row.set_child(Some(&label));
+            row.set_widget_name(&path.to_string_lossy());
+            list.append(&row);
+        }
+    }
+    let picture_select = picture.clone();
+    let caption_select = caption.clone();
+    list.connect_row_selected(move |_, row| {
+        let Some(row) = row else { return; };
+        let path = PathBuf::from(row.widget_name().to_string());
+        if path.as_os_str().is_empty() {
+            return;
+        }
+        caption_select.set_text(&path.display().to_string());
+        caption_select.set_tooltip_text(Some(&path.to_string_lossy()));
+        picture_select.set_filename(Some(path));
+    });
+    if let Some(first) = list.row_at_index(0) {
+        list.select_row(Some(&first));
+    }
+
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    toolbar.set_content(Some(&paned));
     panel.set_content(Some(&toolbar));
     panel.present();
 }
@@ -1131,6 +1274,7 @@ fn main() -> anyhow::Result<()> {
         session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(), cancel: None, task: None, selected: HashSet::new(),
         plugins, skills, disabled_skills, disabled_plugins, disabled_file, orchestrator, plan_mode: false,
+        attachments: Vec::new(), images: Vec::new(),
     }));
     let tx_ready = state.borrow().tx.clone();
     {
@@ -1230,6 +1374,7 @@ fn main() -> anyhow::Result<()> {
         let mcp_button = gtk::Button::with_label("MCP");
         let tasks_button = gtk::Button::with_label("Tasks");
         let files_button = gtk::Button::with_label("Files");
+        let images_button = gtk::Button::with_label("Images");
         let memory_button = gtk::Button::with_label("Memory");
         let help_button = gtk::Button::with_label("Help");
         let models_button = gtk::Button::with_label("Models");
@@ -1240,11 +1385,12 @@ fn main() -> anyhow::Result<()> {
         header_actions.append(&mcp_button);
         header_actions.append(&tasks_button);
         header_actions.append(&files_button);
+        header_actions.append(&images_button);
         header_actions.append(&memory_button);
         harness_gtk::overflow::install(&window, &header_actions, vec![
             help_button.clone().upcast(), settings_button.clone().upcast(), models_button.clone().upcast(),
             mcp_button.clone().upcast(), tasks_button.clone().upcast(), files_button.clone().upcast(),
-            memory_button.clone().upcast(),
+            images_button.clone().upcast(), memory_button.clone().upcast(),
         ], 1050, None);
         {
             let memory_state = state.clone();
@@ -1473,6 +1619,136 @@ fn main() -> anyhow::Result<()> {
             let content = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
             if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&content); }
         });
+        let attach_text = gtk::Button::with_label("Attach");
+        attach_text.set_tooltip_text(Some("Attach text files to the next message"));
+        let attach_image = gtk::Button::with_label("Image");
+        attach_image.set_tooltip_text(Some("Attach images to the next message"));
+        let clear_attachments = gtk::Button::with_label("Clear");
+        clear_attachments.add_css_class("flat");
+        clear_attachments.set_tooltip_text(Some("Remove staged attachments"));
+        let attachment_label = gtk::Label::new(None);
+        attachment_label.set_xalign(0.0);
+        attachment_label.set_hexpand(true);
+        attachment_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        attachment_label.add_css_class("dim-label");
+        let attachment_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        attachment_bar.set_margin_top(6);
+        attachment_bar.set_margin_start(12);
+        attachment_bar.set_margin_end(12);
+        attachment_bar.append(&attach_text);
+        attachment_bar.append(&attach_image);
+        attachment_bar.append(&clear_attachments);
+        attachment_bar.append(&attachment_label);
+
+        let state_attach_text = state.clone();
+        let label_attach_text = attachment_label.clone();
+        let status_attach_text = status.clone();
+        let window_attach_text = window.clone();
+        attach_text.connect_clicked(move |_| {
+            let chooser = gtk::FileChooserNative::builder()
+                .title("Attach text files")
+                .transient_for(&window_attach_text)
+                .action(gtk::FileChooserAction::Open)
+                .build();
+            chooser.set_select_multiple(true);
+            let state_pick = state_attach_text.clone();
+            let label_pick = label_attach_text.clone();
+            let status_pick = status_attach_text.clone();
+            chooser.connect_response(move |chooser, response| {
+                if response == gtk::ResponseType::Accept {
+                    let files = chooser.files();
+                    for index in 0..files.n_items() {
+                        let Some(file) = files.item(index).and_then(|item| item.downcast::<gtk::gio::File>().ok()) else { continue; };
+                        let Some(path) = file.path() else { continue; };
+                        let Ok(metadata) = std::fs::metadata(&path) else { continue; };
+                        if metadata.len() > 200_000 {
+                            status_pick.set_text("Text attachment is too large (200 KB limit).");
+                            continue;
+                        }
+                        let Ok(content) = std::fs::read_to_string(&path) else { continue; };
+                        let name = path.file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+                        let mut st = state_pick.borrow_mut();
+                        if st.attachments.len() >= 4 {
+                            status_pick.set_text("At most four text attachments per message.");
+                            break;
+                        }
+                        st.attachments.push((name, content));
+                    }
+                    label_pick.set_text(&attachments_summary(&state_pick));
+                }
+                chooser.destroy();
+            });
+            chooser.show();
+        });
+
+        let state_attach_image = state.clone();
+        let label_attach_image = attachment_label.clone();
+        let status_attach_image = status.clone();
+        let window_attach_image = window.clone();
+        attach_image.connect_clicked(move |_| {
+            if selected_model_projector().is_none() {
+                status_attach_image.set_text("No vision projector is selected; image attachments may fail.");
+            }
+            let chooser = gtk::FileChooserNative::builder()
+                .title("Attach images")
+                .transient_for(&window_attach_image)
+                .action(gtk::FileChooserAction::Open)
+                .build();
+            chooser.set_select_multiple(true);
+            let filter = gtk::FileFilter::new();
+            filter.set_name(Some("Images"));
+            filter.add_mime_type("image/*");
+            chooser.add_filter(&filter);
+            let state_pick = state_attach_image.clone();
+            let label_pick = label_attach_image.clone();
+            let status_pick = status_attach_image.clone();
+            chooser.connect_response(move |chooser, response| {
+                if response == gtk::ResponseType::Accept {
+                    let files = chooser.files();
+                    for index in 0..files.n_items() {
+                        let Some(file) = files.item(index).and_then(|item| item.downcast::<gtk::gio::File>().ok()) else { continue; };
+                        let Some(path) = file.path() else { continue; };
+                        let Ok(metadata) = std::fs::metadata(&path) else { continue; };
+                        if metadata.len() > 8 * 1024 * 1024 {
+                            status_pick.set_text("Image attachment is too large (8 MB limit).");
+                            continue;
+                        }
+                        let Ok(bytes) = std::fs::read(&path) else { continue; };
+                        let name = path.file_name().map(|value| value.to_string_lossy().to_string()).unwrap_or_else(|| "image".into());
+                        let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("png");
+                        let mime = match ext.to_ascii_lowercase().as_str() {
+                            "jpg" | "jpeg" => "image/jpeg",
+                            "webp" => "image/webp",
+                            "gif" => "image/gif",
+                            "svg" => "image/svg+xml",
+                            _ => "image/png",
+                        };
+                        let data = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes));
+                        let mut st = state_pick.borrow_mut();
+                        if st.images.len() >= 4 {
+                            status_pick.set_text("At most four image attachments per message.");
+                            break;
+                        }
+                        st.images.push((name, data));
+                    }
+                    label_pick.set_text(&attachments_summary(&state_pick));
+                }
+                chooser.destroy();
+            });
+            chooser.show();
+        });
+
+        let state_clear_attachments = state.clone();
+        let label_clear_attachments = attachment_label.clone();
+        let status_clear_attachments = status.clone();
+        clear_attachments.connect_clicked(move |_| {
+            let mut st = state_clear_attachments.borrow_mut();
+            st.attachments.clear();
+            st.images.clear();
+            drop(st);
+            label_clear_attachments.set_text("");
+            status_clear_attachments.set_text("attachments cleared");
+        });
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         row.set_margin_top(8); row.set_margin_bottom(8); row.set_margin_start(12); row.set_margin_end(12);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -1486,7 +1762,7 @@ fn main() -> anyhow::Result<()> {
         row.append(&entry_scroll); row.append(&actions);
         let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
         bottom.set_vexpand(true);
-        bottom.append(&status); bottom.append(&row);
+        bottom.append(&status); bottom.append(&attachment_bar); bottom.append(&row);
         let chat_pane = gtk::Paned::new(gtk::Orientation::Vertical);
         chat_pane.set_start_child(Some(&text_scroll));
         chat_pane.set_end_child(Some(&bottom));
@@ -1882,6 +2158,7 @@ fn main() -> anyhow::Result<()> {
         let scroll_send = text_scroll.clone();
         let status_send = status.clone();
         let entry_send = entry.clone();
+        let attachment_send = attachment_label.clone();
 
         let session_list_send = session_list.clone();
         let chat_view_send = chat_view.clone();
@@ -1898,6 +2175,14 @@ fn main() -> anyhow::Result<()> {
                 status_send.set_text("starting the local model…");
                 return;
             }
+            let mut request = prompt.clone();
+            for (name, content) in &st.attachments {
+                request.push_str(&format!("\n\nAttached file: {name}\n```\n{content}\n```"));
+            }
+            let images: Vec<String> = st.images.iter().map(|(_, data)| data.clone()).collect();
+            st.attachments.clear();
+            st.images.clear();
+            attachment_send.set_text("");
             input_clear(&entry_send);
             if title_send.text() == "New chat" { title_send.set_text(&prompt.chars().take(60).collect::<String>()); }
             st.busy = true;
@@ -1906,7 +2191,7 @@ fn main() -> anyhow::Result<()> {
             // following even if the user had scrolled up to read history.
             chat_view_send.resume_following();
             chat_view_send.append_role("You");
-            chat_view_send.append_user(&format!("{prompt}\n"));
+            chat_view_send.append_user(&format!("{request}\n"));
             chat_view_send.append_role("Agent");
             let response_mark = chat_view_send.begin_assistant();
             st.response_start = Some(response_mark);
@@ -2016,11 +2301,11 @@ fn main() -> anyhow::Result<()> {
                 };
                 let mut sink = Sink(tx.clone());
                 let task_prompt = if plan_mode {
-                    format!("[Plan mode: read-only. Do not edit files or run shell commands. Explore, inspect, and produce a concrete plan with risks and next steps.]\n\n{prompt}")
+                    format!("[Plan mode: read-only. Do not edit files or run shell commands. Explore, inspect, and produce a concrete plan with risks and next steps.]\n\n{request}")
                 } else {
-                    prompt.clone()
+                    request.clone()
                 };
-                match agent::run(config, &session, &task_prompt, history, &mut sink).await {
+                match run_with_images(config, &session, &task_prompt, history, images, &mut sink).await {
                     Ok(_) => { let _ = tx.send(UiEvent::Done); }
                     Err(error) => { let _ = tx.send(UiEvent::Error(format!("{error:#}"))); }
                 }
@@ -2217,6 +2502,7 @@ fn main() -> anyhow::Result<()> {
         let chat_view_new = chat_view.clone();
         let title_new = chat_title.clone();
         let list_new = session_list.clone();
+        let attachment_new = attachment_label.clone();
         new_chat.connect_clicked(move |_| {
             {
                 let mut st = state_new.borrow_mut();
@@ -2227,9 +2513,12 @@ fn main() -> anyhow::Result<()> {
                 st.response_text.clear();
                 st.reasoning_row = None;
                 st.tool_rows.clear();
+                st.attachments.clear();
+                st.images.clear();
             }
             chat_view_new.clear();
             title_new.set_text("New chat");
+            attachment_new.set_text("");
             list_new.unselect_all();
         });
         let window_mcp = window.clone();
@@ -2465,6 +2754,13 @@ fn main() -> anyhow::Result<()> {
             browser.present();
         });
 
+        let window_images = window.clone();
+        let state_images = state.clone();
+        images_button.connect_clicked(move |_| {
+            let workspace = state_images.borrow().workspace.clone();
+            show_image_browser(&window_images, &workspace);
+        });
+
         let window_help = window.clone();
         let state_help = state.clone();
         let active_help = active_panel.clone();
@@ -2553,6 +2849,8 @@ fn main() -> anyhow::Result<()> {
                 let badge = gtk::Label::new(Some("ACTIVE")); badge.add_css_class("active-badge"); badge.add_css_class("caption"); title_row.append(&badge);
                 content.append(&title_row);
                 let meta = gtk::Label::new(Some(&format!("{size} · {}", active.display()))); meta.set_xalign(0.0); meta.set_wrap(true); meta.set_selectable(true); meta.add_css_class("dim-label"); content.append(&meta);
+                let vision = selected_model_projector().map(|projector| format!("Vision projector: {projector}")).unwrap_or_else(|| "Vision projector: none".to_string());
+                let vision_label = gtk::Label::new(Some(&vision)); vision_label.set_xalign(0.0); vision_label.set_wrap(true); vision_label.set_selectable(true); vision_label.add_css_class("dim-label"); content.append(&vision_label);
                 let active_controls = gtk::Box::new(gtk::Orientation::Horizontal, 4);
                 let restart = gtk::Button::with_label("Restart model"); restart.add_css_class("suggested-action");
                 let panel_restart = panel.clone(); let status_restart = model_status.clone(); let state_restart = state_models.clone(); let refresh_restart = models_refresh.clone(); let path_restart = active.clone();
