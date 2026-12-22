@@ -154,6 +154,68 @@ export type LocalModelDetails = {
   healthy: boolean;
 };
 
+export type BenchmarkRun = {
+  cold?: boolean;
+  prompt_tokens?: number;
+  prompt_ms?: number;
+  prefill_tps?: number;
+  completion_tokens?: number;
+  completion_ms?: number;
+  decode_tps?: number;
+  wall_s?: number;
+  source?: string;
+};
+
+export type BenchmarkEntry = {
+  at?: string;
+  model?: string;
+  quant?: string;
+  n_ctx?: number;
+  slots?: number;
+  max_tokens?: number;
+  ctx_size?: number;
+  gpu_layers?: number;
+  cold?: BenchmarkRun;
+  warm?: BenchmarkRun;
+};
+
+export type TuneEntry = {
+  at?: string;
+  round?: string;
+  settings?: Record<string, unknown>;
+  run?: BenchmarkRun | null;
+  best?: Record<string, unknown>;
+};
+
+export type PerformanceHistory = {
+  benchmarks: BenchmarkEntry[];
+  tune: TuneEntry[];
+  selected?: Record<string, unknown>;
+  active?: string;
+  healthy?: boolean;
+};
+
+export type ModelCompareSide = {
+  path: string;
+  alias: string;
+  quant?: string | null;
+  architecture?: string | null;
+  size: number;
+  content: string;
+  prompt_tokens?: number | null;
+  completion_tokens?: number | null;
+  wall_ms: number;
+};
+
+export type ModelCompareResult = {
+  prompt: string;
+  max_tokens: number;
+  left: ModelCompareSide;
+  right: ModelCompareSide;
+  original_restored: boolean;
+  restore_error?: string | null;
+};
+
 export type DocumentSource = {
   workspace: string;
   path: string;
@@ -240,8 +302,11 @@ export type SessionDetail = {
 };
 
 export type SyncConfig = {
+  mode: string;
   folder: string;
   owner: string;
+  server_url: string;
+  token: string;
   last_sync_at: number;
 };
 
@@ -269,6 +334,7 @@ export type SyncReport = {
 export type SyncStatus = {
   config: SyncConfig;
   shared: SharedSession[];
+  shared_error?: string | null;
 };
 
 export type SkillInfo = { name: string; description: string };

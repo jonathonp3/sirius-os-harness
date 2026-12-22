@@ -13,7 +13,7 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header::{AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_TYPE}};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use futures_util::StreamExt;
 use serde::Deserialize;
@@ -157,6 +157,9 @@ pub async fn run(
         .route("/api/local-runtime", get(local_runtime))
         .route("/api/local-runtime/doctor", get(local_runtime_doctor))
         .route("/api/local-runtime/{action}", post(local_runtime_action))
+        .route("/api/performance", get(performance_history))
+        .route("/api/performance/bench", post(performance_bench))
+        .route("/api/model-compare", post(model_compare))
         .route("/api/model-catalog/curated", get(model_catalog_curated))
         .route("/api/model-catalog/search", get(model_catalog_search))
         .route("/api/model-catalog/files", get(model_catalog_files))
@@ -179,8 +182,23 @@ pub async fn run(
         .route("/api/sessions/{id}/branch", post(branch_session))
         .route("/api/sync", get(sync_status))
         .route("/api/sync/config", post(sync_save_config))
+        .route("/api/sync/hosted/config", post(sync_save_hosted_config))
         .route("/api/sync/run", post(sync_run))
         .route("/api/sync/import", post(sync_import))
+        .route(
+            "/api/sync/accounts",
+            get(list_sync_accounts).post(create_sync_account),
+        )
+        .route("/api/sync/accounts/{id}", delete(delete_sync_account))
+        .route("/api/sync/hosted/list", get(hosted_sync_list))
+        .route(
+            "/api/sync/hosted/session",
+            put(hosted_sync_put).layer(DefaultBodyLimit::max(40 * 1024 * 1024)),
+        )
+        .route(
+            "/api/sync/hosted/session/{owner_id}/{session_id}",
+            get(hosted_sync_get),
+        )
         .route("/api/feedback", post(submit_feedback))
         .route("/api/workspaces", get(list_workspaces).post(create_workspace))
         .route("/api/workspaces/{id}", delete(delete_workspace))
@@ -1208,6 +1226,115 @@ async fn local_runtime_action(
     }
 }
 
+async fn performance_history(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match modelctl(&["history"]).await {
+        Ok(output) => match serde_json::from_str::<Value>(&output) {
+            Ok(value) => Json(value).into_response(),
+            Err(error) => (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("invalid performance history output: {error}") })),
+            )
+                .into_response(),
+        },
+        Err(error) => {
+            (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct PerformanceBenchBody {
+    #[serde(default)]
+    tokens: Option<u32>,
+}
+
+async fn performance_bench(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<PerformanceBenchBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let busy = state
+        .active_sessions
+        .lock()
+        .map(|sessions| !sessions.is_empty())
+        .unwrap_or(true);
+    if busy {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "stop the running chat before benchmarking the local model" })),
+        )
+            .into_response();
+    }
+    let tokens = body.tokens.unwrap_or(128).clamp(16, 1024).to_string();
+    match modelctl(&["bench", "--tokens", &tokens, "--json"]).await {
+        Ok(output) => match serde_json::from_str::<Value>(&output) {
+            Ok(value) => Json(value).into_response(),
+            Err(error) => (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "error": format!("invalid benchmark output: {error}") })),
+            )
+                .into_response(),
+        },
+        Err(error) => {
+            (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ModelCompareBody {
+    left: String,
+    right: String,
+    prompt: String,
+    #[serde(default)]
+    max_tokens: Option<u32>,
+}
+
+async fn model_compare(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<ModelCompareBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let busy = state
+        .active_sessions
+        .lock()
+        .map(|sessions| !sessions.is_empty())
+        .unwrap_or(true);
+    if busy {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "stop the running chat before comparing local models" })),
+        )
+            .into_response();
+    }
+    match harness_engine::compare::compare_models(
+        &body.left,
+        &body.right,
+        &body.prompt,
+        body.max_tokens,
+    )
+    .await
+    {
+        Ok(result) => Json(result).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
 async fn local_runtime_doctor(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AuthQuery>,
@@ -2201,13 +2328,11 @@ async fn sync_status(
             return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response()
         }
     };
-    let shared = match harness_engine::sync::list_shared_sessions().await {
-        Ok(shared) => shared,
-        Err(error) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("{error:#}")}))).into_response()
-        }
+    let (shared, shared_error) = match harness_engine::sync::list_shared_sessions().await {
+        Ok(shared) => (shared, None),
+        Err(error) => (Vec::new(), Some(format!("{error:#}"))),
     };
-    Json(json!({ "config": config, "shared": shared })).into_response()
+    Json(json!({ "config": config, "shared": shared, "shared_error": shared_error })).into_response()
 }
 
 #[derive(Deserialize)]
@@ -2271,6 +2396,181 @@ async fn sync_import(
     {
         Ok(session) => Json(json!({ "session": session })).into_response(),
         Err(error) => (StatusCode::BAD_REQUEST, Json(json!({"error": format!("{error:#}")}))).into_response(),
+    }
+}
+
+fn hosted_sync_root(state: &AppState) -> PathBuf {
+    state.data_dir.join("sync-hosted")
+}
+
+fn hosted_request_token<'a>(token: Option<&'a str>, headers: &'a HeaderMap) -> Option<&'a str> {
+    token.or_else(|| {
+        headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+    })
+}
+
+fn hosted_account_for(
+    state: &AppState,
+    token: Option<&str>,
+    headers: &HeaderMap,
+) -> Result<Option<harness_engine::sync::HostedAccount>> {
+    let Some(token) = hosted_request_token(token, headers) else {
+        return Ok(None);
+    };
+    harness_engine::sync::authenticate_hosted_account(&hosted_sync_root(state), token)
+}
+
+#[derive(Deserialize)]
+struct HostedSyncConfigBody {
+    server_url: String,
+    token: String,
+}
+
+async fn sync_save_hosted_config(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<HostedSyncConfigBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::sync::save_hosted_sync_config(&body.server_url, &body.token) {
+        Ok(config) => Json(json!({ "config": config })).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct HostedAccountBody {
+    name: String,
+}
+
+async fn list_sync_accounts(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::sync::list_hosted_accounts(&hosted_sync_root(&state)) {
+        Ok(accounts) => Json(json!({ "accounts": accounts })).into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+async fn create_sync_account(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<HostedAccountBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let token = match random_token() {
+        Ok(token) => token,
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    };
+    match harness_engine::sync::create_hosted_account(&hosted_sync_root(&state), &body.name, &token) {
+        Ok(account) => Json(json!({ "account": account, "token": token })).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+async fn delete_sync_account(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match harness_engine::sync::delete_hosted_account(&hosted_sync_root(&state), &id) {
+        Ok(true) => Json(json!({ "ok": true })).into_response(),
+        Ok(false) => (StatusCode::NOT_FOUND, Json(json!({ "error": "sync account not found" }))).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+async fn hosted_sync_list(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let account = match hosted_account_for(&state, query.token.as_deref(), &headers) {
+        Ok(Some(account)) => account,
+        Ok(None) => return unauthorized(),
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    };
+    match harness_engine::sync::hosted_list(&hosted_sync_root(&state), &account).await {
+        Ok((own, shared)) => Json(json!({
+            "owner": account.name,
+            "own": own,
+            "shared": shared,
+        }))
+        .into_response(),
+        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct HostedSessionBody {
+    meta: harness_engine::sync::RemoteMeta,
+    log: String,
+}
+
+async fn hosted_sync_put(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<HostedSessionBody>,
+) -> Response {
+    let account = match hosted_account_for(&state, query.token.as_deref(), &headers) {
+        Ok(Some(account)) => account,
+        Ok(None) => return unauthorized(),
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    };
+    match harness_engine::sync::hosted_store_session(
+        &hosted_sync_root(&state),
+        &account,
+        body.meta,
+        &body.log,
+    )
+    .await
+    {
+        Ok(meta) => Json(json!({ "meta": meta })).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{error:#}") }))).into_response(),
+    }
+}
+
+async fn hosted_sync_get(
+    State(state): State<Arc<AppState>>,
+    Path((owner_id, session_id)): Path<(String, String)>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    match hosted_account_for(&state, query.token.as_deref(), &headers) {
+        Ok(Some(_)) => {}
+        Ok(None) => return unauthorized(),
+        Err(error) => {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": format!("{error:#}") }))).into_response()
+        }
+    }
+    match harness_engine::sync::hosted_read_session(&hosted_sync_root(&state), &owner_id, &session_id).await {
+        Ok(log) => log.into_response(),
+        Err(error) => (StatusCode::NOT_FOUND, Json(json!({ "error": format!("{error:#}") }))).into_response(),
     }
 }
 

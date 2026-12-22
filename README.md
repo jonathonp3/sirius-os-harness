@@ -108,8 +108,9 @@ unless enabled in **Settings → Remote providers**.
 - **Copy chat:** copy the full transcript from the composer or command palette.
 - **Feedback and branch:** rate responses and branch from an assistant message.
 - **Compare chats:** select two chats and compare their transcripts side by side.
+- **Compare models:** run the same prompt on two local models side by side.
 - **Sync:** share a folder and owner name with Vega to sync chats and import
-  shared sessions.
+  shared sessions, or use an authenticated hosted sync server.
 - **Work details:** Compact, Standard, Detailed, and Verbose, with collapse on
   completion or the next message.
 - **Web research:** opt-in search, page fetch, and approval-gated downloads.
@@ -117,6 +118,7 @@ unless enabled in **Settings → Remote providers**.
   locally, with progress and optional document retrieval per chat.
 - **Library:** built-in and saved prompt templates plus named workflow presets.
 - **Help:** diagnostics, model-server probe, update checks, and troubleshooting.
+- **Performance:** benchmark history, tune results, and on-demand benchmark run.
 
 **Why local first:** Lyra is the Electron equivalent of Vega. Local llama.cpp
 and hidden remote providers are the default, so a local-model user gets a
@@ -191,6 +193,7 @@ need the `llama-server` prerequisites from
 - Hugging Face GGUF search, file selection, download progress, and cancel.
 - Local runtime status, Start/Stop/Restart controls, and setup validation for
   the llama.cpp service.
+- Performance dashboard with benchmark history, tune results, and a run action.
 - Local-first remote providers: opt-in built-in or custom OpenAI-compatible
   provider with keychain-backed API keys.
 - Text and image attachments, plus a workspace image browser with previews.
@@ -198,8 +201,9 @@ need the `llama-server` prerequisites from
 - Sessions sidebar with full-message search and snippets, pin, rename, delete, and
   Markdown/JSON/HTML/text export, including bulk export.
 - Side-by-side comparison of two selected chats.
+- Side-by-side local model comparison with automatic original-model restore.
 - Shared/cloud session sync through a chosen folder, with owner namespaces and
-  shared-session import.
+  shared-session import, plus optional authenticated hosted sync.
 - Searchable command palette with Ctrl+K.
 - File editor with unified/split diffs and per-hunk Accept/Reject.
 - Agent teamwork toggle and a live subagent status/terminate panel.
@@ -228,13 +232,15 @@ need the `llama-server` prerequisites from
   projector, and extra PLE shard.
 - **Local runtime:** service health, Start/Stop/Restart/Refresh, setup check,
   and last tune results.
+- **Performance and comparison:** benchmark/tune dashboard and same-prompt
+  side-by-side local model comparison with automatic original-model restore.
 - **Chat:** Markdown, reasoning and tool cards, work-detail/collapse settings,
   text/image attachments, stop, undo, approvals, feedback, branch from response,
   copy chat, and spell check.
 - **Sessions and workspaces:** workspace tabs, full-message search with
   snippets, pin/rename/delete, bulk export/delete, Markdown/JSON/HTML/text
-  export, session comparison, shared-folder sync, and the prompt/workflow
-  library.
+  export, session comparison, shared-folder or hosted sync, and the
+  prompt/workflow library.
 - **Workspace and tools:** file browser/editor with unified/split diff and
   per-hunk accept/reject, image browser, command palette, MCP verify, memory,
   scheduled tasks, tool calls, subagent status/terminate, skills/plugins, and
@@ -324,6 +330,9 @@ the health snapshot and its `--bench` mode.
 - [llama.cpp and systemd service setup](docs/llama-service.md)
 - [Feature guide](docs/features.md)
 - [Models and providers](docs/models.md)
+- [Performance and model comparison](docs/performance.md)
+- [Session sync and sharing](docs/session-sync.md)
+- [Optional remote providers](docs/remote-providers.md)
 - [Verification and routing](docs/verification-routing.md)
 - [Worker pool](docs/worker-pool.md)
 - [Worker agent](docs/worker-agent.md)

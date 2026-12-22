@@ -6,6 +6,7 @@ pub mod automations;
 pub mod bundles;
 pub mod calc;
 pub mod capabilities;
+pub mod compare;
 pub mod direct;
 pub mod documents;
 pub mod feedback;

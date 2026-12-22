@@ -879,6 +879,33 @@ def cmd_bench(args):
         print(f"recorded   {HEALTH_LOG}")
 
 
+def read_jsonl_tail(path, limit):
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    entries = []
+    for line in lines[-max(0, limit):][::-1]:
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            entries.append(value)
+    return entries
+
+
+def cmd_history(args):
+    limit = max(1, min(200, args.limit))
+    print(json.dumps({
+        "benchmarks": read_jsonl_tail(HEALTH_LOG, limit),
+        "tune": read_jsonl_tail(TUNE_LOG, limit),
+        "selected": read_selected(),
+        "active": active_alias(),
+        "healthy": healthy(),
+    }, indent=2))
+
+
 def lease_dir():
     LEASES.mkdir(parents=True, exist_ok=True)
     return LEASES
@@ -1495,6 +1522,8 @@ def main():
     bench.add_argument("--tokens", type=int, default=128)
     bench.add_argument("--json", action="store_true")
     bench.add_argument("--no-record", action="store_true")
+    history = sub.add_parser("history", help="show recent benchmark and tune history")
+    history.add_argument("--limit", type=int, default=30)
     tune = sub.add_parser("tune", help="benchmark n_cpu_moe, threads and flash attention, and save the winner")
     tune.add_argument("--tokens", type=int, default=64)
     tune.add_argument("--rounds", type=int, default=3)
@@ -1543,6 +1572,8 @@ def main():
         cmd_leases(args)
     elif args.command == "bench":
         cmd_bench(args)
+    elif args.command == "history":
+        cmd_history(args)
     elif args.command == "tune":
         cmd_tune(args)
     elif args.command == "download-status":

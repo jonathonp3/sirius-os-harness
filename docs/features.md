@@ -51,8 +51,10 @@ Vega is the native desktop app for local llama.cpp models.
 - Right-click chat export as Markdown, JSON, HTML, or plain text. Bulk-export
   selected chats through the sidebar.
 - Compare exactly two selected chats side by side in a dedicated window.
+- Side-by-side local model comparison with the same prompt and automatic
+  restoration of the original selection.
 - Shared/cloud session sync through a chosen folder, with owner namespaces and
-  shared-session import.
+  shared-session import; optional hosted sync with authenticated accounts.
 - Prompt-template library with built-in templates, saved user prompts, and
   reusable workflow presets for the prompt plus agent settings. Presets never
   store or grant Full Access.
@@ -94,6 +96,8 @@ Vega is the native desktop app for local llama.cpp models.
 - Local runtime panel showing service health, active model, context,
   quantization, slots, vision projector, and last tune results, with
   Start/Stop/Restart/Refresh controls and a setup check.
+- Performance dashboard with cold/warm benchmark history, last tune results,
+  and an on-demand benchmark run.
 - Local-first by default; **Settings → Remote providers** opts into a built-in
   or custom OpenAI-compatible provider for chat requests.
 - MCP server, tool, and failure browser with reload and failure reporting.
@@ -119,8 +123,10 @@ Lyra is the local-model edition of Deneb.
 - Workspace tabs, full-message search with snippets, pin/rename/delete, select
   all, bulk export/delete, and Markdown/JSON/HTML/text export.
 - Compare exactly two selected chats side by side.
+- Side-by-side local model comparison with the same prompt and automatic
+  restoration of the original selection.
 - Shared/cloud session sync through a chosen folder, with owner namespaces and
-  shared-session import.
+  shared-session import; optional hosted sync with authenticated accounts.
 - Prompt & workflow library shared with Vega, with built-in/user prompt
   templates and named workflow presets.
 
@@ -134,6 +140,8 @@ Lyra is the local-model edition of Deneb.
 - Local runtime status with service health, context, quantization, slots,
   vision projector, last tune results, Start/Stop/Restart/Refresh controls,
   and a setup check.
+- Performance dashboard with cold/warm benchmark history, last tune results,
+  and an on-demand benchmark run.
 
 ### Workspace, tools, and agent controls
 

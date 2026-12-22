@@ -3027,24 +3027,34 @@ fn show_sync(
     content.set_margin_start(12);
     content.set_margin_end(12);
     let intro = gtk::Label::new(Some(
-        "Sessions are copied into a shared folder you choose, such as a mounted cloud drive or network folder. Each owner gets a separate namespace; other owners' chats appear below as shared sessions. Changing your name starts a new namespace.",
+        "Sync through a shared folder or an authenticated hosted sync server. Sessions are copied into the selected namespace; other owners' chats appear below as shared sessions.",
     ));
     intro.set_xalign(0.0);
     intro.set_wrap(true);
     intro.add_css_class("dim-label");
     content.append(&intro);
 
+    let initial_mode = if config.mode == "hosted" { "hosted" } else { "folder" };
+    let mode_label = gtk::Label::new(Some("Sync mode"));
+    mode_label.set_xalign(0.0);
+    content.append(&mode_label);
+    let mode_combo = gtk::ComboBoxText::new();
+    mode_combo.append(Some("folder"), "Shared folder");
+    mode_combo.append(Some("hosted"), "Hosted server");
+    mode_combo.set_active_id(Some(initial_mode));
+    content.append(&mode_combo);
+
+    let folder_section = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let owner_label = gtk::Label::new(Some("Your name"));
     owner_label.set_xalign(0.0);
-    content.append(&owner_label);
+    folder_section.append(&owner_label);
     let owner_entry = gtk::Entry::new();
     owner_entry.set_placeholder_text(Some("Owner name shown to other people"));
     owner_entry.set_text(&config.owner);
-    content.append(&owner_entry);
-
+    folder_section.append(&owner_entry);
     let folder_label = gtk::Label::new(Some("Sync folder"));
     folder_label.set_xalign(0.0);
-    content.append(&folder_label);
+    folder_section.append(&folder_label);
     let folder_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let folder_entry = gtk::Entry::new();
     folder_entry.set_hexpand(true);
@@ -3072,7 +3082,42 @@ fn show_sync(
     });
     folder_row.append(&folder_entry);
     folder_row.append(&browse);
-    content.append(&folder_row);
+    folder_section.append(&folder_row);
+    content.append(&folder_section);
+
+    let hosted_section = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let server_label = gtk::Label::new(Some("Sync server URL"));
+    server_label.set_xalign(0.0);
+    hosted_section.append(&server_label);
+    let server_entry = gtk::Entry::new();
+    server_entry.set_placeholder_text(Some("https://harness.example.com:8798"));
+    server_entry.set_text(&config.server_url);
+    hosted_section.append(&server_entry);
+    let token_label = gtk::Label::new(Some("Account token"));
+    token_label.set_xalign(0.0);
+    hosted_section.append(&token_label);
+    let token_entry = gtk::Entry::new();
+    token_entry.set_visibility(false);
+    token_entry.set_placeholder_text(Some("Token issued by the sync server administrator"));
+    token_entry.set_text(&config.token);
+    hosted_section.append(&token_entry);
+    let hosted_note = gtk::Label::new(Some(
+        "Hosted sync uses per-account bearer tokens and a server-side account namespace. Ask the server administrator for an account token.",
+    ));
+    hosted_note.set_xalign(0.0);
+    hosted_note.set_wrap(true);
+    hosted_note.add_css_class("dim-label");
+    hosted_section.append(&hosted_note);
+    content.append(&hosted_section);
+    folder_section.set_visible(initial_mode == "folder");
+    hosted_section.set_visible(initial_mode == "hosted");
+    let mode_folder = folder_section.clone();
+    let mode_hosted = hosted_section.clone();
+    mode_combo.connect_changed(move |combo| {
+        let hosted = combo.active_id().as_deref() == Some("hosted");
+        mode_folder.set_visible(!hosted);
+        mode_hosted.set_visible(hosted);
+    });
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let save = gtk::Button::with_label("Save");
@@ -3104,15 +3149,21 @@ fn show_sync(
 
     let save_owner = owner_entry.clone();
     let save_folder = folder_entry.clone();
+    let save_mode = mode_combo.clone();
+    let save_server = server_entry.clone();
+    let save_token = token_entry.clone();
     let save_status = status.clone();
     let save_shared = shared_list.clone();
     let save_state = state.clone();
     let save_sessions = session_list.clone();
     save.connect_clicked(move |_| {
-        match harness_engine::sync::save_sync_config(
-            &save_folder.text(),
-            &save_owner.text(),
-        ) {
+        let mode = save_mode.active_id().unwrap_or_else(|| "folder".into()).to_string();
+        let result = if mode == "hosted" {
+            harness_engine::sync::save_hosted_sync_config(&save_server.text(), &save_token.text())
+        } else {
+            harness_engine::sync::save_sync_config(&save_folder.text(), &save_owner.text())
+        };
+        match result {
             Ok(_) => {
                 save_status.set_text("Sync settings saved.");
                 refresh_sync_shared_list(&save_shared, &save_status, &save_state, &save_sessions);
@@ -3123,15 +3174,21 @@ fn show_sync(
 
     let run_owner = owner_entry.clone();
     let run_folder = folder_entry.clone();
+    let run_mode = mode_combo.clone();
+    let run_server = server_entry.clone();
+    let run_token = token_entry.clone();
     let run_status = status.clone();
     let run_shared = shared_list.clone();
     let run_state = state.clone();
     let run_sessions = session_list.clone();
     run.connect_clicked(move |_| {
-        if let Err(error) = harness_engine::sync::save_sync_config(
-            &run_folder.text(),
-            &run_owner.text(),
-        ) {
+        let mode = run_mode.active_id().unwrap_or_else(|| "folder".into()).to_string();
+        let save_result = if mode == "hosted" {
+            harness_engine::sync::save_hosted_sync_config(&run_server.text(), &run_token.text())
+        } else {
+            harness_engine::sync::save_sync_config(&run_folder.text(), &run_owner.text())
+        };
+        if let Err(error) = save_result {
             run_status.set_text(&format!("Save failed: {error:#}"));
             return;
         }
@@ -3379,6 +3436,554 @@ fn show_model_details(parent: &impl IsA<gtk::Window>, path: &Path) {
     }
     let scroll = gtk::ScrolledWindow::builder().child(&content).vexpand(true).build();
     dialog.set_content(Some(&scroll));
+    dialog.present();
+}
+
+fn performance_tps(value: Option<f64>) -> String {
+    value.map(|value| format!("{value:.1} tok/s")).unwrap_or_else(|| "—".to_string())
+}
+
+fn performance_settings(value: Option<&serde_json::Value>) -> String {
+    value
+        .and_then(serde_json::Value::as_object)
+        .map(|settings| {
+            settings
+                .iter()
+                .map(|(key, value)| {
+                    let text = value
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| value.to_string());
+                    format!("{key}={text}")
+                })
+                .collect::<Vec<_>>()
+                .join(" · ")
+        })
+        .unwrap_or_default()
+}
+
+fn refresh_performance_view(
+    list: &gtk::ListBox,
+    summary: &gtk::Label,
+    status: &gtk::Label,
+) {
+    while let Some(child) = list.first_child() {
+        list.remove(&child);
+    }
+    let value = match modelctl_json(&["history"]) {
+        Ok(value) => value,
+        Err(error) => {
+            summary.set_text("");
+            status.set_text(&format!("Could not load performance history: {error}"));
+            return;
+        }
+    };
+    let active = value.get("active").and_then(serde_json::Value::as_str).unwrap_or("—");
+    let healthy = value.get("healthy").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let benchmarks = value
+        .get("benchmarks")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let tune = value
+        .get("tune")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let latest = benchmarks.first();
+    let latest_line = latest
+        .map(|entry| {
+            let cold = entry.get("cold");
+            let warm = entry.get("warm");
+            format!(
+                "Latest benchmark: cold {} prefill / {} decode · warm {} prefill / {} decode",
+                performance_tps(cold.and_then(|run| run.get("prefill_tps")).and_then(serde_json::Value::as_f64)),
+                performance_tps(cold.and_then(|run| run.get("decode_tps")).and_then(serde_json::Value::as_f64)),
+                performance_tps(warm.and_then(|run| run.get("prefill_tps")).and_then(serde_json::Value::as_f64)),
+                performance_tps(warm.and_then(|run| run.get("decode_tps")).and_then(serde_json::Value::as_f64)),
+            )
+        })
+        .unwrap_or_else(|| "No benchmark history yet.".to_string());
+    let latest_tune = tune.first();
+    let tune_line = latest_tune
+        .map(|entry| {
+            let round = entry.get("round").and_then(serde_json::Value::as_str).unwrap_or("tune");
+            let settings = performance_settings(entry.get("best").or_else(|| entry.get("settings")));
+            if settings.is_empty() {
+                format!("Latest tune: {round}")
+            } else {
+                format!("Latest tune: {round} · {settings}")
+            }
+        })
+        .unwrap_or_else(|| "No tune history yet.".to_string());
+    summary.set_text(&format!(
+        "Service: {} · Active model: {}\n{latest_line}\n{tune_line}",
+        if healthy { "healthy" } else { "stopped" },
+        active
+    ));
+    status.set_text(if healthy { "" } else { "Local llama-server is not healthy; start it before benchmarking." });
+
+    let mut heading = |text: &str| {
+        let label = gtk::Label::new(Some(text));
+        label.set_xalign(0.0);
+        label.add_css_class("heading");
+        let row = gtk::ListBoxRow::new();
+        row.set_activatable(false);
+        row.set_child(Some(&label));
+        list.append(&row);
+    };
+    heading("Recent benchmarks");
+    if benchmarks.is_empty() {
+        let label = gtk::Label::new(Some("No benchmark history yet."));
+        label.set_xalign(0.0);
+        label.add_css_class("dim-label");
+        let row = gtk::ListBoxRow::new();
+        row.set_activatable(false);
+        row.set_child(Some(&label));
+        list.append(&row);
+    }
+    for entry in benchmarks.iter().take(10) {
+        let model = entry.get("model").and_then(serde_json::Value::as_str).unwrap_or("unknown model");
+        let at = entry.get("at").and_then(serde_json::Value::as_str).unwrap_or("");
+        let cold = entry.get("cold");
+        let warm = entry.get("warm");
+        let title = format!("{model} · {at}");
+        let meta = format!(
+            "Cold {} prefill / {} decode · Warm {} prefill / {} decode",
+            performance_tps(cold.and_then(|run| run.get("prefill_tps")).and_then(serde_json::Value::as_f64)),
+            performance_tps(cold.and_then(|run| run.get("decode_tps")).and_then(serde_json::Value::as_f64)),
+            performance_tps(warm.and_then(|run| run.get("prefill_tps")).and_then(serde_json::Value::as_f64)),
+            performance_tps(warm.and_then(|run| run.get("decode_tps")).and_then(serde_json::Value::as_f64)),
+        );
+        let row = gtk::ListBoxRow::new();
+        row.set_activatable(false);
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        body.set_margin_top(5);
+        body.set_margin_bottom(5);
+        body.set_margin_start(8);
+        body.set_margin_end(8);
+        let title = gtk::Label::new(Some(&title));
+        title.set_xalign(0.0);
+        title.set_wrap(true);
+        title.add_css_class("sortable");
+        let meta = gtk::Label::new(Some(&meta));
+        meta.set_xalign(0.0);
+        meta.set_wrap(true);
+        meta.add_css_class("dim-label");
+        body.append(&title);
+        body.append(&meta);
+        row.set_child(Some(&body));
+        list.append(&row);
+    }
+    heading("Recent tune rounds");
+    if tune.is_empty() {
+        let label = gtk::Label::new(Some("No tune history yet."));
+        label.set_xalign(0.0);
+        label.add_css_class("dim-label");
+        let row = gtk::ListBoxRow::new();
+        row.set_activatable(false);
+        row.set_child(Some(&label));
+        list.append(&row);
+    }
+    for entry in tune.iter().take(10) {
+        let round = entry.get("round").and_then(serde_json::Value::as_str).unwrap_or("round");
+        let at = entry.get("at").and_then(serde_json::Value::as_str).unwrap_or("");
+        let settings = performance_settings(entry.get("best").or_else(|| entry.get("settings")));
+        let row = gtk::ListBoxRow::new();
+        row.set_activatable(false);
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        body.set_margin_top(5);
+        body.set_margin_bottom(5);
+        body.set_margin_start(8);
+        body.set_margin_end(8);
+        let title = gtk::Label::new(Some(&format!("{round} · {at}")));
+        title.set_xalign(0.0);
+        title.add_css_class("sortable");
+        let meta = gtk::Label::new(Some(&settings));
+        meta.set_xalign(0.0);
+        meta.set_wrap(true);
+        meta.add_css_class("dim-label");
+        body.append(&title);
+        body.append(&meta);
+        row.set_child(Some(&body));
+        list.append(&row);
+    }
+}
+
+fn show_performance(parent: &impl IsA<gtk::Window>) {
+    let dialog = adw::Window::builder()
+        .title("Performance")
+        .transient_for(parent)
+        .default_width(760)
+        .default_height(700)
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let intro = gtk::Label::new(Some(
+        "Benchmark the active llama.cpp model and review recent cold/warm runs and tune results. Benchmarking needs the local server healthy and no running chat.",
+    ));
+    intro.set_xalign(0.0);
+    intro.set_wrap(true);
+    intro.add_css_class("dim-label");
+    content.append(&intro);
+    let controls = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let tokens = gtk::Entry::new();
+    tokens.set_text("128");
+    tokens.set_width_chars(6);
+    tokens.set_tooltip_text(Some("Completion token budget (16–1024)"));
+    let run = gtk::Button::with_label("Run benchmark");
+    run.add_css_class("suggested-action");
+    let refresh = gtk::Button::with_label("Refresh");
+    controls.append(&tokens);
+    controls.append(&run);
+    controls.append(&refresh);
+    content.append(&controls);
+    let status = gtk::Label::new(Some(""));
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    status.add_css_class("dim-label");
+    content.append(&status);
+    let summary = gtk::Label::new(None);
+    summary.set_xalign(0.0);
+    summary.set_wrap(true);
+    summary.set_selectable(true);
+    content.append(&summary);
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::None);
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    content.append(&scroll);
+    dialog.set_content(Some(&content));
+    refresh_performance_view(&list, &summary, &status);
+
+    let refresh_list = list.clone();
+    let refresh_summary = summary.clone();
+    let refresh_status = status.clone();
+    refresh.connect_clicked(move |_| {
+        refresh_performance_view(&refresh_list, &refresh_summary, &refresh_status);
+    });
+    let run_button = run.clone();
+    let run_status = status.clone();
+    let run_list = list.clone();
+    run.connect_clicked(move |_| {
+        let budget = tokens.text().to_string().parse::<u32>().unwrap_or(128).clamp(16, 1024).to_string();
+        run_button.set_sensitive(false);
+        run_status.set_text("Running benchmark…");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let args = ["bench", "--tokens", budget.as_str(), "--json"];
+            let _ = sender.send(modelctl_json(&args));
+        });
+        let poll_button = run_button.clone();
+        let poll_status = run_status.clone();
+        let poll_summary = summary.clone();
+        let poll_list = run_list.clone();
+        gtk::glib::timeout_add_local(Duration::from_millis(200), move || {
+            match receiver.try_recv() {
+                Ok(Ok(entry)) => {
+                    let model = entry.get("model").and_then(serde_json::Value::as_str).unwrap_or("current model");
+                    let cold = entry.get("cold").and_then(|run| run.get("decode_tps")).and_then(serde_json::Value::as_f64);
+                    let warm = entry.get("warm").and_then(|run| run.get("decode_tps")).and_then(serde_json::Value::as_f64);
+                    poll_status.set_text(&format!(
+                        "Benchmark complete: {model} · cold {} · warm {} decode",
+                        performance_tps(cold),
+                        performance_tps(warm)
+                    ));
+                    refresh_performance_view(&poll_list, &poll_summary, &poll_status);
+                    poll_button.set_sensitive(true);
+                    gtk::glib::ControlFlow::Break
+                }
+                Ok(Err(error)) => {
+                    poll_status.set_text(&format!("Benchmark failed: {error}"));
+                    poll_button.set_sensitive(true);
+                    gtk::glib::ControlFlow::Break
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    poll_status.set_text("Benchmark task stopped.");
+                    poll_button.set_sensitive(true);
+                    gtk::glib::ControlFlow::Break
+                }
+            }
+        });
+    });
+    dialog.present();
+}
+
+fn model_compare_column(side: &harness_engine::compare::ModelCompareSide) -> gtk::ScrolledWindow {
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_vexpand(true);
+    scroll.set_hexpand(true);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    body.set_margin_top(8);
+    body.set_margin_bottom(8);
+    body.set_margin_start(10);
+    body.set_margin_end(10);
+    let title = gtk::Label::new(Some(&side.alias));
+    title.set_xalign(0.0);
+    title.set_wrap(true);
+    title.add_css_class("heading");
+    let meta = gtk::Label::new(Some(&format!(
+        "{} · {} · {}",
+        side.quant.as_deref().unwrap_or("unknown quant"),
+        human_bytes(side.size),
+        side.architecture.as_deref().unwrap_or("unknown architecture")
+    )));
+    meta.set_xalign(0.0);
+    meta.set_wrap(true);
+    meta.add_css_class("dim-label");
+    let metrics = gtk::Label::new(Some(&format!(
+        "{} prompt / {} completion · {:.2}s",
+        side.prompt_tokens.map(|value| value.to_string()).unwrap_or_else(|| "?".to_string()),
+        side.completion_tokens.map(|value| value.to_string()).unwrap_or_else(|| "?".to_string()),
+        side.wall_ms as f64 / 1000.0
+    )));
+    metrics.set_xalign(0.0);
+    metrics.add_css_class("dim-label");
+    let content = gtk::Label::new(Some(if side.content.is_empty() { "(empty response)" } else { side.content.as_str() }));
+    content.set_xalign(0.0);
+    content.set_wrap(true);
+    content.set_selectable(true);
+    content.set_margin_top(6);
+    body.append(&title);
+    body.append(&meta);
+    body.append(&metrics);
+    body.append(&content);
+    scroll.set_child(Some(&body));
+    scroll
+}
+
+fn show_model_compare(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState>>) {
+    let dialog = adw::Window::builder()
+        .title("Compare local models")
+        .transient_for(parent)
+        .default_width(1220)
+        .default_height(820)
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let intro = gtk::Label::new(Some(
+        "The same prompt runs on two local models sequentially. llama-server is restarted for each model and the originally selected model is restored afterward.",
+    ));
+    intro.set_xalign(0.0);
+    intro.set_wrap(true);
+    intro.add_css_class("dim-label");
+    content.append(&intro);
+
+    let list_value = modelctl_json(&["list"]).ok();
+    let models: Vec<(String, String)> = list_value
+        .as_ref()
+        .and_then(|value| value.get("models"))
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|entry| {
+                    let path = entry.get("path").and_then(serde_json::Value::as_str)?;
+                    let alias = entry
+                        .get("alias")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or(path);
+                    Some((path.to_string(), alias.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let selected_path = list_value
+        .as_ref()
+        .and_then(|value| value.pointer("/selected/path"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string)
+        .or_else(|| {
+            list_value
+                .as_ref()
+                .and_then(|value| value.get("models"))
+                .and_then(serde_json::Value::as_array)
+                .and_then(|items| {
+                    items.iter().find_map(|entry| {
+                        entry
+                            .get("selected")
+                            .and_then(serde_json::Value::as_bool)
+                            .filter(|selected| *selected)
+                            .and_then(|_| entry.get("path"))
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_string)
+                    })
+                })
+        });
+    let selector = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let left_combo = gtk::ComboBoxText::new();
+    let right_combo = gtk::ComboBoxText::new();
+    for (path, alias) in &models {
+        left_combo.append(Some(path), alias);
+        right_combo.append(Some(path), alias);
+    }
+    let left_initial = selected_path.clone().or_else(|| models.first().map(|model| model.0.clone()));
+    left_combo.set_active_id(left_initial.as_deref());
+    let right_initial = models
+        .iter()
+        .map(|model| model.0.clone())
+        .find(|path| Some(path) != left_initial.as_ref());
+    right_combo.set_active_id(right_initial.as_deref());
+    let left_label = gtk::Label::new(Some("Left"));
+    left_label.add_css_class("dim-label");
+    let right_label = gtk::Label::new(Some("Right"));
+    right_label.add_css_class("dim-label");
+    selector.append(&left_label);
+    selector.append(&left_combo);
+    selector.append(&right_label);
+    selector.append(&right_combo);
+    let max_entry = gtk::Entry::new();
+    max_entry.set_text("512");
+    max_entry.set_width_chars(6);
+    max_entry.set_tooltip_text(Some("Maximum generated tokens (16–4096)"));
+    let max_label = gtk::Label::new(Some("Max tokens"));
+    max_label.add_css_class("dim-label");
+    selector.append(&max_label);
+    selector.append(&max_entry);
+    content.append(&selector);
+
+    let prompt_label = gtk::Label::new(Some("Prompt"));
+    prompt_label.set_xalign(0.0);
+    prompt_label.add_css_class("dim-label");
+    content.append(&prompt_label);
+    let prompt = gtk::TextView::new();
+    prompt.set_wrap_mode(gtk::WrapMode::WordChar);
+    let prompt_scroll = gtk::ScrolledWindow::builder()
+        .child(&prompt)
+        .min_content_height(90)
+        .build();
+    content.append(&prompt_scroll);
+    let run = gtk::Button::with_label("Run comparison");
+    run.add_css_class("suggested-action");
+    run.set_halign(gtk::Align::Start);
+    content.append(&run);
+    let status = gtk::Label::new(Some(if models.len() < 2 {
+        "Install at least two local models to compare."
+    } else {
+        ""
+    }));
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    status.add_css_class("dim-label");
+    content.append(&status);
+    let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
+    paned.set_vexpand(true);
+    paned.set_position(600);
+    content.append(&paned);
+    dialog.set_content(Some(&content));
+
+    let run_dialog = dialog.clone();
+    let run_state = state.clone();
+    let run_button = run.clone();
+    let run_status = status.clone();
+    let run_paned = paned.clone();
+    let run_left = left_combo.clone();
+    let run_right = right_combo.clone();
+    let run_prompt = prompt.buffer().clone();
+    let run_max = max_entry.clone();
+    run.connect_clicked(move |_| {
+        if run_state.borrow().busy {
+            run_status.set_text("Stop the running chat before comparing models.");
+            return;
+        }
+        let left = run_left.active_id().unwrap_or_default().to_string();
+        let right = run_right.active_id().unwrap_or_default().to_string();
+        let prompt = run_prompt.text(&run_prompt.start_iter(), &run_prompt.end_iter(), true).to_string();
+        if left.is_empty() || right.is_empty() {
+            run_status.set_text("Choose two installed models.");
+            return;
+        }
+        if left == right {
+            run_status.set_text("Choose two different models.");
+            return;
+        }
+        if prompt.trim().is_empty() {
+            run_status.set_text("Write a prompt first.");
+            return;
+        }
+        let max_tokens = run_max.text().to_string().parse::<u32>().unwrap_or(512).clamp(16, 4096);
+        let confirm = adw::MessageDialog::new(
+            Some(&run_dialog),
+            Some("Compare local models?"),
+            Some("llama-server will restart for each model, then restore the originally selected model. Do not send chats while this runs."),
+        );
+        confirm.add_response("cancel", "Cancel");
+        confirm.add_response("run", "Run comparison");
+        confirm.set_response_appearance("run", adw::ResponseAppearance::Suggested);
+        let confirm_state = run_state.clone();
+        let confirm_button = run_button.clone();
+        let confirm_status = run_status.clone();
+        let confirm_paned = run_paned.clone();
+        confirm.connect_response(None, move |_, response| {
+            if response != "run" {
+                return;
+            }
+            confirm_button.set_sensitive(false);
+            confirm_status.set_text("Comparing models; llama-server is restarting for each run…");
+            let runtime = {
+                let st = confirm_state.borrow();
+                st.runtime.clone()
+            };
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let left_job = left.clone();
+            let right_job = right.clone();
+            let prompt_job = prompt.clone();
+            runtime.spawn(async move {
+                let _ = sender.send(harness_engine::compare::compare_models(
+                    &left_job,
+                    &right_job,
+                    &prompt_job,
+                    Some(max_tokens),
+                ).await);
+            });
+            let poll_button = confirm_button.clone();
+            let poll_status = confirm_status.clone();
+            let poll_paned = confirm_paned.clone();
+            gtk::glib::timeout_add_local(Duration::from_millis(200), move || {
+                match receiver.try_recv() {
+                    Ok(Ok(result)) => {
+                        let left = model_compare_column(&result.left);
+                        let right = model_compare_column(&result.right);
+                        poll_paned.set_start_child(Some(&left));
+                        poll_paned.set_end_child(Some(&right));
+                        poll_status.set_text(if result.original_restored {
+                            "Comparison complete. Original model selection restored."
+                        } else {
+                            "Comparison complete, but the original model selection could not be restored."
+                        });
+                        if let Some(error) = &result.restore_error {
+                            poll_status.set_text(&format!("{} {error}", poll_status.text()));
+                        }
+                        poll_button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Ok(Err(error)) => {
+                        poll_status.set_text(&format!("Comparison failed: {error:#}"));
+                        poll_button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        poll_status.set_text("Comparison task stopped.");
+                        poll_button.set_sensitive(true);
+                        gtk::glib::ControlFlow::Break
+                    }
+                }
+            });
+        });
+        confirm.present();
+    });
+    if models.len() >= 2 {
+        run.set_sensitive(true);
+    } else {
+        run.set_sensitive(false);
+    }
     dialog.present();
 }
 
@@ -4145,6 +4750,8 @@ fn main() -> anyhow::Result<()> {
         let memory_button = gtk::Button::with_label("Memory");
         let documents_button = gtk::Button::with_label("Documents");
         let sync_button = gtk::Button::with_label("Sync");
+        let performance_button = gtk::Button::with_label("Performance");
+        let compare_models_button = gtk::Button::with_label("Compare models");
         let help_button = gtk::Button::with_label("Help");
         let models_button = gtk::Button::with_label("Models");
         let settings_button = gtk::Button::with_label("Settings");
@@ -4158,12 +4765,26 @@ fn main() -> anyhow::Result<()> {
         header_actions.append(&memory_button);
         header_actions.append(&documents_button);
         header_actions.append(&sync_button);
+        header_actions.append(&performance_button);
+        header_actions.append(&compare_models_button);
         harness_gtk::overflow::install(&window, &header_actions, vec![
             help_button.clone().upcast(), settings_button.clone().upcast(), models_button.clone().upcast(),
             mcp_button.clone().upcast(), tasks_button.clone().upcast(), files_button.clone().upcast(),
             images_button.clone().upcast(), memory_button.clone().upcast(),
             documents_button.clone().upcast(), sync_button.clone().upcast(),
+            performance_button.clone().upcast(), compare_models_button.clone().upcast(),
         ], 1050, None);
+        {
+            let performance_window = window.clone();
+            performance_button.connect_clicked(move |_| {
+                show_performance(&performance_window);
+            });
+            let compare_models_state = state.clone();
+            let compare_models_window = window.clone();
+            compare_models_button.connect_clicked(move |_| {
+                show_model_compare(&compare_models_window, compare_models_state.clone());
+            });
+        }
         {
             let documents_state = state.clone();
             let documents_window = window.clone();
@@ -7167,6 +7788,8 @@ fn main() -> anyhow::Result<()> {
         let palette_memory = memory_button.clone();
         let palette_documents = documents_button.clone();
         let palette_sync = sync_button.clone();
+        let palette_performance = performance_button.clone();
+        let palette_compare_models = compare_models_button.clone();
         let palette_library = library.clone();
         let palette_mcp = mcp_button.clone();
         let palette_tasks = tasks_button.clone();
@@ -7185,6 +7808,8 @@ fn main() -> anyhow::Result<()> {
                 ("Memory".into(), Box::new({ let button = palette_memory.clone(); move || button.emit_clicked() })),
                 ("Documents".into(), Box::new({ let button = palette_documents.clone(); move || button.emit_clicked() })),
                 ("Sync and sharing".into(), Box::new({ let button = palette_sync.clone(); move || button.emit_clicked() })),
+                ("Performance dashboard".into(), Box::new({ let button = palette_performance.clone(); move || button.emit_clicked() })),
+                ("Compare local models".into(), Box::new({ let button = palette_compare_models.clone(); move || button.emit_clicked() })),
                 ("Library".into(), Box::new({ let button = palette_library.clone(); move || button.emit_clicked() })),
                 ("MCP servers".into(), Box::new({ let button = palette_mcp.clone(); move || button.emit_clicked() })),
                 ("Tasks".into(), Box::new({ let button = palette_tasks.clone(); move || button.emit_clicked() })),

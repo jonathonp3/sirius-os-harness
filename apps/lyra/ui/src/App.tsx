@@ -18,6 +18,8 @@ import { LibraryPanel } from "./LibraryPanel";
 import { SessionComparePanel } from "./SessionComparePanel";
 import { SyncPanel } from "./SyncPanel";
 import { RemoteSettings } from "./RemoteSettings";
+import { PerformancePanel } from "./PerformancePanel";
+import { ModelComparePanel } from "./ModelComparePanel";
 import type { Command } from "./CommandPalette";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
@@ -133,6 +135,8 @@ export function App() {
   const [compareOpen, setCompareOpen] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [performanceOpen, setPerformanceOpen] = useState(false);
+  const [modelCompareOpen, setModelCompareOpen] = useState(false);
   const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
   const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -1055,6 +1059,8 @@ export function App() {
             <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
             <button className="ghost" onClick={() => setDocumentsOpen(true)}>Docs</button>
             <button className="ghost" onClick={() => setSyncOpen(true)}>Sync</button>
+            <button className="ghost" onClick={() => setPerformanceOpen(true)}>Performance</button>
+            <button className="ghost" onClick={() => setModelCompareOpen(true)}>Compare</button>
             <button className="ghost" onClick={() => setImagesOpen(true)}>Images</button>
             <button className="ghost" onClick={() => setMcpOpen(true)}>MCP</button>
             <button className="ghost" onClick={() => setTasksOpen(true)}>Tasks</button>
@@ -1399,6 +1405,8 @@ export function App() {
         onClose={() => setSyncOpen(false)}
         onSessionsChanged={() => void refresh()}
       />
+      <PerformancePanel open={performanceOpen} onClose={() => setPerformanceOpen(false)} />
+      <ModelComparePanel open={modelCompareOpen} onClose={() => setModelCompareOpen(false)} />
       <TasksPanel open={tasksOpen} onClose={() => setTasksOpen(false)} />
       <HelpPanel
         open={helpOpen}
@@ -1438,6 +1446,8 @@ export function App() {
           { id: "files", label: "Browse workspace files", run: () => setFilesOpen(true) },
           { id: "documents", label: "Manage documents", run: () => setDocumentsOpen(true) },
           { id: "sync", label: "Sync and sharing", run: () => setSyncOpen(true) },
+          { id: "performance", label: "Performance dashboard", run: () => setPerformanceOpen(true) },
+          { id: "model-compare", label: "Compare local models", run: () => setModelCompareOpen(true) },
           { id: "library", label: "Prompt and workflow library", run: () => setLibraryOpen(true) },
           { id: "tools", label: "Open tool calls", run: () => setToolsOpen(true) },
           { id: "restart", label: "Restart Lyra", hint: "service", run: () => void restart() },

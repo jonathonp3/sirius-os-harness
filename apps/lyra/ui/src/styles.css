@@ -103,7 +103,7 @@ textarea:focus { border-color: #3d7dff; }
 .session-rename { width: 100%; min-width: 0; background: #10141a; border: 1px solid #3d7dff; color: #e8eaee; border-radius: 6px; padding: .35rem .4rem; font-size: .84rem; }
 .small { font-size: .78rem; }
 
-.topbar-actions { display: flex; gap: .25rem; }
+.topbar-actions { display: flex; flex-wrap: wrap; gap: .25rem; }
 .markdown { line-height: 1.6; overflow-wrap: anywhere; }
 .markdown > :first-child { margin-top: 0; }
 .markdown > :last-child { margin-bottom: 0; }
@@ -134,6 +134,7 @@ textarea:focus { border-color: #3d7dff; }
 .setting-field { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-top: .6rem; font-size: .86rem; }
 .setting-field select { max-width: 12rem; }
 .sync-field { display: flex; flex-direction: column; gap: .3rem; margin-top: .6rem; font-size: .86rem; }
+.sync-mode-row { justify-content: flex-start; gap: .5rem; }
 .sync-field input {
   padding: .45rem .55rem;
   color: #e8eaee;
@@ -1073,4 +1074,50 @@ html[data-theme="light"] .model-order-row,
 html[data-theme="light"] .discovered-models { border-color: #dde2e8; }
 html[data-theme="light"] .provider-form input,
 html[data-theme="light"] .provider-form textarea { color: #1b2028; background: #ffffff; border-color: #d5dbe3; }
+
+/* Performance dashboard. */
+.perf-controls { display: flex; align-items: flex-end; gap: .5rem; margin: .7rem 0; }
+.perf-controls label { display: flex; flex-direction: column; gap: .25rem; font-size: .78rem; }
+.perf-controls input {
+  width: 7rem;
+  padding: .4rem .5rem;
+  color: #e8eaee;
+  background: #10141a;
+  border: 1px solid #2a3039;
+  border-radius: 8px;
+  font: inherit;
+}
+.perf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin: .6rem 0; }
+.perf-card { padding: .6rem; background: #10141a; border: 1px solid #27303d; border-radius: 8px; }
+.perf-card-label { margin-bottom: .3rem; color: #8d98a8; font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.perf-metric { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; font-size: .8rem; }
+.perf-metric strong { color: #e8eaee; }
+.perf-metric span { color: #8d98a8; }
+.perf-line { margin-top: .3rem; color: #aab4c4; font-size: .78rem; line-height: 1.45; }
+.perf-tune-row { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; gap: .5rem; padding: .35rem 0; border-top: 1px solid #1d232b; font-size: .76rem; }
+.perf-tune-row span { overflow-wrap: anywhere; }
+html[data-theme="light"] .perf-card { background: #f8fafc; border-color: #dde2e8; }
+html[data-theme="light"] .perf-controls input { color: #1b2028; background: #ffffff; border-color: #d5dbe3; }
+html[data-theme="light"] .perf-metric span { color: #697586; }
+html[data-theme="light"] .perf-tune-row { border-color: #dde2e8; }
+
+/* Local model comparison. */
+.model-compare-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 7rem; gap: .5rem; }
+.model-compare-controls label { display: flex; flex-direction: column; gap: .25rem; font-size: .78rem; }
+.model-compare-controls select,
+.model-compare-controls input,
+.model-compare-prompt {
+  padding: .4rem .5rem;
+  color: #e8eaee;
+  background: #10141a;
+  border: 1px solid #2a3039;
+  border-radius: 8px;
+  font: inherit;
+}
+.model-compare-controls select,
+.model-compare-controls input { min-width: 0; }
+.model-compare-prompt { width: 100%; resize: vertical; margin-top: .5rem; }
+html[data-theme="light"] .model-compare-controls select,
+html[data-theme="light"] .model-compare-controls input,
+html[data-theme="light"] .model-compare-prompt { color: #1b2028; background: #ffffff; border-color: #d5dbe3; }
 html[data-theme="light"] .model-order-row { background: #f8fafc; }

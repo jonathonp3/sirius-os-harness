@@ -1,6 +1,6 @@
 import { readSse } from "./sse";
 import type { SkillInfo, PluginInfo, McpStatus, McpVerifyResult, AutomationTask } from "./types";
-import type { ChatRequest, DiscoveredModel, DocumentHit, DocumentIndexProgress, DocumentIndexReport, DocumentsResponse, HarnessEvent, LocalModelDetails, LocalRuntime, LocalRuntimeDoctor, ManagedModel, ManagedProvider, MemoryEntry, PromptTemplate, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, SyncConfig, SyncReport, SyncStatus, WorkflowPreset, WorkflowSettings, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
+import type { BenchmarkEntry, ChatRequest, DiscoveredModel, DocumentHit, DocumentIndexProgress, DocumentIndexReport, DocumentsResponse, HarnessEvent, LocalModelDetails, LocalRuntime, LocalRuntimeDoctor, ManagedModel, ManagedProvider, MemoryEntry, ModelCompareResult, PerformanceHistory, PromptTemplate, ProviderStatus, ProfilesResponse, SessionDetail, SessionSummary, SyncConfig, SyncReport, SyncStatus, WorkflowPreset, WorkflowSettings, Workspace, WorkspaceEntry, WorkspaceFile } from "./types";
 
 /// Read an error response, preferring the server's `error` field over raw JSON.
 async function errorText(response: Response): Promise<string> {
@@ -113,6 +113,44 @@ export class HarnessClient {
     );
     if (!response.ok) throw new Error(await response.text());
     return response.json() as Promise<LocalModelDetails>;
+  }
+
+  async performanceHistory(): Promise<PerformanceHistory> {
+    const response = await fetch(this.url("/api/performance"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await errorText(response));
+    const data = await response.json();
+    return {
+      benchmarks: data.benchmarks ?? [],
+      tune: data.tune ?? [],
+      selected: data.selected,
+      active: data.active,
+      healthy: data.healthy,
+    };
+  }
+
+  async runBenchmark(tokens: number): Promise<BenchmarkEntry> {
+    const response = await fetch(this.url("/api/performance/bench"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ tokens }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json();
+  }
+
+  async compareModels(
+    left: string,
+    right: string,
+    prompt: string,
+    maxTokens = 512,
+  ): Promise<ModelCompareResult> {
+    const response = await fetch(this.url("/api/model-compare"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ left, right, prompt, max_tokens: maxTokens }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json() as Promise<ModelCompareResult>;
   }
 
   async models(): Promise<unknown> {
@@ -688,8 +726,16 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await errorText(response));
     const data = await response.json();
     return {
-      config: data.config ?? { folder: "", owner: "", last_sync_at: 0 },
+      config: data.config ?? {
+        mode: "folder",
+        folder: "",
+        owner: "",
+        server_url: "",
+        token: "",
+        last_sync_at: 0,
+      },
       shared: data.shared ?? [],
+      shared_error: data.shared_error,
     };
   }
 
@@ -698,6 +744,17 @@ export class HarnessClient {
       method: "POST",
       headers: this.headers(),
       body: JSON.stringify({ folder, owner }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    const data = await response.json();
+    return data.config;
+  }
+
+  async saveHostedSyncConfig(serverUrl: string, token: string): Promise<SyncConfig> {
+    const response = await fetch(this.url("/api/sync/hosted/config"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ server_url: serverUrl, token }),
     });
     if (!response.ok) throw new Error(await errorText(response));
     const data = await response.json();

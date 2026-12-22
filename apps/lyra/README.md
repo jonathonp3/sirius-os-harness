@@ -55,10 +55,12 @@ The settings panel is local-first:
   code folders, with background progress; **Use documents in chat** controls
   whether retrieved passages are sent.
 - **Library** shares prompt templates and workflow presets with Vega.
-- **Compare** select two chats in the sidebar to view their transcripts side by
-  side.
-- **Sync** uses a chosen cloud-synced folder and owner name to sync sessions
-  and list shared sessions from other owners.
+- **Compare** selects two chats in the sidebar to view their transcripts side by
+  side. **Compare models** runs the same prompt on two local models and restores
+  the original selection.
+- **Performance** shows benchmark/tune history and can run a new benchmark.
+- **Sync** supports a chosen cloud-synced folder or an authenticated hosted
+  server, and lists shared sessions from other owners/accounts.
 - **Remote providers** is an explicit opt-in. It reveals remote built-in
   providers, the provider manager, and the secrets file path. Turning it off
   returns to local-only mode.
