@@ -1,6 +1,6 @@
 {
   "name": "@sirius/deneb",
-  "version": "0.3.89",
+  "version": "0.3.90",
   "private": true,
   "productName": "Deneb",
   "desktopName": "org.siriusos.Deneb.desktop",

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { DiscoveredModel, ManagedModel, ManagedProvider } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { DiscoveredModel, ManagedModel, ManagedProvider, ProviderTestResult } from "../types";
 
 type Draft = {
   id: string;
@@ -58,6 +58,8 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [discovering, setDiscovering] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<ProviderTestResult | null>(null);
   const [draggedProvider, setDraggedProvider] = useState<number | null>(null);
   const [draggedModel, setDraggedModel] = useState<number | null>(null);
   const [discovered, setDiscovered] = useState<DiscoveredModel[]>([]);
@@ -116,6 +118,7 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
     setPicked(new Set());
     setModelQuery("");
     setError("");
+    setTestResult(null);
   }
 
   async function save() {
@@ -148,6 +151,7 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
       setDraft(null);
       setDiscovered([]);
       setError("");
+      setTestResult(null);
       onChanged?.();
     } catch (err) {
       setError(String(err));
@@ -159,6 +163,7 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
   async function discover() {
     if (!draft) return;
     setDiscovering(true);
+    setTestResult(null);
     try {
       const found = await client().discoverManagedModels(
         draft.base_url,
@@ -174,6 +179,31 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
       setError(String(err));
     } finally {
       setDiscovering(false);
+    }
+  }
+
+  async function testDraft() {
+    if (!draft) return;
+    const models = parseModels(draft.models);
+    if (!draft.base_url.trim() || !models.length) {
+      setError("Base URL and at least one model are required to test the provider.");
+      return;
+    }
+    setTesting(true);
+    setError("");
+    setTestResult(null);
+    try {
+      const result = await client().testProvider({
+        provider: draft.id.trim() || undefined,
+        endpoint: draft.base_url.trim(),
+        model: models[0].id,
+        key: draft.key.trim() || undefined,
+      });
+      setTestResult(result);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setTesting(false);
     }
   }
 
@@ -281,7 +311,16 @@ export function ProviderManager({ onChanged }: { onChanged?: () => void }) {
           <label className="setting-field provider-models"><span>Models · one per line: id | name | context | max output</span><textarea rows={4} value={draft.models} placeholder="nvidia/nemotron-3.5-lightning-30b-a3b | Nemotron 3.5 Lightning | 262144 | 32768" onChange={(event) => setDraft({ ...draft, models: event.target.value })} /></label>
           <div className="action-row">
             <button onClick={() => void discover()} disabled={discovering}>{discovering ? "Fetching…" : "Fetch available models"}</button>
+            <button onClick={() => void testDraft()} disabled={testing || !draft.models.trim()}>
+              {testing ? "Testing…" : "Test provider"}
+            </button>
           </div>
+          {testResult && (
+            <div className="setting-note">
+              Test passed: {testResult.model} responded in {testResult.latency_ms} ms
+              {testResult.message ? ` · ${testResult.message}` : ""}
+            </div>
+          )}
           {discovered.length > 0 && (
             <div className="discovered-models">
               <div className="setting-note">Select models to add or update · {discovered.length} found · {picked.size} selected · only already-added models start checked</div>

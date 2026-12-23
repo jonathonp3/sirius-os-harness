@@ -22,6 +22,11 @@
     <binary>deneb</binary>
   </provides>
   <releases>
+    <release version="0.3.90" date="2026-12-23">
+      <description>
+        <p>Share the provider manager and custom-theme hook with Lyra through @sirius/harness-ui, adding provider testing to Deneb.</p>
+      </description>
+    </release>
     <release version="0.3.89" date="2026-12-23">
       <description>
         <p>Share the command palette, tool/file panels, diff view, and follow-scroll hook with Lyra through @sirius/harness-ui.</p>

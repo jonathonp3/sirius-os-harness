@@ -18,7 +18,7 @@ import { PerformancePanel } from "./PerformancePanel";
 import { ModelComparePanel } from "./ModelComparePanel";
 import type { Command } from "@sirius/harness-ui";
 import denebIcon from "./assets/lyra-icon-512.png";
-import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
+import { useCustomThemes, CUSTOM_PREFIX } from "@sirius/harness-ui";
 import { desktop } from "./desktop";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, WorkflowSettings, Workspace } from "@sirius/harness-ui";
 
@@ -107,7 +107,7 @@ export function App() {
     if (saved.startsWith(CUSTOM_PREFIX)) return saved;
     return ["dark", "light", "cobalt", "solarized", "kimi", "sweet", "xterm", "dracula", "nord", "catppuccin-frappe", "everblush", "horizon", "ir-black"].includes(saved) ? saved : "dark";
   });
-  const { themes: customThemes } = useCustomThemes(theme);
+  const { themes: customThemes } = useCustomThemes(theme, desktop());
   const [effort, setEffort] = useState(() => localStorage.getItem("altair-effort") ?? "high");
   const [spellEnabled, setSpellEnabled] = useState(() => localStorage.getItem("altair-spell") !== "off");
   const [screenSize, setScreenSize] = useState(() => localStorage.getItem("altair-screen-size") ?? "100");

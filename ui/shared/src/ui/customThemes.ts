@@ -12,7 +12,17 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { desktop, type CustomTheme } from "./desktop";
+
+export interface CustomTheme {
+  id: string;
+  name: string;
+  path: string;
+}
+
+export interface CustomThemeBridge {
+  listThemes?: () => Promise<CustomTheme[]>;
+  readTheme?: (id: string) => Promise<{ ok: boolean; css?: string; error?: string }>;
+}
 
 /** Prefix that marks a theme id as custom in the saved preference. */
 export const CUSTOM_PREFIX = "custom-";
@@ -34,26 +44,27 @@ export function customThemeId(value: string): string {
  * and removed when a built-in theme is chosen, so a stale sheet can never
  * outlive its selection.
  */
-export function useCustomThemes(theme: string): { themes: CustomTheme[]; error: string | null } {
+export function useCustomThemes(
+  theme: string,
+  bridge?: CustomThemeBridge,
+): { themes: CustomTheme[]; error: string | null } {
   const [themes, setThemes] = useState<CustomTheme[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   // Discover once on mount. A theme added while the app runs appears on the
   // next launch, which keeps this from polling the disk.
   useEffect(() => {
-    const bridge = desktop();
     if (!bridge?.listThemes) return;
     let cancelled = false;
     void bridge.listThemes().then((found) => {
       if (!cancelled) setThemes(found);
     }).catch(() => { /* a missing directory is not an error */ });
     return () => { cancelled = true; };
-  }, []);
+  }, [bridge]);
 
   const apply = useCallback(async (id: string) => {
     const elementId = "custom-theme-style";
     document.getElementById(elementId)?.remove();
-    const bridge = desktop();
     if (!bridge?.readTheme) return;
     const result = await bridge.readTheme(id);
     if (!result.ok || typeof result.css !== "string") {
@@ -65,7 +76,7 @@ export function useCustomThemes(theme: string): { themes: CustomTheme[]; error: 
     style.id = elementId;
     style.textContent = result.css;
     document.head.appendChild(style);
-  }, []);
+  }, [bridge]);
 
   useEffect(() => {
     if (!isCustomTheme(theme)) {
