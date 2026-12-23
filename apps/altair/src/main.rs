@@ -24,6 +24,7 @@ use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, ToolCard, WorkDe
 use harness_gtk::app::{
     clear_last_session, html_escape, load_last_session, prompt_text, save_last_session,
 };
+use harness_gtk::palette::show_command_palette;
 use libadwaita as adw;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -676,38 +677,50 @@ fn export_session(parent: &impl IsA<gtk::Window>, runtime: &Runtime, data: &Path
 /// - a pinned chat survives any workspace filter (it is a deliberate keep),
 /// - an untagged chat predates workspace tagging and must never vanish,
 /// - and only search narrows the result further.
+#[cfg(test)]
 fn chat_visible(item: &SessionSummary, workspace_id: &str, query: &str) -> bool {
-    let matches_workspace = workspace_id == ALL_WORKSPACES
-        || item.pinned
-        || item.workspace == workspace_id
-        // Legacy untagged chats belong to Home, not to every workspace.
-        || (workspace_id == "home" && item.workspace.is_empty());
-    matches_workspace && (query.is_empty() || item.title.to_lowercase().contains(query))
+    harness_gtk::sessions::session_visible(
+        item,
+        workspace_id,
+        query,
+        &std::collections::HashMap::new(),
+    )
 }
 
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
-    while let Some(child) = list.first_child() { list.remove(&child); }
-    let st = state.borrow();
-    let query = st.search.to_lowercase();
-    for item in st.sessions.iter().filter(|item| chat_visible(item, &st.workspace_id, &query)) {
-        let label = gtk::Label::new(Some(&item.title));
-        label.set_xalign(0.0); label.set_ellipsize(gtk::pango::EllipsizeMode::End); label.set_hexpand(true);
-        let content = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        let check = gtk::CheckButton::new();
-        check.set_active(st.selected.contains(&item.id));
-        let state_select = state.clone(); let id_select = item.id.clone();
-        check.connect_toggled(move |check| {
-            let mut st = state_select.borrow_mut();
-            if check.is_active() { st.selected.insert(id_select.clone()); } else { st.selected.remove(&id_select); }
-        });
-        content.append(&check);
-        content.append(&label);
-        if item.pinned { let pin = gtk::Label::new(Some("PIN")); pin.add_css_class("caption"); pin.add_css_class("accent"); content.append(&pin); }
-        let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&content));
-        row.set_widget_name(&item.id);
-        list.append(&row);
-    }
+    let (sessions, selected, workspace_id, query) = {
+        let st = state.borrow();
+        (
+            st.sessions.clone(),
+            st.selected.clone(),
+            st.workspace_id.clone(),
+            st.search.clone(),
+        )
+    };
+    let select_state = state.clone();
+    harness_gtk::sessions::fill_session_list(
+        list,
+        &sessions,
+        &selected,
+        &workspace_id,
+        &query,
+        &std::collections::HashMap::new(),
+        false,
+        harness_gtk::sessions::SessionListOptions {
+            margin: false,
+            max_width_chars: 0,
+            show_snippets: false,
+            show_search_hint: false,
+        },
+        move |id, checked| {
+            let mut st = select_state.borrow_mut();
+            if checked {
+                st.selected.insert(id.to_string());
+            } else {
+                st.selected.remove(id);
+            }
+        },
+    );
 }
 
 fn attachments_summary(state: &Rc<RefCell<AppState>>) -> String {
@@ -716,50 +729,6 @@ fn attachments_summary(state: &Rc<RefCell<AppState>>) -> String {
     for (name, _) in &st.attachments { parts.push(format!("📄 {name}")); }
     for (name, _) in &st.images { parts.push(format!("🖼 {name}")); }
     parts.join("   ")
-}
-
-fn fill_palette(list: &gtk::ListBox, commands: &Rc<Vec<(String, Box<dyn Fn()>)>>, query: &str) {
-    while let Some(child) = list.first_child() { list.remove(&child); }
-    let query = query.to_lowercase();
-    for (index, (name, _)) in commands.iter().enumerate() {
-        if !query.is_empty() && !name.to_lowercase().contains(&query) { continue; }
-        let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&gtk::Label::new(Some(name))));
-        row.set_widget_name(&index.to_string());
-        list.append(&row);
-    }
-}
-
-fn show_command_palette(parent: &impl IsA<gtk::Window>, commands: Vec<(String, Box<dyn Fn()>)>) {
-    let window = gtk::Window::builder().title("Commands").transient_for(parent).modal(true).default_width(520).default_height(420).build();
-    let header = adw::HeaderBar::new();
-    let search = gtk::SearchEntry::new();
-    search.set_placeholder_text(Some("Type a command…"));
-    header.set_title_widget(Some(&search));
-    let list = gtk::ListBox::new();
-    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
-    let commands = Rc::new(commands);
-    fill_palette(&list, &commands, "");
-    let commands_search = commands.clone(); let list_search = list.clone();
-    search.connect_search_changed(move |entry| fill_palette(&list_search, &commands_search, &entry.text()));
-    let commands_activate = commands.clone(); let window_activate = window.clone();
-    list.connect_row_activated(move |_, row| {
-        if let Ok(index) = row.widget_name().parse::<usize>() {
-            if let Some((_, action)) = commands_activate.get(index) { action(); }
-        }
-        window_activate.close();
-    });
-    let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
-    window.set_child(Some(&toolbar));
-    let key = gtk::EventControllerKey::new();
-    let window_key = window.clone();
-    key.connect_key_pressed(move |_, key, _, _| {
-        if key == gtk::gdk::Key::Escape { window_key.close(); return gtk::glib::Propagation::Stop; }
-        gtk::glib::Propagation::Proceed
-    });
-    window.add_controller(key);
-    window.present();
-    search.grab_focus();
 }
 
 fn show_file_panel(parent: &impl IsA<gtk::Window>, root: &std::path::Path, title: &str, images: bool) {

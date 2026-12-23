@@ -3,9 +3,11 @@
 pub mod approval;
 pub mod app;
 pub mod overflow;
+pub mod palette;
 pub mod paths;
 pub mod provider;
 pub mod scheme;
+pub mod sessions;
 pub mod spell;
 pub mod view;
 

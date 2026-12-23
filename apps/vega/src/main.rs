@@ -26,6 +26,7 @@ use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, MessageActions, 
 use harness_gtk::app::{
     clear_last_session, html_escape, load_last_session, prompt_text, save_last_session,
 };
+use harness_gtk::palette::show_command_palette;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
@@ -667,65 +668,36 @@ fn refresh_workspace_tabs(
 }
 
 fn refresh_sessions(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) {
-    while let Some(child) = list.first_child() { list.remove(&child); }
-    let (query, workspace_id, hits, searching) = {
+    let (sessions, selected, query, workspace_id, hits, searching) = {
         let st = state.borrow();
-        (st.search.trim().to_lowercase(), st.workspace_id.clone(), st.search_hits.clone(), st.searching)
+        (
+            st.sessions.clone(),
+            st.selected.clone(),
+            st.search.trim().to_lowercase(),
+            st.workspace_id.clone(),
+            st.search_hits.clone(),
+            st.searching,
+        )
     };
-    let mut sessions = state.borrow().sessions.clone();
-    sessions.sort_by_key(|session| (!session.pinned, std::cmp::Reverse(session.updated_at)));
-    if searching && !query.is_empty() {
-        let hint = gtk::Label::new(Some("Searching messages…"));
-        hint.set_xalign(0.0);
-        hint.set_margin_start(8);
-        hint.set_margin_end(8);
-        hint.set_margin_top(4);
-        hint.add_css_class("dim-label");
-        hint.add_css_class("caption");
-        list.append(&hint);
-    }
-    for summary in sessions.into_iter().filter(|session| {
-        let in_workspace = session.pinned
-            || session.workspace == workspace_id
-            || (workspace_id == "home" && session.workspace.is_empty());
-        in_workspace && (query.is_empty() || session.title.to_lowercase().contains(&query) || hits.contains_key(&session.id))
-    }) {
-        let label = gtk::Label::new(Some(&summary.title));
-        label.set_xalign(0.0);
-        label.set_hexpand(true);
-        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        label.set_max_width_chars(26);
-        let title_box = gtk::Box::new(gtk::Orientation::Vertical, 1);
-        title_box.set_hexpand(true);
-        title_box.append(&label);
-        if let Some(snippet) = hits.get(&summary.id) {
-            let snippet_label = gtk::Label::new(Some(snippet));
-            snippet_label.set_xalign(0.0);
-            snippet_label.set_hexpand(true);
-            snippet_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            snippet_label.set_max_width_chars(26);
-            snippet_label.set_tooltip_text(Some(snippet));
-            snippet_label.add_css_class("dim-label");
-            snippet_label.add_css_class("caption");
-            title_box.append(&snippet_label);
-        }
-        let check = gtk::CheckButton::new();
-        check.set_active(state.borrow().selected.contains(&summary.id));
-        let state_check = state.clone();
-        let id_check = summary.id.clone();
-        check.connect_toggled(move |check| {
-            let mut st = state_check.borrow_mut();
-            if check.is_active() { st.selected.insert(id_check.clone()); } else { st.selected.remove(&id_check); }
-        });
-        let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        content.set_margin_top(5); content.set_margin_bottom(5); content.set_margin_start(8); content.set_margin_end(8);
-        content.append(&check); content.append(&title_box);
-        if summary.pinned { let pin = gtk::Label::new(Some("PIN")); pin.add_css_class("accent"); pin.add_css_class("caption"); content.append(&pin); }
-        let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&content));
-        row.set_widget_name(&summary.id);
-        list.append(&row);
-    }
+    let select_state = state.clone();
+    harness_gtk::sessions::fill_session_list(
+        list,
+        &sessions,
+        &selected,
+        &workspace_id,
+        &query,
+        &hits,
+        searching,
+        harness_gtk::sessions::SessionListOptions::default(),
+        move |id, checked| {
+            let mut st = select_state.borrow_mut();
+            if checked {
+                st.selected.insert(id.to_string());
+            } else {
+                st.selected.remove(id);
+            }
+        },
+    );
     maybe_start_session_search(state, list);
 }
 
@@ -1841,84 +1813,6 @@ fn show_image_browser(parent: &impl IsA<gtk::Window>, root: &Path) {
     panel.set_content(Some(&toolbar));
     panel.present();
 }
-
-fn fill_palette(list: &gtk::ListBox, commands: &Rc<Vec<(String, Box<dyn Fn()>)>>, query: &str) {
-    while let Some(child) = list.first_child() {
-        list.remove(&child);
-    }
-    let query = query.to_lowercase();
-    for (index, (name, _)) in commands.iter().enumerate() {
-        if !query.is_empty() && !name.to_lowercase().contains(&query) {
-            continue;
-        }
-        let row = gtk::ListBoxRow::new();
-        row.set_child(Some(&gtk::Label::new(Some(name))));
-        row.set_widget_name(&index.to_string());
-        list.append(&row);
-    }
-}
-
-fn show_command_palette(
-    parent: &impl IsA<gtk::Window>,
-    commands: Vec<(String, Box<dyn Fn()>)>,
-) {
-    let window = gtk::Window::builder()
-        .title("Commands")
-        .transient_for(parent)
-        .modal(true)
-        .default_width(520)
-        .default_height(420)
-        .build();
-    let header = adw::HeaderBar::new();
-    let search = gtk::SearchEntry::new();
-    search.set_placeholder_text(Some("Type a command…"));
-    header.set_title_widget(Some(&search));
-    let list = gtk::ListBox::new();
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&list)
-        .vexpand(true)
-        .build();
-    let commands = Rc::new(commands);
-    fill_palette(&list, &commands, "");
-    let commands_search = commands.clone();
-    let list_search = list.clone();
-    search.connect_search_changed(move |entry| {
-        fill_palette(&list_search, &commands_search, &entry.text())
-    });
-    let commands_activate = commands.clone();
-    let window_activate = window.clone();
-    list.connect_row_activated(move |_, row| {
-        if let Ok(index) = row.widget_name().parse::<usize>() {
-            if let Some((_, action)) = commands_activate.get(index) {
-                action();
-            }
-        }
-        window_activate.close();
-    });
-    let list_activate = list.clone();
-    search.connect_activate(move |_| {
-        if let Some(row) = list_activate.row_at_index(0) {
-            list_activate.emit_by_name::<()>("row-activated", &[&row]);
-        }
-    });
-    let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&header);
-    toolbar.set_content(Some(&scroll));
-    window.set_child(Some(&toolbar));
-    let key = gtk::EventControllerKey::new();
-    let window_key = window.clone();
-    key.connect_key_pressed(move |_, key, _, _| {
-        if key == gtk::gdk::Key::Escape {
-            window_key.close();
-            return gtk::glib::Propagation::Stop;
-        }
-        gtk::glib::Propagation::Proceed
-    });
-    window.add_controller(key);
-    window.present();
-    search.grab_focus();
-}
-
 
 fn update_session_meta(state: &Rc<RefCell<AppState>>, id: &str, title: Option<String>, pinned: Option<bool>) {
     let (runtime, data) = { let st = state.borrow(); (st.runtime.clone(), st.data.clone()) };

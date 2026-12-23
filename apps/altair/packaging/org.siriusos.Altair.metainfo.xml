@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.9" date="2026-12-23">
+      <description>
+        <p>Share the session-list renderer and command palette with Vega through the harness GTK crate.</p>
+      </description>
+    </release>
     <release version="0.4.8" date="2026-12-23">
       <description>
         <p>Move the provider-manager UI into the shared GTK crate so Altair and Vega use one implementation.</p>
