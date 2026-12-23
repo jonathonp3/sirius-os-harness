@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.7" date="2026-12-23">
+      <description>
+        <p>Use the shared GTK app-shell helpers for session restore, text prompts, and HTML escaping, and embed the AppImage release version.</p>
+      </description>
+    </release>
     <release version="0.4.6" date="2026-12-22">
       <description>
         <p>Makes deepseek-flash-latest the default direct DeepSeek Flash profile.</p>

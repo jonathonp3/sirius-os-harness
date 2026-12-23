@@ -409,5 +409,6 @@ apps/vega/packaging/package-appimage.sh
 | `apps/vega/` | Vega (GTK local-model client) |
 | `content/` | managed plugin and skill content |
 | `crates/harness-engine/` | shared engine primitives |
+| `crates/harness-gtk/` | shared GTK app shell, chat renderer, themes, dialogs, and UI helpers |
 | `crates/harness-server/` | optional web/API host |
 | `docs/` | install and usage docs |

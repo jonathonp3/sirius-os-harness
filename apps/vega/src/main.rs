@@ -24,25 +24,13 @@ use harness_engine::automations::{self, AutomationTask};
 use harness_engine::tools::{PermissionEffect, PermissionRule, ToolPolicy, ToolScopes};
 use harness_engine::workspaces::{self, Workspace};
 use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, MessageActions, ToolCard, WorkDetail};
+use harness_gtk::app::{
+    clear_last_session, html_escape, load_last_session, prompt_text, save_last_session,
+};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 use std::sync::atomic::{AtomicBool, Ordering};
-
-fn last_session_path(data_dir: &Path) -> PathBuf { data_dir.join("last-session") }
-
-fn load_last_session(data_dir: &Path) -> Option<String> {
-    std::fs::read_to_string(last_session_path(data_dir)).ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
-}
-
-fn save_last_session(data_dir: &Path, id: &str) {
-    let _ = std::fs::create_dir_all(data_dir);
-    let _ = std::fs::write(last_session_path(data_dir), format!("{id}\n"));
-}
-
-fn clear_last_session(data_dir: &Path) {
-    let _ = std::fs::remove_file(last_session_path(data_dir));
-}
 
 #[derive(Clone)]
 struct RemoteProviderSettings {
@@ -435,31 +423,6 @@ struct AppState {
     /// Image data URLs staged for the next message.
     images: Vec<(String, String)>,
     subagents: Vec<SubagentInfo>,
-}
-
-/// Ask for a single line of text. Used by the model panel to rename a file.
-fn prompt_text<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, title: &str, initial: &str, callback: F) {
-    let dialog = adw::MessageDialog::new(Some(parent), Some(title), None);
-    let entry = gtk::Entry::new();
-    entry.set_text(initial);
-    entry.set_activates_default(true);
-    dialog.set_extra_child(Some(&entry));
-    dialog.add_response("cancel", "Cancel");
-    dialog.add_response("ok", "OK");
-    dialog.set_default_response(Some("ok"));
-    dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
-    let entry_value = entry.clone();
-    let callback = Rc::new(RefCell::new(Some(callback)));
-    let callback_click = callback.clone();
-    dialog.connect_response(None, move |dialog, response| {
-        if response == "ok" {
-            if let Some(callback) = callback_click.borrow_mut().take() {
-                callback(entry_value.text().to_string());
-            }
-        }
-        dialog.close();
-    });
-    dialog.present();
 }
 
 /// Whether a GGUF is shard 2 or later of a split model.
@@ -2311,10 +2274,6 @@ fn apply_font_settings(provider: &Rc<RefCell<Option<gtk::CssProvider>>>, file: &
     }
     if let Some(parent) = file.parent() { let _ = std::fs::create_dir_all(parent); }
     let _ = std::fs::write(file, format!("{family}|{size}"));
-}
-
-fn html_escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 fn format_session(runtime: &Runtime, data: &Path, id: &str, format: &str) -> Option<(String, String)> {

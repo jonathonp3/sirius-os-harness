@@ -22,6 +22,7 @@ mkdir -p "$APPDIR/usr/bin" \
 
 install -Dm755 "$BIN" "$APPDIR/usr/bin/altair"
 install -Dm644 "$PACKAGING/org.siriusos.Altair.desktop" "$APPDIR/usr/share/applications/org.siriusos.Altair.desktop"
+printf 'X-AppImage-Version=%s\n' "$VERSION" >> "$APPDIR/usr/share/applications/org.siriusos.Altair.desktop"
 install -Dm644 "$PACKAGING/org.siriusos.Altair.png" "$APPDIR/usr/share/icons/hicolor/512x512/apps/org.siriusos.Altair.png"
 install -Dm644 "$PACKAGING/org.siriusos.Altair.metainfo.xml" "$APPDIR/usr/share/metainfo/org.siriusos.Altair.metainfo.xml"
 

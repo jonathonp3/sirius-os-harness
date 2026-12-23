@@ -21,6 +21,9 @@ use harness_engine::tools::{ToolPolicy, ToolScopes};
 use harness_engine::provider_manager::{self, ManagedModel, ManagedProvider};
 use harness_engine::workspaces::{self, Workspace};
 use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, ToolCard, WorkDetail};
+use harness_gtk::app::{
+    clear_last_session, html_escape, load_last_session, prompt_text, save_last_session,
+};
 use libadwaita as adw;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -364,21 +367,6 @@ fn load_settings(home: &Path) -> GtkSettings {
     std::fs::read_to_string(settings_path(home)).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
 }
 
-fn last_session_path(data_dir: &Path) -> PathBuf { data_dir.join("last-session") }
-
-fn load_last_session(data_dir: &Path) -> Option<String> {
-    std::fs::read_to_string(last_session_path(data_dir)).ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
-}
-
-fn save_last_session(data_dir: &Path, id: &str) {
-    let _ = std::fs::create_dir_all(data_dir);
-    let _ = std::fs::write(last_session_path(data_dir), format!("{id}\n"));
-}
-
-fn clear_last_session(data_dir: &Path) {
-    let _ = std::fs::remove_file(last_session_path(data_dir));
-}
-
 fn save_settings(state: &Rc<RefCell<AppState>>) {
     let settings = {
         let st = state.borrow();
@@ -560,30 +548,6 @@ fn load_profiles(home: &Path) -> Vec<ProfileEntry> {
     entries
 }
 
-fn prompt_text<F: FnOnce(String) + 'static>(parent: &impl IsA<gtk::Window>, title: &str, initial: &str, callback: F) {
-    let dialog = adw::MessageDialog::new(Some(parent), Some(title), None);
-    let entry = gtk::Entry::new();
-    entry.set_text(initial);
-    entry.set_activates_default(true);
-    dialog.set_extra_child(Some(&entry));
-    dialog.add_response("cancel", "Cancel");
-    dialog.add_response("ok", "OK");
-    dialog.set_default_response(Some("ok"));
-    dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
-    let entry_value = entry.clone();
-    let callback = Rc::new(RefCell::new(Some(callback)));
-    let callback_click = callback.clone();
-    dialog.connect_response(None, move |dialog, response| {
-        if response == "ok" {
-            if let Some(callback) = callback_click.borrow_mut().take() {
-                callback(entry_value.text().to_string());
-            }
-        }
-        dialog.close();
-    });
-    dialog.present();
-}
-
 fn update_session_meta(runtime: &Runtime, data: &Path, id: &str, title: Option<String>, pinned: Option<bool>) {
     let mut index = runtime.block_on(SessionIndex::load(data)).unwrap_or_default();
     let meta = index.sessions.entry(id.to_string()).or_insert_with(SessionMeta::default);
@@ -665,10 +629,6 @@ fn add_message_actions(
     let mut end = buffer.end_iter();
     let anchor = buffer.create_child_anchor(&mut end);
     view.add_child_at_anchor(&row, &anchor);
-}
-
-fn html_escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 fn format_session(runtime: &Runtime, data: &Path, id: &str, format: &str) -> Option<(String, String)> {
