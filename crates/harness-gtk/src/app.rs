@@ -6,7 +6,6 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk4 as gtk;
-use gtk::prelude::*;
 use libadwaita as adw;
 
 pub fn last_session_path(data_dir: &Path) -> PathBuf {

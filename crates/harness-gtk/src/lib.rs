@@ -4,6 +4,7 @@ pub mod approval;
 pub mod app;
 pub mod overflow;
 pub mod paths;
+pub mod provider;
 pub mod scheme;
 pub mod spell;
 pub mod view;

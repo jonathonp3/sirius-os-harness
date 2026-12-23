@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.8" date="2026-12-23">
+      <description>
+        <p>Move the provider-manager UI into the shared GTK crate so Altair and Vega use one implementation.</p>
+      </description>
+    </release>
     <release version="0.4.7" date="2026-12-23">
       <description>
         <p>Use the shared GTK app-shell helpers for session restore, text prompts, and HTML escaping, and embed the AppImage release version.</p>
