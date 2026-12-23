@@ -12,7 +12,7 @@ They are separate mechanisms. A content update does not replace the app binary.
 
 ```text
 Vega        1.2.44
-Lyra   0.2.108
+Lyra   0.2.109
 ```
 
 ## Content updates

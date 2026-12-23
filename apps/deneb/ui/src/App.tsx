@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { client, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderManager, SessionList, TasksPanel, ToolPanel, makeId, useFollowScroll } from "@sirius/harness-ui";
+import { client, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, makeId, useFollowScroll } from "@sirius/harness-ui";
 import type { ChatApproval, ChatItem, ChatTool, Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "@sirius/harness-ui";
@@ -699,33 +699,12 @@ export function App() {
         <div className="brand"><img className="brand-wordmark brand-icon" src={denebIcon} alt="Deneb" /></div>
         <button className="new-chat" onClick={newChat}>New chat <kbd>⌘N</kbd></button>
         <div className="sidebar-label">Workspaces</div>
-        <div className="workspace-list">
-          {workspaces.map((item) => (
-            <div key={item.id} className="workspace-row-wrap">
-              <button
-                type="button"
-                className={`workspace-row ${item.id === workspace ? "active" : ""}`}
-                onClick={() => chooseWorkspace(item.id)}
-              >
-                <span className="workspace-row-copy">
-                  <strong>{item.name}</strong>
-                  <small>{item.path}</small>
-                </span>
-              </button>
-              {!item.builtin && (
-                <button
-                  type="button"
-                  className="workspace-remove"
-                  title="Remove workspace"
-                  aria-label={`Remove ${item.name}`}
-                  onClick={() => void removeWorkspace(item)}
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
+        <WorkspaceList
+          workspaces={workspaces}
+          active={workspace}
+          onChoose={chooseWorkspace}
+          onRemove={(item) => void removeWorkspace(item)}
+        />
         <SessionList
           sessions={visibleSessions}
           activeSession={activeSession}
@@ -762,16 +741,12 @@ export function App() {
             <span>Show unused</span>
           </label>
         </div>
-        {visibleProviders.map((provider) => (
-          <button
-            key={provider.id}
-            className={`provider ${provider.id === providers?.current_provider ? "active" : ""}`}
-            onClick={() => void selectProvider(provider.id)}
-          >
-            <span>{provider.label}</span>
-            <small>{provider.key_present ? "key ready" : "key missing"}</small>
-          </button>
-        ))}
+        <ProviderList
+          providers={visibleProviders}
+          active={providers?.current_provider}
+          onSelect={(id) => void selectProvider(id)}
+          detail={(provider) => provider.key_present ? "key ready" : "key missing"}
+        />
         {showAllProviders && allProviders.length > 0 && (
           <div className="provider-toggles">
             {allProviders.map((provider) => {
@@ -801,18 +776,7 @@ export function App() {
             <button className="restart-button" onClick={() => void restart()}>Restart Deneb</button>
           </div>
         )}
-        <div className="sidebar-label">Profiles</div>
-        <select
-          className="profile-select"
-          value={profiles?.active ?? ""}
-          onChange={(event) => void selectProfile(event.target.value)}
-        >
-          {profiles?.profiles.map((profile) => (
-            <option key={profile.name} value={profile.name}>
-              {profile.name} · {profile.model}
-            </option>
-          ))}
-        </select>
+        <ProfileSelect profiles={profiles} onChange={(name) => void selectProfile(name)} />
       </aside>
 
       <main className="main">
@@ -834,20 +798,14 @@ export function App() {
           </div>
         </header>
 
-        <div className="workspace-tabs">
-          {openWorkspaces.map((id) => {
-            const item = workspaces.find((candidate) => candidate.id === id);
-            return (
-              <button key={id} className={`workspace-tab ${id === workspace ? "active" : ""}`} onClick={() => chooseWorkspace(id)}>
-                {item?.name ?? id}
-                {openWorkspaces.length > 1 && (
-                  <span className="tab-close" onClick={(event) => { event.stopPropagation(); closeWorkspaceTab(id); }}>×</span>
-                )}
-              </button>
-            );
-          })}
-          <button className="workspace-add" onClick={() => void addWorkspace()}>+ workspace</button>
-        </div>
+        <WorkspaceTabs
+          workspaces={workspaces}
+          open={openWorkspaces}
+          active={workspace}
+          onChoose={chooseWorkspace}
+          onClose={closeWorkspaceTab}
+          onAdd={() => void addWorkspace()}
+        />
 
         <section className="conversation" ref={conversationRef} onScroll={handleConversationScroll}>
           {/* The observer watches this wrapper, so any height change inside
