@@ -1,11 +1,12 @@
 //! Shared GTK appearance settings helpers.
 
 use std::cell::RefCell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gtk::prelude::*;
+use adw::prelude::*;
 use gtk4 as gtk;
+use libadwaita as adw;
 
 pub fn font_index(family: &str) -> u32 {
     match family {
@@ -104,6 +105,64 @@ pub fn apply_zoom(percent: u32) {
     }
     let dpi = (96.0 * (percent as f64 / 100.0) * 1024.0).round() as i32;
     settings.set_property("gtk-xft-dpi", dpi);
+}
+
+pub fn font_setting_rows(
+    provider: Rc<RefCell<Option<gtk::CssProvider>>>,
+    file: PathBuf,
+) -> (adw::ComboRow, adw::ActionRow) {
+    let font_model = gtk::StringList::new(&["System", "Sans", "Serif", "Monospace"]);
+    let font_row = adw::ComboRow::new();
+    font_row.set_title("Font");
+    font_row.set_model(Some(&font_model));
+    let saved = load_font_file(&file);
+    font_row.set_selected(font_index(&saved.0));
+
+    let size_spin = gtk::SpinButton::with_range(10.0, 28.0, 1.0);
+    size_spin.set_value(saved.1 as f64);
+    size_spin.set_valign(gtk::Align::Center);
+    let size_row = adw::ActionRow::new();
+    size_row.set_title("Font size");
+    size_row.set_subtitle("Point size for the chosen font");
+    size_row.add_suffix(&size_spin);
+
+    let font_row_for_size = font_row.clone();
+    let provider_for_size = provider.clone();
+    let file_for_size = file.clone();
+    size_spin.connect_value_changed(move |spin| {
+        let family = font_family(font_row_for_size.selected());
+        apply_font_file(
+            &provider_for_size,
+            &file_for_size,
+            family,
+            spin.value().round() as u32,
+        );
+    });
+    let size_spin_for_font = size_spin.clone();
+    font_row.connect_selected_notify(move |row| {
+        let family = font_family(row.selected());
+        apply_font_file(
+            &provider,
+            &file,
+            family,
+            size_spin_for_font.value().round() as u32,
+        );
+    });
+    (font_row, size_row)
+}
+
+pub fn zoom_setting_row(
+    current: u32,
+    on_change: impl Fn(u32) + 'static,
+) -> adw::ComboRow {
+    let zoom_model = gtk::StringList::new(&["80%", "90%", "100%", "110%", "120%"]);
+    let zoom_row = adw::ComboRow::new();
+    zoom_row.set_title("Text size");
+    zoom_row.set_subtitle("Scale text in this app");
+    zoom_row.set_model(Some(&zoom_model));
+    zoom_row.set_selected(zoom_index(current));
+    zoom_row.connect_selected_notify(move |row| on_change(zoom_percent(row.selected())));
+    zoom_row
 }
 
 #[cfg(test)]

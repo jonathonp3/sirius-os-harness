@@ -27,10 +27,7 @@ use harness_gtk::app::{
     clear_last_session, html_escape, load_last_session, prompt_text, save_last_session,
 };
 use harness_gtk::palette::show_command_palette;
-use harness_gtk::settings::{
-    apply_font_file, apply_zoom, font_family, font_index, load_font_file, zoom_index,
-    zoom_percent,
-};
+use harness_gtk::settings::{apply_font_file, apply_zoom, load_font_file};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
@@ -7237,52 +7234,20 @@ fn main() -> anyhow::Result<()> {
             });
             appearance.add(&theme_row);
 
-            let font_model = gtk::StringList::new(&["System", "Sans", "Serif", "Monospace"]);
-            let font_row = adw::ComboRow::new();
-            font_row.set_title("Font");
-            font_row.set_model(Some(&font_model));
-            let saved_font = load_font_file(&font_file);
-            font_row.set_selected(font_index(&saved_font.0));
-            let size_spin = gtk::SpinButton::with_range(10.0, 28.0, 1.0);
-            size_spin.set_value(saved_font.1 as f64);
-            size_spin.set_valign(gtk::Align::Center);
-            let size_row = adw::ActionRow::new();
-            size_row.set_title("Font size");
-            size_row.set_subtitle("Point size for the chosen font");
-            size_row.add_suffix(&size_spin);
-            let provider_font = font_settings.clone();
-            let file_font = font_file.clone();
-            let font_provider_apply = provider_font.clone();
-            let font_file_apply = file_font.clone();
-            let font_row_clone = font_row.clone();
-            size_spin.connect_value_changed(move |spin| {
-                let family = font_family(font_row_clone.selected());
-                apply_font_file(&font_provider_apply, &font_file_apply, family, spin.value().round() as u32);
-            });
-            let provider_font = font_settings.clone();
-            let file_font = font_file.clone();
-            let size_spin_clone = size_spin.clone();
-            font_row.connect_selected_notify(move |row| {
-                let family = font_family(row.selected());
-                apply_font_file(&provider_font, &file_font, family, size_spin_clone.value().round() as u32);
-            });
+            let (font_row, size_row) = harness_gtk::settings::font_setting_rows(
+                font_settings.clone(),
+                font_file.clone(),
+            );
             appearance.add(&font_row);
             appearance.add(&size_row);
 
             // Interface scale, matching Altair's Appearance group.
-            let zoom_model = gtk::StringList::new(&["80%", "90%", "100%", "110%", "120%"]);
-            let zoom_row = adw::ComboRow::new();
-            zoom_row.set_title("Text size");
-            zoom_row.set_subtitle("Scale text in this app");
-            zoom_row.set_model(Some(&zoom_model));
             let zoom_file_row = harness_engine::config_home().join("sirius-harness/gtk-zoom");
             let current_zoom = std::fs::read_to_string(&zoom_file_row).ok()
                 .and_then(|value| value.trim().parse::<u32>().ok())
                 .unwrap_or(100);
-            zoom_row.set_selected(zoom_index(current_zoom));
             let zoom_file_apply = zoom_file_row.clone();
-            zoom_row.connect_selected_notify(move |row| {
-                let percent = zoom_percent(row.selected());
+            let zoom_row = harness_gtk::settings::zoom_setting_row(current_zoom, move |percent| {
                 apply_zoom(percent);
                 if let Some(parent) = zoom_file_apply.parent() { let _ = std::fs::create_dir_all(parent); }
                 let _ = std::fs::write(&zoom_file_apply, format!("{percent}\n"));
