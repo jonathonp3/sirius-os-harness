@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { client, ChatMessage, CommandPalette, FileBrowser, ImagePanel, McpPanel, ProviderManager, SessionList, TasksPanel, ToolPanel, makeId, useFollowScroll } from "@sirius/harness-ui";
+import { client, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderManager, SessionList, TasksPanel, ToolPanel, makeId, useFollowScroll } from "@sirius/harness-ui";
 import type { ChatApproval, ChatItem, ChatTool, Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "@sirius/harness-ui";
@@ -882,40 +882,21 @@ export function App() {
 
         {error && <div className="error">{error}</div>}
 
-        <footer className="composer">
-          {(attachments.length > 0 || images.length > 0) && (
-            <div className="attachments">
-              {attachments.map((file, index) => (
-                <span className="attachment" key={`${file.name}-${index}`}>
-                  {file.name}
-                  <button onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}>×</button>
-                </span>
-              ))}
-              {images.map((file, index) => (
-                <span className="attachment image-attachment" key={`${file.name}-${index}`}>
-                  <img src={file.data} alt="" />
-                  {file.name}
-                  <button onClick={() => setImages((current) => current.filter((_, i) => i !== index))}>×</button>
-                </span>
-              ))}
-            </div>
-          )}
-          <textarea
-            value={prompt}
-            onChange={(event) => setPrompt(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                void send();
-              }
-            }}
-            placeholder="Message Deneb — type here…"
-            rows={3}
-            spellCheck={spellEnabled}
-            lang="en-AU"
-          />
-          <div className="composer-actions">
-            <span className="composer-tools">
+        <Composer
+          prompt={prompt}
+          onPromptChange={setPrompt}
+          onSubmit={() => void send()}
+          busy={busy}
+          onStop={() => abort.current?.abort()}
+          placeholder="Message Deneb — type here…"
+          spellEnabled={spellEnabled}
+          onToggleSpell={() => setSpellEnabled((value) => !value)}
+          attachments={attachments}
+          images={images}
+          onRemoveAttachment={(index) => setAttachments((current) => current.filter((_, i) => i !== index))}
+          onRemoveImage={(index) => setImages((current) => current.filter((_, i) => i !== index))}
+          tools={(
+            <>
               <button className="ghost" onClick={() => setFilesOpen(true)}>Files</button>
               <button className="ghost" onClick={() => attachInput.current?.click()}>Attach</button>
               <button className="ghost" onClick={() => imageInput.current?.click()}>Image</button>
@@ -935,19 +916,9 @@ export function App() {
                 hidden
                 onChange={(event) => { void handleFiles(event.target.files); event.target.value = ""; }}
               />
-              <span className="composer-hint"><kbd>Enter</kbd> send <span>·</span> <kbd>Shift</kbd>+<kbd>Enter</kbd> newline</span>
-            </span>
-            <button
-              className={`spell-toggle ${spellEnabled ? "active" : ""}`}
-              onClick={() => setSpellEnabled((value) => !value)}
-              title="Toggle spellcheck"
-            >
-              {spellEnabled ? "Spell ✓" : "Spell"}
-            </button>
-            <button onClick={() => abort.current?.abort()} disabled={!busy}>Stop</button>
-            <button className="primary" onClick={() => void send()} disabled={busy}>Send</button>
-          </div>
-        </footer>
+            </>
+          )}
+        />
       </main>
 
       {Object.values(subagents).length > 0 && (
