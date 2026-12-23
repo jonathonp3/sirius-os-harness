@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.10" date="2026-12-24">
+      <description>
+        <p>Share font and zoom settings helpers with Vega and replace the active font CSS provider when settings change.</p>
+      </description>
+    </release>
     <release version="0.4.9" date="2026-12-23">
       <description>
         <p>Share the session-list renderer and command palette with Vega through the harness GTK crate.</p>

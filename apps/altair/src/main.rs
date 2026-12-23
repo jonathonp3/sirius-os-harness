@@ -25,6 +25,10 @@ use harness_gtk::app::{
     clear_last_session, html_escape, load_last_session, prompt_text, save_last_session,
 };
 use harness_gtk::palette::show_command_palette;
+use harness_gtk::settings::{
+    apply_font_file, apply_zoom, font_family, font_index, load_font_file, zoom_index,
+    zoom_percent,
+};
 use libadwaita as adw;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -134,52 +138,8 @@ thread_local! {
     static THEME_PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
 }
 
-/// Scale the whole interface by a percentage.
-///
-/// GTK has no single "zoom" property, so the scale is applied through the
-/// settings backend that the GTK inspector's zoom control also drives. 100
-/// restores the default and removes the override rather than setting 1.0, so
-/// the desktop's own scaling is not pinned.
 /// Path of the saved font choice.
 fn font_path(home: &Path) -> PathBuf { home.join(".config/altair/gtk-font") }
-
-/// Read the saved font family and point size, defaulting to System at 12pt.
-fn load_font_settings(home: &Path) -> (String, u32) {
-    let text = std::fs::read_to_string(font_path(home)).unwrap_or_default();
-    let mut parts = text.trim().split('|');
-    let family = parts.next().filter(|value| !value.is_empty()).unwrap_or("System").to_string();
-    let size = parts.next().and_then(|value| value.parse::<u32>().ok()).unwrap_or(12).clamp(10, 28);
-    (family, size)
-}
-
-/// Apply the chosen font family and point size to the whole interface.
-fn apply_font_settings(home: &Path, family: &str, size: u32) {
-    let size = size.clamp(10, 28);
-    let family_css = if family == "System" { "inherit".to_string() } else { family.to_string() };
-    let css = format!("* {{ font-family: {family_css}; font-size: {size}pt; }}");
-    if let Some(display) = gtk::gdk::Display::default() {
-        let css_provider = gtk::CssProvider::new();
-        css_provider.load_from_data(&css);
-        gtk::style_context_add_provider_for_display(&display, &css_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
-    }
-    let path = font_path(home);
-    if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
-    let _ = std::fs::write(path, format!("{family}|{size}"));
-}
-
-fn apply_zoom(percent: u32) {
-    let percent = percent.clamp(80, 120);
-    let Some(settings) = gtk::Settings::default() else { return };
-    if percent == 100 {
-        // GTK's default text DPI; setting it explicitly is equivalent to
-        // having no override.
-        settings.set_property("gtk-xft-dpi", 96 * 1024);
-        return;
-    }
-    // Text DPI is 1024 * points-per-inch; the default is 96 dpi.
-    let dpi = (96.0 * (percent as f64 / 100.0) * 1024.0).round() as i32;
-    settings.set_property("gtk-xft-dpi", dpi);
-}
 
 /// Make the chat scrollbar visible in every theme.
 ///
@@ -451,6 +411,8 @@ struct AppState {
     theme: Theme,
     /// Interface scale as a percentage; 100 is the default.
     zoom: u32,
+    /// CSS provider for the active font, so settings changes replace it.
+    font_provider: Rc<RefCell<Option<gtk::CssProvider>>>,
     composer_height: i32,
 }
 
@@ -1035,10 +997,9 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         font_row.set_title("Font");
         font_row.set_model(Some(&font_model));
         let home_font = state.borrow().home.clone();
-        let saved_font = load_font_settings(&home_font);
-        font_row.set_selected(match saved_font.0.as_str() {
-            "Sans" => 1, "Serif" => 2, "Monospace" => 3, _ => 0,
-        });
+        let font_file = font_path(&home_font);
+        let saved_font = load_font_file(&font_file);
+        font_row.set_selected(font_index(&saved_font.0));
         let size_spin = gtk::SpinButton::with_range(10.0, 28.0, 1.0);
         size_spin.set_value(saved_font.1 as f64);
         size_spin.set_valign(gtk::Align::Center);
@@ -1046,18 +1007,19 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         size_row.set_title("Font size");
         size_row.set_subtitle("Point size for the chosen font");
         size_row.add_suffix(&size_spin);
-        let family_of = |index: u32| match index { 1 => "Sans", 2 => "Serif", 3 => "Monospace", _ => "System" };
         let font_row_clone = font_row.clone();
-        let home_size = home_font.clone();
+        let font_file_size = font_file.clone();
+        let provider_size = state.borrow().font_provider.clone();
         size_spin.connect_value_changed(move |spin| {
-            let family = family_of(font_row_clone.selected());
-            apply_font_settings(&home_size, family, spin.value().round() as u32);
+            let family = font_family(font_row_clone.selected());
+            apply_font_file(&provider_size, &font_file_size, family, spin.value().round() as u32);
         });
         let size_spin_clone = size_spin.clone();
-        let home_font_row = home_font.clone();
+        let font_file_row = font_file.clone();
+        let provider_row = state.borrow().font_provider.clone();
         font_row.connect_selected_notify(move |row| {
-            let family = family_of(row.selected());
-            apply_font_settings(&home_font_row, family, size_spin_clone.value().round() as u32);
+            let family = font_family(row.selected());
+            apply_font_file(&provider_row, &font_file_row, family, size_spin_clone.value().round() as u32);
         });
         appearance.add(&font_row);
         appearance.add(&size_row);
@@ -1069,10 +1031,10 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         zoom_row.set_subtitle("Scale text in this app");
         zoom_row.set_model(Some(&zoom_model));
         let current_zoom = state.borrow().zoom;
-        zoom_row.set_selected(match current_zoom { 80 => 0, 90 => 1, 110 => 3, 120 => 4, _ => 2 });
+        zoom_row.set_selected(zoom_index(current_zoom));
         let state_zoom = state.clone();
         zoom_row.connect_selected_notify(move |row| {
-            let percent = match row.selected() { 0 => 80, 1 => 90, 3 => 110, 4 => 120, _ => 100 };
+            let percent = zoom_percent(row.selected());
             state_zoom.borrow_mut().zoom = percent;
             apply_zoom(percent);
             save_settings(&state_zoom);
@@ -1393,6 +1355,7 @@ fn main() -> anyhow::Result<()> {
         theme: parse_theme_value(saved.theme.as_deref()).0,
         custom_theme: parse_theme_value(saved.theme.as_deref()).1,
         zoom: saved.zoom.unwrap_or(100).clamp(80, 120),
+        font_provider: Rc::new(RefCell::new(None)),
         composer_height: saved.composer_height.unwrap_or(160).clamp(96, 1200),
     }));
 
@@ -1405,8 +1368,9 @@ fn main() -> anyhow::Result<()> {
         apply_zoom(state.borrow().zoom);
         apply_scrollbar_style();
         // Restore the saved font, which otherwise reset on every launch.
-        let (family, size) = load_font_settings(&home_start);
-        apply_font_settings(&home_start, &family, size);
+        let font_path_start = font_path(&home_start);
+        let (family, size) = load_font_file(&font_path_start);
+        apply_font_file(&state.borrow().font_provider, &font_path_start, &family, size);
         let window = adw::ApplicationWindow::builder().application(app).title("Altair").default_width(1100).default_height(740).build();
         // With the action row on its own line, 700px keeps all five buttons
         // visible; the header collapses into overflow before this point.

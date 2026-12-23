@@ -8,6 +8,7 @@ pub mod paths;
 pub mod provider;
 pub mod scheme;
 pub mod sessions;
+pub mod settings;
 pub mod spell;
 pub mod view;
 

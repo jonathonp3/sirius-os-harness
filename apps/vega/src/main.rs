@@ -27,6 +27,10 @@ use harness_gtk::app::{
     clear_last_session, html_escape, load_last_session, prompt_text, save_last_session,
 };
 use harness_gtk::palette::show_command_palette;
+use harness_gtk::settings::{
+    apply_font_file, apply_zoom, font_family, font_index, load_font_file, zoom_index,
+    zoom_percent,
+};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
@@ -2140,33 +2144,6 @@ fn delegation_limits(
     } else {
         (0, 0)
     }
-}
-
-/// Scale the whole interface by a percentage.
-///
-/// GTK has no single "zoom" property, so the scale is applied through the
-/// settings backend that the GTK inspector's zoom control also drives. 100
-/// restores the default text DPI rather than pinning the desktop's own scale.
-fn apply_zoom(percent: u32) {
-    let percent = percent.clamp(80, 120);
-    let Some(settings) = gtk::Settings::default() else { return };
-    let dpi = (96.0 * (percent as f64 / 100.0) * 1024.0).round() as i32;
-    settings.set_property("gtk-xft-dpi", dpi);
-}
-
-fn apply_font_settings(provider: &Rc<RefCell<Option<gtk::CssProvider>>>, file: &std::path::Path, family: &str, size: u32) {
-    let size = size.clamp(10, 28);
-    let family_css = if family == "System" { "inherit".to_string() } else { family.to_string() };
-    let css = format!("* {{ font-family: {family_css}; font-size: {size}pt; }}");
-    if let Some(display) = gtk::gdk::Display::default() {
-        if let Some(old) = provider.borrow_mut().take() { gtk::style_context_remove_provider_for_display(&display, &old); }
-        let css_provider = gtk::CssProvider::new();
-        css_provider.load_from_data(&css);
-        gtk::style_context_add_provider_for_display(&display, &css_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
-        *provider.borrow_mut() = Some(css_provider);
-    }
-    if let Some(parent) = file.parent() { let _ = std::fs::create_dir_all(parent); }
-    let _ = std::fs::write(file, format!("{family}|{size}"));
 }
 
 fn format_session(runtime: &Runtime, data: &Path, id: &str, format: &str) -> Option<(String, String)> {
@@ -4918,11 +4895,9 @@ fn main() -> anyhow::Result<()> {
         // The chosen font was saved but never restored on launch, so it reset
         // to the default every time the app started.
         let font_file_start = harness_engine::config_home().join("sirius-harness/gtk-font");
-        if let Ok(saved) = std::fs::read_to_string(&font_file_start) {
-            let mut parts = saved.trim().split('|');
-            let family = parts.next().unwrap_or("System");
-            let size = parts.next().and_then(|value| value.parse::<u32>().ok()).unwrap_or(12);
-            apply_font_settings(&font_provider_start, &font_file_start, family, size);
+        if font_file_start.is_file() {
+            let (family, size) = load_font_file(&font_file_start);
+            apply_font_file(&font_provider_start, &font_file_start, &family, size);
         }
         let window = adw::ApplicationWindow::builder().application(app).title("Vega").default_width(1100).default_height(760).build();
         if let Some(display) = gtk::gdk::Display::default() {
@@ -7266,8 +7241,10 @@ fn main() -> anyhow::Result<()> {
             let font_row = adw::ComboRow::new();
             font_row.set_title("Font");
             font_row.set_model(Some(&font_model));
+            let saved_font = load_font_file(&font_file);
+            font_row.set_selected(font_index(&saved_font.0));
             let size_spin = gtk::SpinButton::with_range(10.0, 28.0, 1.0);
-            size_spin.set_value(12.0);
+            size_spin.set_value(saved_font.1 as f64);
             size_spin.set_valign(gtk::Align::Center);
             let size_row = adw::ActionRow::new();
             size_row.set_title("Font size");
@@ -7279,15 +7256,15 @@ fn main() -> anyhow::Result<()> {
             let font_file_apply = file_font.clone();
             let font_row_clone = font_row.clone();
             size_spin.connect_value_changed(move |spin| {
-                let family = match font_row_clone.selected() { 1 => "Sans", 2 => "Serif", 3 => "Monospace", _ => "System" };
-                apply_font_settings(&font_provider_apply, &font_file_apply, family, spin.value().round() as u32);
+                let family = font_family(font_row_clone.selected());
+                apply_font_file(&font_provider_apply, &font_file_apply, family, spin.value().round() as u32);
             });
             let provider_font = font_settings.clone();
             let file_font = font_file.clone();
             let size_spin_clone = size_spin.clone();
             font_row.connect_selected_notify(move |row| {
-                let family = match row.selected() { 1 => "Sans", 2 => "Serif", 3 => "Monospace", _ => "System" };
-                apply_font_settings(&provider_font, &file_font, family, size_spin_clone.value().round() as u32);
+                let family = font_family(row.selected());
+                apply_font_file(&provider_font, &file_font, family, size_spin_clone.value().round() as u32);
             });
             appearance.add(&font_row);
             appearance.add(&size_row);
@@ -7302,10 +7279,10 @@ fn main() -> anyhow::Result<()> {
             let current_zoom = std::fs::read_to_string(&zoom_file_row).ok()
                 .and_then(|value| value.trim().parse::<u32>().ok())
                 .unwrap_or(100);
-            zoom_row.set_selected(match current_zoom { 80 => 0, 90 => 1, 110 => 3, 120 => 4, _ => 2 });
+            zoom_row.set_selected(zoom_index(current_zoom));
             let zoom_file_apply = zoom_file_row.clone();
             zoom_row.connect_selected_notify(move |row| {
-                let percent = match row.selected() { 0 => 80, 1 => 90, 3 => 110, 4 => 120, _ => 100 };
+                let percent = zoom_percent(row.selected());
                 apply_zoom(percent);
                 if let Some(parent) = zoom_file_apply.parent() { let _ = std::fs::create_dir_all(parent); }
                 let _ = std::fs::write(&zoom_file_apply, format!("{percent}\n"));
