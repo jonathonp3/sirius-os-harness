@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { McpStatus } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { McpStatus } from "../types";
 
 export function McpPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [status, setStatus] = useState<McpStatus | null>(null);

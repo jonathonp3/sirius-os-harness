@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { client } from "@sirius/harness-ui";
+import { client } from "../api";
 import { lineDiff } from "./diff";
 import type { DiffLine } from "./diff";
 

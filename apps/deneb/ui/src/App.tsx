@@ -1,17 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { client } from "@sirius/harness-ui";
+import { client, CommandPalette, McpPanel, TasksPanel, ToolPanel, useFollowScroll } from "@sirius/harness-ui";
 import { Markdown } from "./Markdown";
-import { CommandPalette } from "./CommandPalette";
 import { FileBrowser } from "./FileBrowser";
 import { ImagePanel } from "./ImagePanel";
-import { McpPanel } from "./McpPanel";
-import { TasksPanel } from "./TasksPanel";
-import { ToolPanel } from "./ToolPanel";
 import { ProviderManager } from "./ProviderManager";
-import type { Command } from "./CommandPalette";
+import type { Command } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "./customThemes";
-import { useFollowScroll } from "./useFollowScroll";
 import { desktop } from "./desktop";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { client } from "@sirius/harness-ui";
 import type { Workspace, WorkspaceEntry } from "@sirius/harness-ui";
-import { FileEditor } from "./FileEditor";
+import { FileEditor } from "@sirius/harness-ui";
 
 export function FileBrowser({
   open,

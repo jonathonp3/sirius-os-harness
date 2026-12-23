@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { AutomationTask } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { AutomationTask } from "../types";
 
 export function TasksPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [tasks, setTasks] = useState<AutomationTask[]>([]);
