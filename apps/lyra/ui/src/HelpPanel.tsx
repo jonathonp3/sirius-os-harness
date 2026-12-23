@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { client } from "@sirius/harness-ui";
 import type { ProfilesResponse, ProviderStatus } from "@sirius/harness-ui";
-import { desktop } from "./desktop";
-import type { AppInfo } from "./desktop";
+import { desktop, type AppInfo } from "@sirius/harness-ui";
 
 export function HelpPanel({
   open,

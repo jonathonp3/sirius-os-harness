@@ -3,7 +3,7 @@ import { client, CommandPalette, FileBrowser, ImagePanel, Markdown, McpPanel, Pr
 import type { Command } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "@sirius/harness-ui";
-import { desktop, openExternal } from "./desktop";
+import { desktop, openExternal } from "@sirius/harness-ui";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };

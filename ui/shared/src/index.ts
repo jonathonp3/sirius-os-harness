@@ -3,6 +3,7 @@ export * from "./api";
 export * from "./sse";
 export * from "./ui/CommandPalette";
 export * from "./ui/customThemes";
+export * from "./ui/desktop";
 export * from "./ui/FileBrowser";
 export * from "./ui/FileEditor";
 export * from "./ui/ImagePanel";

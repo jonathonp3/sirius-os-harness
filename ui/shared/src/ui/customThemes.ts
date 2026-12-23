@@ -12,12 +12,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-
-export interface CustomTheme {
-  id: string;
-  name: string;
-  path: string;
-}
+import type { CustomTheme } from "./desktop";
 
 export interface CustomThemeBridge {
   listThemes?: () => Promise<CustomTheme[]>;
