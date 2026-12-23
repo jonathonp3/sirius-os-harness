@@ -1,55 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CommandPalette, FileBrowser, ImagePanel, Markdown, McpPanel, ProviderManager, TasksPanel, ToolPanel, useFollowScroll } from "@sirius/harness-ui";
-import type { Command } from "@sirius/harness-ui";
+import { client, ChatMessage, CommandPalette, FileBrowser, ImagePanel, McpPanel, ProviderManager, TasksPanel, ToolPanel, makeId, useFollowScroll } from "@sirius/harness-ui";
+import type { ChatApproval, ChatItem, ChatTool, Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "@sirius/harness-ui";
 import { desktop, openExternal } from "@sirius/harness-ui";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
 
-type ToolItem = { name: string; arguments: string; preview?: string };
-type Approval = { id: string; name: string; arguments: string; reason: string };
-type Item = {
-  id: string;
-  role: "user" | "assistant" | "notice";
-  text: string;
-  reasoning?: string;
-  tools?: ToolItem[];
-  approval?: Approval | null;
-};
-type SubagentInfo = { task_id: string; state: string; detail: string };
-
-const makeId = () => crypto.randomUUID();
-
-/**
- * One-line summary of a reasoning trace, shown while the block is collapsed.
- * Mirrors DeepSeek Harness: use the first non-empty line, strip Markdown
- * emphasis, and cap the length so the row stays a single line.
- */
-function reasoningSummary(text: string, limit = 120): string {
-  const line = text.split(/\r?\n/).map((part) => part.trim()).find((part) => part.length > 0) ?? "";
-  const plain = line.replaceAll("**", "").replace(/^[#>*\-\s]+/, "").trim();
-  return plain.length > limit ? `${plain.slice(0, limit - 1)}…` : plain;
-}
-
-/**
- * Bounded preview of tool arguments for the approval box. The box grows to fit
- * its content, so an unbounded payload pushes the buttons off screen. Cap it
- * at a few lines and characters and mark the truncation.
- */
-function approvalPreview(text: string, maxLines = 6, maxChars = 400): string {
-  const trimmed = text.trim();
-  if (!trimmed) return "";
-  const all = trimmed.split(/\r?\n/);
-  let preview = all.slice(0, maxLines).join("\n");
-  const truncatedLines = all.length > maxLines;
-  const truncatedChars = preview.length > maxChars;
-  if (truncatedChars) {
-    preview = `${preview.slice(0, maxChars - 1)}…`;
-  } else if (truncatedLines) {
-    preview = `${preview}\n…`;
-  }
-  return preview;
-}
+type ToolItem = ChatTool;
+type Approval = ChatApproval;
+type Item = ChatItem;
 
 export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
@@ -939,63 +898,15 @@ export function App() {
             </div>
           )}
           {items.map((item) => (
-            <article key={item.id} className={`message ${item.role}`}>
-              <div className="role">{item.role === "assistant" ? "Deneb" : item.role}</div>
-              {workDetail === "compact" && (item.reasoning || (item.tools?.length ?? 0) > 0) && (
-                <div className="work-hidden">Work hidden · {item.tools?.length ?? 0} tool step(s)</div>
-              )}
-              {workDetail !== "compact" && item.reasoning && (
-                <details
-                  className="work-block reasoning-block"
-                  open={workDetail === "detailed" || workDetail === "verbose" ? !collapsedWork.has(item.id) : undefined}
-                >
-                  <summary>
-                    <span className="reasoning-label">Thinking</span>
-                    {reasoningSummary(item.reasoning) && (
-                      <span className="reasoning-summary"> · {reasoningSummary(item.reasoning)}</span>
-                    )}
-                  </summary>
-                  <pre className="thinking-terminal">{item.reasoning}</pre>
-                </details>
-              )}
-              {workDetail !== "compact" && (item.tools?.length ?? 0) > 0 && (
-                <details
-                  className="work-block"
-                  open={workDetail === "detailed" || workDetail === "verbose" ? !collapsedWork.has(item.id) : undefined}
-                >
-                  <summary>
-                    Work{item.tools?.length ? ` · ${item.tools.length} tool step(s)` : ""}
-                    {workDetail === "standard" ? " · summary" : ""}
-                  </summary>
-                  {item.tools?.map((tool, index) => (
-                    <details className="tool" key={`${tool.name}-${index}`}>
-                      <summary>{tool.name}</summary>
-                      <pre>{tool.arguments}</pre>
-                      {tool.preview && <pre className="preview">{tool.preview}</pre>}
-                    </details>
-                  ))}
-                </details>
-              )}
-              {item.role === "assistant" ? (
-                <Markdown text={item.text || (item.approval ? "Approval required." : "…")} openExternal={openExternal} />
-              ) : (
-                <div className="content">{item.text || (item.approval ? "Approval required." : "…")}</div>
-              )}
-              {item.approval && (
-                <div className="approval">
-                  <strong>{item.approval.name}</strong>
-                  {item.approval.reason && <p>{item.approval.reason}</p>}
-                  {/* Bounded preview so a huge tool payload cannot push the
-                      buttons off the bottom of the window. */}
-                  <pre className="approval-arguments">{approvalPreview(item.approval.arguments)}</pre>
-                  <div className="actions">
-                    <button onClick={() => void decide(item.approval!, false)}>Deny</button>
-                    <button className="primary" autoFocus onClick={() => void decide(item.approval!, true, "session")}>Until done</button>
-                    <button onClick={() => void decide(item.approval!, true)}>Allow</button>
-                  </div>
-                </div>
-              )}
-            </article>
+            <ChatMessage
+              key={item.id}
+              item={item}
+              assistantName="Deneb"
+              workDetail={workDetail}
+              collapsed={collapsedWork.has(item.id)}
+              onDecide={decide}
+              openExternal={openExternal}
+            />
           ))}
           </div>
           {/* Only offered once the user has scrolled away, so it never

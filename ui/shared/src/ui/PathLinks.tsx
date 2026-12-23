@@ -1,4 +1,4 @@
-import { findPaths, isImagePath } from "@sirius/harness-ui";
+import { findPaths, isImagePath } from "./paths";
 
 /**
  * Render the file paths mentioned in agent output as clickable chips.
