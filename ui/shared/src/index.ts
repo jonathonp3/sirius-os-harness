@@ -7,6 +7,8 @@ export * from "./ui/FileBrowser";
 export * from "./ui/FileEditor";
 export * from "./ui/ImagePanel";
 export * from "./ui/McpPanel";
+export * from "./ui/Markdown";
+export * from "./ui/paths";
 export * from "./ui/ProviderManager";
 export * from "./ui/TasksPanel";
 export * from "./ui/ToolPanel";

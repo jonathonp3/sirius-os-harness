@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CommandPalette, FileBrowser, ImagePanel, McpPanel, ProviderManager, TasksPanel, ToolPanel, useFollowScroll } from "@sirius/harness-ui";
-import { Markdown } from "./Markdown";
+import { client, CommandPalette, FileBrowser, ImagePanel, Markdown, McpPanel, ProviderManager, TasksPanel, ToolPanel, useFollowScroll } from "@sirius/harness-ui";
 import type { Command } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "@sirius/harness-ui";
-import { desktop } from "./desktop";
+import { desktop, openExternal } from "./desktop";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
@@ -978,7 +977,7 @@ export function App() {
                 </details>
               )}
               {item.role === "assistant" ? (
-                <Markdown text={item.text || (item.approval ? "Approval required." : "…")} />
+                <Markdown text={item.text || (item.approval ? "Approval required." : "…")} openExternal={openExternal} />
               ) : (
                 <div className="content">{item.text || (item.approval ? "Approval required." : "…")}</div>
               )}

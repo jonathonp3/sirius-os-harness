@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CommandPalette, FileBrowser, ImagePanel, McpPanel, TasksPanel, ToolPanel, useFollowScroll } from "@sirius/harness-ui";
-import { Markdown } from "./Markdown";
-import { findPaths } from "./paths";
+import { client, CommandPalette, FileBrowser, findPaths, ImagePanel, Markdown, McpPanel, TasksPanel, ToolPanel, useFollowScroll } from "@sirius/harness-ui";
 import { PathLinks } from "./PathLinks";
 import { ModelSettings } from "./ModelSettings";
 import { TunablesSettings } from "./TunablesSettings";
@@ -17,7 +15,7 @@ import { ModelComparePanel } from "./ModelComparePanel";
 import type { Command } from "@sirius/harness-ui";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "@sirius/harness-ui";
-import { desktop } from "./desktop";
+import { desktop, openExternal } from "./desktop";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, WorkflowSettings, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = { name: string; arguments: string; preview?: string };
@@ -1171,6 +1169,7 @@ export function App() {
                     text={item.text || (item.approval ? "Approval required." : "…")}
                     onOpenPath={openAgentPath}
                     onPathMenu={agentPathMenu}
+                    openExternal={openExternal}
                   />
                   {/* The agent usually names the file it wrote in the reply
                       itself, so surface those paths here rather than only
