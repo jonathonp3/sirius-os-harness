@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { client, ChatMessage, CommandPalette, FileBrowser, ImagePanel, McpPanel, ProviderManager, TasksPanel, ToolPanel, makeId, useFollowScroll } from "@sirius/harness-ui";
+import { client, ChatMessage, CommandPalette, FileBrowser, ImagePanel, McpPanel, ProviderManager, SessionList, TasksPanel, ToolPanel, makeId, useFollowScroll } from "@sirius/harness-ui";
 import type { ChatApproval, ChatItem, ChatTool, Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { useCustomThemes, CUSTOM_PREFIX } from "@sirius/harness-ui";
@@ -726,69 +726,31 @@ export function App() {
             </div>
           ))}
         </div>
-        <div className="sidebar-label">Sessions</div>
-        <input
-          className="session-search"
-          value={sessionQuery}
-          onChange={(event) => setSessionQuery(event.target.value)}
-          placeholder="Search sessions…"
+        <SessionList
+          sessions={visibleSessions}
+          activeSession={activeSession}
+          query={sessionQuery}
+          onQueryChange={setSessionQuery}
+          selectMode={selectMode}
+          onToggleSelectMode={() => { setSelectMode((value) => !value); setSelected(new Set()); }}
+          selected={selected}
+          onSelectionChange={setSelected}
+          onSelectAll={() => setSelected(new Set(visibleSessions.map((item) => item.id)))}
+          onExportSelected={() => void exportSelected()}
+          onDeleteSelected={() => void deleteSelected()}
+          renaming={renaming}
+          renameText={renameText}
+          onRenameTextChange={setRenameText}
+          onRenameStart={(item) => { setRenaming(item.id); setRenameText(item.title || ""); }}
+          onRenameCancel={() => setRenaming(null)}
+          onRenameSession={(id) => void renameSession(id)}
+          onOpenSession={(id) => void openSession(id)}
+          onTogglePin={(item) => void togglePin(item)}
+          onExportSession={(item) => window.open(client().exportUrl(item.id, exportFormat), "_blank")}
+          onDeleteSession={(item) => void deleteSession(item)}
+          exportFormat={exportFormat}
+          formatAge={age}
         />
-        <div className="session-bulk">
-          <button onClick={() => { setSelectMode((value) => !value); setSelected(new Set()); }}>{selectMode ? "Done" : "Select"}</button>
-          {selectMode && <button onClick={() => setSelected(new Set(visibleSessions.map((item) => item.id)))}>Select all</button>}
-          {selectMode && <button onClick={() => void exportSelected()} disabled={!selected.size}>Export</button>}
-          {selectMode && <button onClick={() => void deleteSelected()} disabled={!selected.size}>Delete</button>}
-        </div>
-        <div className="sessions">
-          {visibleSessions.map((item) => (
-            <div key={item.id} className={`session-row ${item.id === activeSession ? "active" : ""} ${selected.has(item.id) ? "selected" : ""}`}>
-              {selectMode && (
-                <input
-                  type="checkbox"
-                  className="session-check"
-                  checked={selected.has(item.id)}
-                  onChange={(event) => {
-                    setSelected((current) => {
-                      const next = new Set(current);
-                      if (event.target.checked) next.add(item.id); else next.delete(item.id);
-                      return next;
-                    });
-                  }}
-                />
-              )}
-              {renaming === item.id ? (
-                <input
-                  className="session-rename"
-                  autoFocus
-                  value={renameText}
-                  onChange={(event) => setRenameText(event.target.value)}
-                  onBlur={() => void renameSession(item.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") void renameSession(item.id);
-                    if (event.key === "Escape") setRenaming(null);
-                  }}
-                />
-              ) : (
-                <button className="session-open" onClick={() => selectMode ? setSelected((current) => {
-                  const next = new Set(current);
-                  if (next.has(item.id)) next.delete(item.id); else next.add(item.id);
-                  return next;
-                }) : void openSession(item.id)}>
-                  <span className="session-title">{item.title || item.id}</span>
-                  <span className="session-meta">{item.message_count ?? 0} msgs · {age(item.updated_at)}</span>
-                  {item.snippet && <span className="session-snippet">{item.snippet}</span>}
-                </button>
-              )}
-              <div className="session-actions">
-                <button title={item.pinned ? "Unpin" : "Pin"} onClick={() => void togglePin(item)}>{item.pinned ? "★" : "☆"}</button>
-                <button title="Rename" onClick={() => { setRenaming(item.id); setRenameText(item.title || ""); }}>✎</button>
-                <button title={`Download chat as ${exportFormat}`} onClick={() => window.open(client().exportUrl(item.id, exportFormat), "_blank")}>⇩</button>
-                <button title="Delete" onClick={() => void deleteSession(item)}>×</button>
-              </div>
-            </div>
-          ))}
-          {!visibleSessions.length && <div className="muted small">{sessionQuery.trim() ? "No matching messages." : "No sessions yet."}</div>}
-        </div>
         <div className="sidebar-label provider-head">
           <span>Providers</span>
           <label className="provider-toggle" title="Show providers that have no API key saved">

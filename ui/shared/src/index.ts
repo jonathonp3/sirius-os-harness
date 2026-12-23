@@ -14,6 +14,7 @@ export * from "./ui/Markdown";
 export * from "./ui/PathLinks";
 export * from "./ui/paths";
 export * from "./ui/ProviderManager";
+export * from "./ui/SessionList";
 export * from "./ui/TasksPanel";
 export * from "./ui/ToolPanel";
 export * from "./ui/useFollowScroll";

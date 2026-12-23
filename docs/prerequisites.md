@@ -32,7 +32,7 @@ Current release targets:
 
 ```text
 Vega    1.2.44
-Lyra    0.2.106
+Lyra    0.2.107
 ```
 
 ## 2. Host baseline
