@@ -344,12 +344,40 @@ ipcMain.handle("altair:open-external", async (_event, url: unknown) => {
   return failure ? { ok: false, error: failure } : { ok: true };
 });
 
-ipcMain.handle("altair:file-menu", (event, path: string) => {
+/// Resolve a path the agent reported into something the desktop can open.
+///
+/// The agent may name a file relative to the workspace, with `~`, or with an
+/// absolute path. Anything outside the home directory is refused so a stray
+/// path in model output cannot hand an arbitrary file to the OS.
+function resolveAgentPath(raw: string, workspace?: string): string | null {
+  const trimmed = raw.trim().replace(/^["'`]|["'`]$/g, "");
+  if (!trimmed) return null;
+  let full: string;
+  if (trimmed === "~") full = HOME;
+  else if (trimmed.startsWith("~/")) full = join(HOME, trimmed.slice(2));
+  else if (trimmed.startsWith("/")) full = trimmed;
+  else if (workspace) full = join(workspace, trimmed);
+  else return null;
+  const resolved = resolve(full);
+  const allowed = [resolve(HOME), resolve(tmpdir())];
+  const inside = allowed.some((root) => resolved === root || resolved.startsWith(root + sep));
+  return inside ? resolved : null;
+}
+
+ipcMain.handle("altair:file-menu", (event, path: string, workspace?: string) => {
   const window = BrowserWindow.fromWebContents(event.sender) ?? undefined;
-  Menu.buildFromTemplate([
-    { label: "Show in file manager", click: () => shell.showItemInFolder(path) },
-    { label: "Copy path", click: () => clipboard.writeText(path) },
-  ]).popup({ window });
+  const target = resolveAgentPath(path, workspace);
+  const template: Electron.MenuItemConstructorOptions[] = [];
+  if (target) {
+    template.push({ label: "Open", click: () => void shell.openPath(target) });
+    template.push({ label: "Show in file manager", click: () => shell.showItemInFolder(target) });
+    template.push({ type: "separator" });
+    template.push({ label: "Copy path", click: () => clipboard.writeText(target) });
+  } else {
+    // Unresolvable or outside the home directory: offer the text only.
+    template.push({ label: "Copy path", click: () => clipboard.writeText(path) });
+  }
+  Menu.buildFromTemplate(template).popup({ window });
 });
 
 const gotLock = app.requestSingleInstanceLock();

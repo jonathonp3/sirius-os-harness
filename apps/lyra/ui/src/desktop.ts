@@ -32,7 +32,7 @@ export interface AppInfo {
 export interface DesktopBridge {
   restart?: () => Promise<boolean>;
   checkForUpdates?: () => Promise<{ updated: boolean; message: string }>;
-  fileMenu?: (path: string) => Promise<void>;
+  fileMenu?: (path: string, workspace?: string) => Promise<void>;
   listThemes?: () => Promise<CustomTheme[]>;
   readTheme?: (id: string) => Promise<{ ok: boolean; css?: string; error?: string }>;
   openExternal?: (url: string) => Promise<{ ok: boolean; error?: string }>;

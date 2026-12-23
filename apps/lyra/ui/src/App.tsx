@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CommandPalette, McpPanel, TasksPanel, ToolPanel, useFollowScroll } from "@sirius/harness-ui";
+import { client, CommandPalette, FileBrowser, ImagePanel, McpPanel, TasksPanel, ToolPanel, useFollowScroll } from "@sirius/harness-ui";
 import { Markdown } from "./Markdown";
-import { FileBrowser } from "./FileBrowser";
-import { ImagePanel } from "./ImagePanel";
 import { findPaths } from "./paths";
 import { PathLinks } from "./PathLinks";
 import { ModelSettings } from "./ModelSettings";

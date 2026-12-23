@@ -22,6 +22,11 @@
     <binary>deneb</binary>
   </provides>
   <releases>
+    <release version="0.3.91" date="2026-12-24">
+      <description>
+        <p>Share the workspace file browser and image panel with Lyra, including workspace-aware file-menu resolution.</p>
+      </description>
+    </release>
     <release version="0.3.90" date="2026-12-23">
       <description>
         <p>Share the provider manager and custom-theme hook with Lyra through @sirius/harness-ui, adding provider testing to Deneb.</p>

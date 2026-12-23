@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
+import { client } from "../api";
 
 type ImageFile = { path: string; url: string };
 
