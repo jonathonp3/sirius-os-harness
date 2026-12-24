@@ -22,6 +22,11 @@
     <binary>lyra</binary>
   </provides>
   <releases>
+    <release version="0.2.111" date="2026-12-24">
+      <description>
+        <p>Share provider/profile/session/workspace bootstrap state and refresh logic with Deneb through @sirius/harness-ui.</p>
+      </description>
+    </release>
     <release version="0.2.110" date="2026-12-24">
       <description>
         <p>Share theme persistence, sidebar resizing, and approval keyboard shortcuts with Deneb through @sirius/harness-ui hooks.</p>

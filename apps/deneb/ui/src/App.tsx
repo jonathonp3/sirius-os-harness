@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, makeId, useAppTheme, useApprovalShortcuts, useFollowScroll, useSidebarWidth } from "@sirius/harness-ui";
+import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, makeId, useAppTheme, useApprovalShortcuts, useFollowScroll, useHarnessData, useSidebarWidth } from "@sirius/harness-ui";
 import type { ChatApproval, ChatItem, ChatTool, Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { desktop, openExternal } from "@sirius/harness-ui";
-import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
+import type { HarnessEvent, ProviderStatus, SessionSummary, Workspace } from "@sirius/harness-ui";
 
 type ToolItem = ChatTool;
 type Approval = ChatApproval;
@@ -28,9 +28,6 @@ export function App() {
       || shownProviders.includes(provider.id)
   );
   const hiddenCount = allProviders.length - visibleProviders.length;
-  const [profiles, setProfiles] = useState<ProfilesResponse | null>(null);
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspace, setWorkspace] = useState(() => localStorage.getItem("altair-workspace") ?? "home");
   const [activeSession, setActiveSession] = useState<string | undefined>(undefined);
   const restoredSession = useRef(false);
@@ -57,7 +54,6 @@ export function App() {
     const saved = localStorage.getItem("altair-permission");
     return saved === "read-only" ? saved : "workspace-write";
   });
-  const [gitRepositories, setGitRepositories] = useState<string[]>([]);
   const [gitPermissionStatus, setGitPermissionStatus] = useState("");
   const [workDetail, setWorkDetail] = useState(() => {
     const saved = localStorage.getItem("altair-work-detail");
@@ -73,8 +69,6 @@ export function App() {
   const [imagesOpen, setImagesOpen] = useState(false);
   const [mcpOpen, setMcpOpen] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);
-  const [skills, setSkills] = useState<SkillInfo[]>([]);
-  const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [disabledPlugins, setDisabledPlugins] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("altair-disabled-plugins") || "[]"); } catch { return []; }
   });
@@ -97,36 +91,14 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("");
   const [error, setError] = useState("");
+  const {
+    profiles, setProfiles, sessions, setSessions, workspaces, setWorkspaces,
+    gitRepositories, setGitRepositories, skills, plugins, refresh,
+  } = useHarnessData({ workspace, setWorkspace, setOpenWorkspaces, setError, setProviders });
   const abort = useRef<AbortController | null>(null);
   const session = useRef<string | undefined>(undefined);
   const approvalMode = useRef<"none" | "count" | "session">("none");
   const approvalRemaining = useRef(0);
-
-  async function refresh() {
-    try {
-      const [nextProviders, nextProfiles, nextSessions, nextWorkspaces, nextGitRepositories] = await Promise.all([
-        client().providers(), client().profiles(), client().sessions(), client().workspaces(), client().gitRepositories(),
-      ]);
-      setProviders(nextProviders);
-      setProfiles(nextProfiles);
-      setSessions(nextSessions);
-      setWorkspaces(nextWorkspaces);
-      setGitRepositories(nextGitRepositories);
-      setSkills(await client().skills());
-      setPlugins(await client().plugins());
-      if (!nextWorkspaces.some((item) => item.id === workspace)) {
-        setWorkspace("home");
-      }
-      setOpenWorkspaces((current) => {
-        const valid = current.filter((id) => nextWorkspaces.some((item) => item.id === id));
-        const base = valid.length ? valid : [nextWorkspaces.some((item) => item.id === workspace) ? workspace : "home"];
-        return base.includes(workspace) ? base : [...base, workspace];
-      });
-      setError("");
-    } catch (err) {
-      setError(String(err));
-    }
-  }
 
   useEffect(() => {
     void refresh();
