@@ -13,7 +13,7 @@ use crate::mcp::McpServer;
 use crate::plugins::Plugin;
 use crate::providers::{self, Spec};
 use crate::registry::Profile;
-use crate::tools::{ToolPolicy, ToolScopes};
+use crate::tools::{ToolPolicy, ToolProfile, ToolScopes};
 
 /// Provider endpoint, credentials, and provider-derived defaults.
 #[derive(Debug, Clone)]
@@ -214,6 +214,7 @@ pub struct ConfigBuilder {
     plugins: Arc<Vec<Plugin>>,
     mcp: Arc<Vec<Arc<McpServer>>>,
     scopes: ToolScopes,
+    tool_profile: ToolProfile,
     approver: Arc<dyn Approver>,
     dry_run: bool,
     think: bool,
@@ -252,6 +253,7 @@ impl ConfigBuilder {
             plugins: Arc::new(Vec::new()),
             mcp: Arc::new(Vec::new()),
             scopes: ToolScopes::default(),
+            tool_profile: ToolProfile::Lean,
             approver,
             dry_run: false,
             think: false,
@@ -317,6 +319,11 @@ impl ConfigBuilder {
 
     pub fn with_scopes(mut self, scopes: ToolScopes) -> Self {
         self.scopes = scopes;
+        self
+    }
+
+    pub fn with_tool_profile(mut self, tool_profile: ToolProfile) -> Self {
+        self.tool_profile = tool_profile;
         self
     }
 
@@ -408,6 +415,7 @@ impl ConfigBuilder {
             plugins: self.plugins,
             mcp: self.mcp,
             scopes: self.scopes,
+            tool_profile: self.tool_profile,
             approver: self.approver,
             dry_run: self.dry_run,
             think: self.think,

@@ -1,5 +1,16 @@
 # Features
 
+## Tool loading
+
+All apps share the harness engine and use the `lean` tool profile by default.
+A run starts with the core coding tools (`read_file`, `write_file`,
+`edit_file`, `patch`, `glob`, `bash`) and a `tool_search` tool. Optional MCP,
+plugin, skill, memory, web, document, and validation tools are not sent in the
+request until the model enables them with `tool_search`.
+
+Use a profile with `"tool_profile": "full"`, or set
+`HARNESS_TOOL_PROFILE=full`, to restore the complete catalog every turn.
+
 ## Deneb
 
 Deneb is the API-backed harness for DeepSeek and Kimi.

@@ -73,6 +73,7 @@ impl Check {
             plugins: Arc::new(Vec::new()),
             mcp: Arc::new(Vec::new()),
             scopes: ToolScopes { allow: Vec::new(), deny: Vec::new(), rules: Vec::new() },
+            tool_profile: harness_engine::tools::ToolProfile::Lean,
             approver,
             dry_run: false,
             think: false,

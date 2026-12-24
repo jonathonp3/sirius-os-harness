@@ -142,6 +142,7 @@ fn config(endpoint: String, data_dir: &std::path::Path, workspace: &std::path::P
         plugins: Arc::new(Vec::new()),
         mcp: Arc::new(Vec::new()),
         scopes: Default::default(),
+        tool_profile: harness_engine::tools::ToolProfile::Lean,
         approver: harness_engine::approval::deny(),
         dry_run: false,
         think: false,
@@ -177,7 +178,7 @@ async fn step_limit_yields_a_final_answer_instead_of_an_error() {
     // Every step asks for a tool; the post-limit wrap-up call returns prose.
     let mut responses = Vec::new();
     for _ in 0..2 {
-        responses.push(sse_tool_call("list_dir", r#"{"path":"."}"#));
+        responses.push(sse_tool_call("glob", r#"{"pattern":"*"}"#));
     }
     responses.push(sse_text("Completed: nothing yet. Remaining: finish the task."));
 

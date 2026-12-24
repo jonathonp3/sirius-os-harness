@@ -42,9 +42,49 @@ harness --profile deepseek-flash-latest \
   `--max-children`. `--max-steps` defaults to 32 for `run`/`serve` and 16 for
   `workflow`; `--max-children` defaults to 12 and 4 respectively.
 - `--plugins`, `--mcp`, `--allow-tools`, `--deny-tools`, `--mode`.
+- `--tool-profile`: `lean` (default) or `full`. See below.
 
 The `headless`/`run` command also supports `--resume <session-id>` and
 `--fork <session-id>`.
+
+## Lean tool loading
+
+The default tool profile is `lean`. A lean run starts with the core coding
+tools (`read_file`, `write_file`, `edit_file`, `patch`, `glob`, `bash`) plus a
+`tool_search` tool. Optional tools — MCP servers, plugins, skills, memory, web,
+documents, validation, and other non-core tools — are not included in the
+request until the model asks for them:
+
+```json
+{"name":"tool_search","arguments":"{\"query\":\"photocraft document export\"}"}
+```
+
+`tool_search` returns matching tool names and adds their schemas to the tool
+list for the following steps. This keeps every fresh request small instead of
+paying for the whole plugin/MCP catalog.
+
+To send the complete catalog every turn, use:
+
+```bash
+harness --tool-profile full headless "Fix the bug"
+```
+
+The same choice can be stored on a model profile:
+
+```json
+{"tool_profile":"full","model":"..."}
+```
+
+An explicit `--allow-tools` list or profile `allow_tools` is treated as a
+custom tool selection and disables the lean default; use `--tool-profile lean`
+explicitly if you want lean loading with an additional allowlist.
+
+The environment variable `HARNESS_TOOL_PROFILE=full` also selects the full
+catalog for the CLI and the GUI apps.
+
+Lean loading does not bypass permission profiles. If a permission mode denies
+MCP, plugin, or host tools, `tool_search` cannot enable them; use the normal
+permission profile (for example `full-access`) when those tools are needed.
 
 ## JSON event stream
 

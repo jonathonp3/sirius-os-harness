@@ -17,7 +17,7 @@ use harness_engine::providers;
 use harness_engine::registry::{self, Profile};
 use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::session::{self, Session, SessionIndex, SessionMeta, SessionSummary};
-use harness_engine::tools::{ToolPolicy, ToolScopes};
+use harness_engine::tools::{ToolPolicy, ToolProfile, ToolScopes};
 use harness_engine::provider_manager;
 use harness_engine::workspaces::{self, Workspace};
 use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, ToolCard, WorkDetail};
@@ -425,6 +425,23 @@ fn profile_key(profile: &Profile) -> Option<String> {
 fn build_config(workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Arc<AtomicBool>, approver: Arc<dyn Approver>, mcp: Arc<Vec<Arc<harness_engine::mcp::McpServer>>>, plugins: Arc<Vec<Plugin>>, disabled_skills: &[String], disabled_plugins: &[String], policy_override: Option<ToolPolicy>, workspace_write: bool, reasoning_override: Option<&str>) -> anyhow::Result<Config> {
     let provider = ProviderSettings::from_profile(profile, providers::PROVIDERS[1])?;
     let policy = policy_override.or_else(|| profile.tool_policy.as_deref().and_then(ToolPolicy::parse)).unwrap_or(ToolPolicy::ReadOnly);
+    let explicit_tool_selection = profile.allow_tools.is_some();
+    let tool_profile = profile
+        .tool_profile
+        .or_else(ToolProfile::from_env)
+        .unwrap_or(if explicit_tool_selection {
+            ToolProfile::Full
+        } else {
+            ToolProfile::Lean
+        });
+    let mut deny = profile.deny_tools.clone().unwrap_or_default();
+    if workspace_write {
+        for pattern in ["host_bash", "mcp__*", "plugin__*"] {
+            if !deny.iter().any(|item| item == pattern) {
+                deny.push(pattern.to_string());
+            }
+        }
+    }
     let builder = ConfigBuilder::new(
         provider,
         workspace.to_path_buf(),
@@ -435,14 +452,11 @@ fn build_config(workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Ar
     .with_plugins(plugins)
     .with_mcp(mcp)
     .with_scopes(ToolScopes {
-        allow: Vec::new(),
-        deny: if workspace_write {
-            vec!["host_bash".into(), "mcp__*".into(), "plugin__*".into()]
-        } else {
-            Vec::new()
-        },
+        allow: profile.allow_tools.clone().unwrap_or_default(),
+        deny,
         rules: Vec::new(),
     })
+    .with_tool_profile(tool_profile)
     .with_think(profile.think.unwrap_or(false))
     .with_reasoning_effort(reasoning_override.map(str::to_string).or_else(|| profile.reasoning_effort.clone()))
     .with_disabled_skills(disabled_skills.to_vec())
@@ -2435,7 +2449,7 @@ mod tests {
         Profile {
             model: model.into(), endpoint: None, provider: Some(provider.into()), api_key_env: Some(env.into()),
             context_limit: None, max_tokens: None, temperature: None, think: None, reasoning_effort: None,
-            max_depth: None, max_children: None, tool_policy: None, allow_tools: None, deny_tools: None,
+            max_depth: None, max_children: None, tool_profile: None, tool_policy: None, allow_tools: None, deny_tools: None,
         }
     }
 

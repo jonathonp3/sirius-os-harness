@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
+use crate::tools::ToolProfile;
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Profile {
     pub model: String,
@@ -29,6 +31,9 @@ pub struct Profile {
     pub max_depth: Option<usize>,
     #[serde(default)]
     pub max_children: Option<usize>,
+    /// Tool surface for this profile. Missing means lean (the default).
+    #[serde(default)]
+    pub tool_profile: Option<ToolProfile>,
     #[serde(default)]
     pub tool_policy: Option<String>,
     #[serde(default)]

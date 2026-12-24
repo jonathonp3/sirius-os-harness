@@ -46,3 +46,6 @@ pub fn config_home() -> std::path::PathBuf {
 }
 pub use paths::{config_root, data_root};
 pub mod workflow;
+
+#[cfg(test)]
+pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

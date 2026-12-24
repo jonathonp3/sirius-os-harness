@@ -112,6 +112,7 @@ fn config(endpoint: String, data_dir: &std::path::Path, workspace: &std::path::P
         plugins: Arc::new(Vec::new()),
         mcp: Arc::new(Vec::new()),
         scopes: Default::default(),
+        tool_profile: harness_engine::tools::ToolProfile::Lean,
         approver: harness_engine::approval::deny(),
         dry_run: false,
         think: false,

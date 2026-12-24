@@ -68,6 +68,9 @@ struct Cli {
     /// Comma-separated tool denylist; `prefix*` wildcards are supported.
     #[arg(long, global = true, env = "HARNESS_DENY_TOOLS")]
     deny_tools: Option<String>,
+    /// Tool surface: `lean` (default: core coding tools, optional tools via tool_search) or `full`.
+    #[arg(long, global = true, env = "HARNESS_TOOL_PROFILE")]
+    tool_profile: Option<String>,
     /// Agent mode: `chat` or `orchestrator`.
     #[arg(long, global = true, default_value = "chat", value_parser = ["chat", "orchestrator"])]
     mode: String,
@@ -297,6 +300,24 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             .unwrap_or_default(),
         rules: Vec::new(),
     };
+    let explicit_tool_selection = cli.allow_tools.is_some()
+        || profile
+            .as_ref()
+            .and_then(|profile| profile.allow_tools.as_ref())
+            .is_some();
+    let tool_profile = match &cli.tool_profile {
+        Some(value) => tools::ToolProfile::parse(value).with_context(|| {
+            format!("invalid tool profile `{value}` (use lean or full)")
+        })?,
+        None => profile
+            .as_ref()
+            .and_then(|profile| profile.tool_profile)
+            .unwrap_or(if explicit_tool_selection {
+                tools::ToolProfile::Full
+            } else {
+                tools::ToolProfile::Lean
+            }),
+    };
 
     match cli.command {
         Command::Run { prompt, resume, fork, options, json } => {
@@ -365,6 +386,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             .with_plugins(plugin_tools.clone())
             .with_mcp(mcp_servers.clone())
             .with_scopes(scopes.clone())
+            .with_tool_profile(tool_profile)
             .with_dry_run(cli.dry_run)
             .with_think(think)
             .with_reasoning_effort(profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()))
@@ -430,6 +452,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             .with_plugins(plugin_tools.clone())
             .with_mcp(mcp_servers.clone())
             .with_scopes(scopes.clone())
+            .with_tool_profile(tool_profile)
             .with_dry_run(cli.dry_run)
             .with_think(think)
             .with_reasoning_effort(profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()))
@@ -487,6 +510,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             .with_plugins(plugin_tools.clone())
             .with_mcp(mcp_servers.clone())
             .with_scopes(scopes.clone())
+            .with_tool_profile(tool_profile)
             .with_dry_run(cli.dry_run)
             .with_think(think)
             .with_reasoning_effort(profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()))
@@ -1025,6 +1049,24 @@ mod tests {
             }
             _ => panic!("expected the workflow command"),
         }
+    }
+
+    #[test]
+    fn tool_profile_defaults_to_lean_and_allows_full() {
+        assert_eq!(tools::ToolProfile::default(), tools::ToolProfile::Lean);
+        assert_eq!(
+            tools::ToolProfile::parse("full"),
+            Some(tools::ToolProfile::Full)
+        );
+        let cli = Cli::try_parse_from([
+            "harness",
+            "--tool-profile",
+            "full",
+            "headless",
+            "hello",
+        ])
+        .unwrap();
+        assert_eq!(cli.tool_profile.as_deref(), Some("full"));
     }
 
     #[test]

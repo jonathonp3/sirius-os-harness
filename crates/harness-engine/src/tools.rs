@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
@@ -12,6 +13,57 @@ use tokio::io::AsyncWriteExt;
 use crate::approval::{ApprovalRequest, Approver};
 use crate::mcp::McpServer;
 use crate::plugins::Plugin;
+
+/// The tool surface loaded for a run.
+///
+/// Lean is the default: the coding tools are sent up front and optional
+/// plugin/MCP/memory/web tools are discovered through `tool_search`. Full keeps
+/// the previous behaviour and sends the complete catalog every turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolProfile {
+    Lean,
+    Full,
+}
+
+impl Default for ToolProfile {
+    fn default() -> Self {
+        Self::Lean
+    }
+}
+
+impl ToolProfile {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "lean" | "minimal" => Some(Self::Lean),
+            "full" => Some(Self::Full),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Lean => "lean",
+            Self::Full => "full",
+        }
+    }
+
+    pub fn from_env() -> Option<Self> {
+        std::env::var("HARNESS_TOOL_PROFILE")
+            .ok()
+            .and_then(|value| Self::parse(&value))
+    }
+}
+
+/// Core tools exposed by default in the lean profile.
+pub const LEAN_TOOLS: &[&str] = &[
+    "read_file",
+    "write_file",
+    "edit_file",
+    "patch",
+    "glob",
+    "bash",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolPolicy {
@@ -2367,6 +2419,9 @@ mod tests {
 
     #[test]
     fn git_writes_require_an_allowed_repository() {
+        let _env = crate::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let config = tempfile::tempdir().unwrap();
         let old_config = std::env::var_os("XDG_CONFIG_HOME");
         std::env::set_var("XDG_CONFIG_HOME", config.path());

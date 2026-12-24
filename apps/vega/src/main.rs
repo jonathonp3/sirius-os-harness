@@ -21,7 +21,9 @@ use harness_engine::registry::{self, Profile};
 use harness_engine::session::{self, Session, SessionSummary};
 use harness_engine::mcp::{self, McpFailure, McpServer};
 use harness_engine::automations::{self, AutomationTask};
-use harness_engine::tools::{PermissionEffect, PermissionRule, ToolPolicy, ToolScopes};
+use harness_engine::tools::{
+    PermissionEffect, PermissionRule, ToolProfile, ToolPolicy, ToolScopes,
+};
 use harness_engine::workspaces::{self, Workspace};
 use harness_gtk::view::{ChatPalette as SharedPalette, ChatView, MessageActions, ToolCard, WorkDetail};
 use harness_gtk::app::{
@@ -6145,24 +6147,29 @@ fn main() -> anyhow::Result<()> {
                     .unwrap_or((tunables.max_tokens, tunables.temperature));
                 let (max_depth, max_children) =
                     delegation_limits(orchestrator, teamwork, plan_mode, &tunables);
-                // On a 24k slot the full built-in/plugin/MCP schema leaves no
-                // room for a task. Keep the coding surface and let 32k+ slots
-                // retain the complete catalog.
-                let lean = model_ctx <= 24_576;
-                let mut scopes = if lean {
-                    ToolScopes {
-                        allow: [
-                            "read_file", "list_dir", "glob", "grep", "skill",
-                            "web_search", "web_fetch",
-                            "doc_search",
-                            "write_file", "append_file", "edit_file", "patch",
-                            "bash", "host_bash", "remember", "recall", "forget",
-                        ].iter().map(|name| name.to_string()).collect(),
-                        deny: Vec::new(),
-                        rules: Vec::new(),
-                    }
-                } else {
-                    ToolScopes { allow: Vec::new(), deny: Vec::new(), rules: Vec::new() }
+                let explicit_tool_selection = remote_profile
+                    .as_ref()
+                    .and_then(|profile| profile.allow_tools.as_ref())
+                    .is_some();
+                let tool_profile = remote_profile
+                    .as_ref()
+                    .and_then(|profile| profile.tool_profile)
+                    .or_else(ToolProfile::from_env)
+                    .unwrap_or(if explicit_tool_selection {
+                        ToolProfile::Full
+                    } else {
+                        ToolProfile::Lean
+                    });
+                let mut scopes = ToolScopes {
+                    allow: remote_profile
+                        .as_ref()
+                        .and_then(|profile| profile.allow_tools.clone())
+                        .unwrap_or_default(),
+                    deny: remote_profile
+                        .as_ref()
+                        .and_then(|profile| profile.deny_tools.clone())
+                        .unwrap_or_default(),
+                    rules: Vec::new(),
                 };
                 let policy = permission_policy(&permission_mode, plan_mode, &mut scopes);
                 let provider = ProviderSettings::new(
@@ -6189,6 +6196,7 @@ fn main() -> anyhow::Result<()> {
                 .with_plugins(plugins)
                 .with_mcp(mcp_servers)
                 .with_scopes(scopes)
+                .with_tool_profile(tool_profile)
                 .with_reasoning_effort(reasoning_effort)
                 .with_disabled_skills(disabled_skills)
                 .with_disabled_plugins(disabled_plugins)
