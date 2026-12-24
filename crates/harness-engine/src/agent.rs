@@ -3927,7 +3927,7 @@ fn system_prompt(
              - Do not ask follow-up questions and do not spawn other subagents.\n\
              - Do not invent tool output; if a tool fails, report the exact error.\n\
              - Shell commands must be non-interactive.\n\
-             - To create or edit a file, call write_file with BOTH arguments: `path` and `content`. Never omit `path`.\n\
+             - To create a file, call write_file with BOTH arguments: `path` and `content`. For targeted changes to an existing file, prefer edit_file or patch. Never omit `path`.\n\
              - If a tool says `path` is missing, retry once with an explicit path such as `sober-shader-web/index.html`.\n\
              - Keep the final report short: what changed, where, and what you verified.\n\
              \nCurrent workspace: `{}`.\n",
@@ -4112,6 +4112,7 @@ fn lean_system_prompt(
          Use a tool whenever the task requires reading, writing, listing, or running something; otherwise answer directly.\n\
          Rules:\n\
          - Read a file before editing it.\n\
+         - For targeted changes to existing files, prefer edit_file or patch. Use write_file only for new files or when replacing the whole file is necessary.\n\
          - Never invent tool output. If a tool fails, report the error.\n\
          - Shell commands must be non-interactive.\n\
          - If the user's message is a shell command, run it with `bash`.\n\
@@ -4121,6 +4122,7 @@ fn lean_system_prompt(
          Persistent system context (refreshed periodically, independent of chats):\n\
          {profile}\n\
          Formatting:\n\
+         - Do not write explanatory text before or between tool calls. Call tools directly; only write visible text for the final report after the work is complete.\n\
          - Use compact Markdown. Prefer short \"- \" bullets, one fact per line, over long paragraphs.\n\
          - Use fenced code blocks with a language tag for code and commands.\n\
          - Do not repeat tool output verbatim; summarize it.\n\
@@ -4310,6 +4312,8 @@ mod history_projection_tests {
         );
         assert!(prompt.contains("tool_search"));
         assert!(prompt.contains("Read a file before editing it."));
+        assert!(prompt.contains("prefer edit_file or patch"));
+        assert!(prompt.contains("Do not write explanatory text before or between tool calls"));
         assert!(prompt.contains("at most 5 short bullets"));
         assert!(!prompt.contains("Journal runbook"));
         assert!(!prompt.contains("For PhotoCraft"));

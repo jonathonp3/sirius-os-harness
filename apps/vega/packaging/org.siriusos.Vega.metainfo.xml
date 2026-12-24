@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.55" date="2026-12-25">
+      <description>
+        <p>Prefer targeted edits for existing files and keep explanatory text out of tool turns in lean mode.</p>
+      </description>
+    </release>
     <release version="1.2.54" date="2026-12-25">
       <description>
         <p>Use a compact lean-mode prompt. Unrelated skill and feature guidance is omitted; optional tools and skills remain discoverable through tool_search.</p>
