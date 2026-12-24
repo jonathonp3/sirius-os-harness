@@ -30,3 +30,4 @@ export * from "./ui/useGlobalShortcuts";
 export * from "./ui/useOrchestratorMode";
 export * from "./ui/useSidebarWidth";
 export * from "./ui/useWorkspacePersistence";
+export * from "./ui/useWorkspaceActions";

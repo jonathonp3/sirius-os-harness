@@ -22,6 +22,11 @@
     <binary>deneb</binary>
   </provides>
   <releases>
+    <release version="0.3.105" date="2026-12-24">
+      <description>
+        <p>Share workspace creation, removal, tab close, and selection actions with Lyra through @sirius/harness-ui.</p>
+      </description>
+    </release>
     <release version="0.3.104" date="2026-12-24">
       <description>
         <p>Share app-info loading, workspace persistence, and orchestrator mode sync with Lyra through @sirius/harness-ui hooks.</p>
