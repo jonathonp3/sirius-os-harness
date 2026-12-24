@@ -1,7 +1,7 @@
 //! `harness` — a local-first agent harness for a llama.cpp OpenAI-compatible server.
 
 
-use std::io::{IsTerminal, Write as _};
+use std::io::{IsTerminal, Write};
 use std::sync::Arc;
 use std::path::PathBuf;
 
@@ -77,6 +77,7 @@ struct Cli {
 #[derive(Subcommand, Debug)]
 enum Command {
     /// Run one prompt through the agent loop.
+    #[command(visible_alias = "headless")]
     Run {
         /// The task or question.
         prompt: String,
@@ -107,6 +108,9 @@ enum Command {
         /// Maximum child agents started by one run.
         #[arg(long, default_value_t = 12)]
         max_children: usize,
+        /// Emit newline-delimited JSON events instead of human-readable output.
+        #[arg(long)]
+        json: bool,
     },
     /// Serve the browser client over HTTP + SSE on loopback.
     Serve {
@@ -374,7 +378,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
     };
 
     match cli.command {
-        Command::Run { prompt, resume, fork, max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children } => {
+        Command::Run { prompt, resume, fork, max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children, json } => {
             let max_tokens = harness_engine::agent::SessionTunables::for_mode(mode)
                 .resolve(
                     None,
@@ -444,8 +448,12 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
                 hide_tool_result_get: false,
                 automation_mode: false,
             };
-            let mut sink = CliSink::default();
-            let result = agent::run(config, &session, &prompt, history, &mut sink).await;
+            let mut sink: Box<dyn EventSink> = if json {
+                Box::new(JsonSink::new(std::io::stdout()))
+            } else {
+                Box::new(CliSink::default())
+            };
+            let result = agent::run(config, &session, &prompt, history, sink.as_mut()).await;
             sink.finish();
             result?;
             Ok(())
@@ -905,5 +913,186 @@ impl EventSink for CliSink {
             println!();
             self.printed = false;
         }
+    }
+}
+
+/// NDJSON event sink used by `harness headless --json`.
+struct JsonSink<W: Write + Send> {
+    out: W,
+    session: Option<String>,
+    text: String,
+}
+
+impl<W: Write + Send> JsonSink<W> {
+    fn new(out: W) -> Self {
+        Self { out, session: None, text: String::new() }
+    }
+
+    fn emit(&mut self, value: serde_json::Value) {
+        let _ = writeln!(self.out, "{}", value);
+        let _ = self.out.flush();
+    }
+}
+
+impl<W: Write + Send> EventSink for JsonSink<W> {
+    fn session(&mut self, id: &str) {
+        self.session = Some(id.to_string());
+        self.emit(serde_json::json!({ "type": "session", "sessionId": id }));
+    }
+
+    fn notice(&mut self, text: &str) {
+        self.emit(serde_json::json!({ "type": "notice", "text": text }));
+    }
+
+    fn step(&mut self, step: usize) {
+        self.emit(serde_json::json!({
+            "type": "status",
+            "phase": "step_start",
+            "step": step,
+        }));
+    }
+
+    fn token(&mut self, text: &str) {
+        self.text.push_str(text);
+        self.emit(serde_json::json!({ "type": "text", "text": text }));
+    }
+
+    fn reasoning(&mut self, text: &str) {
+        self.emit(serde_json::json!({ "type": "thinking", "text": text }));
+    }
+
+    fn tool_call(&mut self, name: &str, arguments: &str) {
+        let input = serde_json::from_str(arguments)
+            .unwrap_or_else(|_| serde_json::Value::String(arguments.to_string()));
+        self.emit(serde_json::json!({
+            "type": "tool_call",
+            "tool": name,
+            "input": input,
+        }));
+    }
+
+    fn tool_result(&mut self, result: &str) {
+        self.emit(serde_json::json!({ "type": "tool_result", "result": result }));
+    }
+
+    fn subagent(&mut self, task_id: &str, state: &str, detail: &str) {
+        self.emit(serde_json::json!({
+            "type": "subagent",
+            "taskId": task_id,
+            "state": state,
+            "detail": detail,
+        }));
+    }
+
+    fn usage(&mut self, prompt: u64, completion: u64, cached: u64) {
+        let miss = prompt.saturating_sub(cached);
+        let hit_rate = if prompt == 0 {
+            0.0
+        } else {
+            cached as f64 / prompt as f64
+        };
+        self.emit(serde_json::json!({
+            "type": "usage",
+            "prompt": prompt,
+            "completion": completion,
+            "cached": cached,
+            "miss": miss,
+            "hitRate": hit_rate,
+        }));
+    }
+
+    fn question(&mut self, question: &str, details: &str) -> Option<String> {
+        self.emit(serde_json::json!({
+            "type": "question",
+            "question": question,
+            "details": details,
+        }));
+        None
+    }
+
+    fn finish(&mut self) {
+        let session = self.session.clone();
+        let text = self.text.clone();
+        self.emit(serde_json::json!({
+            "type": "final",
+            "sessionId": session,
+            "text": text,
+        }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct SharedBuffer(Arc<Mutex<Vec<u8>>>);
+
+    impl SharedBuffer {
+        fn text(&self) -> String {
+            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+        }
+    }
+
+    impl Write for SharedBuffer {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(data);
+            Ok(data.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn headless_alias_parses_json_run() {
+        let cli = Cli::try_parse_from(["harness", "headless", "hello", "--json"]).unwrap();
+        match cli.command {
+            Command::Run { prompt, json, .. } => {
+                assert_eq!(prompt, "hello");
+                assert!(json);
+            }
+            _ => panic!("expected the run command"),
+        }
+    }
+
+    #[test]
+    fn json_sink_emits_ndjson_events() {
+        let buffer = SharedBuffer::default();
+        let mut sink = JsonSink::new(buffer.clone());
+        sink.session("session-1");
+        sink.step(1);
+        sink.tool_call("bash", r#"{"command":"ls"}"#);
+        sink.tool_result("ok");
+        sink.usage(100, 10, 80);
+        sink.token("hello");
+        sink.finish();
+
+        let events: Vec<serde_json::Value> = buffer
+            .text()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(events[0]["type"], "session");
+        assert_eq!(events[0]["sessionId"], "session-1");
+        assert_eq!(events[1]["type"], "status");
+        assert_eq!(events[1]["phase"], "step_start");
+        assert_eq!(events[1]["step"], 1);
+        assert_eq!(events[2]["type"], "tool_call");
+        assert_eq!(events[2]["tool"], "bash");
+        assert_eq!(events[2]["input"]["command"], "ls");
+        assert_eq!(events[3]["type"], "tool_result");
+        assert_eq!(events[3]["result"], "ok");
+        assert_eq!(events[4]["type"], "usage");
+        assert_eq!(events[4]["prompt"], 100);
+        assert_eq!(events[4]["cached"], 80);
+        assert_eq!(events[4]["miss"], 20);
+        assert_eq!(events[5]["type"], "text");
+        assert_eq!(events[5]["text"], "hello");
+        assert_eq!(events[6]["type"], "final");
+        assert_eq!(events[6]["sessionId"], "session-1");
+        assert_eq!(events[6]["text"], "hello");
     }
 }

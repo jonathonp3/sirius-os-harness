@@ -338,6 +338,7 @@ the health snapshot and its `--bench` mode.
 - [Models and providers](docs/models.md)
 - [Performance and model comparison](docs/performance.md)
 - [Session sync and sharing](docs/session-sync.md)
+- [Headless runs](docs/headless.md)
 - [Optional remote providers](docs/remote-providers.md)
 - [Verification and routing](docs/verification-routing.md)
 - [Worker pool](docs/worker-pool.md)
@@ -376,7 +377,9 @@ pnpm --filter @sirius/lyra-ui build
 
 The Rust crate in `apps/deneb/` is the shared desktop backend
 (`harness-desktop`). Both Electron packages and the standalone host service use
-the `harness-desktop` binary.
+the `harness-desktop` binary. For a one-shot run without a GUI, use
+`harness-desktop headless "<task>"`; add `--json` for NDJSON events. See
+[Headless runs](docs/headless.md).
 
 ## CI and release builds
 

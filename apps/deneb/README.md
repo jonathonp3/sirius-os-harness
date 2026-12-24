@@ -33,5 +33,13 @@ pnpm --dir apps/deneb/desktop build
 pnpm --dir apps/deneb/desktop start
 ```
 
+One-shot headless runs use the same backend:
+
+```bash
+./target/release/harness-desktop headless --json "Run the tests and fix failures"
+```
+
+See [Headless runs](../../docs/headless.md).
+
 Deneb stores its settings under `~/.config/deneb`. API keys stay in the shared
 secrets file or the environment; they are not written to `models.json`.

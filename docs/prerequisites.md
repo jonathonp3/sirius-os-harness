@@ -32,7 +32,7 @@ Current release targets:
 
 ```text
 Vega    1.2.47
-Lyra    0.2.118
+Lyra    0.2.119
 ```
 
 ## 2. Host baseline
@@ -297,7 +297,9 @@ cargo build --release -p worker-agent
 ```
 
 The shared desktop backend is the `harness-desktop` crate and binary. The
-Electron packages and the standalone host service use that path.
+Electron packages and the standalone host service use that path. For one-shot
+runs without a GUI, use `harness-desktop headless "<task>"`; `headless --json`
+emits NDJSON. See [Headless runs](headless.md).
 
 ### GTK
 
@@ -392,6 +394,7 @@ Binary:
 
 ```text
 ~/.local/bin/harness-desktop
+~/.local/bin/harness
 ```
 
 Unit:

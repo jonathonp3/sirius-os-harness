@@ -7,6 +7,7 @@ SHARE="$PREFIX/share/harness-desktop"
 UNIT="$HOME/.config/systemd/user/harness-desktop.service"
 mkdir -p "$PREFIX/bin" "$SHARE/ui" "$HOME/.config/harness-desktop" "$(dirname "$UNIT")"
 install -m755 "${HARNESS_DESKTOP_BIN:-$ROOT/../../target/release/harness-desktop}" "$BIN"
+ln -sfn "$BIN" "$PREFIX/bin/harness"
 rm -rf "$SHARE/ui"; cp -a "$ROOT/ui/dist" "$SHARE/ui"
 install -m644 "$ROOT/config/models.json" "$SHARE/models.json"
 if [ ! -f "$HOME/.config/harness-desktop/mcp.json" ]; then
