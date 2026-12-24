@@ -3614,7 +3614,7 @@ fn system_prompt(
             tools.join(", ")
         };
         return format!(
-            "You are a subagent working for a parent agent inside the workspace `{}`.\n\
+            "You are a subagent working for a parent agent.\n\
              Tools available: {tool_list}.\n\
              Rules:\n\
              - Complete the delegated task and return a concise, self-contained result.\n\
@@ -3625,12 +3625,13 @@ fn system_prompt(
              - Shell commands must be non-interactive.\n\
              - To create or edit a file, call write_file with BOTH arguments: `path` and `content`. Never omit `path`.\n\
              - If a tool says `path` is missing, retry once with an explicit path such as `sober-shader-web/index.html`.\n\
-             - Keep the final report short: what changed, where, and what you verified.\n",
+             - Keep the final report short: what changed, where, and what you verified.\n\
+             \nCurrent workspace: `{}`.\n",
             workspace.display()
         );
     }
     let role = if depth == 0 {
-        "You are a local coding agent running inside the workspace"
+        "You are a local coding agent"
     } else {
         "You are a subagent working for a parent agent inside the workspace"
     };
@@ -3683,7 +3684,7 @@ fn system_prompt(
          - Inspect bounded excerpts; do not dump large generated files or repeat the same read in small line ranges.\n"
     };
     let mut prompt = format!(
-        "{role} `{}`.\n\
+        "{role}.\n\
          Tools available: {}.\n\
          Skills: load a procedure with the `skill` tool when its description matches.\n{skill_summary}\n\
 
@@ -3742,7 +3743,6 @@ fn system_prompt(
          - Use fenced code blocks with a language tag for code and commands.\n\
          - For large directory listings or command output, summarize counts/categories and list at most 10 relevant entries; never reproduce the full raw listing.\n\
          - Do not repeat tool output verbatim; summarize it.",
-        workspace.display(),
         if tools.is_empty() { "none".to_string() } else { tools.join(", ") }
     );
     if mode == AgentMode::Orchestrator {
@@ -3750,6 +3750,9 @@ fn system_prompt(
         prompt.push_str(&orchestrator_policy(workspace));
         prompt.push_str("\n=== END ORCHESTRATOR POLICY ===\n");
     }
+    // Per-run workspace information belongs after the static prompt so provider
+    // prefix caches survive across sessions and workspaces.
+    prompt.push_str(&format!("\n\nCurrent workspace: `{}`.\n", workspace.display()));
     prompt
 }
 
@@ -3870,6 +3873,35 @@ mod history_projection_tests {
         let profile = super::freeze_profile("- Updated: x\n- Host: Wolf-359\n");
         assert!(profile.contains("Wolf-359"));
         assert!(!profile.contains("Updated:"));
+    }
+
+    #[test]
+    fn system_prompt_prefix_is_workspace_independent() {
+        let tools = vec!["read_file".to_string()];
+        let a = super::system_prompt(
+            Path::new("/tmp/harness-cache-a"),
+            &tools,
+            0,
+            true,
+            &[],
+            AgentMode::Chat,
+            false,
+        );
+        let b = super::system_prompt(
+            Path::new("/tmp/harness-cache-b"),
+            &tools,
+            0,
+            true,
+            &[],
+            AgentMode::Chat,
+            false,
+        );
+        let (prefix_a, _) = a.rsplit_once("/tmp/harness-cache-a").unwrap();
+        let (prefix_b, _) = b.rsplit_once("/tmp/harness-cache-b").unwrap();
+        assert_eq!(prefix_a, prefix_b);
+        assert!(!prefix_a.contains("/tmp/harness-cache-a"));
+        assert!(a.ends_with("Current workspace: `/tmp/harness-cache-a`.\n"));
+        assert!(b.ends_with("Current workspace: `/tmp/harness-cache-b`.\n"));
     }
 
     #[test]

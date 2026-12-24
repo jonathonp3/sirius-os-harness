@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.18" date="2026-12-24">
+      <description>
+        <p>Keep per-run workspace context at the end of the system prompt so provider prefix caches survive across sessions.</p>
+      </description>
+    </release>
     <release version="0.4.17" date="2026-12-24">
       <description>
         <p>Share CLI agent option definitions across run, serve, and workflow.</p>
