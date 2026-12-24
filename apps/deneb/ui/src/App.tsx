@@ -1,13 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, decideChatApproval, handleChatEvent, makeId, sendChatPrompt, terminateChatSubagent, useAppInfo, useAppTheme, useApprovalShortcuts, useFollowScroll, useGlobalShortcuts, useHarnessData, useOrchestratorMode, useSidebarWidth, useWorkspaceActions, useWorkspacePersistence } from "@sirius/harness-ui";
-import type { ChatApproval, ChatItem, ChatTool, Command, SubagentInfo } from "@sirius/harness-ui";
+import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, useAppActions, useAppInfo, useAppTheme, useApprovalShortcuts, useAttachments, useChatController, useChatItems, useFollowScroll, useGlobalShortcuts, useHarnessData, useOrchestratorMode, useSessionActions, useSidebarWidth, useWorkspaceActions, useWorkspacePersistence } from "@sirius/harness-ui";
+import type { Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
-import { desktop, openExternal } from "@sirius/harness-ui";
-import type { HarnessEvent, ProviderStatus, SessionSummary, Workspace } from "@sirius/harness-ui";
-
-type ToolItem = ChatTool;
-type Approval = ChatApproval;
-type Item = ChatItem;
+import { openExternal } from "@sirius/harness-ui";
+import type { ProviderStatus, SessionSummary } from "@sirius/harness-ui";
 
 export function App() {
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
@@ -76,13 +72,11 @@ export function App() {
     try { return JSON.parse(localStorage.getItem("altair-disabled-skills") || "[]"); } catch { return []; }
   });
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [attachments, setAttachments] = useState<{ name: string; content: string }[]>([]);
-  const [images, setImages] = useState<{ name: string; data: string }[]>([]);
   const attachInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
-  const [items, setItems] = useState<Item[]>([]);
+  const { items, setItems, update } = useChatItems();
   // Follow the agent as it writes. The hook observes the content height, so
   // it keeps up with markdown finishing, code highlighting, and images
   // decoding — not just with a new item being appended.
@@ -91,51 +85,49 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("");
   const [error, setError] = useState("");
+  const { attachments, setAttachments, images, setImages, addAttachment, handleFiles, handleImages } = useAttachments({ setError, setFilesOpen });
   const {
     profiles, setProfiles, sessions, setSessions, workspaces, setWorkspaces,
     gitRepositories, setGitRepositories, skills, plugins, refresh,
   } = useHarnessData({ workspace, setWorkspace, setOpenWorkspaces, setError, setProviders });
+  const abort = useRef<AbortController | null>(null);
+  const session = useRef<string | undefined>(undefined);
+  const approvalMode = useRef<"none" | "count" | "session">("none");
+  const approvalRemaining = useRef(0);
+  const {
+    newChat, openSession, renameSession, togglePin, deleteSession, deleteSelected, exportSelected, age,
+  } = useSessionActions({
+    setItems, session, restoredSession, setActiveSession, setError,
+    selected, setSelected, setSelectMode, setSessions, exportFormat,
+    renameText, setRenaming, setRenameText, setWorkspace, setOpenWorkspaces,
+  });
   const {
     chooseWorkspace, closeWorkspaceTab, removeWorkspace, createWorkspaceAt, addWorkspace, submitWorkspace,
   } = useWorkspaceActions({
     workspace, setWorkspace, workspaces, setWorkspaces, openWorkspaces, setOpenWorkspaces,
     activeSession, newChat, workspaceDraft, setWorkspaceDraft, setWorkspaceError, setError, refresh,
   });
-  const abort = useRef<AbortController | null>(null);
-  const session = useRef<string | undefined>(undefined);
-  const approvalMode = useRef<"none" | "count" | "session">("none");
-  const approvalRemaining = useRef(0);
+  const { restart, selectProfile, selectProvider, addGitRepository, removeGitRepository } = useAppActions({
+    appName: "Deneb", setError, setProfiles, refresh, setGitRepositories, setGitPermissionStatus,
+  });
+  const { handleEvent, send, decide, terminateSubagent } = useChatController({
+    items, setItems, update, prompt, busy, attachments, images, workspace, session, abort,
+    approvalMode, approvalRemaining, collapseWork, setPrompt, setAttachments, setImages,
+    setError, setBusy, setActiveSession, setSubagents, setCollapsedWork, refresh,
+    request: {
+      effort: effort as "off" | "low" | "high" | "max",
+      teamwork: teamwork === "on",
+      mode: orchestrator === "on" ? "orchestrator" : "chat",
+      plan: plan === "on",
+      permission: permission as "read-only" | "workspace-write" | "full-access",
+      disabledSkills,
+      disabledPlugins,
+    },
+  });
 
   useEffect(() => {
     void refresh();
   }, []);
-
-  async function addGitRepository() {
-    const bridge = desktop();
-    const path = bridge?.pickFolder ? await bridge.pickFolder() : window.prompt("Git repository path");
-    if (!path) return;
-    try {
-      setGitRepositories(await client().addGitRepository(path));
-      setGitPermissionStatus("Repository allowed.");
-      setError("");
-    } catch (err) {
-      const message = String(err);
-      setGitPermissionStatus(message);
-      setError(message);
-    }
-  }
-
-  async function removeGitRepository(path: string) {
-    try {
-      setGitRepositories(await client().removeGitRepository(path));
-      setGitPermissionStatus("Repository removed.");
-      setError("");
-    } catch (err) {
-      const message = String(err);
-      setGitPermissionStatus(message);
-      setError(message);
-    }
-  }
 
   useEffect(() => {
     if (restoredSession.current || !sessions.length) return;
@@ -176,31 +168,6 @@ export function App() {
     document.body.style.height = `calc(100vh / ${scale})`;
   }, [effort, teamwork, plan, permission, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins, shownProviders, showAllProviders]);
 
-  function newChat() {
-    setItems([]);
-    session.current = undefined;
-    setActiveSession(undefined);
-    restoredSession.current = true;
-  }
-
-  async function deleteSelected() {
-    if (!selected.size || !window.confirm(`Delete ${selected.size} chat(s)?`)) return;
-    try {
-      for (const id of Array.from(selected)) {
-        await client().deleteSession(id);
-      }
-      setSessions((current) => current.filter((item) => !selected.has(item.id)));
-      setSelected(new Set());
-      setSelectMode(false);
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function exportSelected() {
-    for (const id of selected) window.open(client().exportUrl(id, exportFormat), "_blank");
-  }
-
   useApprovalShortcuts(items, decide);
 
   useGlobalShortcuts({
@@ -209,211 +176,6 @@ export function App() {
     onNewChat: newChat,
     onOpenSettings: () => setSettingsOpen(true),
   });
-
-  function update(id: string, patch: (item: Item) => Item) {
-    setItems((current) => current.map((item) => (item.id === id ? patch(item) : item)));
-  }
-
-  function handleEvent(id: string, event: HarnessEvent) {
-    handleChatEvent(id, event, {
-      session,
-      approvalMode,
-      approvalRemaining,
-      collapseWork,
-      update,
-      setActiveSession,
-      setSubagents,
-      setError,
-      setBusy,
-      setCollapsedWork,
-      refresh,
-    });
-  }
-
-  function send() {
-    return sendChatPrompt({
-      prompt,
-      busy,
-      attachments,
-      images,
-      items,
-      collapseWork,
-      workspace,
-      session,
-      abort,
-      setPrompt,
-      setAttachments,
-      setImages,
-      setError,
-      setBusy,
-      setItems,
-      setCollapsedWork,
-      handleEvent,
-      request: {
-        effort: effort as "off" | "low" | "high" | "max",
-        teamwork: teamwork === "on",
-        mode: orchestrator === "on" ? "orchestrator" : "chat",
-        plan: plan === "on",
-        permission: permission as "read-only" | "workspace-write" | "full-access",
-        disabledSkills,
-        disabledPlugins,
-      },
-    });
-  }
-
-  function terminateSubagent(taskId: string) {
-    return terminateChatSubagent(taskId, { setSubagents, setError });
-  }
-
-  function decide(approval: Approval, decision: boolean, mode: "once" | "count" | "session" = "once") {
-    return decideChatApproval(approval, decision, mode, {
-      approvalMode,
-      approvalRemaining,
-      setError,
-      setItems,
-    });
-  }
-
-  function addAttachment(name: string, content: string) {
-    if (attachments.length >= 4) {
-      setError("At most four text attachments per message.");
-      return;
-    }
-    if (content.length > 200_000) {
-      setError("Attachment is too large (200 KB text limit).");
-      return;
-    }
-    setAttachments((current) => [...current, { name, content }]);
-    setFilesOpen(false);
-  }
-
-  function handleImages(files: FileList | null) {
-    if (!files) return;
-    for (const file of Array.from(files).slice(0, 4 - images.length)) {
-      if (!file.type.startsWith("image/")) continue;
-      if (file.size > 8 * 1024 * 1024) {
-        setError("Image is too large (8 MB limit).");
-        continue;
-      }
-      const reader = new FileReader();
-      reader.onload = () => setImages((current) => [...current, { name: file.name, data: String(reader.result) }]);
-      reader.readAsDataURL(file);
-    }
-  }
-
-  async function handleFiles(files: FileList | null) {
-    if (!files) return;
-    for (const file of Array.from(files).slice(0, 4)) {
-      const content = await file.text();
-      addAttachment(file.name, content);
-    }
-  }
-
-  async function openSession(id: string) {
-    try {
-      const detail = await client().session(id);
-      session.current = id;
-      setActiveSession(id);
-      if (detail.session.workspace) {
-        chooseWorkspace(detail.session.workspace, false);
-      }
-      setItems(detail.messages.filter((message) => message.role !== "system").map((message) => ({
-        id: makeId(),
-        role: message.role === "user" ? "user" : message.role === "tool" ? "notice" : "assistant",
-        text: message.content ?? "",
-      })));
-      setError("");
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function restart() {
-    try {
-      const native = (window as Window & { altairDesktop?: { restart?: () => Promise<boolean> } }).altairDesktop;
-      if (native?.restart) {
-        setError("Restarting Deneb…");
-        await native.restart();
-        return;
-      }
-      await client().restart();
-      setError("Restarting Deneb… waiting for the server");
-      for (let i = 0; i < 60; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        try {
-          const health = await fetch("/api/health");
-          if (health.ok) { window.location.reload(); return; }
-        } catch { /* restarting */ }
-      }
-      setError("Restart timed out. Relaunch Deneb.");
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function renameSession(id: string) {
-    const title = renameText.trim();
-    try {
-      const updated = await client().updateSession(id, { title });
-      setSessions((current) => current.map((item) => item.id === id ? updated : item));
-      setRenaming(null);
-      setRenameText("");
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function togglePin(item: SessionSummary) {
-    try {
-      const updated = await client().updateSession(item.id, { pinned: !item.pinned });
-      setSessions((current) => current.map((row) => row.id === item.id ? updated : row));
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function deleteSession(item: SessionSummary) {
-    if (!window.confirm(`Delete “${item.title || item.id}”?`)) return;
-    try {
-      await client().deleteSession(item.id);
-      setSessions((current) => current.filter((row) => row.id !== item.id));
-      if (session.current === item.id) {
-        session.current = undefined;
-        setActiveSession(undefined);
-        setItems([]);
-      }
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  function age(timestamp?: number) {
-    if (!timestamp) return "";
-    const seconds = Math.max(0, Math.floor(Date.now() / 1000) - timestamp);
-    if (seconds < 60) return "now";
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
-    return `${Math.floor(seconds / 86400)}d`;
-  }
-
-  async function selectProfile(name: string) {
-    try {
-      await client().selectProfile(name);
-      setProfiles((current) => current ? { ...current, active: name } : current);
-      setError("Profile saved. Restart Deneb to apply it.");
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function selectProvider(id: string) {
-    try {
-      await client().selectProvider(id);
-      await refresh();
-    } catch (err) {
-      setError(String(err));
-    }
-  }
 
   useEffect(() => {
     const needle = sessionQuery.trim();

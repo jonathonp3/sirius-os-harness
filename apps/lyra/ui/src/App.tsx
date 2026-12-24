@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, decideChatApproval, handleChatEvent, makeId, sendChatPrompt, terminateChatSubagent, useAppInfo, useAppTheme, useApprovalShortcuts, useFollowScroll, useGlobalShortcuts, useHarnessData, useOrchestratorMode, useSidebarWidth, useWorkspaceActions, useWorkspacePersistence } from "@sirius/harness-ui";
+import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, useAppActions, useAppInfo, useAppTheme, useApprovalShortcuts, useAttachments, useChatController, useChatItems, useFollowScroll, useGlobalShortcuts, useHarnessData, useOrchestratorMode, useSessionActions, useSidebarWidth, useWorkspaceActions, useWorkspacePersistence } from "@sirius/harness-ui";
 import { ModelSettings } from "./ModelSettings";
 import { TunablesSettings } from "./TunablesSettings";
 import { MemoryPanel } from "./MemoryPanel";
@@ -11,13 +11,11 @@ import { SyncPanel } from "./SyncPanel";
 import { RemoteSettings } from "./RemoteSettings";
 import { PerformancePanel } from "./PerformancePanel";
 import { ModelComparePanel } from "./ModelComparePanel";
-import type { ChatApproval, ChatItem, ChatTool, Command, SubagentInfo } from "@sirius/harness-ui";
+import type { ChatItem, Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { desktop, openExternal } from "@sirius/harness-ui";
-import type { HarnessEvent, ProviderStatus, SessionSummary, WorkflowSettings, Workspace } from "@sirius/harness-ui";
+import type { ProviderStatus, SessionSummary, WorkflowSettings } from "@sirius/harness-ui";
 
-type ToolItem = ChatTool;
-type Approval = ChatApproval;
 type Item = ChatItem;
 
 function transcriptText(items: Item[]): string {
@@ -90,14 +88,12 @@ export function App() {
     try { return JSON.parse(localStorage.getItem("altair-disabled-skills") || "[]"); } catch { return []; }
   });
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [attachments, setAttachments] = useState<{ name: string; content: string }[]>([]);
-  const [images, setImages] = useState<{ name: string; data: string }[]>([]);
   const attachInput = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
-  const [items, setItems] = useState<Item[]>([]);
+  const { items, setItems, update } = useChatItems();
   const [feedback, setFeedback] = useState<Record<string, 1 | -1>>({});
   const [feedbackDraft, setFeedbackDraft] = useState<{ itemId: string; reason: string } | null>(null);
   // Follow the agent as it writes. The hook observes the content height, so
@@ -108,52 +104,64 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("");
   const [error, setError] = useState("");
+  const { attachments, setAttachments, images, setImages, addAttachment, handleFiles, handleImages } = useAttachments({ setError, setFilesOpen });
   const {
     profiles, setProfiles, sessions, setSessions, workspaces, setWorkspaces,
     gitRepositories, setGitRepositories, skills, plugins, refresh,
   } = useHarnessData({ workspace, setWorkspace, setOpenWorkspaces, setError, setProviders });
+  const [copied, setCopied] = useState(false);
+  const abort = useRef<AbortController | null>(null);
+  const session = useRef<string | undefined>(undefined);
+  const approvalMode = useRef<"none" | "count" | "session">("none");
+  const approvalRemaining = useRef(0);
+  const {
+    newChat, openSession, renameSession, togglePin, deleteSession, deleteSelected, exportSelected, age,
+  } = useSessionActions({
+    setItems, session, restoredSession, setActiveSession, setError,
+    selected, setSelected, setSelectMode, setSessions, exportFormat,
+    renameText, setRenaming, setRenameText, setWorkspace, setOpenWorkspaces,
+    onResetFeedback: () => { setFeedback({}); setFeedbackDraft(null); },
+  });
   const {
     chooseWorkspace, closeWorkspaceTab, removeWorkspace, createWorkspaceAt, addWorkspace, submitWorkspace,
   } = useWorkspaceActions({
     workspace, setWorkspace, workspaces, setWorkspaces, openWorkspaces, setOpenWorkspaces,
     activeSession, newChat, workspaceDraft, setWorkspaceDraft, setWorkspaceError, setError, refresh,
   });
-  const [copied, setCopied] = useState(false);
-  const abort = useRef<AbortController | null>(null);
-  const session = useRef<string | undefined>(undefined);
-  const approvalMode = useRef<"none" | "count" | "session">("none");
-  const approvalRemaining = useRef(0);
+  const { restart, selectProfile, selectProvider, addGitRepository, removeGitRepository } = useAppActions({
+    appName: "Lyra", setError, setProfiles, refresh, setGitRepositories, setGitPermissionStatus,
+  });
+  const { handleEvent, send, decide, terminateSubagent } = useChatController({
+    items, setItems, update, prompt, busy, attachments, images, workspace, session, abort,
+    approvalMode, approvalRemaining, collapseWork, setPrompt, setAttachments, setImages,
+    setError, setBusy, setActiveSession, setSubagents, setCollapsedWork, refresh,
+    request: {
+      effort: effort as "off" | "low" | "high" | "max",
+      teamwork: teamwork === "on",
+      mode: orchestrator === "on" ? "orchestrator" : "chat",
+      plan: plan === "on",
+      web: webResearch === "on",
+      documents: documentRag === "on",
+      permission: permissionMode as "read-only" | "workspace-write" | "full-access" | "accept-edits",
+      disabledSkills,
+      disabledPlugins,
+    },
+    onDone: (doneSession, assistantId) => {
+      void client().session(doneSession).then((detail) => {
+        for (let index = detail.messages.length - 1; index >= 0; index--) {
+          if (detail.messages[index].role === "assistant") {
+            update(assistantId, (item) =>
+              item.role === "assistant" ? { ...item, messageIndex: index } : item);
+            break;
+          }
+        }
+      }).catch(() => { /* branch still falls back to the end of the session */ });
+    },
+  });
 
   useEffect(() => {
     void refresh();
   }, []);
-
-  async function addGitRepository() {
-    const bridge = desktop();
-    const path = bridge?.pickFolder ? await bridge.pickFolder() : window.prompt("Git repository path");
-    if (!path) return;
-    try {
-      setGitRepositories(await client().addGitRepository(path));
-      setGitPermissionStatus("Repository allowed.");
-      setError("");
-    } catch (err) {
-      const message = String(err);
-      setGitPermissionStatus(message);
-      setError(message);
-    }
-  }
-
-  async function removeGitRepository(path: string) {
-    try {
-      setGitRepositories(await client().removeGitRepository(path));
-      setGitPermissionStatus("Repository removed.");
-      setError("");
-    } catch (err) {
-      const message = String(err);
-      setGitPermissionStatus(message);
-      setError(message);
-    }
-  }
 
   // The local model server starts on demand, so the first providers() call can
   // return an empty current_model while it loads. Poll until it appears rather
@@ -215,6 +223,42 @@ export function App() {
     document.body.style.height = `calc(100vh / ${scale})`;
   }, [effort, teamwork, plan, webResearch, documentRag, permissionMode, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
 
+  async function copyChat() {
+    const text = transcriptText(items);
+    if (!text.trim()) {
+      setError("Nothing to copy yet.");
+      return;
+    }
+    try {
+      const bridge = desktop();
+      if (bridge?.copyText) {
+        await bridge.copyText(text);
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error("clipboard is unavailable");
+      }
+      setError("");
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch (err) {
+      setError(`Copy failed: ${String(err)}`);
+    }
+  }
+
+  function insertEmoji(value: string) {
+    const element = textareaRef.current;
+    const start = element?.selectionStart ?? prompt.length;
+    const end = element?.selectionEnd ?? start;
+    const next = `${prompt.slice(0, start)}${value}${prompt.slice(end)}`;
+    setPrompt(next);
+    setEmojiOpen(false);
+    requestAnimationFrame(() => {
+      element?.focus();
+      element?.setSelectionRange(start + value.length, start + value.length);
+    });
+  }
+
   function applyWorkflowSettings(settings: WorkflowSettings) {
     setEffort(settings.effort);
     setTeamwork(settings.teamwork ? "on" : "off");
@@ -227,33 +271,6 @@ export function App() {
     }
   }
 
-  function newChat() {
-    setItems([]);
-    setFeedback({});
-    setFeedbackDraft(null);
-    session.current = undefined;
-    setActiveSession(undefined);
-    restoredSession.current = true;
-  }
-
-  async function deleteSelected() {
-    if (!selected.size || !window.confirm(`Delete ${selected.size} chat(s)?`)) return;
-    try {
-      for (const id of Array.from(selected)) {
-        await client().deleteSession(id);
-      }
-      setSessions((current) => current.filter((item) => !selected.has(item.id)));
-      setSelected(new Set());
-      setSelectMode(false);
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function exportSelected() {
-    for (const id of selected) window.open(client().exportUrl(id, exportFormat), "_blank");
-  }
-
   useApprovalShortcuts(items, decide);
 
   useGlobalShortcuts({
@@ -262,96 +279,6 @@ export function App() {
     onNewChat: newChat,
     onOpenSettings: () => setSettingsOpen(true),
   });
-
-  function update(id: string, patch: (item: Item) => Item) {
-    setItems((current) => current.map((item) => (item.id === id ? patch(item) : item)));
-  }
-
-  function handleEvent(id: string, event: HarnessEvent) {
-    handleChatEvent(id, event, {
-      session,
-      approvalMode,
-      approvalRemaining,
-      collapseWork,
-      update,
-      setActiveSession,
-      setSubagents,
-      setError,
-      setBusy,
-      setCollapsedWork,
-      refresh,
-      onDone: (doneSession, assistantId) => {
-        void client().session(doneSession).then((detail) => {
-          for (let index = detail.messages.length - 1; index >= 0; index--) {
-            if (detail.messages[index].role === "assistant") {
-              update(assistantId, (item) =>
-                item.role === "assistant" ? { ...item, messageIndex: index } : item);
-              break;
-            }
-          }
-        }).catch(() => { /* branch still falls back to the end of the session */ });
-      },
-    });
-  }
-
-  function send() {
-    return sendChatPrompt({
-      prompt,
-      busy,
-      attachments,
-      images,
-      items,
-      collapseWork,
-      workspace,
-      session,
-      abort,
-      setPrompt,
-      setAttachments,
-      setImages,
-      setError,
-      setBusy,
-      setItems,
-      setCollapsedWork,
-      handleEvent,
-      request: {
-        effort: effort as "off" | "low" | "high" | "max",
-        teamwork: teamwork === "on",
-        mode: orchestrator === "on" ? "orchestrator" : "chat",
-        plan: plan === "on",
-        web: webResearch === "on",
-        documents: documentRag === "on",
-        permission: permissionMode as "read-only" | "workspace-write" | "full-access" | "accept-edits",
-        disabledSkills,
-        disabledPlugins,
-      },
-    });
-  }
-
-  function terminateSubagent(taskId: string) {
-    return terminateChatSubagent(taskId, { setSubagents, setError });
-  }
-
-  function decide(approval: Approval, decision: boolean, mode: "once" | "count" | "session" = "once") {
-    return decideChatApproval(approval, decision, mode, {
-      approvalMode,
-      approvalRemaining,
-      setError,
-      setItems,
-    });
-  }
-
-  function addAttachment(name: string, content: string) {
-    if (attachments.length >= 4) {
-      setError("At most four text attachments per message.");
-      return;
-    }
-    if (content.length > 200_000) {
-      setError("Attachment is too large (200 KB text limit).");
-      return;
-    }
-    setAttachments((current) => [...current, { name, content }]);
-    setFilesOpen(false);
-  }
 
   // Resolve the selected workspace's directory once, so paths the agent
   // reports relative to it can be opened.
@@ -376,55 +303,6 @@ export function App() {
     }).altairDesktop;
     if (!native?.fileMenu) return;
     void native.fileMenu(path, workspacePath);
-  }
-
-  function handleImages(files: FileList | null) {
-    if (!files) return;
-    for (const file of Array.from(files).slice(0, 4 - images.length)) {
-      if (!file.type.startsWith("image/")) continue;
-      if (file.size > 8 * 1024 * 1024) {
-        setError("Image is too large (8 MB limit).");
-        continue;
-      }
-      const reader = new FileReader();
-      reader.onload = () => setImages((current) => [...current, { name: file.name, data: String(reader.result) }]);
-      reader.readAsDataURL(file);
-    }
-  }
-
-  async function handleFiles(files: FileList | null) {
-    if (!files) return;
-    for (const file of Array.from(files).slice(0, 4)) {
-      const content = await file.text();
-      addAttachment(file.name, content);
-    }
-  }
-
-  async function openSession(id: string) {
-    try {
-      const detail = await client().session(id);
-      session.current = id;
-      setActiveSession(id);
-      if (detail.session.workspace) {
-        chooseWorkspace(detail.session.workspace, false);
-      }
-      setItems(
-        detail.messages
-          .map((message, index) => ({ message, index }))
-          .filter(({ message }) => message.role !== "system")
-          .map(({ message, index }) => ({
-            id: makeId(),
-            role: message.role === "user" ? "user" : message.role === "tool" ? "notice" : "assistant",
-            text: message.content ?? "",
-            messageIndex: index,
-          })),
-      );
-      setFeedback({});
-      setFeedbackDraft(null);
-      setError("");
-    } catch (err) {
-      setError(String(err));
-    }
   }
 
   async function sendFeedback(item: Item, rating: 1 | -1, reason = "") {
@@ -455,93 +333,6 @@ export function App() {
       const branch = await client().branchSession(active, item.messageIndex);
       await refresh();
       await openSession(branch.id);
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function restart() {
-    try {
-      const native = (window as Window & { altairDesktop?: { restart?: () => Promise<boolean> } }).altairDesktop;
-      if (native?.restart) {
-        setError("Restarting Lyra…");
-        await native.restart();
-        return;
-      }
-      await client().restart();
-      setError("Restarting Lyra… waiting for the server");
-      for (let i = 0; i < 60; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        try {
-          const health = await fetch("/api/health");
-          if (health.ok) { window.location.reload(); return; }
-        } catch { /* restarting */ }
-      }
-      setError("Restart timed out. Relaunch Lyra.");
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function renameSession(id: string) {
-    const title = renameText.trim();
-    try {
-      const updated = await client().updateSession(id, { title });
-      setSessions((current) => current.map((item) => item.id === id ? updated : item));
-      setRenaming(null);
-      setRenameText("");
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function togglePin(item: SessionSummary) {
-    try {
-      const updated = await client().updateSession(item.id, { pinned: !item.pinned });
-      setSessions((current) => current.map((row) => row.id === item.id ? updated : row));
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function deleteSession(item: SessionSummary) {
-    if (!window.confirm(`Delete “${item.title || item.id}”?`)) return;
-    try {
-      await client().deleteSession(item.id);
-      setSessions((current) => current.filter((row) => row.id !== item.id));
-      if (session.current === item.id) {
-        session.current = undefined;
-        setActiveSession(undefined);
-        setItems([]);
-      }
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  function age(timestamp?: number) {
-    if (!timestamp) return "";
-    const seconds = Math.max(0, Math.floor(Date.now() / 1000) - timestamp);
-    if (seconds < 60) return "now";
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
-    return `${Math.floor(seconds / 86400)}d`;
-  }
-
-  async function selectProfile(name: string) {
-    try {
-      await client().selectProfile(name);
-      setProfiles((current) => current ? { ...current, active: name } : current);
-      setError("Profile saved. Restart Lyra to apply it.");
-    } catch (err) {
-      setError(String(err));
-    }
-  }
-
-  async function selectProvider(id: string) {
-    try {
-      await client().selectProvider(id);
-      await refresh();
     } catch (err) {
       setError(String(err));
     }
