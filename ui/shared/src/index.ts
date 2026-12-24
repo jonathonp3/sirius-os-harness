@@ -20,3 +20,6 @@ export * from "./ui/SidebarSections";
 export * from "./ui/TasksPanel";
 export * from "./ui/ToolPanel";
 export * from "./ui/useFollowScroll";
+export * from "./ui/useAppTheme";
+export * from "./ui/useApprovalShortcuts";
+export * from "./ui/useSidebarWidth";

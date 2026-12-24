@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { client, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, makeId, useFollowScroll } from "@sirius/harness-ui";
+import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, makeId, useAppTheme, useApprovalShortcuts, useFollowScroll, useSidebarWidth } from "@sirius/harness-ui";
 import type { ChatApproval, ChatItem, ChatTool, Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
-import { useCustomThemes, CUSTOM_PREFIX } from "@sirius/harness-ui";
 import { desktop, openExternal } from "@sirius/harness-ui";
 import type { HarnessEvent, ProfilesResponse, ProviderStatus, SessionSummary, SkillInfo, PluginInfo, Workspace } from "@sirius/harness-ui";
 
@@ -46,14 +45,7 @@ export function App() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [appInfo, setAppInfo] = useState<{ name: string; version: string; appId: string; electron: string; chrome: string } | null>(null);
-  const [theme, setTheme] = useState(() => {
-    const saved = localStorage.getItem("altair-theme") ?? "dark";
-    // A `custom-<id>` value is resolved against the themes on disk by
-    // `useCustomThemes`; anything else must be a known built-in.
-    if (saved.startsWith(CUSTOM_PREFIX)) return saved;
-    return ["dark", "light", "cobalt", "solarized", "kimi", "sweet", "xterm", "dracula", "nord", "catppuccin-frappe", "everblush", "horizon", "ir-black"].includes(saved) ? saved : "dark";
-  });
-  const { themes: customThemes } = useCustomThemes(theme, desktop());
+  const { theme, setTheme, customThemes } = useAppTheme();
   const [effort, setEffort] = useState(() => localStorage.getItem("altair-effort") ?? "high");
   const [spellEnabled, setSpellEnabled] = useState(() => localStorage.getItem("altair-spell") !== "off");
   const [screenSize, setScreenSize] = useState(() => localStorage.getItem("altair-screen-size") ?? "100");
@@ -75,7 +67,7 @@ export function App() {
   const [fullAccessOpen, setFullAccessOpen] = useState(false);
   const [collapsedWork, setCollapsedWork] = useState<Set<string>>(() => new Set());
   const [subagents, setSubagents] = useState<Record<string, SubagentInfo>>({});
-  const [sidebarWidth, setSidebarWidth] = useState(() => Number(localStorage.getItem("altair-sidebar-width")) || 300);
+  const { sidebarWidth, startSidebarResize } = useSidebarWidth();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [imagesOpen, setImagesOpen] = useState(false);
@@ -193,10 +185,6 @@ export function App() {
   }, [openWorkspaces]);
 
   useEffect(() => {
-    localStorage.setItem("altair-sidebar-width", String(sidebarWidth));
-  }, [sidebarWidth]);
-
-  useEffect(() => {
     localStorage.setItem("altair-effort", effort);
     localStorage.setItem("altair-teamwork", teamwork);
     localStorage.setItem("altair-orchestrator", orchestrator);
@@ -229,21 +217,6 @@ export function App() {
     void client().setMode(value === "on" ? "orchestrator" : "chat").catch(() => { /* keep local */ });
   }
 
-  function startSidebarResize(event: React.PointerEvent) {
-    event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = sidebarWidth;
-    const move = (moveEvent: PointerEvent) => {
-      setSidebarWidth(Math.max(220, Math.min(680, startWidth + moveEvent.clientX - startX)));
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  }
-
   // The renderer cannot read the package manifest, so the version comes from
   // the main process. Fetch it when Settings opens rather than on every render.
   useEffect(() => {
@@ -252,11 +225,6 @@ export function App() {
     if (!bridge?.appInfo) return;
     void bridge.appInfo().then(setAppInfo).catch(() => { /* no bridge in a browser */ });
   }, [settingsOpen, appInfo]);
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem("altair-theme", theme);
-  }, [theme]);
 
   function newChat() {
     setItems([]);
@@ -351,27 +319,7 @@ export function App() {
     for (const id of selected) window.open(client().exportUrl(id, exportFormat), "_blank");
   }
 
-  useEffect(() => {
-    const pending = items.find((item) => item.approval)?.approval;
-    if (!pending) return;
-    const onApprovalKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
-      const key = event.key.toLowerCase();
-      if (key === "enter" || key === "a") {
-        event.preventDefault();
-        void decide(pending, true);
-      } else if (key === "d") {
-        event.preventDefault();
-        void decide(pending, false);
-      } else if (key === "u") {
-        event.preventDefault();
-        void decide(pending, true, "session");
-      }
-    };
-    window.addEventListener("keydown", onApprovalKey);
-    return () => window.removeEventListener("keydown", onApprovalKey);
-  }, [items]);
+  useApprovalShortcuts(items, decide);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
