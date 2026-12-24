@@ -7173,13 +7173,6 @@ fn main() -> anyhow::Result<()> {
             ];
             let home_settings = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
             let custom_list = harness_gtk::scheme::list_schemes(&custom_styles_dir(&home_settings));
-            let mut labels: Vec<&str> = BUILTINS.iter().map(|(name, _, _)| *name).collect();
-            let custom_names: Vec<String> = custom_list.iter().map(|scheme| scheme.name.clone()).collect();
-            labels.extend(custom_names.iter().map(String::as_str));
-            let theme_model = gtk::StringList::new(&labels);
-            let theme_row = adw::ComboRow::new();
-            theme_row.set_title("Theme");
-            theme_row.set_model(Some(&theme_model));
             let theme_index = match st.theme {
                 Theme::Custom => {
                     let active = st.custom_theme.clone();
@@ -7189,30 +7182,34 @@ fn main() -> anyhow::Result<()> {
                 }
                 other => BUILTINS.iter().position(|(_, theme, _)| *theme == other).unwrap_or(0),
             };
-            theme_row.set_selected(theme_index as u32);
+            let labels: Vec<&str> = BUILTINS.iter().map(|(name, _, _)| *name).collect();
             let provider_theme = provider_settings.clone();
             let file_theme = file_settings.clone();
             let state_theme = state_settings.clone();
             let custom_pick = custom_list.clone();
             let home_pick = home_settings.clone();
-            theme_row.connect_selected_notify(move |row| {
-                let index = row.selected() as usize;
-                let (theme, custom_id, key) = match BUILTINS.get(index) {
-                    Some((_, theme, key)) => (*theme, None, (*key).to_string()),
-                    None => match custom_pick.get(index - BUILTINS.len()) {
-                        Some(scheme) => (Theme::Custom, Some(scheme.id.clone()), format!("custom:{}", scheme.id)),
-                        None => (Theme::System, None, "system".to_string()),
-                    },
-                };
-                {
-                    let mut st = state_theme.borrow_mut();
-                    st.theme = theme;
-                    st.custom_theme = custom_id.clone();
-                }
-                apply_theme(theme, &provider_theme, &home_pick, custom_id.as_deref());
-                if let Some(parent) = file_theme.parent() { let _ = std::fs::create_dir_all(parent); }
-                let _ = std::fs::write(&file_theme, key);
-            });
+            let theme_row = harness_gtk::settings::theme_setting_row(
+                &labels,
+                &custom_list,
+                theme_index,
+                move |index| {
+                    let (theme, custom_id, key) = match BUILTINS.get(index) {
+                        Some((_, theme, key)) => (*theme, None, (*key).to_string()),
+                        None => match custom_pick.get(index - BUILTINS.len()) {
+                            Some(scheme) => (Theme::Custom, Some(scheme.id.clone()), format!("custom:{}", scheme.id)),
+                            None => (Theme::System, None, "system".to_string()),
+                        },
+                    };
+                    {
+                        let mut st = state_theme.borrow_mut();
+                        st.theme = theme;
+                        st.custom_theme = custom_id.clone();
+                    }
+                    apply_theme(theme, &provider_theme, &home_pick, custom_id.as_deref());
+                    if let Some(parent) = file_theme.parent() { let _ = std::fs::create_dir_all(parent); }
+                    let _ = std::fs::write(&file_theme, key);
+                },
+            );
             appearance.add(&theme_row);
 
             let (font_row, size_row) = harness_gtk::settings::font_setting_rows(

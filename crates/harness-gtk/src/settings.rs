@@ -46,6 +46,24 @@ pub fn zoom_percent(index: u32) -> u32 {
     }
 }
 
+pub fn theme_setting_row(
+    builtin_labels: &[&str],
+    custom: &[crate::scheme::CustomScheme],
+    selected: usize,
+    on_change: impl Fn(usize) + 'static,
+) -> adw::ComboRow {
+    let mut labels: Vec<&str> = builtin_labels.to_vec();
+    let custom_names: Vec<String> = custom.iter().map(|scheme| scheme.name.clone()).collect();
+    labels.extend(custom_names.iter().map(String::as_str));
+    let model = gtk::StringList::new(&labels);
+    let row = adw::ComboRow::new();
+    row.set_title("Theme");
+    row.set_model(Some(&model));
+    row.set_selected(selected as u32);
+    row.connect_selected_notify(move |row| on_change(row.selected() as usize));
+    row
+}
+
 pub fn load_font_file(path: &Path) -> (String, u32) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let mut parts = text.trim().split('|');

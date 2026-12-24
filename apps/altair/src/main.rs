@@ -901,11 +901,6 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
         ];
         let home = state.borrow().home.clone();
         let custom = harness_gtk::scheme::list_schemes(&custom_styles_dir(&home));
-        let mut labels: Vec<&str> = BUILTINS.iter().map(|(name, _)| *name).collect();
-        let custom_names: Vec<String> = custom.iter().map(|scheme| scheme.name.clone()).collect();
-        labels.extend(custom_names.iter().map(String::as_str));
-        let model = gtk::StringList::new(&labels);
-        let row = adw::ComboRow::new(); row.set_title("Theme"); row.set_model(Some(&model));
         let selected = match state.borrow().theme {
             Theme::Custom => {
                 let active = state.borrow().custom_theme.clone();
@@ -915,27 +910,31 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
             }
             other => BUILTINS.iter().position(|(_, theme)| *theme == other).unwrap_or(0),
         };
-        row.set_selected(selected as u32);
+        let labels: Vec<&str> = BUILTINS.iter().map(|(name, _)| *name).collect();
         let state_theme = state.clone();
         let custom_pick = custom.clone();
         let home_pick = home.clone();
-        row.connect_selected_notify(move |row| {
-            let index = row.selected() as usize;
-            let (theme, custom_id) = match BUILTINS.get(index) {
-                Some((_, theme)) => (*theme, None),
-                None => match custom_pick.get(index - BUILTINS.len()) {
-                    Some(scheme) => (Theme::Custom, Some(scheme.id.clone())),
-                    None => (Theme::System, None),
-                },
-            };
-            {
-                let mut st = state_theme.borrow_mut();
-                st.theme = theme;
-                st.custom_theme = custom_id.clone();
-            }
-            apply_theme(theme, &home_pick, custom_id.as_deref());
-            save_settings(&state_theme);
-        });
+        let row = harness_gtk::settings::theme_setting_row(
+            &labels,
+            &custom,
+            selected,
+            move |index| {
+                let (theme, custom_id) = match BUILTINS.get(index) {
+                    Some((_, theme)) => (*theme, None),
+                    None => match custom_pick.get(index - BUILTINS.len()) {
+                        Some(scheme) => (Theme::Custom, Some(scheme.id.clone())),
+                        None => (Theme::System, None),
+                    },
+                };
+                {
+                    let mut st = state_theme.borrow_mut();
+                    st.theme = theme;
+                    st.custom_theme = custom_id.clone();
+                }
+                apply_theme(theme, &home_pick, custom_id.as_deref());
+                save_settings(&state_theme);
+            },
+        );
         appearance.add(&row);
 
         // Custom themes: a row that creates a starter file, and one that opens

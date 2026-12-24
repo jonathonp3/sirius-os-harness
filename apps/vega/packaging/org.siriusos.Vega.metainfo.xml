@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.46" date="2026-12-24">
+      <description>
+        <p>Share the theme selector row with Altair through harness-gtk.</p>
+      </description>
+    </release>
     <release version="1.2.45" date="2026-12-24">
       <description>
         <p>Share the main-window header shell with Altair, including the workspace picker and sidebar controls.</p>
