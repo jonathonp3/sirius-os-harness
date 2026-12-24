@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { MemoryEntry } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { MemoryEntry } from "../types";
 
 export function MemoryPanel({ open, workspace, onClose }: { open: boolean; workspace: string; onClose: () => void }) {
   const [entries, setEntries] = useState<MemoryEntry[]>([]);

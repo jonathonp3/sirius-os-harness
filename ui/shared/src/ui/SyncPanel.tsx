@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { SharedSession, SyncConfig } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { SharedSession, SyncConfig } from "../types";
 
 export function SyncPanel({
   open,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { ModelCompareResult, ModelCompareSide } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { ModelCompareResult, ModelCompareSide } from "../types";
 
 type LocalModel = {
   name: string;

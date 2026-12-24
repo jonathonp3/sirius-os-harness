@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { desktop, type TunableValues } from "@sirius/harness-ui";
+import { desktop, type TunableValues } from "./desktop";
 
 type Draft = Record<keyof TunableValues, string>;
 

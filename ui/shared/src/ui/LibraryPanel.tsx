@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { PromptTemplate, WorkflowPreset, WorkflowSettings } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { PromptTemplate, WorkflowPreset, WorkflowSettings } from "../types";
 
 function settingsSummary(settings: WorkflowSettings): string {
   return [

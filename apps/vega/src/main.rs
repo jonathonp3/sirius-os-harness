@@ -5041,18 +5041,7 @@ fn main() -> anyhow::Result<()> {
         }
 
 
-        let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        sidebar.set_width_request(270);
-        sidebar.set_size_request(270, -1);
-        sidebar.set_hexpand(false);
-        let heading = gtk::Label::new(Some("Chats"));
-        heading.set_xalign(0.0);
-        heading.set_margin_start(10);
-        heading.set_margin_top(8);
-        sidebar.append(&heading);
-        let search = gtk::Entry::builder().placeholder_text("Search chats…").build();
-        search.set_margin_start(8); search.set_margin_end(8); search.set_margin_bottom(4);
-        sidebar.append(&search);
+        let harness_gtk::shell::SidebarShell { sidebar, search, .. } = harness_gtk::shell::sidebar_shell();
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         let select_all = gtk::Button::with_label("All");
         let rename_chat = gtk::Button::with_label("Rename");
@@ -5517,8 +5506,7 @@ fn main() -> anyhow::Result<()> {
         split.set_wide_handle(true);
         split.set_resize_start_child(true);
         split.set_shrink_start_child(false);
-        let sidebar_toggle_pane = sidebar.clone();
-        sidebar_toggle.connect_toggled(move |button| sidebar_toggle_pane.set_visible(button.is_active()));
+        harness_gtk::shell::connect_sidebar_toggle(&sidebar, &sidebar_toggle, None);
         let key = gtk::EventControllerKey::new();
         let toggle_key = sidebar_toggle.clone();
         key.connect_key_pressed(move |_, keyval, _, _| {
@@ -5586,7 +5574,7 @@ fn main() -> anyhow::Result<()> {
         session_list.add_controller(chat_context);
 
         let state_search = state.clone(); let list_search = session_list.clone();
-        search.connect_changed(move |entry| {
+        search.connect_search_changed(move |entry| {
             {
                 let mut st = state_search.borrow_mut();
                 st.search = entry.text().to_string();
@@ -7143,12 +7131,11 @@ fn main() -> anyhow::Result<()> {
         settings_button.connect_clicked(move |_| {
             if let Some(old) = active_settings.borrow_mut().take() { old.close(); }
             let st = state_settings.borrow();
-            let panel = adw::Window::builder().title("Settings").transient_for(&window_settings).default_width(700).default_height(720).build();
-            panel.add_css_class("settings-window");
+            let harness_gtk::settings::SettingsShell { window: panel, header, page } = harness_gtk::settings::settings_window(
+                &window_settings, "Settings", 700, 720, false, false, true,
+            );
             let toolbar = adw::ToolbarView::new();
-            toolbar.add_top_bar(&adw::HeaderBar::new());
-            let page = adw::PreferencesPage::new();
-            page.add_css_class("settings-page");
+            toolbar.add_top_bar(&header);
 
             let about_group = adw::PreferencesGroup::new();
             about_group.set_title("About");

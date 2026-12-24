@@ -64,6 +64,45 @@ pub fn theme_setting_row(
     row
 }
 
+pub struct SettingsShell {
+    pub window: adw::Window,
+    pub header: adw::HeaderBar,
+    pub page: adw::PreferencesPage,
+}
+
+pub fn settings_window(
+    parent: &impl IsA<gtk::Window>,
+    title: &str,
+    width: i32,
+    height: i32,
+    modal: bool,
+    close_button: bool,
+    settings_class: bool,
+) -> SettingsShell {
+    let window = adw::Window::builder()
+        .title(title)
+        .transient_for(parent)
+        .modal(modal)
+        .default_width(width)
+        .default_height(height)
+        .build();
+    if settings_class {
+        window.add_css_class("settings-window");
+    }
+    let header = adw::HeaderBar::new();
+    if close_button {
+        let close = gtk::Button::with_label("Close");
+        header.pack_end(&close);
+        let window_close = window.clone();
+        close.connect_clicked(move |_| window_close.close());
+    }
+    let page = adw::PreferencesPage::new();
+    if settings_class {
+        page.add_css_class("settings-page");
+    }
+    SettingsShell { window, header, page }
+}
+
 pub fn load_font_file(path: &Path) -> (String, u32) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let mut parts = text.trim().split('|');

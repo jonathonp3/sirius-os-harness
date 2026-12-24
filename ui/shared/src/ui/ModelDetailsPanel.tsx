@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { LocalModelDetails } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { LocalModelDetails } from "../types";
 
 const humanSize = (bytes: number) => {
   if (!bytes) return "missing or unknown size";

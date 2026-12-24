@@ -882,11 +882,9 @@ fn refresh_git_repository_list(list: &gtk::ListBox) {
 }
 
 fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
-    let window = gtk::Window::builder().title("Altair settings").transient_for(parent).modal(true).default_width(680).default_height(680).build();
-    let header = adw::HeaderBar::new();
-    let close = gtk::Button::with_label("Close");
-    header.pack_end(&close);
-    let page = adw::PreferencesPage::new();
+    let harness_gtk::settings::SettingsShell { window, header, page } = harness_gtk::settings::settings_window(
+        parent, "Altair settings", 680, 680, true, true, false,
+    );
 
     let appearance = adw::PreferencesGroup::new(); appearance.set_title("Appearance");
     {
@@ -1255,9 +1253,7 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
     page.add(&account); page.add(&appearance); page.add(&behavior); page.add(&skills); page.add(&plugins_group); page.add(&mcp);
     let scroll = gtk::ScrolledWindow::builder().child(&page).vexpand(true).build();
     let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&scroll));
-    window.set_child(Some(&toolbar));
-    let close_window = window.clone();
-    close.connect_clicked(move |_| close_window.close());
+    window.set_content(Some(&toolbar));
     window.present();
 }
 
@@ -1386,16 +1382,7 @@ fn main() -> anyhow::Result<()> {
         let state_providers_button = state.clone(); let window_providers_button = window.clone();
         providers_button.connect_clicked(move |_| show_provider_manager(&window_providers_button, &state_providers_button));
 
-        let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        sidebar.set_width_request(270); sidebar.set_size_request(270, -1);
-        let heading = gtk::Label::new(Some("Chats"));
-        heading.set_xalign(0.0);
-        heading.set_margin_start(10); heading.set_margin_top(8);
-        sidebar.append(&heading);
-        let search = gtk::SearchEntry::new();
-        search.set_placeholder_text(Some("Search chats…"));
-        search.set_margin_start(8); search.set_margin_end(8); search.set_margin_bottom(4);
-        sidebar.append(&search);
+        let harness_gtk::shell::SidebarShell { sidebar, search, .. } = harness_gtk::shell::sidebar_shell();
         let chat_action_row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         let select_all = gtk::Button::with_label("All");
         let rename_chat = gtk::Button::with_label("Rename");
@@ -1730,11 +1717,7 @@ fn main() -> anyhow::Result<()> {
         let split = gtk::Paned::new(gtk::Orientation::Horizontal);
         split.set_start_child(Some(&sidebar)); split.set_end_child(Some(&chat_box));
         split.set_position(270); split.set_resize_start_child(false); split.set_shrink_start_child(false);
-        let sidebar_pane = sidebar.clone(); let split_pane = split.clone();
-        sidebar_toggle.connect_toggled(move |toggle| {
-            sidebar_pane.set_visible(toggle.is_active());
-            if toggle.is_active() { split_pane.set_position(270); }
-        });
+        harness_gtk::shell::connect_sidebar_toggle(&sidebar, &sidebar_toggle, Some((&split, 270)));
         let toolbar = adw::ToolbarView::new(); toolbar.add_top_bar(&header); toolbar.set_content(Some(&split));
         window.set_content(Some(&toolbar));
 

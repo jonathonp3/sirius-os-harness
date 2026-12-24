@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { LocalRuntime, LocalRuntimeDoctor } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { LocalRuntime, LocalRuntimeDoctor } from "../types";
 import { ModelDetailsPanel } from "./ModelDetailsPanel";
 
 type LocalModel = {

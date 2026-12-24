@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { ProviderStatus, ProviderTestResult } from "@sirius/harness-ui";
-import { ProviderManager } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { ProviderStatus, ProviderTestResult } from "../types";
+import { ProviderManager } from "./ProviderManager";
 
 export function RemoteSettings({ onChanged }: { onChanged: () => void }) {
   const [status, setStatus] = useState<ProviderStatus | null>(null);

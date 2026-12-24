@@ -16,6 +16,48 @@ pub struct ShellHeader {
     pub actions: gtk::Box,
 }
 
+pub struct SidebarShell {
+    pub sidebar: gtk::Box,
+    pub heading: gtk::Label,
+    pub search: gtk::SearchEntry,
+}
+
+pub fn sidebar_shell() -> SidebarShell {
+    let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    sidebar.set_width_request(270);
+    sidebar.set_size_request(270, -1);
+    sidebar.set_hexpand(false);
+    let heading = gtk::Label::new(Some("Chats"));
+    heading.set_xalign(0.0);
+    heading.set_margin_start(10);
+    heading.set_margin_top(8);
+    sidebar.append(&heading);
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some("Search chats…"));
+    search.set_margin_start(8);
+    search.set_margin_end(8);
+    search.set_margin_bottom(4);
+    sidebar.append(&search);
+    SidebarShell { sidebar, heading, search }
+}
+
+pub fn connect_sidebar_toggle(
+    sidebar: &gtk::Box,
+    toggle: &gtk::ToggleButton,
+    split: Option<(&gtk::Paned, i32)>,
+) {
+    let sidebar = sidebar.clone();
+    let split = split.map(|(split, position)| (split.clone(), position));
+    toggle.connect_toggled(move |button| {
+        sidebar.set_visible(button.is_active());
+        if button.is_active() {
+            if let Some((split, position)) = &split {
+                split.set_position(*position);
+            }
+        }
+    });
+}
+
 pub fn shell_header(
     workspaces: &[Workspace],
     workspace_id: &str,

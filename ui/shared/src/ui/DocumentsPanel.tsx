@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { DocumentFile, DocumentIndexProgress, DocumentIndexReport, DocumentSource } from "@sirius/harness-ui";
-import { desktop } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { DocumentFile, DocumentIndexProgress, DocumentIndexReport, DocumentSource } from "../types";
+import { desktop } from "./desktop";
 
 function relativePath(path: string, workspacePath: string): string {
   if (!workspacePath) return path;

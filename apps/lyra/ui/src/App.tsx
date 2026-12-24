@@ -1,16 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { DocumentsPanel, HelpPanel, LibraryPanel, MemoryPanel, ModelComparePanel, ModelDetailsPanel, ModelSettings, PerformancePanel, RemoteSettings, SessionComparePanel, SyncPanel, TunablesSettings } from "@sirius/harness-ui";
 import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, useAppActions, useAppInfo, useAppTheme, useApprovalShortcuts, useAttachments, useChatController, useChatItems, useFollowScroll, useGlobalShortcuts, useHarnessData, useOrchestratorMode, useSessionActions, useSidebarWidth, useWorkspaceActions, useWorkspacePersistence } from "@sirius/harness-ui";
-import { ModelSettings } from "./ModelSettings";
-import { TunablesSettings } from "./TunablesSettings";
-import { MemoryPanel } from "./MemoryPanel";
-import { HelpPanel } from "./HelpPanel";
-import { DocumentsPanel } from "./DocumentsPanel";
-import { LibraryPanel } from "./LibraryPanel";
-import { SessionComparePanel } from "./SessionComparePanel";
-import { SyncPanel } from "./SyncPanel";
-import { RemoteSettings } from "./RemoteSettings";
-import { PerformancePanel } from "./PerformancePanel";
-import { ModelComparePanel } from "./ModelComparePanel";
 import type { ChatItem, Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { desktop, openExternal } from "@sirius/harness-ui";

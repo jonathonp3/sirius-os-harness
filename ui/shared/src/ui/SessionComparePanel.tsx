@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { SessionDetail, SessionMessage } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { SessionDetail, SessionMessage } from "../types";
 
 function roleLabel(role: string): string {
   if (role === "assistant") return "Assistant";

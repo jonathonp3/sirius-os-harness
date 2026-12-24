@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { client } from "@sirius/harness-ui";
-import type { BenchmarkEntry, BenchmarkRun, PerformanceHistory, TuneEntry } from "@sirius/harness-ui";
+import { client } from "../api";
+import type { BenchmarkEntry, BenchmarkRun, PerformanceHistory, TuneEntry } from "../types";
 
 const tps = (value?: number) => (value ? `${value.toFixed(1)} tok/s` : "—");
 const seconds = (value?: number) => (value ? `${value.toFixed(2)}s` : "—");
