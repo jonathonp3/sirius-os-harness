@@ -9,6 +9,7 @@ pub mod provider;
 pub mod scheme;
 pub mod sessions;
 pub mod settings;
+pub mod shell;
 pub mod spell;
 pub mod view;
 

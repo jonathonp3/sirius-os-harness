@@ -1340,41 +1340,22 @@ fn main() -> anyhow::Result<()> {
         // With the action row on its own line, 700px keeps all five buttons
         // visible; the header collapses into overflow before this point.
         window.set_size_request(700, -1);
-        let header = adw::HeaderBar::new();
-        let sidebar_toggle = gtk::ToggleButton::new();
-        sidebar_toggle.set_icon_name("sidebar-show-symbolic");
-        sidebar_toggle.set_active(true);
-        sidebar_toggle.set_tooltip_text(Some("Toggle chat sidebar"));
-        header.pack_start(&sidebar_toggle);
-        let chat_title = gtk::Label::new(Some("New chat"));
-        chat_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        chat_title.set_max_width_chars(36);
-        header.set_title_widget(Some(&chat_title));
-        let workspace_label = gtk::Label::new(Some("Workspace"));
-        workspace_label.add_css_class("dim-label");
-        header.pack_start(&workspace_label);
-        let workspace_combo = gtk::ComboBoxText::new();
-        workspace_combo.append(Some(ALL_WORKSPACES), "All workspaces");
-        for item in &state.borrow().workspaces { workspace_combo.append(Some(&item.id), &item.name); }
-        workspace_combo.set_active_id(Some(&state.borrow().workspace_id));
-        header.pack_start(&workspace_combo);
-        let add_workspace = gtk::Button::from_icon_name("folder-new-symbolic");
-        add_workspace.set_tooltip_text(Some("Add an existing folder as a workspace"));
-        header.pack_start(&add_workspace);
-        let remove_workspace = gtk::Button::from_icon_name("user-trash-symbolic");
-        remove_workspace.set_tooltip_text(Some("Remove the selected workspace"));
-        {
-            let st = state.borrow();
-            let can_remove = st.workspace_id != ALL_WORKSPACES
-                && st.workspaces.iter().any(|item| item.id == st.workspace_id && !item.builtin);
-            remove_workspace.set_sensitive(can_remove);
-        }
-        header.pack_start(&remove_workspace);
-        let new_chat = gtk::Button::from_icon_name("list-add-symbolic");
-        new_chat.set_tooltip_text(Some("New chat"));
-        header.pack_start(&new_chat);
-        let header_actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        header.pack_end(&header_actions);
+        let harness_gtk::shell::ShellHeader {
+            header,
+            sidebar_toggle,
+            chat_title,
+            workspace_combo,
+            add_workspace,
+            remove_workspace,
+            new_chat,
+            actions: header_actions,
+        } = harness_gtk::shell::shell_header(
+            &state.borrow().workspaces,
+            &state.borrow().workspace_id,
+            Some(ALL_WORKSPACES),
+            None,
+            36,
+        );
         let mcp_button = gtk::Button::with_label("MCP");
         let tools_button = gtk::Button::with_label("Tools");
         let providers_button = gtk::Button::with_label("Providers");

@@ -4906,46 +4906,27 @@ fn main() -> anyhow::Result<()> {
             gtk::style_context_add_provider_for_display(&display, &workspace_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 2);
         }
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
-        let header = adw::HeaderBar::new();
-        let chat_title = gtk::Label::new(Some("New chat"));
-        chat_title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        chat_title.set_max_width_chars(32);
-        // No fixed width: a 32-character width plus the header buttons forced a
-        // 1292px minimum window, pushing the composer actions off-screen.
+        let harness_gtk::shell::ShellHeader {
+            header,
+            sidebar_toggle,
+            chat_title,
+            workspace_combo,
+            add_workspace,
+            remove_workspace,
+            new_chat,
+            actions: header_actions,
+        } = harness_gtk::shell::shell_header(
+            &state.borrow().workspaces,
+            &state.borrow().workspace_id,
+            None,
+            Some("Vega — local models on Sirius OS"),
+            32,
+        );
         chat_title.set_hexpand(false);
         chat_title.set_xalign(0.0);
         chat_title.set_halign(gtk::Align::Start);
-        chat_title.set_tooltip_text(Some("Vega — local models on Sirius OS"));
         header.add_css_class("vega-titlebar");
-        header.set_title_widget(Some(&chat_title));
-        let sidebar_toggle = gtk::ToggleButton::new();
-        sidebar_toggle.set_icon_name("sidebar-show-symbolic");
-        sidebar_toggle.set_active(true);
         sidebar_toggle.set_tooltip_text(Some("Toggle chat sidebar (F9)"));
-        header.pack_start(&sidebar_toggle);
-        let workspace_label = gtk::Label::new(Some("Workspace"));
-        workspace_label.add_css_class("dim-label");
-        header.pack_start(&workspace_label);
-        let workspace_combo = gtk::ComboBoxText::new();
-        for item in &state.borrow().workspaces { workspace_combo.append(Some(&item.id), &item.name); }
-        workspace_combo.set_active_id(Some(&state.borrow().workspace_id));
-        header.pack_start(&workspace_combo);
-        let add_workspace = gtk::Button::from_icon_name("folder-new-symbolic");
-        add_workspace.set_tooltip_text(Some("Add an existing folder as a workspace"));
-        header.pack_start(&add_workspace);
-        let remove_workspace = gtk::Button::from_icon_name("user-trash-symbolic");
-        remove_workspace.set_tooltip_text(Some("Remove the selected workspace"));
-        {
-            let st = state.borrow();
-            let can_remove = st.workspaces.iter().any(|item| item.id == st.workspace_id && !item.builtin);
-            remove_workspace.set_sensitive(can_remove);
-        }
-        header.pack_start(&remove_workspace);
-        let new_chat = gtk::Button::from_icon_name("list-add-symbolic");
-        new_chat.set_tooltip_text(Some("New chat"));
-        header.pack_start(&new_chat);
-        let header_actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        header.pack_end(&header_actions);
         let mcp_button = gtk::Button::with_label("MCP");
         let tasks_button = gtk::Button::with_label("Tasks");
         let files_button = gtk::Button::with_label("Files");

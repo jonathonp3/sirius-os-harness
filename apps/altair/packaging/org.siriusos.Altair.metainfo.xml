@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.12" date="2026-12-24">
+      <description>
+        <p>Share the main-window header shell with Vega, including the workspace picker and sidebar controls.</p>
+      </description>
+    </release>
     <release version="0.4.11" date="2026-12-24">
       <description>
         <p>Use the shared font and text-size preference rows in the settings dialog.</p>
