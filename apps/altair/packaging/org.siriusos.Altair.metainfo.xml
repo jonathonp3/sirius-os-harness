@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.16" date="2026-12-24">
+      <description>
+        <p>Use the shared engine provider resolver for profile selection.</p>
+      </description>
+    </release>
     <release version="0.4.15" date="2026-12-24">
       <description>
         <p>Share agent configuration assembly through the engine ConfigBuilder and centralize profile resolution.</p>

@@ -9,8 +9,8 @@ use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 
 use harness_engine::agent::{self, EventSink};
-use harness_engine::config::{ConfigBuilder, ProviderSettings};
-use harness_engine::{approval, governor, mcp, plugins, providers, registry, session, tools, workflow};
+use harness_engine::config::{ConfigBuilder, ProviderQuery, ProviderResolution, ProviderSettings};
+use harness_engine::{approval, governor, mcp, plugins, registry, session, tools, workflow};
 use harness_server as server;
 
 #[derive(Parser, Debug)]
@@ -255,69 +255,18 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
         (None, _) => None,
     };
 
-    let endpoint = cli
-        .endpoint
-        .clone()
-        .or_else(|| profile.as_ref().and_then(|profile| profile.endpoint.clone()))
-        .unwrap_or_else(|| "http://127.0.0.1:8080".to_string());
-    let model = cli
-        .model
-        .clone()
-        .or_else(|| profile.as_ref().map(|profile| profile.model.clone()))
-        .unwrap_or_else(|| "Qwen3.5-9B-Q4_K_M".to_string());
-    let context_limit = cli
-        .context_limit
-        .or_else(|| profile.as_ref().and_then(|profile| profile.context_limit))
-        .unwrap_or(32_768);
-    let temperature_override = cli
-        .temperature
-        .or_else(|| profile.as_ref().and_then(|profile| profile.temperature));
-    let api_key_env = cli
-        .api_key_env
-        .clone()
-        .or_else(|| profile.as_ref().and_then(|profile| profile.api_key_env.clone()));
-    let api_key = api_key_env
-        .as_deref()
-        .and_then(|name| std::env::var(name).ok())
-        .filter(|value| !value.is_empty());
-    let remote = profile
-        .as_ref()
-        .and_then(|profile| profile.provider.as_deref())
-        .map(|provider| provider == "openai" || provider == "remote")
-        .unwrap_or(false)
-        || api_key_env.is_some()
-        || (!endpoint.contains("127.0.0.1") && !endpoint.contains("localhost"));
-    let selected_provider = if cli.profile.is_some() {
-        "local".to_string()
-    } else {
-        providers::active()?
-    };
-    let selected_spec = providers::spec(&selected_provider).filter(|provider| provider.id != "local");
-    let endpoint = match (&selected_spec, cli.endpoint.is_none()) {
-        (Some(provider), true) => provider.endpoint.to_string(),
-        _ => endpoint,
-    };
-    let model = match (&selected_spec, cli.model.is_none()) {
-        (Some(provider), true) => provider.model.to_string(),
-        _ => model,
-    };
-    let context_limit = match (&selected_spec, cli.context_limit.is_none()) {
-        (Some(provider), true) => provider.context_limit,
-        _ => context_limit,
-    };
-    let api_key = match &selected_spec {
-        Some(provider) => providers::api_key(provider)?,
-        None => api_key,
-    };
-    let provider_max_tokens = selected_spec.map(|provider| provider.max_tokens);
-    // The provider's own rule, not an app default: Kimi needs a non-zero
-    // temperature while every other provider stays deterministic.
-    let temperature = temperature_override
-        .unwrap_or_else(|| selected_spec.map(|provider| provider.temperature()).unwrap_or(providers::LOCAL.temperature()));
-    let remote = remote || selected_spec.is_some();
-    let profile_label = selected_spec
-        .map(|provider| provider.label.to_string())
-        .unwrap_or_else(|| profile_name.clone().unwrap_or_else(|| "none".to_string()));
+    let resolution = ProviderSettings::resolve(ProviderQuery {
+        profile: profile.clone(),
+        profile_name: profile_name.clone(),
+        use_active_provider: cli.profile.is_none(),
+        endpoint: cli.endpoint.clone(),
+        model: cli.model.clone(),
+        context_limit: cli.context_limit,
+        temperature: cli.temperature,
+        api_key_env: cli.api_key_env.clone(),
+    })?;
+    let ProviderResolution { settings, provider_label: profile_label, provider_max_tokens } = resolution;
+    let ProviderSettings { endpoint, model, api_key, remote, context_limit, temperature, .. } = settings;
 
     let base_policy = match &cli.tool_policy {
         Some(name) => tools::ToolPolicy::parse(name).with_context(|| {

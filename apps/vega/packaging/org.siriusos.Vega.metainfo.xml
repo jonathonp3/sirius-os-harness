@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.49" date="2026-12-24">
+      <description>
+        <p>Use the shared engine provider resolver for profile selection.</p>
+      </description>
+    </release>
     <release version="1.2.48" date="2026-12-24">
       <description>
         <p>Share agent configuration assembly through the engine ConfigBuilder and centralize profile resolution.</p>

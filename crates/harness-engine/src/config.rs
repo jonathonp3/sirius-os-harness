@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use anyhow::{bail, Result};
 
-use crate::agent::{AgentMode, Config, SessionTunables};
+use crate::agent::{AgentMode, Config, SessionTunables, DEFAULT_MAX_TOKENS};
 use crate::approval::Approver;
 use crate::governor::ModelInfo;
 use crate::mcp::McpServer;
@@ -30,6 +30,15 @@ pub struct ProviderSettings {
 impl ProviderSettings {
     /// Resolve a named registry profile through the provider table.
     pub fn from_profile(profile: &Profile, fallback: Spec) -> Result<Self> {
+        Self::from_profile_with_env(profile, fallback, None)
+    }
+
+    /// Resolve a named profile with an optional CLI/environment key override.
+    pub fn from_profile_with_env(
+        profile: &Profile,
+        fallback: Spec,
+        api_key_env: Option<&str>,
+    ) -> Result<Self> {
         let spec = providers::profile_spec_with(profile, fallback);
         let endpoint = profile
             .endpoint
@@ -38,13 +47,15 @@ impl ProviderSettings {
         if endpoint.is_empty() {
             bail!("profile has no endpoint");
         }
-        let api_key = providers::profile_api_key_with(profile, fallback);
+        let api_key =
+            providers::api_key_with(&spec, api_key_env.or(profile.api_key_env.as_deref()))
+                .ok()
+                .flatten();
         if spec.key_env.is_some() && api_key.is_none() {
             bail!(
                 "missing {} — add it to ~/.config/sirius-harness/secrets.env (mode 600)",
-                profile
-                    .api_key_env
-                    .as_deref()
+                api_key_env
+                    .or(profile.api_key_env.as_deref())
                     .or(spec.key_env)
                     .unwrap_or("API key")
             );
@@ -80,6 +91,116 @@ impl ProviderSettings {
             max_tokens,
             temperature,
         }
+    }
+}
+
+/// Inputs for the CLI-style profile-or-active-provider selection.
+pub struct ProviderQuery {
+    pub profile: Option<Profile>,
+    pub profile_name: Option<String>,
+    pub use_active_provider: bool,
+    pub endpoint: Option<String>,
+    pub model: Option<String>,
+    pub context_limit: Option<usize>,
+    pub temperature: Option<f32>,
+    pub api_key_env: Option<String>,
+}
+
+/// Fully resolved provider settings plus the metadata the CLI reports.
+pub struct ProviderResolution {
+    pub settings: ProviderSettings,
+    pub provider_label: String,
+    pub provider_max_tokens: Option<u32>,
+}
+
+impl ProviderSettings {
+    /// Resolve a profile, or the active local/remote provider when no explicit
+    /// profile was selected. Explicit CLI overrides win over both.
+    pub fn resolve(query: ProviderQuery) -> Result<ProviderResolution> {
+        let active_spec = if query.use_active_provider {
+            let selected = providers::active()?;
+            providers::spec(&selected).filter(|provider| provider.id != "local")
+        } else {
+            None
+        };
+        Self::resolve_with_active(query, active_spec)
+    }
+
+    fn resolve_with_active(
+        query: ProviderQuery,
+        active_spec: Option<Spec>,
+    ) -> Result<ProviderResolution> {
+        let fallback = providers::spec("custom").expect("custom provider");
+        let profile_temperature = query
+            .profile
+            .as_ref()
+            .and_then(|profile| profile.temperature);
+        let (mut settings, provider_label, provider_max_tokens) = if let Some(spec) = active_spec {
+            let api_key = providers::api_key_with(&spec, query.api_key_env.as_deref())?;
+            (
+                Self::new(
+                    spec.endpoint,
+                    spec.model,
+                    api_key,
+                    true,
+                    spec.context_limit,
+                    spec.max_tokens,
+                    spec.temperature(),
+                ),
+                spec.label.to_string(),
+                Some(spec.max_tokens),
+            )
+        } else if let Some(profile) = &query.profile {
+            let settings =
+                Self::from_profile_with_env(profile, fallback, query.api_key_env.as_deref())?;
+            let spec = providers::profile_spec_with(profile, fallback);
+            let max_tokens = (spec.max_tokens > 0).then_some(spec.max_tokens);
+            (
+                settings,
+                query
+                    .profile_name
+                    .clone()
+                    .unwrap_or_else(|| "none".to_string()),
+                max_tokens,
+            )
+        } else {
+            let api_key = providers::api_key_with(&providers::LOCAL, query.api_key_env.as_deref())
+                .ok()
+                .flatten();
+            (
+                Self::new(
+                    "http://127.0.0.1:8080",
+                    "Qwen3.5-9B-Q4_K_M",
+                    api_key,
+                    false,
+                    32_768,
+                    DEFAULT_MAX_TOKENS,
+                    providers::LOCAL.temperature(),
+                ),
+                query
+                    .profile_name
+                    .clone()
+                    .unwrap_or_else(|| "none".to_string()),
+                None,
+            )
+        };
+        if let Some(endpoint) = query.endpoint {
+            settings.endpoint = endpoint;
+        }
+        if let Some(model) = query.model {
+            settings.model = model;
+        }
+        if let Some(context_limit) = query.context_limit {
+            settings.context_limit = context_limit;
+        }
+        if let Some(temperature) = query.temperature.or(profile_temperature) {
+            settings.temperature = temperature;
+        }
+        Ok(ProviderResolution {
+            settings,
+            provider_label,
+            provider_max_tokens,
+        })
     }
 }
 
@@ -372,5 +493,72 @@ mod tests {
         assert_eq!(config.governor.model, "test-model");
         assert_eq!(config.governor.context_limit, 8192);
         assert_eq!(config.governor.max_tokens, 1000);
+    }
+
+    #[test]
+    fn resolver_prefers_active_provider_over_profile_connection() {
+        let profile: Profile = serde_json::from_value(serde_json::json!({
+            "model": "profile-model",
+            "endpoint": "https://profile.test/v1",
+            "provider": "custom",
+            "max_tokens": 500,
+            "temperature": 0.2
+        }))
+        .unwrap();
+        let query = ProviderQuery {
+            profile: Some(profile),
+            profile_name: Some("profile".to_string()),
+            use_active_provider: true,
+            endpoint: None,
+            model: None,
+            context_limit: None,
+            temperature: None,
+            api_key_env: None,
+        };
+        let active = Spec {
+            id: "test-provider",
+            label: "Test Provider",
+            endpoint: "https://active.test/v1",
+            model: "active-model",
+            context_limit: 8192,
+            max_tokens: 2048,
+            key_env: None,
+        };
+        let resolved = ProviderSettings::resolve_with_active(query, Some(active)).unwrap();
+        assert_eq!(resolved.settings.endpoint, "https://active.test/v1");
+        assert_eq!(resolved.settings.model, "active-model");
+        assert_eq!(resolved.settings.context_limit, 8192);
+        assert_eq!(resolved.settings.max_tokens, 2048);
+        assert!(resolved.settings.remote);
+        assert_eq!(resolved.settings.temperature, 0.2);
+        assert_eq!(resolved.provider_label, "Test Provider");
+        assert_eq!(resolved.provider_max_tokens, Some(2048));
+    }
+
+    #[test]
+    fn resolver_uses_profile_without_active_provider() {
+        let profile: Profile = serde_json::from_value(serde_json::json!({
+            "model": "profile-model",
+            "endpoint": "https://profile.test/v1",
+            "provider": "custom",
+            "temperature": 0.2
+        }))
+        .unwrap();
+        let query = ProviderQuery {
+            profile: Some(profile),
+            profile_name: Some("profile".to_string()),
+            use_active_provider: false,
+            endpoint: None,
+            model: None,
+            context_limit: None,
+            temperature: None,
+            api_key_env: None,
+        };
+        let resolved = ProviderSettings::resolve_with_active(query, None).unwrap();
+        assert_eq!(resolved.settings.endpoint, "https://profile.test/v1");
+        assert_eq!(resolved.settings.model, "profile-model");
+        assert_eq!(resolved.settings.temperature, 0.2);
+        assert_eq!(resolved.provider_label, "profile");
+        assert_eq!(resolved.provider_max_tokens, Some(4096));
     }
 }

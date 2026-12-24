@@ -22,6 +22,11 @@
     <binary>deneb</binary>
   </provides>
   <releases>
+    <release version="0.3.110" date="2026-12-24">
+      <description>
+        <p>Centralize CLI profile and active-provider selection through the shared engine provider resolver.</p>
+      </description>
+    </release>
     <release version="0.3.109" date="2026-12-24">
       <description>
         <p>Share backend agent configuration and profile resolution through the engine ConfigBuilder.</p>
