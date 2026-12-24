@@ -9,6 +9,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
 
 use harness_engine::agent::{self, EventSink};
+use harness_engine::config::{ConfigBuilder, ProviderSettings};
 use harness_engine::{approval, governor, mcp, plugins, providers, registry, session, tools, workflow};
 use harness_server as server;
 
@@ -394,7 +395,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             } else {
                 base_policy
             };
-            let governor = load_governor(&endpoint, &model, context_limit, max_tokens, remote).await;
+            let model_info = load_model_info(&endpoint, &model, context_limit, remote).await;
             let mut history = Vec::new();
             let session = if let Some(id) = resume {
                 let session = session::Session::open(&data_dir, &id).await?;
@@ -416,38 +417,39 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             } else {
                 session::Session::create(&data_dir, &model).await?
             };
-            let config = agent::Config {
-                endpoint,
-                model,
-                api_key: api_key.clone(),
+            let provider = ProviderSettings::new(
+                endpoint.clone(),
+                model.clone(),
+                api_key.clone(),
                 remote,
-                workspace,
-                max_steps,
+                context_limit,
                 max_tokens,
                 temperature,
-                policy,
-                plugins: plugin_tools.clone(),
-                mcp: mcp_servers.clone(),
-                scopes: scopes.clone(),
-                approver: if cli.yes { approval::auto() } else { approval::stdio() },
-                dry_run: cli.dry_run,
-                think,
-                reasoning_effort: profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()),
-                disabled_skills: Vec::new(),
-                disabled_plugins: Vec::new(),
-                governor,
-                cancel: None,
-                data_dir: data_dir.clone(),
-                depth: 0,
-                max_depth,
-                max_children,
-                mode,
-                web: cli.allow_web,
-                documents: false,
-                allow_downloads: remote || cli.allow_downloads,
-                hide_tool_result_get: false,
-                automation_mode: false,
-            };
+            );
+            let config = ConfigBuilder::new(
+                provider,
+                workspace.clone(),
+                data_dir.clone(),
+                if cli.yes { approval::auto() } else { approval::stdio() },
+            )
+            .with_model_info(model_info)
+            .with_max_steps(max_steps)
+            .with_max_tokens(max_tokens)
+            .with_temperature(temperature)
+            .with_max_depth(max_depth)
+            .with_max_children(max_children)
+            .with_policy(policy)
+            .with_plugins(plugin_tools.clone())
+            .with_mcp(mcp_servers.clone())
+            .with_scopes(scopes.clone())
+            .with_dry_run(cli.dry_run)
+            .with_think(think)
+            .with_reasoning_effort(profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()))
+            .with_mode(mode)
+            .with_web(cli.allow_web)
+            .with_allow_downloads(remote || cli.allow_downloads)
+            .with_hide_tool_result_get(false)
+            .build();
             let mut sink: Box<dyn EventSink> = if json {
                 Box::new(JsonSink::new(std::io::stdout()))
             } else {
@@ -474,42 +476,43 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             } else {
                 base_policy
             };
-            let governor = load_governor(&endpoint, &model, context_limit, max_tokens, remote).await;
-            let concurrency = concurrency.unwrap_or(governor.slots.max(1)).max(1);
+            let model_info = load_model_info(&endpoint, &model, context_limit, remote).await;
             let max_depth = profile.as_ref().and_then(|profile| profile.max_depth).unwrap_or(max_depth);
             let max_children = profile.as_ref().and_then(|profile| profile.max_children).unwrap_or(max_children);
-            let config = agent::Config {
-                endpoint,
-                model,
-                api_key: api_key.clone(),
+            let provider = ProviderSettings::new(
+                endpoint.clone(),
+                model.clone(),
+                api_key.clone(),
                 remote,
-                workspace,
-                max_steps,
+                context_limit,
                 max_tokens,
                 temperature,
-                policy,
-                plugins: plugin_tools.clone(),
-                mcp: mcp_servers.clone(),
-                scopes: scopes.clone(),
-                approver: if cli.yes { approval::auto() } else { approval::deny() },
-                dry_run: cli.dry_run,
-                think,
-                reasoning_effort: profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()),
-                disabled_skills: Vec::new(),
-                disabled_plugins: Vec::new(),
-                governor,
-                cancel: None,
-                data_dir: data_dir.clone(),
-                depth: 0,
-                max_depth,
-                max_children,
-                mode,
-                web: cli.allow_web,
-                documents: false,
-                allow_downloads: remote || cli.allow_downloads,
-                hide_tool_result_get: false,
-                automation_mode: false,
-            };
+            );
+            let config = ConfigBuilder::new(
+                provider,
+                workspace.clone(),
+                data_dir.clone(),
+                if cli.yes { approval::auto() } else { approval::deny() },
+            )
+            .with_model_info(model_info)
+            .with_max_steps(max_steps)
+            .with_max_tokens(max_tokens)
+            .with_temperature(temperature)
+            .with_max_depth(max_depth)
+            .with_max_children(max_children)
+            .with_policy(policy)
+            .with_plugins(plugin_tools.clone())
+            .with_mcp(mcp_servers.clone())
+            .with_scopes(scopes.clone())
+            .with_dry_run(cli.dry_run)
+            .with_think(think)
+            .with_reasoning_effort(profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()))
+            .with_mode(mode)
+            .with_web(cli.allow_web)
+            .with_allow_downloads(remote || cli.allow_downloads)
+            .with_hide_tool_result_get(false)
+            .build();
+            let concurrency = concurrency.unwrap_or(config.governor.slots.max(1)).max(1);
             server::run(config, data_dir, port, token, open, concurrency, cli.yes, mcp_failures, ui).await
         }
         Command::Workflow { file, max_steps, max_tokens, allow_write, allow_shell, think, max_depth } => {
@@ -528,40 +531,41 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             } else {
                 base_policy
             };
-            let governor = load_governor(&endpoint, &model, context_limit, max_tokens, remote).await;
+            let model_info = load_model_info(&endpoint, &model, context_limit, remote).await;
             let session = session::Session::create(&data_dir, &model).await?;
-            let config = agent::Config {
-                endpoint,
-                model,
-                api_key: api_key.clone(),
+            let provider = ProviderSettings::new(
+                endpoint.clone(),
+                model.clone(),
+                api_key.clone(),
                 remote,
-                workspace,
-                data_dir: data_dir.clone(),
-                max_steps,
+                context_limit,
                 max_tokens,
                 temperature,
-                policy,
-                plugins: plugin_tools.clone(),
-                mcp: mcp_servers.clone(),
-                scopes: scopes.clone(),
-                approver: if cli.yes { approval::auto() } else { approval::stdio() },
-                dry_run: cli.dry_run,
-                think,
-                reasoning_effort: profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()),
-                disabled_skills: Vec::new(),
-                disabled_plugins: Vec::new(),
-                governor,
-                cancel: None,
-                depth: 0,
-                max_depth,
-                max_children: 4,
-                mode: agent::AgentMode::Chat,
-                web: cli.allow_web,
-                documents: false,
-                allow_downloads: remote || cli.allow_downloads,
-                hide_tool_result_get: false,
-                automation_mode: false,
-            };
+            );
+            let config = ConfigBuilder::new(
+                provider,
+                workspace.clone(),
+                data_dir.clone(),
+                if cli.yes { approval::auto() } else { approval::stdio() },
+            )
+            .with_model_info(model_info)
+            .with_max_steps(max_steps)
+            .with_max_tokens(max_tokens)
+            .with_temperature(temperature)
+            .with_max_depth(max_depth)
+            .with_max_children(4)
+            .with_policy(policy)
+            .with_plugins(plugin_tools.clone())
+            .with_mcp(mcp_servers.clone())
+            .with_scopes(scopes.clone())
+            .with_dry_run(cli.dry_run)
+            .with_think(think)
+            .with_reasoning_effort(profile.as_ref().and_then(|profile| profile.reasoning_effort.clone()))
+            .with_mode(agent::AgentMode::Chat)
+            .with_web(cli.allow_web)
+            .with_allow_downloads(remote || cli.allow_downloads)
+            .with_hide_tool_result_get(false)
+            .build();
             eprintln!("[workflow] session {}", session.id);
             workflow::run(config, &file, &session).await
         }
@@ -729,19 +733,15 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
     }
 }
 
-async fn load_governor(endpoint: &str, model: &str, context_limit: usize, max_tokens: u32, remote: bool) -> governor::Governor {
+async fn load_model_info(endpoint: &str, model: &str, context_limit: usize, remote: bool) -> governor::ModelInfo {
     if remote {
-        return governor::Governor::new(
-            governor::ModelInfo { model: model.to_string(), n_ctx: context_limit, slots: 1 },
-            context_limit,
-            max_tokens,
-        );
+        return governor::ModelInfo { model: model.to_string(), n_ctx: context_limit, slots: 1 };
     }
     match governor::probe_model(endpoint, model).await {
-        Ok(info) => governor::Governor::new(info, context_limit, max_tokens),
+        Ok(info) => info,
         Err(error) => {
             eprintln!("[warn] model probe failed: {error:#}; using defaults");
-            governor::Governor::new(governor::ModelInfo::default(), context_limit, max_tokens)
+            governor::ModelInfo::default()
         }
     }
 }

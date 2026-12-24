@@ -148,6 +148,31 @@ pub fn spec(id: &str) -> Option<Spec> {
     PROVIDERS.iter().copied().find(|provider| provider.id == id)
 }
 
+/// Resolve the provider spec for a profile.
+///
+/// `fallback` lets a remote-only app default to its usual provider while a
+/// local-first app can fall back to `custom`.
+pub fn profile_spec_with(profile: &crate::registry::Profile, fallback: Spec) -> Spec {
+    profile
+        .provider
+        .as_deref()
+        .and_then(spec)
+        .or_else(|| {
+            PROVIDERS.iter().copied().find(|spec| {
+                spec.id != "local" && profile.endpoint.as_deref() == Some(spec.endpoint)
+            })
+        })
+        .unwrap_or(fallback)
+}
+
+/// Resolve the API key for a profile through the engine's key lookup.
+pub fn profile_api_key_with(profile: &crate::registry::Profile, fallback: Spec) -> Option<String> {
+    let spec = profile_spec_with(profile, fallback);
+    api_key_with(&spec, profile.api_key_env.as_deref())
+        .ok()
+        .flatten()
+}
+
 fn config_dir() -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("HARNESS_PROVIDER_DIR") {
         return Ok(PathBuf::from(dir));
@@ -207,11 +232,7 @@ pub fn set_stop_local_when_remote(enabled: bool) -> Result<()> {
 }
 
 pub fn profile_spec(profile: &crate::registry::Profile) -> Spec {
-    profile.provider.as_deref().and_then(spec)
-        .or_else(|| PROVIDERS.iter().copied().find(|provider| {
-            provider.id != "local" && profile.endpoint.as_deref() == Some(provider.endpoint)
-        }))
-        .unwrap_or_else(|| spec("custom").expect("custom provider"))
+    profile_spec_with(profile, spec("custom").expect("custom provider"))
 }
 
 pub fn profile_api_key(profile: &crate::registry::Profile) -> Result<Option<String>> {

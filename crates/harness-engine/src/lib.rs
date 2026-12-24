@@ -7,6 +7,7 @@ pub mod bundles;
 pub mod calc;
 pub mod capabilities;
 pub mod compare;
+pub mod config;
 pub mod direct;
 pub mod documents;
 pub mod feedback;

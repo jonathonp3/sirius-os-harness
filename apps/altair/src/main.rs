@@ -11,7 +11,7 @@ use gtk4 as gtk;
 use base64::Engine;
 use harness_engine::agent::{run_with_images, Config, EventSink};
 use harness_engine::approval::{ApprovalRequest, Approver};
-use harness_engine::governor::{Governor, ModelInfo};
+use harness_engine::config::{ConfigBuilder, ProviderSettings};
 use harness_engine::plugins::{self, Plugin};
 use harness_engine::providers;
 use harness_engine::registry::{self, Profile};
@@ -414,77 +414,49 @@ struct AppState {
 }
 
 fn profile_provider(profile: &Profile) -> providers::Spec {
-    profile.provider.as_deref().and_then(providers::spec)
-        .or_else(|| providers::PROVIDERS.iter().copied().find(|spec| spec.id != "local" && profile.endpoint.as_deref() == Some(spec.endpoint)))
-        .unwrap_or(providers::PROVIDERS[1])
+    providers::profile_spec_with(profile, providers::PROVIDERS[1])
 }
 
 /// Keys resolve in the engine, like every other app.
 fn profile_key(profile: &Profile) -> Option<String> {
-    let spec = profile_provider(profile);
-    providers::api_key_with(&spec, profile.api_key_env.as_deref()).ok().flatten()
+    providers::profile_api_key_with(profile, providers::PROVIDERS[1])
 }
 
 fn build_config(workspace: &Path, data_dir: &Path, profile: &Profile, cancel: Arc<AtomicBool>, approver: Arc<dyn Approver>, mcp: Arc<Vec<Arc<harness_engine::mcp::McpServer>>>, plugins: Arc<Vec<Plugin>>, disabled_skills: &[String], disabled_plugins: &[String], policy_override: Option<ToolPolicy>, workspace_write: bool, reasoning_override: Option<&str>) -> anyhow::Result<Config> {
-    let spec = profile_provider(profile);
-    let endpoint = profile.endpoint.clone().unwrap_or_else(|| spec.endpoint.to_string());
-    if endpoint.is_empty() { anyhow::bail!("profile has no endpoint"); }
-    let api_key = profile_key(profile);
-    if spec.key_env.is_some() && api_key.is_none() {
-        anyhow::bail!(
-            "missing {} — add it to ~/.config/sirius-harness/secrets.env (mode 600)",
-            profile.api_key_env.as_deref().or(spec.key_env).unwrap_or("API key")
-        );
-    }
-    // Caps, sampling and the context window come from the provider table in the
-    // engine, so this app and the Deneb/Lyra backend cannot disagree.
-    let defaults = spec.defaults_with(Some(profile));
-    let max_tokens = defaults.max_tokens;
-    let context_limit = defaults.context_limit;
+    let provider = ProviderSettings::from_profile(profile, providers::PROVIDERS[1])?;
     let policy = policy_override.or_else(|| profile.tool_policy.as_deref().and_then(ToolPolicy::parse)).unwrap_or(ToolPolicy::ReadOnly);
-    Ok(Config {
-        endpoint,
-        model: profile.model.clone(),
-        api_key,
-        remote: true,
-        workspace: workspace.to_path_buf(),
-        data_dir: data_dir.to_path_buf(),
-        max_steps: std::env::var("HARNESS_MAX_STEPS").ok().and_then(|value| value.parse().ok()).filter(|value| *value > 0).unwrap_or(128),
-        max_tokens,
-        temperature: defaults.temperature,
-        policy,
-        plugins,
-        mcp,
-        scopes: ToolScopes {
-            allow: Vec::new(),
-            deny: if workspace_write {
-                vec!["host_bash".into(), "mcp__*".into(), "plugin__*".into()]
-            } else {
-                Vec::new()
-            },
-            rules: Vec::new(),
-        },
+    let builder = ConfigBuilder::new(
+        provider,
+        workspace.to_path_buf(),
+        data_dir.to_path_buf(),
         approver,
-        dry_run: false,
-        think: profile.think.unwrap_or(false),
-        reasoning_effort: reasoning_override.map(str::to_string).or_else(|| profile.reasoning_effort.clone()),
-        disabled_skills: disabled_skills.to_vec(),
-        disabled_plugins: disabled_plugins.to_vec(),
-        governor: Governor::new(ModelInfo { model: profile.model.clone(), n_ctx: context_limit, slots: 1 }, context_limit, max_tokens),
-        cancel: Some(cancel),
-        depth: 0,
-        max_depth: profile.max_depth.unwrap_or(0),
-        max_children: profile.max_children.unwrap_or(0),
-        mode: std::env::var("HARNESS_MODE")
-            .ok()
-            .and_then(|value| harness_engine::agent::AgentMode::parse(&value))
-            .unwrap_or(harness_engine::agent::AgentMode::Chat),
-            web: false,
-            documents: false,
-            allow_downloads: false,
-        hide_tool_result_get: true,
-        automation_mode: false,
+    )
+    .with_policy(policy)
+    .with_plugins(plugins)
+    .with_mcp(mcp)
+    .with_scopes(ToolScopes {
+        allow: Vec::new(),
+        deny: if workspace_write {
+            vec!["host_bash".into(), "mcp__*".into(), "plugin__*".into()]
+        } else {
+            Vec::new()
+        },
+        rules: Vec::new(),
     })
+    .with_think(profile.think.unwrap_or(false))
+    .with_reasoning_effort(reasoning_override.map(str::to_string).or_else(|| profile.reasoning_effort.clone()))
+    .with_disabled_skills(disabled_skills.to_vec())
+    .with_disabled_plugins(disabled_plugins.to_vec())
+    .with_cancel(Some(cancel))
+    .with_max_steps(std::env::var("HARNESS_MAX_STEPS").ok().and_then(|value| value.parse().ok()).filter(|value| *value > 0).unwrap_or(128))
+    .with_max_depth(profile.max_depth.unwrap_or(0))
+    .with_max_children(profile.max_children.unwrap_or(0))
+    .with_mode(std::env::var("HARNESS_MODE")
+        .ok()
+        .and_then(|value| harness_engine::agent::AgentMode::parse(&value))
+        .unwrap_or(harness_engine::agent::AgentMode::Chat))
+    .with_hide_tool_result_get(true);
+    Ok(builder.build())
 }
 
 fn load_profiles(home: &Path) -> Vec<ProfileEntry> {

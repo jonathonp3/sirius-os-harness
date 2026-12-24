@@ -9,7 +9,8 @@ use libadwaita as adw;
 use adw::prelude::*;
 use gtk4 as gtk;
 use base64::Engine;
-use harness_engine::agent::{self, run_with_images, Config, EventSink};
+use harness_engine::agent::{self, run_with_images, EventSink};
+use harness_engine::config::{ConfigBuilder, ProviderSettings};
 use harness_engine::feedback::{self, FeedbackEntry};
 use harness_engine::plugins::{self, Plugin};
 use harness_engine::approval::{ApprovalRequest, Approver};
@@ -108,16 +109,17 @@ fn load_vega_profiles() -> Vec<ProfileEntry> {
 }
 
 fn profile_provider(profile: &Profile) -> providers::Spec {
-    profile.provider.as_deref().and_then(providers::spec)
-        .or_else(|| providers::PROVIDERS.iter().copied().find(|spec| {
-            spec.id != "local" && profile.endpoint.as_deref() == Some(spec.endpoint)
-        }))
-        .unwrap_or_else(|| providers::spec("custom").expect("custom provider"))
+    providers::profile_spec_with(
+        profile,
+        providers::spec("custom").expect("custom provider"),
+    )
 }
 
 fn profile_key(profile: &Profile) -> Option<String> {
-    let spec = profile_provider(profile);
-    providers::api_key_with(&spec, profile.api_key_env.as_deref()).ok().flatten()
+    providers::profile_api_key_with(
+        profile,
+        providers::spec("custom").expect("custom provider"),
+    )
 }
 
 fn refresh_remote_profile_combo(state: &Rc<RefCell<AppState>>) {
@@ -6163,22 +6165,41 @@ fn main() -> anyhow::Result<()> {
                     ToolScopes { allow: Vec::new(), deny: Vec::new(), rules: Vec::new() }
                 };
                 let policy = permission_policy(&permission_mode, plan_mode, &mut scopes);
-                let config = Config {
-                    endpoint, model: model.clone(), api_key: remote_api_key, remote: remote_spec.is_some(), workspace, data_dir: data,
-                    max_steps: tunables.max_steps,
-                    max_tokens, temperature,
-                    policy,
-                    plugins: plugins, mcp: mcp_servers, scopes,
-                    approver: Arc::new(UiApprover(tx.clone())), dry_run: false, think: false, reasoning_effort,
-                    disabled_skills: disabled_skills, disabled_plugins: disabled_plugins,
-                    governor: tunables.governor(ModelInfo { model, n_ctx: model_ctx, slots: model_slots }, local_context),
-                    cancel: Some(cancel), depth: 0,
-                    max_depth,
-                    max_children,
-                    web: web_research, documents: documents_enabled, allow_downloads: web_research,
-                    mode,
-                    hide_tool_result_get: true, automation_mode: false,
-                };
+                let provider = ProviderSettings::new(
+                    endpoint,
+                    model.clone(),
+                    remote_api_key,
+                    remote_spec.is_some(),
+                    local_context,
+                    max_tokens,
+                    temperature,
+                );
+                let config = ConfigBuilder::new(
+                    provider,
+                    workspace,
+                    data,
+                    Arc::new(UiApprover(tx.clone())),
+                )
+                .with_tunables(tunables)
+                .with_max_tokens(max_tokens)
+                .with_temperature(temperature)
+                .with_max_depth(max_depth)
+                .with_max_children(max_children)
+                .with_policy(policy)
+                .with_plugins(plugins)
+                .with_mcp(mcp_servers)
+                .with_scopes(scopes)
+                .with_reasoning_effort(reasoning_effort)
+                .with_disabled_skills(disabled_skills)
+                .with_disabled_plugins(disabled_plugins)
+                .with_model_info(ModelInfo { model, n_ctx: model_ctx, slots: model_slots })
+                .with_cancel(Some(cancel))
+                .with_mode(mode)
+                .with_web(web_research)
+                .with_documents(documents_enabled)
+                .with_allow_downloads(web_research)
+                .with_hide_tool_result_get(true)
+                .build();
                 let mut sink = Sink(tx.clone());
                 let task_prompt = if plan_mode {
                     format!("[Plan mode: read-only. Do not edit files or run shell commands. Explore, inspect, and produce a concrete plan with risks and next steps.]\n\n{request}")
