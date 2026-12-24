@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.17" date="2026-12-24">
+      <description>
+        <p>Share CLI agent option definitions across run, serve, and workflow.</p>
+      </description>
+    </release>
     <release version="0.4.16" date="2026-12-24">
       <description>
         <p>Use the shared engine provider resolver for profile selection.</p>

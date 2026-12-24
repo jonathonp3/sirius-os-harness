@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 use harness_engine::agent::{self, EventSink};
 use harness_engine::config::{ConfigBuilder, ProviderQuery, ProviderResolution, ProviderSettings};
@@ -75,6 +75,31 @@ struct Cli {
     command: Command,
 }
 
+#[derive(Args, Debug)]
+struct AgentOptions {
+    /// Maximum model/tool steps before giving up (run/serve: 32, workflow: 16).
+    #[arg(long, env = "HARNESS_MAX_STEPS")]
+    max_steps: Option<usize>,
+    /// Maximum tokens to generate per model call.
+    #[arg(long)]
+    max_tokens: Option<u32>,
+    /// Enable the write_file tool.
+    #[arg(long)]
+    allow_write: bool,
+    /// Enable the bash tool.
+    #[arg(long)]
+    allow_shell: bool,
+    /// Enable the model's thinking/reasoning mode.
+    #[arg(long)]
+    think: bool,
+    /// Maximum delegation depth (1 means children cannot spawn).
+    #[arg(long, default_value_t = 1)]
+    max_depth: usize,
+    /// Maximum child agents started by one run (run/serve: 12, workflow: 4).
+    #[arg(long)]
+    max_children: Option<usize>,
+}
+
 #[derive(Subcommand, Debug)]
 enum Command {
     /// Run one prompt through the agent loop.
@@ -88,27 +113,8 @@ enum Command {
         /// Start a new session seeded with an existing session's history.
         #[arg(long, conflicts_with = "resume")]
         fork: Option<String>,
-        /// Maximum model/tool steps before giving up.
-        #[arg(long, env = "HARNESS_MAX_STEPS", default_value_t = harness_engine::agent::DEFAULT_MAX_STEPS)]
-        max_steps: usize,
-        /// Maximum tokens to generate per model call.
-        #[arg(long)]
-        max_tokens: Option<u32>,
-        /// Enable the write_file tool.
-        #[arg(long)]
-        allow_write: bool,
-        /// Enable the bash tool.
-        #[arg(long)]
-        allow_shell: bool,
-        /// Enable the model's thinking/reasoning mode.
-        #[arg(long)]
-        think: bool,
-        /// Maximum delegation depth (1 means children cannot spawn).
-        #[arg(long, default_value_t = 1)]
-        max_depth: usize,
-        /// Maximum child agents started by one run.
-        #[arg(long, default_value_t = 12)]
-        max_children: usize,
+        #[command(flatten)]
+        options: AgentOptions,
         /// Emit newline-delimited JSON events instead of human-readable output.
         #[arg(long)]
         json: bool,
@@ -127,50 +133,15 @@ enum Command {
         /// Concurrent chats; default uses the model server's slot count.
         #[arg(long)]
         concurrency: Option<usize>,
-        /// Maximum model/tool steps per chat.
-        #[arg(long, env = "HARNESS_MAX_STEPS", default_value_t = harness_engine::agent::DEFAULT_MAX_STEPS)]
-        max_steps: usize,
-        /// Maximum tokens to generate per model call.
-        #[arg(long)]
-        max_tokens: Option<u32>,
-        /// Enable the write_file tool.
-        #[arg(long)]
-        allow_write: bool,
-        /// Enable the bash tool.
-        #[arg(long)]
-        allow_shell: bool,
-        /// Enable the model's thinking/reasoning mode.
-        #[arg(long)]
-        think: bool,
-        /// Maximum delegation depth (1 means children cannot spawn).
-        #[arg(long, default_value_t = 1)]
-        max_depth: usize,
-        /// Maximum child agents started by one run.
-        #[arg(long, default_value_t = 12)]
-        max_children: usize,
+        #[command(flatten)]
+        options: AgentOptions,
     },
     /// Run a sequential workflow from a JSON file.
     Workflow {
         /// Workflow JSON file.
         file: PathBuf,
-        /// Maximum model/tool steps per workflow step.
-        #[arg(long, env = "HARNESS_MAX_STEPS", default_value_t = 16)]
-        max_steps: usize,
-        /// Maximum tokens per workflow step.
-        #[arg(long)]
-        max_tokens: Option<u32>,
-        /// Enable the write_file tool.
-        #[arg(long)]
-        allow_write: bool,
-        /// Enable the bash tool.
-        #[arg(long)]
-        allow_shell: bool,
-        /// Enable the model's thinking/reasoning mode.
-        #[arg(long)]
-        think: bool,
-        /// Maximum delegation depth (workflows need at least 1).
-        #[arg(long, default_value_t = 1)]
-        max_depth: usize,
+        #[command(flatten)]
+        options: AgentOptions,
     },
     /// Manage versioned command-backed plugin packages.
     Plugins {
@@ -328,7 +299,10 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
     };
 
     match cli.command {
-        Command::Run { prompt, resume, fork, max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children, json } => {
+        Command::Run { prompt, resume, fork, options, json } => {
+            let AgentOptions { max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children } = options;
+            let max_steps = max_steps.unwrap_or(agent::DEFAULT_MAX_STEPS);
+            let max_children = max_children.unwrap_or(12);
             let max_tokens = harness_engine::agent::SessionTunables::for_mode(mode)
                 .resolve(
                     None,
@@ -409,7 +383,10 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             result?;
             Ok(())
         }
-        Command::Serve { port, token, open, concurrency, max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children } => {
+        Command::Serve { port, token, open, concurrency, options } => {
+            let AgentOptions { max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children } = options;
+            let max_steps = max_steps.unwrap_or(agent::DEFAULT_MAX_STEPS);
+            let max_children = max_children.unwrap_or(12);
             let max_tokens = harness_engine::agent::SessionTunables::chat()
                 .resolve(
                     None,
@@ -464,7 +441,10 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             let concurrency = concurrency.unwrap_or(config.governor.slots.max(1)).max(1);
             server::run(config, data_dir, port, token, open, concurrency, cli.yes, mcp_failures, ui).await
         }
-        Command::Workflow { file, max_steps, max_tokens, allow_write, allow_shell, think, max_depth } => {
+        Command::Workflow { file, options } => {
+            let AgentOptions { max_steps, max_tokens, allow_write, allow_shell, think, max_depth, max_children } = options;
+            let max_steps = max_steps.unwrap_or(16);
+            let max_children = max_children.unwrap_or(4);
             let max_tokens = harness_engine::agent::SessionTunables::chat()
                 .resolve(
                     None,
@@ -502,7 +482,7 @@ pub async fn main(ui: harness_server::UiAssets) -> Result<()> {
             .with_max_tokens(max_tokens)
             .with_temperature(temperature)
             .with_max_depth(max_depth)
-            .with_max_children(4)
+            .with_max_children(max_children)
             .with_policy(policy)
             .with_plugins(plugin_tools.clone())
             .with_mcp(mcp_servers.clone())
@@ -1004,6 +984,46 @@ mod tests {
                 assert!(json);
             }
             _ => panic!("expected the run command"),
+        }
+    }
+
+    #[test]
+    fn shared_agent_options_parse_across_commands() {
+        let cli = Cli::try_parse_from([
+            "harness",
+            "serve",
+            "--max-steps",
+            "5",
+            "--max-children",
+            "3",
+            "--think",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::Serve { options, .. } => {
+                assert_eq!(options.max_steps, Some(5));
+                assert_eq!(options.max_children, Some(3));
+                assert!(options.think);
+            }
+            _ => panic!("expected the serve command"),
+        }
+
+        let cli = Cli::try_parse_from([
+            "harness",
+            "workflow",
+            "tasks.json",
+            "--max-tokens",
+            "10",
+            "--max-children",
+            "2",
+        ])
+        .unwrap();
+        match cli.command {
+            Command::Workflow { options, .. } => {
+                assert_eq!(options.max_tokens, Some(10));
+                assert_eq!(options.max_children, Some(2));
+            }
+            _ => panic!("expected the workflow command"),
         }
     }
 

@@ -31,8 +31,8 @@ Worker agents (optional)        → :8765 HTTP, :8764/:8766 UDP
 Current release targets:
 
 ```text
-Vega    1.2.49
-Lyra    0.2.121
+Vega    1.2.50
+Lyra    0.2.122
 ```
 
 ## 2. Host baseline

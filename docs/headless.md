@@ -38,7 +38,9 @@ harness --profile deepseek-flash-latest \
 - `--tool-policy`: `read-only`, `write`, or `full`.
 - `--yes`: auto-approve destructive commands. Use this for unattended runs;
   without it, approval prompts can block.
-- `--max-steps`, `--max-tokens`, `--temperature`, `--think`.
+- `--max-steps`, `--max-tokens`, `--temperature`, `--think`, `--max-depth`,
+  `--max-children`. `--max-steps` defaults to 32 for `run`/`serve` and 16 for
+  `workflow`; `--max-children` defaults to 12 and 4 respectively.
 - `--plugins`, `--mcp`, `--allow-tools`, `--deny-tools`, `--mode`.
 
 The `headless`/`run` command also supports `--resume <session-id>` and
