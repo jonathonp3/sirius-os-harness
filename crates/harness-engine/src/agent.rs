@@ -3935,7 +3935,7 @@ fn system_prompt(
         "MCP servers are configured and their tools are callable on demand; idle servers start on first call:"
     };
     let style = if remote {
-        "- Give complete, technically precise answers. Use structure, tables, and code examples when they genuinely clarify; do not pad or repeat.\n\
+        "- Give technically precise answers. Use structure, tables, and code examples only when they genuinely clarify; do not pad or repeat.\n\
          - Prefer inspecting the workspace and running the appropriate tool over guessing.\n\
          - You are running on a remote API model with a large context window; use that capability where it improves correctness.\n"
     } else {
@@ -4003,7 +4003,8 @@ fn system_prompt(
          - Use compact Markdown. Prefer short \"- \" bullets, one fact per line, over long paragraphs.\n\
          - Use fenced code blocks with a language tag for code and commands.\n\
          - For large directory listings or command output, summarize counts/categories and list at most 10 relevant entries; never reproduce the full raw listing.\n\
-         - Do not repeat tool output verbatim; summarize it.",
+         - Do not repeat tool output verbatim; summarize it.\n\
+         - After code changes, end with a compact report: at most 5 short bullets covering what changed, how it was verified, and any remaining risk. Do not narrate the process, restate tool output, or add environment notes unless they affect correctness.",
         if tools.is_empty() { "none".to_string() } else { tools.join(", ") }
     );
     if mode == AgentMode::Orchestrator {
@@ -4168,6 +4169,7 @@ mod history_projection_tests {
         assert!(!prefix_a.contains("/tmp/harness-cache-a"));
         assert!(a.ends_with("Current workspace: `/tmp/harness-cache-a`.\n"));
         assert!(b.ends_with("Current workspace: `/tmp/harness-cache-b`.\n"));
+        assert!(a.contains("at most 5 short bullets"));
     }
 
     #[test]
