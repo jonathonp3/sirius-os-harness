@@ -16,6 +16,7 @@ export * from "./ui/Markdown";
 export * from "./ui/PathLinks";
 export * from "./ui/paths";
 export * from "./ui/ProviderManager";
+export * from "./ui/sendChat";
 export * from "./ui/SessionList";
 export * from "./ui/SidebarSections";
 export * from "./ui/TasksPanel";

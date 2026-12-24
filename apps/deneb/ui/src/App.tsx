@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, decideChatApproval, handleChatEvent, makeId, terminateChatSubagent, useAppTheme, useApprovalShortcuts, useFollowScroll, useHarnessData, useSidebarWidth } from "@sirius/harness-ui";
+import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, decideChatApproval, handleChatEvent, makeId, sendChatPrompt, terminateChatSubagent, useAppTheme, useApprovalShortcuts, useFollowScroll, useHarnessData, useSidebarWidth } from "@sirius/harness-ui";
 import type { ChatApproval, ChatItem, ChatTool, Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { desktop, openExternal } from "@sirius/harness-ui";
@@ -337,35 +337,26 @@ export function App() {
     });
   }
 
-  async function send() {
-    const text = prompt.trim();
-    if (!text || busy) return;
-    const attached = attachments.map((file) =>
-      `Attached file: ${file.name}\n\`\`\`\n${file.content}\n\`\`\``).join("\n\n");
-    const requestText = attached ? `${text}\n\n${attached}` : text;
-    setPrompt("");
-    setAttachments([]);
-    setImages([]);
-    setError("");
-    if (collapseWork === "next") {
-      setCollapsedWork((current) => {
-        const next = new Set(current);
-        items.filter((item) => item.role === "assistant").forEach((item) => next.add(item.id));
-        return next;
-      });
-    }
-    setBusy(true);
-    const user: Item = { id: makeId(), role: "user", text };
-    const assistant: Item = { id: makeId(), role: "assistant", text: "" };
-    setItems((current) => [...current, user, assistant]);
-    const controller = new AbortController();
-    abort.current = controller;
-    try {
-      await client().chat({
-        prompt: requestText,
-        session: session.current,
-        workspace,
-        attachments: images,
+  function send() {
+    return sendChatPrompt({
+      prompt,
+      busy,
+      attachments,
+      images,
+      items,
+      collapseWork,
+      workspace,
+      session,
+      abort,
+      setPrompt,
+      setAttachments,
+      setImages,
+      setError,
+      setBusy,
+      setItems,
+      setCollapsedWork,
+      handleEvent,
+      request: {
         effort: effort as "off" | "low" | "high" | "max",
         teamwork: teamwork === "on",
         mode: orchestrator === "on" ? "orchestrator" : "chat",
@@ -373,13 +364,8 @@ export function App() {
         permission: permission as "read-only" | "workspace-write" | "full-access",
         disabledSkills,
         disabledPlugins,
-      }, (event) => handleEvent(assistant.id, event), controller.signal);
-    } catch (err) {
-      if (!controller.signal.aborted) setError(String(err));
-    } finally {
-      setBusy(false);
-      abort.current = null;
-    }
+      },
+    });
   }
 
   function terminateSubagent(taskId: string) {
