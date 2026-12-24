@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, decideChatApproval, handleChatEvent, makeId, sendChatPrompt, terminateChatSubagent, useAppTheme, useApprovalShortcuts, useFollowScroll, useHarnessData, useSidebarWidth } from "@sirius/harness-ui";
+import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, decideChatApproval, handleChatEvent, makeId, sendChatPrompt, terminateChatSubagent, useAppTheme, useApprovalShortcuts, useFollowScroll, useGlobalShortcuts, useHarnessData, useSidebarWidth } from "@sirius/harness-ui";
 import { ModelSettings } from "./ModelSettings";
 import { TunablesSettings } from "./TunablesSettings";
 import { MemoryPanel } from "./MemoryPanel";
@@ -347,29 +347,12 @@ export function App() {
 
   useApprovalShortcuts(items, decide);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const mod = event.metaKey || event.ctrlKey;
-      if (event.key === "Escape") {
-        setPaletteOpen(false);
-        setSettingsOpen(false);
-      }
-      if (mod && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setPaletteOpen((open) => !open);
-      }
-      if (mod && event.key.toLowerCase() === "n") {
-        event.preventDefault();
-        newChat();
-      }
-      if (mod && event.key === ",") {
-        event.preventDefault();
-        setSettingsOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useGlobalShortcuts({
+    onEscape: () => { setPaletteOpen(false); setSettingsOpen(false); },
+    onTogglePalette: () => setPaletteOpen((open) => !open),
+    onNewChat: newChat,
+    onOpenSettings: () => setSettingsOpen(true),
+  });
 
   function update(id: string, patch: (item: Item) => Item) {
     setItems((current) => current.map((item) => (item.id === id ? patch(item) : item)));

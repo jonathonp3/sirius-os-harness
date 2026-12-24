@@ -25,4 +25,5 @@ export * from "./ui/useFollowScroll";
 export * from "./ui/useAppTheme";
 export * from "./ui/useApprovalShortcuts";
 export * from "./ui/useHarnessData";
+export * from "./ui/useGlobalShortcuts";
 export * from "./ui/useSidebarWidth";
