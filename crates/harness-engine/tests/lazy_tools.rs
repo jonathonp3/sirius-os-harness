@@ -257,3 +257,56 @@ async fn full_profile_still_ships_the_complete_catalog() {
     assert!(names.iter().any(|name| name == "remember"));
     assert!(!names.iter().any(|name| name == "tool_search"));
 }
+
+#[tokio::test]
+async fn lean_default_discovers_skills_through_tool_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let workspace = dir.path().join("ws");
+    let skill_dir = workspace.join(".localharness/skills/probe-skill");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: probe-skill\ndescription: Probe skill for on-demand discovery.\n---\n\n# Probe\n",
+    )
+    .unwrap();
+
+    let (endpoint, seen) = recording_server(vec![
+        sse_tool_call("tool_search", r#"{"query":"probe-skill"}"#),
+        sse_text("done"),
+    ])
+    .await;
+    let session = Session::create(&data_dir, "mock").await.unwrap();
+    let mut sink = NullSink;
+    let outcome = agent::run(
+        config(endpoint, &data_dir, &workspace, ToolProfile::Lean),
+        &session,
+        "find the probe skill",
+        Vec::<Message>::new(),
+        &mut sink,
+    )
+    .await
+    .expect("skill discovery run should succeed");
+    assert_eq!(outcome.content.trim(), "done");
+
+    let requests = seen.lock().unwrap();
+    let first = tool_names(&requests[0]);
+    assert!(!first.iter().any(|name| name == "skill"));
+    let second = tool_names(&requests[1]);
+    assert!(second.iter().any(|name| name == "skill"));
+    let tool_messages: Vec<String> = requests[1]["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|message| message.get("role").and_then(Value::as_str) == Some("tool"))
+        .filter_map(|message| message.get("content").and_then(Value::as_str))
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        tool_messages
+            .iter()
+            .any(|text| text.contains("probe-skill") && text.contains("Matching skills")),
+        "tool_search result should advertise the matching skill: {tool_messages:?}"
+    );
+}

@@ -63,6 +63,13 @@ request until the model asks for them:
 list for the following steps. This keeps every fresh request small instead of
 paying for the whole plugin/MCP catalog.
 
+Lean mode also uses a compact coding prompt. It keeps the core coding rules
+and frozen system profile, but omits the skills list, MCP summary, and
+feature-specific prose (journal, PhotoCraft, system administration, and similar
+material). Skills remain discoverable: `tool_search` searches both optional
+tools and skill names/descriptions, and a matching skill enables the `skill`
+tool so it can be loaded by name.
+
 To send the complete catalog every turn, use:
 
 ```bash
@@ -81,6 +88,9 @@ explicitly if you want lean loading with an additional allowlist.
 
 The environment variable `HARNESS_TOOL_PROFILE=full` also selects the full
 catalog for the CLI and the GUI apps.
+
+The `full` profile restores the complete tool catalog and the full prompt with
+the skills list and feature guidance.
 
 Lean loading does not bypass permission profiles. If a permission mode denies
 MCP, plugin, or host tools, `tool_search` cannot enable them; use the normal

@@ -580,6 +580,20 @@ pub async fn run_with_images(
         definitions.push(tool_search_definition());
         names.push(TOOL_SEARCH.to_string());
     }
+    let skill_catalog: Vec<(String, String)> =
+        if config.tool_profile == ToolProfile::Lean && !config.automation_mode {
+            let mut skills = load_skills(&config.workspace);
+            skills.retain(|(name, _)| {
+                !config
+                    .disabled_skills
+                    .iter()
+                    .any(|disabled| disabled == name)
+            });
+            skills.sort_by(|a, b| a.0.cmp(&b.0));
+            skills
+        } else {
+            Vec::new()
+        };
     if can_delegate && !config.automation_mode {
         definitions.push(subagent_definition());
         names.push("subagent".to_string());
@@ -1422,6 +1436,7 @@ pub async fn run_with_images(
                     handle_tool_search(
                         &call.function.arguments,
                         &optional_definitions,
+                        &skill_catalog,
                         &mut definitions,
                         &mut names,
                     )
@@ -2892,7 +2907,7 @@ fn tool_search_definition() -> Value {
         "type": "function",
         "function": {
             "name": TOOL_SEARCH,
-            "description": "Find and enable optional tools that are not loaded by default (MCP servers, plugins, skills, memory, web, documents, validation, and other non-core tools). Use `query` to search names/descriptions, or `names` to enable exact tool names. Enabled tools are included in the tool list on subsequent steps. Search before claiming a tool or capability is unavailable.",
+            "description": "Find and enable optional tools and skills that are not loaded by default (MCP servers, plugins, skills, memory, web, documents, validation, and other non-core tools). Use `query` to search tool and skill names/descriptions, or `names` to enable exact tool names. Enabled tools are included in the tool list on subsequent steps; a matching skill also enables the `skill` tool. Search before claiming a tool or capability is unavailable.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -2925,6 +2940,7 @@ fn definition_description(definition: &Value) -> &str {
 fn handle_tool_search(
     arguments: &str,
     optional: &[Value],
+    skills: &[(String, String)],
     definitions: &mut Vec<Value>,
     names: &mut Vec<String>,
 ) -> String {
@@ -2963,6 +2979,7 @@ fn handle_tool_search(
     let mut selected: Vec<Value> = Vec::new();
     let mut already: Vec<String> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
+    let mut skill_matches: Vec<(String, String)> = Vec::new();
     fn select_candidate(
         definition: &Value,
         selected: &mut Vec<Value>,
@@ -2989,6 +3006,16 @@ fn handle_tool_search(
             if !already.contains(name) {
                 already.push(name.clone());
             }
+        } else if let Some((skill_name, description)) = skills
+            .iter()
+            .find(|(skill_name, _)| skill_name == name)
+        {
+            if !skill_matches
+                .iter()
+                .any(|(existing, _)| existing == skill_name)
+            {
+                skill_matches.push((skill_name.clone(), description.clone()));
+            }
         } else if !missing.contains(name) {
             missing.push(name.clone());
         }
@@ -3009,6 +3036,27 @@ fn handle_tool_search(
                 .contains(&query)
         });
         for definition in matches.into_iter().take(limit) {
+            select_candidate(definition, &mut selected, &mut already, names);
+        }
+        let mut skill_hits: Vec<&(String, String)> = skills
+            .iter()
+            .filter(|(name, description)| {
+                name.to_ascii_lowercase().contains(&query)
+                    || description.to_ascii_lowercase().contains(&query)
+            })
+            .collect();
+        skill_hits.sort_by_key(|(name, _)| !name.to_ascii_lowercase().contains(&query));
+        for (name, description) in skill_hits.into_iter().take(limit) {
+            if !skill_matches.iter().any(|(existing, _)| existing == name) {
+                skill_matches.push((name.clone(), description.clone()));
+            }
+        }
+    }
+    if !skill_matches.is_empty() {
+        if let Some(definition) = optional
+            .iter()
+            .find(|definition| definition_name(definition) == "skill")
+        {
             select_candidate(definition, &mut selected, &mut already, names);
         }
     }
@@ -3037,6 +3085,21 @@ fn handle_tool_search(
                     truncate(definition_description(definition).trim(), 180)
                 ));
             }
+        }
+    }
+    if !skill_matches.is_empty() {
+        if names.iter().any(|name| name == "skill") {
+            result.push_str(
+                "Matching skills (the `skill` tool is available; call it with the skill name):\n",
+            );
+        } else {
+            result.push_str("Matching skills (no `skill` tool is available in this run):\n");
+        }
+        for (name, description) in &skill_matches {
+            result.push_str(&format!(
+                "- {name}: {}\n",
+                truncate(description.trim(), 180)
+            ));
         }
     }
     if !already.is_empty() {
@@ -3871,6 +3934,9 @@ fn system_prompt(
             workspace.display()
         );
     }
+    if has_tool_search {
+        return lean_system_prompt(workspace, tools, mode, fresh_session);
+    }
     let role = if depth == 0 {
         "You are a local coding agent"
     } else {
@@ -4015,6 +4081,60 @@ fn system_prompt(
     // Per-run workspace information belongs after the static prompt so provider
     // prefix caches survive across sessions and workspaces.
     prompt.push_str(&format!("\n\nCurrent workspace: `{}`.\n", workspace.display()));
+    prompt
+}
+
+fn lean_system_prompt(
+    workspace: &std::path::Path,
+    tools: &[String],
+    mode: AgentMode,
+    fresh_session: bool,
+) -> String {
+    let tool_list = if tools.is_empty() {
+        "none".to_string()
+    } else {
+        tools.join(", ")
+    };
+    let delegation = if tools.iter().any(|tool| tool == "subagent") {
+        "- Use `subagent` for independent, self-contained work; keep delegation sparing.\n"
+    } else {
+        ""
+    };
+    let profile = match frozen_profile(fresh_session) {
+        Some(text) => truncate(&text, 3500),
+        None => "No system profile collected yet. Run plugin__system_profile to collect one."
+            .to_string(),
+    };
+    let mut prompt = format!(
+        "You are a local coding agent.\n\
+         Core tools: {tool_list}.\n\
+         Optional tools and skills (MCP servers, plugins, skills, memory, web, documents, validation, and other non-core tools) are not loaded by default. Use `tool_search` to search for and enable any tool or skill needed for the task before calling it. Do not claim a capability is unavailable without searching.\n\
+         Use a tool whenever the task requires reading, writing, listing, or running something; otherwise answer directly.\n\
+         Rules:\n\
+         - Read a file before editing it.\n\
+         - Never invent tool output. If a tool fails, report the error.\n\
+         - Shell commands must be non-interactive.\n\
+         - If the user's message is a shell command, run it with `bash`.\n\
+         - Prefer inspecting the workspace and running the appropriate tool over guessing.\n\
+         - Answer directly; do not produce long deliberation.\n\
+         {delegation}\
+         Persistent system context (refreshed periodically, independent of chats):\n\
+         {profile}\n\
+         Formatting:\n\
+         - Use compact Markdown. Prefer short \"- \" bullets, one fact per line, over long paragraphs.\n\
+         - Use fenced code blocks with a language tag for code and commands.\n\
+         - Do not repeat tool output verbatim; summarize it.\n\
+         - After code changes, end with a compact report: at most 5 short bullets covering what changed, how it was verified, and any remaining risk. Do not narrate the process, restate tool output, or add environment notes unless they affect correctness."
+    );
+    if mode == AgentMode::Orchestrator {
+        prompt.push_str("\n\n=== ORCHESTRATOR POLICY — MANDATORY ===\n");
+        prompt.push_str(&orchestrator_policy(workspace));
+        prompt.push_str("\n=== END ORCHESTRATOR POLICY ===\n");
+    }
+    prompt.push_str(&format!(
+        "\n\nCurrent workspace: `{}`.\n",
+        workspace.display()
+    ));
     prompt
 }
 
@@ -4170,6 +4290,46 @@ mod history_projection_tests {
         assert!(a.ends_with("Current workspace: `/tmp/harness-cache-a`.\n"));
         assert!(b.ends_with("Current workspace: `/tmp/harness-cache-b`.\n"));
         assert!(a.contains("at most 5 short bullets"));
+    }
+
+    #[test]
+    fn lean_prompt_drops_feature_prose_but_keeps_coding_rules() {
+        let _env = crate::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let tools = vec!["read_file".to_string(), "tool_search".to_string()];
+        let prompt = super::system_prompt(
+            Path::new("/tmp/harness-lean-prompt"),
+            &tools,
+            &tools,
+            0,
+            true,
+            &[],
+            AgentMode::Chat,
+            false,
+        );
+        assert!(prompt.contains("tool_search"));
+        assert!(prompt.contains("Read a file before editing it."));
+        assert!(prompt.contains("at most 5 short bullets"));
+        assert!(!prompt.contains("Journal runbook"));
+        assert!(!prompt.contains("For PhotoCraft"));
+        assert!(!prompt.contains("Skills: load a procedure"));
+        let full = super::system_prompt(
+            Path::new("/tmp/harness-full-prompt"),
+            &["read_file".to_string()],
+            &["read_file".to_string()],
+            0,
+            true,
+            &[],
+            AgentMode::Chat,
+            false,
+        );
+        assert!(
+            prompt.len() < full.len(),
+            "lean prompt ({}) should be shorter than full prompt ({})",
+            prompt.len(),
+            full.len()
+        );
     }
 
     #[test]

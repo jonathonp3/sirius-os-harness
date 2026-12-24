@@ -8,6 +8,11 @@ A run starts with the core coding tools (`read_file`, `write_file`,
 plugin, skill, memory, web, document, and validation tools are not sent in the
 request until the model enables them with `tool_search`.
 
+Lean mode also uses a compact coding prompt: the skills list, MCP summary, and
+feature-specific prose are not included by default. `tool_search` can still
+find skills; a matching skill enables the `skill` tool. The `full` profile
+restores the complete catalog and the full prompt.
+
 Use a profile with `"tool_profile": "full"`, or set
 `HARNESS_TOOL_PROFILE=full`, to restore the complete catalog every turn.
 
