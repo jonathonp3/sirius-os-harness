@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, makeId, useAppTheme, useApprovalShortcuts, useFollowScroll, useHarnessData, useSidebarWidth } from "@sirius/harness-ui";
+import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, decideChatApproval, handleChatEvent, makeId, terminateChatSubagent, useAppTheme, useApprovalShortcuts, useFollowScroll, useHarnessData, useSidebarWidth } from "@sirius/harness-ui";
 import type { ChatApproval, ChatItem, ChatTool, Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { desktop, openExternal } from "@sirius/harness-ui";
@@ -322,63 +322,19 @@ export function App() {
   }
 
   function handleEvent(id: string, event: HarnessEvent) {
-    if (event.type === "session") {
-      session.current = event.session;
-      setActiveSession(event.session);
-    }
-    if (event.type === "token") {
-      update(id, (item) => ({
-        ...item,
-        text: item.text + event.text,
-        // Keep the reasoning trace. It is collapsed, not discarded, so it stays
-        // readable after the answer lands.
-      }));
-    }
-    if (event.type === "reasoning") {
-      update(id, (item) => item.text ? item : ({ ...item, reasoning: (item.reasoning ?? "") + event.text }));
-    }
-    if (event.type === "tool_call") {
-      update(id, (item) => ({ ...item, tools: [...(item.tools ?? []), { name: event.name, arguments: event.arguments }] }));
-    }
-    if (event.type === "tool_result") {
-      update(id, (item) => {
-        const tools = [...(item.tools ?? [])];
-        const last = tools[tools.length - 1];
-        if (last) last.preview = event.preview;
-        return { ...item, tools };
-      });
-    }
-    if (event.type === "approval") {
-      if (approvalMode.current === "session" || (approvalMode.current === "count" && approvalRemaining.current > 0)) {
-        if (approvalMode.current === "count") approvalRemaining.current -= 1;
-        void client().approve(event.id, true);
-        update(id, (item) => ({ ...item, text: `${item.text}\n\n[auto-approved: ${event.name}]` }));
-      } else {
-        update(id, (item) => ({ ...item, approval: event }));
-      }
-    }
-    if (event.type === "notice") update(id, (item) => ({ ...item, text: `${item.text}\n\n[${event.message}]` }));
-    if (event.type === "subagent") {
-      setSubagents((current) => ({
-        ...current,
-        [event.task_id]: { task_id: event.task_id, state: event.state, detail: event.detail },
-      }));
-    }
-    if (event.type === "error") {
-      setError(event.message);
-      update(id, (item) => ({ ...item, text: `${item.text}\n\nError: ${event.message}`, reasoning: undefined }));
-    }
-    if (event.type === "done") {
-      setBusy(false);
-      approvalMode.current = "none";
-      approvalRemaining.current = 0;
-      session.current = event.session;
-      setActiveSession(event.session);
-      if (collapseWork === "completion") {
-        setCollapsedWork((current) => new Set(current).add(id));
-      }
-      void refresh();
-    }
+    handleChatEvent(id, event, {
+      session,
+      approvalMode,
+      approvalRemaining,
+      collapseWork,
+      update,
+      setActiveSession,
+      setSubagents,
+      setError,
+      setBusy,
+      setCollapsedWork,
+      refresh,
+    });
   }
 
   async function send() {
@@ -426,32 +382,17 @@ export function App() {
     }
   }
 
-  async function terminateSubagent(taskId: string) {
-    try {
-      await client().terminateSubagent(taskId);
-      setSubagents((current) => ({
-        ...current,
-        [taskId]: { ...current[taskId], task_id: taskId, state: "terminated", detail: "terminated by user" },
-      }));
-    } catch (err) {
-      setError(String(err));
-    }
+  function terminateSubagent(taskId: string) {
+    return terminateChatSubagent(taskId, { setSubagents, setError });
   }
 
-  async function decide(approval: Approval, decision: boolean, mode: "once" | "count" | "session" = "once") {
-    try {
-      if (decision && mode === "count") {
-        approvalMode.current = "count";
-        approvalRemaining.current = 5;
-      } else if (decision && mode === "session") {
-        approvalMode.current = "session";
-      }
-      await client().approve(approval.id, decision);
-      setItems((current) => current.map((item) =>
-        item.approval?.id === approval.id ? { ...item, approval: null } : item));
-    } catch (err) {
-      setError(String(err));
-    }
+  function decide(approval: Approval, decision: boolean, mode: "once" | "count" | "session" = "once") {
+    return decideChatApproval(approval, decision, mode, {
+      approvalMode,
+      approvalRemaining,
+      setError,
+      setItems,
+    });
   }
 
   function addAttachment(name: string, content: string) {

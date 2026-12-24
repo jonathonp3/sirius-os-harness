@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, makeId, useAppTheme, useApprovalShortcuts, useFollowScroll, useHarnessData, useSidebarWidth } from "@sirius/harness-ui";
+import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, decideChatApproval, handleChatEvent, makeId, terminateChatSubagent, useAppTheme, useApprovalShortcuts, useFollowScroll, useHarnessData, useSidebarWidth } from "@sirius/harness-ui";
 import { ModelSettings } from "./ModelSettings";
 import { TunablesSettings } from "./TunablesSettings";
 import { MemoryPanel } from "./MemoryPanel";
@@ -376,109 +376,29 @@ export function App() {
   }
 
   function handleEvent(id: string, event: HarnessEvent) {
-    if (event.type === "session") {
-      session.current = event.session;
-      setActiveSession(event.session);
-    }
-    if (event.type === "token") {
-      update(id, (item) => ({
-        ...item,
-        text: item.text + event.text,
-        // Keep the reasoning trace. It is collapsed, not discarded, so it stays
-        // readable after the answer lands.
-      }));
-    }
-    if (event.type === "reasoning") {
-      update(id, (item) => item.text ? item : ({ ...item, reasoning: (item.reasoning ?? "") + event.text }));
-    }
-    if (event.type === "tool_call") {
-      update(id, (item) => ({ ...item, tools: [...(item.tools ?? []), { name: event.name, arguments: event.arguments }] }));
-    }
-    if (event.type === "tool_result") {
-      update(id, (item) => {
-        const tools = [...(item.tools ?? [])];
-        const last = tools[tools.length - 1];
-        if (last) last.preview = event.preview;
-        return { ...item, tools };
-      });
-    }
-    if (event.type === "approval") {
-      if (approvalMode.current === "session" || (approvalMode.current === "count" && approvalRemaining.current > 0)) {
-        if (approvalMode.current === "count") approvalRemaining.current -= 1;
-        void client().approve(event.id, true);
-        update(id, (item) => ({ ...item, text: `${item.text}\n\n[auto-approved: ${event.name}]` }));
-      } else {
-        update(id, (item) => ({ ...item, approval: event }));
-      }
-    }
-    if (event.type === "notice") update(id, (item) => ({ ...item, text: `${item.text}\n\n[${event.message}]` }));
-    if (event.type === "subagent") {
-      setSubagents((current) => ({
-        ...current,
-        [event.task_id]: { task_id: event.task_id, state: event.state, detail: event.detail },
-      }));
-    }
-    if (event.type === "error") {
-      setError(event.message);
-      update(id, (item) => ({ ...item, text: `${item.text}\n\nError: ${event.message}`, reasoning: undefined }));
-    }
-    if (event.type === "done") {
-      setBusy(false);
-      approvalMode.current = "none";
-      approvalRemaining.current = 0;
-      session.current = event.session;
-      setActiveSession(event.session);
-      if (collapseWork === "completion") {
-        setCollapsedWork((current) => new Set(current).add(id));
-      }
-      void refresh();
-      const assistantId = id;
-      const doneSession = event.session;
-      void client().session(doneSession).then((detail) => {
-        for (let index = detail.messages.length - 1; index >= 0; index--) {
-          if (detail.messages[index].role === "assistant") {
-            update(assistantId, (item) =>
-              item.role === "assistant" ? { ...item, messageIndex: index } : item);
-            break;
+    handleChatEvent(id, event, {
+      session,
+      approvalMode,
+      approvalRemaining,
+      collapseWork,
+      update,
+      setActiveSession,
+      setSubagents,
+      setError,
+      setBusy,
+      setCollapsedWork,
+      refresh,
+      onDone: (doneSession, assistantId) => {
+        void client().session(doneSession).then((detail) => {
+          for (let index = detail.messages.length - 1; index >= 0; index--) {
+            if (detail.messages[index].role === "assistant") {
+              update(assistantId, (item) =>
+                item.role === "assistant" ? { ...item, messageIndex: index } : item);
+              break;
+            }
           }
-        }
-      }).catch(() => { /* branch still falls back to the end of the session */ });
-    }
-  }
-
-  async function copyChat() {
-    const text = transcriptText(items);
-    if (!text.trim()) {
-      setError("Nothing to copy yet.");
-      return;
-    }
-    try {
-      const bridge = desktop();
-      if (bridge?.copyText) {
-        await bridge.copyText(text);
-      } else if (navigator.clipboard) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        throw new Error("clipboard is unavailable");
-      }
-      setError("");
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch (err) {
-      setError(`Copy failed: ${String(err)}`);
-    }
-  }
-
-  function insertEmoji(value: string) {
-    const element = textareaRef.current;
-    const start = element?.selectionStart ?? prompt.length;
-    const end = element?.selectionEnd ?? start;
-    const next = `${prompt.slice(0, start)}${value}${prompt.slice(end)}`;
-    setPrompt(next);
-    setEmojiOpen(false);
-    requestAnimationFrame(() => {
-      element?.focus();
-      element?.setSelectionRange(start + value.length, start + value.length);
+        }).catch(() => { /* branch still falls back to the end of the session */ });
+      },
     });
   }
 
@@ -529,32 +449,17 @@ export function App() {
     }
   }
 
-  async function terminateSubagent(taskId: string) {
-    try {
-      await client().terminateSubagent(taskId);
-      setSubagents((current) => ({
-        ...current,
-        [taskId]: { ...current[taskId], task_id: taskId, state: "terminated", detail: "terminated by user" },
-      }));
-    } catch (err) {
-      setError(String(err));
-    }
+  function terminateSubagent(taskId: string) {
+    return terminateChatSubagent(taskId, { setSubagents, setError });
   }
 
-  async function decide(approval: Approval, decision: boolean, mode: "once" | "count" | "session" = "once") {
-    try {
-      if (decision && mode === "count") {
-        approvalMode.current = "count";
-        approvalRemaining.current = 5;
-      } else if (decision && mode === "session") {
-        approvalMode.current = "session";
-      }
-      await client().approve(approval.id, decision);
-      setItems((current) => current.map((item) =>
-        item.approval?.id === approval.id ? { ...item, approval: null } : item));
-    } catch (err) {
-      setError(String(err));
-    }
+  function decide(approval: Approval, decision: boolean, mode: "once" | "count" | "session" = "once") {
+    return decideChatApproval(approval, decision, mode, {
+      approvalMode,
+      approvalRemaining,
+      setError,
+      setItems,
+    });
   }
 
   function addAttachment(name: string, content: string) {

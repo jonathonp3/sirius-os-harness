@@ -4,6 +4,7 @@ export * from "./sse";
 export * from "./ui/CommandPalette";
 export * from "./ui/ChatMessage";
 export * from "./ui/chat";
+export * from "./ui/chatControl";
 export * from "./ui/Composer";
 export * from "./ui/customThemes";
 export * from "./ui/desktop";
