@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, decideChatApproval, handleChatEvent, makeId, sendChatPrompt, terminateChatSubagent, useAppTheme, useApprovalShortcuts, useFollowScroll, useGlobalShortcuts, useHarnessData, useSidebarWidth } from "@sirius/harness-ui";
+import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, decideChatApproval, handleChatEvent, makeId, sendChatPrompt, terminateChatSubagent, useAppInfo, useAppTheme, useApprovalShortcuts, useFollowScroll, useGlobalShortcuts, useHarnessData, useOrchestratorMode, useSidebarWidth, useWorkspacePersistence } from "@sirius/harness-ui";
 import type { ChatApproval, ChatItem, ChatTool, Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { desktop, openExternal } from "@sirius/harness-ui";
@@ -41,14 +41,14 @@ export function App() {
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [appInfo, setAppInfo] = useState<{ name: string; version: string; appId: string; electron: string; chrome: string } | null>(null);
+  const appInfo = useAppInfo(settingsOpen);
   const { theme, setTheme, customThemes } = useAppTheme();
   const [effort, setEffort] = useState(() => localStorage.getItem("altair-effort") ?? "high");
   const [spellEnabled, setSpellEnabled] = useState(() => localStorage.getItem("altair-spell") !== "off");
   const [screenSize, setScreenSize] = useState(() => localStorage.getItem("altair-screen-size") ?? "100");
   const [exportFormat, setExportFormat] = useState(() => localStorage.getItem("altair-export-format") ?? "md");
   const [teamwork, setTeamwork] = useState(() => localStorage.getItem("altair-teamwork") ?? "off");
-  const [orchestrator, setOrchestrator] = useState(() => localStorage.getItem("altair-orchestrator") ?? "off");
+  const { orchestrator, changeOrchestrator } = useOrchestratorMode();
   const [plan, setPlan] = useState(() => localStorage.getItem("altair-plan") ?? "off");
   const [permission, setPermission] = useState(() => {
     const saved = localStorage.getItem("altair-permission");
@@ -148,18 +148,11 @@ export function App() {
     else localStorage.removeItem("deneb-last-session");
   }, [activeSession]);
 
-  useEffect(() => {
-    localStorage.setItem("altair-workspace", workspace);
-  }, [workspace]);
-
-  useEffect(() => {
-    localStorage.setItem("altair-workspace-tabs", JSON.stringify(openWorkspaces));
-  }, [openWorkspaces]);
+  useWorkspacePersistence(workspace, openWorkspaces);
 
   useEffect(() => {
     localStorage.setItem("altair-effort", effort);
     localStorage.setItem("altair-teamwork", teamwork);
-    localStorage.setItem("altair-orchestrator", orchestrator);
     localStorage.setItem("altair-plan", plan);
     localStorage.setItem("altair-permission", permission === "full-access" ? "workspace-write" : permission);
     localStorage.setItem("altair-work-detail", workDetail);
@@ -175,28 +168,7 @@ export function App() {
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, orchestrator, plan, permission, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins, shownProviders, showAllProviders]);
-
-  // Orchestrator mode is shared with Vega and Lyra: the server holds it.
-  useEffect(() => {
-    client().mode()
-      .then(({ mode }) => setOrchestrator(mode === "orchestrator" ? "on" : "off"))
-      .catch(() => { /* older backend, keep the cached value */ });
-  }, []);
-
-  function changeOrchestrator(value: string) {
-    setOrchestrator(value);
-    void client().setMode(value === "on" ? "orchestrator" : "chat").catch(() => { /* keep local */ });
-  }
-
-  // The renderer cannot read the package manifest, so the version comes from
-  // the main process. Fetch it when Settings opens rather than on every render.
-  useEffect(() => {
-    if (!settingsOpen || appInfo) return;
-    const bridge = desktop();
-    if (!bridge?.appInfo) return;
-    void bridge.appInfo().then(setAppInfo).catch(() => { /* no bridge in a browser */ });
-  }, [settingsOpen, appInfo]);
+  }, [effort, teamwork, plan, permission, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins, shownProviders, showAllProviders]);
 
   function newChat() {
     setItems([]);
