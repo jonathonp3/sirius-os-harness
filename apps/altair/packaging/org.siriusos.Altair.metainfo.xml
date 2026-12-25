@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.25" date="2026-12-25">
+      <description>
+        <p>Guide subagent role selection so bulk and draft work can route to accepting local worker models, with fallback to the API model when no worker is available.</p>
+      </description>
+    </release>
     <release version="0.4.24" date="2026-12-25">
       <description>
         <p>Tell the model the workspace is the current directory and bash runs there, instead of injecting an absolute workspace path into each task.</p>

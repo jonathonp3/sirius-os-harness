@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.59" date="2026-12-25">
+      <description>
+        <p>Guide subagent role selection so bulk and draft work can route to accepting local worker models such as pc2-9b, with fallback to the API model when no worker is available.</p>
+      </description>
+    </release>
     <release version="1.2.58" date="2026-12-25">
       <description>
         <p>Add a Tool profile selector in Settings → Agent with Lean as the default, separate from session permissions, and note that subagents can run on accepting local worker-pool models.</p>

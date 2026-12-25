@@ -3124,13 +3124,13 @@ fn subagent_definition() -> Value {
         "type": "function",
         "function": {
             "name": "subagent",
-            "description": "Delegate ONE self-contained task to a child agent with its own fixed context. Returns the child's final text. In orchestrator mode every implementation task must use this tool.",
+            "description": "Delegate ONE self-contained task to a child agent with its own fixed context. Returns the child's final text. In orchestrator mode every implementation task must use this tool. Set role to match the work so the host can route child inference to accepting local workers; if none accepts, the child uses this session's model.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "task": { "type": "string", "description": "Complete, self-contained task for the child agent" },
                     "task_id": { "type": "string", "description": "Optional durable task id; generated when omitted" },
-                    "role": { "type": "string", "enum": ["bulk", "reasoning", "review", "verify", "draft"] },
+                    "role": { "type": "string", "enum": ["bulk", "reasoning", "review", "verify", "draft"], "description": "Work type for routing: bulk or draft for implementation and drafting, reasoning for complex analysis, review or verify for checks. Defaults to reasoning." },
                     "model": { "type": "string", "description": "Optional requested model pin" },
                     "machine": { "type": "string", "description": "Optional requested machine pin" },
                     "context_ref": { "type": "string", "description": "Durable reference to the exact task context" },
@@ -4093,7 +4093,7 @@ fn lean_system_prompt(
         tools.join(", ")
     };
     let delegation = if tools.iter().any(|tool| tool == "subagent") {
-        "- Use `subagent` for independent, self-contained work; keep delegation sparing.\n"
+        "- Use `subagent` for independent, self-contained work; keep delegation sparing. Set `role` to match the work: `bulk` or `draft` for implementation or drafting, `reasoning` for complex analysis, and `review` or `verify` for checks. The host routes child inference to an accepting worker for that role, then falls back to this session's model.\n"
     } else {
         ""
     };
@@ -4327,6 +4327,30 @@ mod history_projection_tests {
             prompt.len(),
             full.len()
         );
+    }
+
+    #[test]
+    fn subagent_role_guidance_is_included_in_the_prompt() {
+        let _env = crate::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let tools = vec![
+            "read_file".to_string(),
+            "tool_search".to_string(),
+            "subagent".to_string(),
+        ];
+        let prompt = super::system_prompt(
+            Path::new("/tmp/harness-subagent-role-prompt"),
+            &tools,
+            &tools,
+            0,
+            true,
+            &[],
+            AgentMode::Chat,
+            false,
+        );
+        assert!(prompt.contains("Set `role` to match the work"));
+        assert!(prompt.contains("`bulk` or `draft`"));
     }
 
     #[test]

@@ -340,6 +340,12 @@ The subagent `role` selects the worker class:
 | `verify` | `verify`, `review` |
 | `reasoning` (default) | `reasoning`, `review` |
 
+The parent model is instructed to set the role to match the work. A worker is
+eligible only for the classes it advertises: for example, `pc2-9b` serves
+`bulk` and `draft`, so reasoning, review, or verify subagents do not run there.
+Those roles go to workers advertising the matching class, or fall back to the
+parent model when none accepts.
+
 Use `sirius-worker-pool workers` to check which workers are accepting. If no
 worker accepts, the child falls back to the parent model, which shifts that
 inference back onto the API bill. The host worker agent's admission checks
