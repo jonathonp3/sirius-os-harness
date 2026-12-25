@@ -39,6 +39,7 @@ export function App() {
   const appInfo = useAppInfo(settingsOpen || helpOpen);
   const { theme, setTheme, customThemes } = useAppTheme();
   const [effort, setEffort] = useState(() => localStorage.getItem("altair-effort") ?? "high");
+  const [toolProfile, setToolProfile] = useState(() => localStorage.getItem("altair-tool-profile") === "full" ? "full" : "lean");
   const [spellEnabled, setSpellEnabled] = useState(() => localStorage.getItem("altair-spell") !== "off");
   const [screenSize, setScreenSize] = useState(() => localStorage.getItem("altair-screen-size") ?? "100");
   const [exportFormat, setExportFormat] = useState(() => localStorage.getItem("altair-export-format") ?? "md");
@@ -127,6 +128,7 @@ export function App() {
     setError, setBusy, setActiveSession, setSubagents, setCollapsedWork, refresh,
     request: {
       effort: effort as "off" | "low" | "high" | "max",
+      tool_profile: toolProfile as "lean" | "full",
       teamwork: teamwork === "on",
       mode: orchestrator === "on" ? "orchestrator" : "chat",
       plan: plan === "on",
@@ -195,6 +197,7 @@ export function App() {
 
   useEffect(() => {
     localStorage.setItem("altair-effort", effort);
+    localStorage.setItem("altair-tool-profile", toolProfile);
     localStorage.setItem("altair-teamwork", teamwork);
     localStorage.setItem("altair-plan", plan);
     localStorage.setItem("altair-web-research", webResearch);
@@ -211,7 +214,7 @@ export function App() {
     document.body.style.zoom = String(scale);
     document.body.style.width = `calc(100vw / ${scale})`;
     document.body.style.height = `calc(100vh / ${scale})`;
-  }, [effort, teamwork, plan, webResearch, documentRag, permissionMode, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
+  }, [effort, toolProfile, teamwork, plan, webResearch, documentRag, permissionMode, workDetail, collapseWork, spellEnabled, screenSize, exportFormat, disabledSkills, disabledPlugins]);
 
   async function copyChat() {
     const text = transcriptText(items);
@@ -901,6 +904,13 @@ export function App() {
                 </select>
               </label>
               <label className="setting-field">
+                <span>Tool profile</span>
+                <select className="profile-select" value={toolProfile} onChange={(event) => setToolProfile(event.target.value)}>
+                  <option value="lean">Lean (default)</option>
+                  <option value="full">Full</option>
+                </select>
+              </label>
+              <label className="setting-field">
                 <span>Agent teamwork</span>
                 <select className="profile-select" value={teamwork} onChange={(event) => setTeamwork(event.target.value)}>
                   <option value="off">Off</option>
@@ -936,7 +946,7 @@ export function App() {
                 </select>
               </label>
               <label className="setting-field">
-                <span>Edit permissions</span>
+                <span>Edit permissions (allowed actions)</span>
                 <select className="profile-select" value={permissionMode} onChange={(event) => setPermissionMode(event.target.value)}>
                   <option value="full-access">Full access</option>
                   <option value="accept-edits">Accept edits, ask for shell</option>
@@ -961,6 +971,8 @@ export function App() {
                 </select>
               </label>
               <div className="setting-note">Effort is sent as reasoning_effort. Orchestrator exposes only the subagent tool; it plans and delegates instead of editing files.</div>
+              <div className="setting-note">Tool profile is separate from Edit permissions. Lean sends the core tools plus tool_search and discovers skills, MCP/plugin, memory, web, and document tools on demand. Full sends the complete catalog and full prompt every turn.</div>
+              <div className="setting-note">Subagents use accepting local models from the worker pool when available; otherwise they fall back to this session's model. Tools and file writes stay on the host.</div>
               <div className="setting-note">Web research enables web_search, web_fetch, and web_download. Web results are untrusted; sources must be cited. Downloads require approval.</div>
               <div className="setting-note">Document retrieval searches only files and folders explicitly added in Docs. Matches are sent with the prompt as untrusted reference text; the index is local.</div>
               <div className="setting-note">Compact hides work details; Standard shows collapsed work summaries; Detailed and Verbose open work until it is collapsed. Collapse work details controls when open work closes.</div>

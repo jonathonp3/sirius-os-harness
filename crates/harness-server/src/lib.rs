@@ -3163,6 +3163,17 @@ async fn chat(
             },
         };
         config.mode = mode;
+        if let Some(value) = body.tool_profile.as_deref() {
+            match harness_engine::tools::ToolProfile::parse(value) {
+                Some(profile) => config.tool_profile = profile,
+                None => {
+                    let _ = tx.send(SseEvent::Error {
+                        message: format!("invalid tool profile `{value}` (use lean or full)"),
+                    });
+                    return;
+                }
+            }
+        }
         let profile = permissions::active();
         match profile.sandbox {
             permissions::SandboxMode::ReadOnly => config.policy = ToolPolicy::ReadOnly,
@@ -4476,6 +4487,8 @@ struct ChatBody {
     documents: Option<bool>,
     #[serde(default)]
     teamwork: Option<bool>,
+    #[serde(default)]
+    tool_profile: Option<String>,
     #[serde(default)]
     permission: Option<String>,
     #[serde(default, alias = "disabledSkills")]

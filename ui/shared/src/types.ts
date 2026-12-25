@@ -44,6 +44,7 @@ export type ChatRequest = {
   workspace?: string;
   attachments?: { name: string; data: string }[];
   effort?: "off" | "low" | "high" | "max";
+  tool_profile?: "lean" | "full";
   teamwork?: boolean;
   mode?: "chat" | "orchestrator";
   plan?: boolean;

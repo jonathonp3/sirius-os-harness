@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.58" date="2026-12-25">
+      <description>
+        <p>Add a Tool profile selector in Settings → Agent with Lean as the default, separate from session permissions, and note that subagents can run on accepting local worker-pool models.</p>
+      </description>
+    </release>
     <release version="1.2.57" date="2026-12-25">
       <description>
         <p>Tell the model the workspace is the current directory and bash runs there, instead of injecting an absolute workspace path into each task.</p>

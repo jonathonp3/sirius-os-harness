@@ -8,13 +8,20 @@ A run starts with the core coding tools (`read_file`, `write_file`,
 plugin, skill, memory, web, document, and validation tools are not sent in the
 request until the model enables them with `tool_search`.
 
+In Vega and Lyra, **Settings → Agent → Tool profile** exposes this choice. Lean
+is the default; Full is an explicit opt-in. Session permission is separate: a
+Full Access permission controls what the agent may do, not how many tools are
+sent.
+
 Lean mode also uses a compact coding prompt: the skills list, MCP summary, and
 feature-specific prose are not included by default. `tool_search` can still
 find skills; a matching skill enables the `skill` tool. The `full` profile
 restores the complete catalog and the full prompt.
 
-Use a profile with `"tool_profile": "full"`, or set
-`HARNESS_TOOL_PROFILE=full`, to restore the complete catalog every turn.
+For the CLI, Altair, and Deneb, use a profile with
+`"tool_profile": "full"` or set `HARNESS_TOOL_PROFILE=full` to restore the
+complete catalog every turn. In Vega and Lyra, the Settings selector is
+authoritative.
 
 ## Deneb
 

@@ -419,6 +419,7 @@ struct AppState {
     web_research: bool,
     documents: bool,
     reasoning_effort: String,
+    tool_profile: String,
     permission_mode: String,
     /// Non-Full permission, persisted across launches.
     permission_saved: String,
@@ -1975,10 +1976,11 @@ fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<Str
 }
 
 fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
-    let (effort, permission, teamwork, web_research, documents, path) = {
+    let (effort, tool_profile, permission, teamwork, web_research, documents, path) = {
         let st = state.borrow();
         (
             st.reasoning_effort.clone(),
+            st.tool_profile.clone(),
             st.permission_saved.clone(),
             st.teamwork,
             st.web_research,
@@ -1993,6 +1995,7 @@ fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
         path,
         serde_json::to_string_pretty(&serde_json::json!({
             "effort": effort,
+            "tool_profile": tool_profile,
             "permission": permission,
             "teamwork": teamwork,
             "web_research": web_research,
@@ -2002,7 +2005,7 @@ fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
     );
 }
 
-fn load_agent_settings(path: &std::path::Path) -> (String, String, bool, bool, bool) {
+fn load_agent_settings(path: &std::path::Path) -> (String, String, String, bool, bool, bool) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let value: serde_json::Value =
         serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
@@ -2011,6 +2014,10 @@ fn load_agent_settings(path: &std::path::Path) -> (String, String, bool, bool, b
         Some("high") => "high",
         Some("max") => "max",
         _ => "off",
+    };
+    let tool_profile = match value.get("tool_profile").and_then(|entry| entry.as_str()) {
+        Some("full") => "full",
+        _ => "lean",
     };
     let permission = match value.get("permission").and_then(|entry| entry.as_str()) {
         Some("read-only") => "read-only",
@@ -2031,7 +2038,14 @@ fn load_agent_settings(path: &std::path::Path) -> (String, String, bool, bool, b
         .get("documents")
         .and_then(|entry| entry.as_bool())
         .unwrap_or(false);
-    (effort.to_string(), permission.to_string(), teamwork, web_research, documents)
+    (
+        effort.to_string(),
+        tool_profile.to_string(),
+        permission.to_string(),
+        teamwork,
+        web_research,
+        documents,
+    )
 }
 
 fn refresh_subagent_panel(
@@ -4758,7 +4772,14 @@ fn main() -> anyhow::Result<()> {
     let work_file = harness_engine::config_home().join("sirius-harness/gtk-work.json");
     let (initial_work, initial_collapse, saved_workspace, initial_composer, saved_open_workspaces) = load_work_settings(&work_file);
     let agent_file = harness_engine::config_home().join("sirius-harness/gtk-agent.json");
-    let (initial_effort, initial_permission, initial_teamwork, initial_web_research, initial_documents) =
+    let (
+        initial_effort,
+        initial_tool_profile,
+        initial_permission,
+        initial_teamwork,
+        initial_web_research,
+        initial_documents,
+    ) =
         load_agent_settings(&agent_file);
     let ws_list = runtime.block_on(workspaces::list(&data, &base)).unwrap_or_default();
     let home_ws = workspaces::home_workspace(&base);
@@ -4848,6 +4869,7 @@ fn main() -> anyhow::Result<()> {
         web_research: initial_web_research,
         documents: initial_documents,
         reasoning_effort: initial_effort,
+        tool_profile: initial_tool_profile,
         permission_mode: initial_permission.clone(),
         permission_saved: initial_permission,
         agent_file,
@@ -6048,6 +6070,7 @@ fn main() -> anyhow::Result<()> {
             let documents_enabled = st.documents;
             let plan_mode = st.plan_mode;
             let permission_mode = st.permission_mode.clone();
+            let configured_tool_profile = st.tool_profile.clone();
             let reasoning_effort = (st.reasoning_effort != "off")
                 .then(|| st.reasoning_effort.clone());
             let cancel = Arc::new(AtomicBool::new(false));
@@ -6147,19 +6170,8 @@ fn main() -> anyhow::Result<()> {
                     .unwrap_or((tunables.max_tokens, tunables.temperature));
                 let (max_depth, max_children) =
                     delegation_limits(orchestrator, teamwork, plan_mode, &tunables);
-                let explicit_tool_selection = remote_profile
-                    .as_ref()
-                    .and_then(|profile| profile.allow_tools.as_ref())
-                    .is_some();
-                let tool_profile = remote_profile
-                    .as_ref()
-                    .and_then(|profile| profile.tool_profile)
-                    .or_else(ToolProfile::from_env)
-                    .unwrap_or(if explicit_tool_selection {
-                        ToolProfile::Full
-                    } else {
-                        ToolProfile::Lean
-                    });
+                let tool_profile =
+                    ToolProfile::parse(&configured_tool_profile).unwrap_or_default();
                 let mut scopes = ToolScopes {
                     allow: remote_profile
                         .as_ref()
@@ -7283,6 +7295,27 @@ fn main() -> anyhow::Result<()> {
             effort_row.add_suffix(&effort_combo);
             agent_group.add(&effort_row);
 
+            let tool_profile_row = adw::ActionRow::new();
+            tool_profile_row.set_title("Tool profile");
+            tool_profile_row.set_subtitle("Lean sends the core tools plus tool_search; optional tools and skills stay discoverable on demand. Full sends every tool and the full prompt. This is separate from Session permission.");
+            let tool_profile_combo = gtk::ComboBoxText::new();
+            for (id, label) in [("lean", "Lean (default)"), ("full", "Full")] {
+                tool_profile_combo.append(Some(id), label);
+            }
+            tool_profile_combo.set_active_id(Some(&st.tool_profile));
+            tool_profile_combo.set_valign(gtk::Align::Center);
+            let state_tool_profile = state_settings.clone();
+            tool_profile_combo.connect_changed(move |combo| {
+                let tool_profile = combo
+                    .active_id()
+                    .unwrap_or_else(|| "lean".into())
+                    .to_string();
+                state_tool_profile.borrow_mut().tool_profile = tool_profile;
+                save_agent_settings(&state_tool_profile);
+            });
+            tool_profile_row.add_suffix(&tool_profile_combo);
+            agent_group.add(&tool_profile_row);
+
             let teamwork_row = adw::SwitchRow::new();
             teamwork_row.set_title("Agent teamwork");
             teamwork_row.set_subtitle("Allow subagent delegation in normal chats. Orchestrator mode always enables delegation.");
@@ -7318,7 +7351,7 @@ fn main() -> anyhow::Result<()> {
 
             let permission_row = adw::ActionRow::new();
             permission_row.set_title("Session permission");
-            permission_row.set_subtitle("Read Only inspects. Workspace write edits here. Accept edits asks for shell. Full Access is session-only and requires confirmation.");
+            permission_row.set_subtitle("Allowed actions, separate from Tool profile. Read Only inspects. Workspace write edits here. Accept edits asks for shell. Full Access is session-only and requires confirmation.");
             let permission_combo = gtk::ComboBoxText::new();
             for (id, label) in [
                 ("read-only", "Read Only"),
@@ -7429,6 +7462,11 @@ fn main() -> anyhow::Result<()> {
                 let _ = mode.save();
             });
             agent_group.add(&orchestrator_row);
+
+            let workers_row = adw::ActionRow::new();
+            workers_row.set_title("Subagent workers");
+            workers_row.set_subtitle("Subagents use accepting local models from ~/.config/worker-pool/workers.json when available; otherwise they fall back to the session model. Tools and file writes stay on this host.");
+            agent_group.add(&workers_row);
             page.add(&agent_group);
 
             let remote_group = adw::PreferencesGroup::new();
@@ -8565,10 +8603,12 @@ mod agent_settings_tests {
     fn web_research_defaults_off_and_loads_when_enabled() {
         let path = temp_file("agent-web");
         std::fs::write(&path, r#"{"effort":"high","permission":"workspace-write","teamwork":false}"#).unwrap();
-        assert!(!load_agent_settings(&path).3);
-        std::fs::write(&path, r#"{"effort":"off","permission":"read-only","teamwork":true,"web_research":true,"documents":true}"#).unwrap();
-        let (effort, permission, teamwork, web, documents) = load_agent_settings(&path);
+        assert_eq!(load_agent_settings(&path).1, "lean");
+        assert!(!load_agent_settings(&path).4);
+        std::fs::write(&path, r#"{"effort":"off","tool_profile":"full","permission":"read-only","teamwork":true,"web_research":true,"documents":true}"#).unwrap();
+        let (effort, tool_profile, permission, teamwork, web, documents) = load_agent_settings(&path);
         assert_eq!(effort, "off");
+        assert_eq!(tool_profile, "full");
         assert_eq!(permission, "read-only");
         assert!(teamwork);
         assert!(web);

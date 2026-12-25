@@ -313,6 +313,43 @@ The child limit is reserved before the batch starts, so parallel children cannot
 oversubscribe the parent's capacity. Requests beyond the current worker slots
 are run sequentially and re-check capacity first.
 
+## Hybrid parent and local workers
+
+A remote API model can be the parent while local Qwen workers perform subagent
+inference. This lets DeepSeek plan, review, and handle difficult engineering
+while cheaper local inference handles bulk work. All tools, file writes,
+approvals, and the verification gate still run on the Host.
+
+1. Start the local model endpoint and worker agent, and make sure
+   `~/.config/worker-pool/workers.json` lists the worker with its
+   `agent_endpoint` and supported `classes`.
+2. In Vega, enable **Settings → Remote providers**, select a DeepSeek remote
+   profile, and keep **Settings → Agent → Tool profile** on **Lean**.
+3. Enable **Agent teamwork** if DeepSeek should also edit directly; enable
+   **Orchestrator mode** if it should plan and delegate every implementation
+   task.
+4. In Lyra, first enable **Settings → Remote providers**, select the DeepSeek
+   profile, then apply the same Agent settings and restart if required.
+
+The subagent `role` selects the worker class:
+
+| Subagent role | Worker classes tried |
+| --- | --- |
+| `bulk`, `draft` | `bulk`, `draft` |
+| `review` | `review`, `reasoning` |
+| `verify` | `verify`, `review` |
+| `reasoning` (default) | `reasoning`, `review` |
+
+Use `sirius-worker-pool workers` to check which workers are accepting. If no
+worker accepts, the child falls back to the parent model, which shifts that
+inference back onto the API bill. The host worker agent's admission checks
+reject work while its user is active; use idle machines, or lower
+`idle_seconds` only when you accept GPU contention on the active machine.
+
+Altair does not expose the agent teamwork or orchestrator controls. Use Vega
+for this hybrid setup. A hand-edited Altair profile can set `max_depth` and
+`max_children`, but that is not exposed in its UI.
+
 ## Token defaults and truncation
 
 `max_tokens` is optional. When omitted, the pool uses a class default:
