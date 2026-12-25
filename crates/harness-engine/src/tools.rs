@@ -823,7 +823,7 @@ impl ToolSet {
                 "type": "function",
                 "function": {
                     "name": "bash",
-                    "description": "Run a non-interactive bash command inside the workspace (configurable timeout, 300 s default).",
+                    "description": "Run a non-interactive bash command inside the workspace (configurable timeout, 300 s default). Commands run with the workspace as their current directory; use relative paths and do not prefix commands with cd.",
                     "parameters": {
                         "type": "object",
                         "properties": { "command": { "type": "string", "description": "Command to run with bash -lc" } },

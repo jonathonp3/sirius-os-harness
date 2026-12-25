@@ -730,10 +730,9 @@ pub async fn run_with_images(
             "history: shortened {pruned_tools} older tool output(s)"
         ));
     }
-    let task_prompt = with_workspace_context(&config.workspace, prompt);
     if fresh {
         messages.push(Message::system(system));
-        messages.push(Message::user_with_images(&task_prompt, images.clone()));
+        messages.push(Message::user_with_images(prompt, images.clone()));
     } else {
         if messages
             .first()
@@ -744,7 +743,7 @@ pub async fn run_with_images(
         } else {
             messages.insert(0, Message::system(system));
         }
-        messages.push(Message::user_with_images(&task_prompt, images.clone()));
+        messages.push(Message::user_with_images(prompt, images.clone()));
     }
 
     sink.session(&session.id);
@@ -1349,7 +1348,7 @@ pub async fn run_with_images(
                                 usage: final_usage,
                             });
                         }
-                        let next = with_workspace_context(&config.workspace, &task.prompt());
+                        let next = task.prompt();
                         messages.clear();
                         messages.push(Message::system(system_for_steps.clone()));
                         let user = Message::user(next.clone());
@@ -3895,13 +3894,6 @@ fn frozen_profile(fresh_session: bool) -> Option<String> {
     chosen.filter(|text| !text.trim().is_empty())
 }
 
-fn with_workspace_context(workspace: &Path, prompt: &str) -> String {
-    format!(
-        "Current workspace: `{}`.\n\n{prompt}",
-        workspace.display()
-    )
-}
-
 fn system_prompt(
     workspace: &std::path::Path,
     tools: &[String],
@@ -3931,6 +3923,7 @@ fn system_prompt(
              Rules:\n\
              - Complete the delegated task and return a concise, self-contained result.\n\
              - Work only inside the workspace and the files assigned by the parent.\n\
+             - The workspace is your current working directory. Bash commands run there; use relative paths.\n\
              - Read a file before editing it.\n\
              - Do not ask follow-up questions and do not spawn other subagents.\n\
              - Do not invent tool output; if a tool fails, report the exact error.\n\
@@ -4035,6 +4028,7 @@ fn system_prompt(
          - A .json design spec is not an image. Use the run_spec tool or bash for JSON specs; never pass a JSON file to document_open.\n\
          - If a tool fails because of a file type or format error, stop and ask. Never create a replacement canvas, substitute another task, or improvise a design after such a failure.\n\
          - Read a file before editing it.\n\
+         - The workspace is your current working directory. Bash commands run there; use relative paths.\n\
          - Shell commands must be non-interactive.\n\
          - Linux administration is part of your job. Inspect the live system before changes (uname, lspci, df, free, systemctl, journalctl), prefer reversible actions, and ask before reboots, partitioning, or package removal.\n\
          - Local Harness runs on the host, not in a sandbox: bash and host_bash reach the same system, so systemctl, journalctl, host df, and host paths work from either.\n\
@@ -4115,6 +4109,7 @@ fn lean_system_prompt(
          Use a tool whenever the task requires reading, writing, listing, or running something; otherwise answer directly.\n\
          Rules:\n\
          - Read a file before editing it.\n\
+         - The workspace is your current working directory. Bash commands run there; use relative paths.\n\
          - For targeted changes to existing files, prefer edit_file or patch. Use write_file only for new files or when replacing the whole file is necessary.\n\
          - Never invent tool output. If a tool fails, report the error.\n\
          - Shell commands must be non-interactive.\n\
@@ -4287,11 +4282,8 @@ mod history_projection_tests {
         assert_eq!(a, b);
         assert!(!a.contains("/tmp/harness-cache-a"));
         assert!(!a.contains("/tmp/harness-cache-b"));
+        assert!(a.contains("The workspace is your current working directory"));
         assert!(a.contains("at most 5 short bullets"));
-        assert_eq!(
-            super::with_workspace_context(Path::new("/tmp/ws"), "task"),
-            "Current workspace: `/tmp/ws`.\n\ntask"
-        );
     }
 
     #[test]
@@ -4313,6 +4305,7 @@ mod history_projection_tests {
         assert!(prompt.contains("tool_search"));
         assert!(prompt.contains("Read a file before editing it."));
         assert!(prompt.contains("prefer edit_file or patch"));
+        assert!(prompt.contains("The workspace is your current working directory"));
         assert!(prompt.contains("Do not write explanatory text before or between tool calls"));
         assert!(prompt.contains("at most 5 short bullets"));
         assert!(!prompt.contains("Journal runbook"));
