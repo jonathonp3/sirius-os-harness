@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.23" date="2026-12-25">
+      <description>
+        <p>Move per-run workspace context into the user message so the system prompt and tool schemas remain cacheable across sessions.</p>
+      </description>
+    </release>
     <release version="0.4.22" date="2026-12-25">
       <description>
         <p>Prefer targeted edits for existing files and keep explanatory text out of tool turns in lean mode.</p>

@@ -730,9 +730,10 @@ pub async fn run_with_images(
             "history: shortened {pruned_tools} older tool output(s)"
         ));
     }
+    let task_prompt = with_workspace_context(&config.workspace, prompt);
     if fresh {
         messages.push(Message::system(system));
-        messages.push(Message::user_with_images(prompt, images.clone()));
+        messages.push(Message::user_with_images(&task_prompt, images.clone()));
     } else {
         if messages
             .first()
@@ -743,7 +744,7 @@ pub async fn run_with_images(
         } else {
             messages.insert(0, Message::system(system));
         }
-        messages.push(Message::user_with_images(prompt, images.clone()));
+        messages.push(Message::user_with_images(&task_prompt, images.clone()));
     }
 
     sink.session(&session.id);
@@ -1348,7 +1349,7 @@ pub async fn run_with_images(
                                 usage: final_usage,
                             });
                         }
-                        let next = task.prompt();
+                        let next = with_workspace_context(&config.workspace, &task.prompt());
                         messages.clear();
                         messages.push(Message::system(system_for_steps.clone()));
                         let user = Message::user(next.clone());
@@ -3894,6 +3895,13 @@ fn frozen_profile(fresh_session: bool) -> Option<String> {
     chosen.filter(|text| !text.trim().is_empty())
 }
 
+fn with_workspace_context(workspace: &Path, prompt: &str) -> String {
+    format!(
+        "Current workspace: `{}`.\n\n{prompt}",
+        workspace.display()
+    )
+}
+
 fn system_prompt(
     workspace: &std::path::Path,
     tools: &[String],
@@ -3929,9 +3937,7 @@ fn system_prompt(
              - Shell commands must be non-interactive.\n\
              - To create a file, call write_file with BOTH arguments: `path` and `content`. For targeted changes to an existing file, prefer edit_file or patch. Never omit `path`.\n\
              - If a tool says `path` is missing, retry once with an explicit path such as `sober-shader-web/index.html`.\n\
-             - Keep the final report short: what changed, where, and what you verified.\n\
-             \nCurrent workspace: `{}`.\n",
-            workspace.display()
+             - Keep the final report short: what changed, where, and what you verified.\n",
         );
     }
     if has_tool_search {
@@ -4078,9 +4084,6 @@ fn system_prompt(
         prompt.push_str(&orchestrator_policy(workspace));
         prompt.push_str("\n=== END ORCHESTRATOR POLICY ===\n");
     }
-    // Per-run workspace information belongs after the static prompt so provider
-    // prefix caches survive across sessions and workspaces.
-    prompt.push_str(&format!("\n\nCurrent workspace: `{}`.\n", workspace.display()));
     prompt
 }
 
@@ -4133,10 +4136,6 @@ fn lean_system_prompt(
         prompt.push_str(&orchestrator_policy(workspace));
         prompt.push_str("\n=== END ORCHESTRATOR POLICY ===\n");
     }
-    prompt.push_str(&format!(
-        "\n\nCurrent workspace: `{}`.\n",
-        workspace.display()
-    ));
     prompt
 }
 
@@ -4285,13 +4284,14 @@ mod history_projection_tests {
             AgentMode::Chat,
             false,
         );
-        let (prefix_a, _) = a.rsplit_once("/tmp/harness-cache-a").unwrap();
-        let (prefix_b, _) = b.rsplit_once("/tmp/harness-cache-b").unwrap();
-        assert_eq!(prefix_a, prefix_b);
-        assert!(!prefix_a.contains("/tmp/harness-cache-a"));
-        assert!(a.ends_with("Current workspace: `/tmp/harness-cache-a`.\n"));
-        assert!(b.ends_with("Current workspace: `/tmp/harness-cache-b`.\n"));
+        assert_eq!(a, b);
+        assert!(!a.contains("/tmp/harness-cache-a"));
+        assert!(!a.contains("/tmp/harness-cache-b"));
         assert!(a.contains("at most 5 short bullets"));
+        assert_eq!(
+            super::with_workspace_context(Path::new("/tmp/ws"), "task"),
+            "Current workspace: `/tmp/ws`.\n\ntask"
+        );
     }
 
     #[test]
