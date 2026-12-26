@@ -91,6 +91,28 @@ HARNESS_MAX_TOKENS=8192 ./target/release/harness-desktop serve --port 8797 --tok
 
 ## Verify the change
 
+### Reasoning and the output budget
+
+Local reasoning models emit `reasoning_content` before the final `content`. Both
+count against **Max output tokens** (`max_tokens` / `--predict`). With a high
+reasoning effort, the model can consume the entire 2,048-token allowance while
+thinking, finish with `finish_reason: length`, and have no room left for an
+answer. That is why the reasoning trace can look cut short and the reply can be
+empty.
+
+The agent now retries that exact case once with extended reasoning disabled, so
+the turn still produces an answer. The first reasoning trace remains visible;
+the retry does not add another reasoning block.
+
+The collapsed `Thinking · …` row is intentionally a one-line summary capped at
+120 characters. Click it to show the full trace. **Collapse work details → On
+completion** closes work rows when the answer finishes; set that to **On next
+message** if you want them to stay open.
+
+To allow longer thinking, raise **Max output tokens** (or `HARNESS_MAX_TOKENS`)
+or lower **Reasoning effort**. Raising the output allowance reduces the prompt
+budget by the same amount.
+
 Sessions record per-turn metrics, which is the quickest way to confirm a budget
 took effect:
 

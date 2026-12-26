@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.27" date="2026-12-26">
+      <description>
+        <p>Preserve the Thinking row after a response finishes so its full reasoning trace remains expandable even when the reply has no tool cards.</p>
+      </description>
+    </release>
     <release version="0.4.26" date="2026-12-26">
       <description>
         <p>Fix clickable file paths in chat after tool cards: keep the whole path underlined, stop link styling from bleeding into inline code, and keep left-click and right-click actions consistent.</p>

@@ -1102,10 +1102,16 @@ impl ChatView {
     }
 
     pub fn add_reasoning(&self, text: &str) -> (gtk::Expander, gtk::Label) {
+        // The expander is a child anchor in the same buffer. Keep it by
+        // styling the response in place at finish; otherwise a reasoning-only
+        // reply is deleted and re-rendered from the final text, losing the
+        // trace.
+        self.tools_in_response.set(true);
         let label = gtk::Label::new(Some(text));
         label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
         let detail = self.work_detail.get();
         let expander = gtk::Expander::new(Some(&reasoning_label(text, true)));
+        expander.set_tooltip_text(Some("Click to show the full reasoning trace"));
         expander.set_visible(detail != WorkDetail::Compact);
         expander.set_expanded(matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
         expander.set_child(Some(&label));

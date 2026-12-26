@@ -961,6 +961,7 @@ pub async fn run_with_images(
             let repeat_flag = Arc::new(AtomicBool::new(false));
             let repeat_cancel = config.cancel.clone();
             let mut repeat_guard = RepetitionGuard::default();
+            let mut retry_without_reasoning = false;
             let turn = loop {
                 let suppress_pre_tool = forced_tool.is_some();
                 let mut deferred = String::new();
@@ -986,21 +987,27 @@ pub async fn run_with_images(
                             sink.token(text);
                         }
                     };
+                    let think = config.think && !retry_without_reasoning;
+                    let effort = if retry_without_reasoning {
+                        None
+                    } else {
+                        config.reasoning_effort.as_deref()
+                    };
                     let result = client
                         .complete(
                             &messages,
                             &definitions,
                             config.max_tokens,
                             config.temperature,
-                            config.think,
-                            config.reasoning_effort.as_deref(),
+                            think,
+                            effort,
                             config.cancel.as_ref(),
                             forced_tool,
                             &mut on_delta,
                         )
                         .await;
                     drop(on_delta);
-                    model_ms = model_started.elapsed().as_millis() as u64;
+                    model_ms = model_ms.saturating_add(model_started.elapsed().as_millis() as u64);
                     result
                 };
                 if repeat_flag.load(Ordering::SeqCst) {
@@ -1012,6 +1019,23 @@ pub async fn run_with_images(
                 }
                 match result {
                     Ok(turn) => {
+                        let empty_reasoning_turn = turn.tool_calls.is_empty()
+                            && turn.content.trim().is_empty()
+                            && turn.finish_reason.as_deref() == Some("length");
+                        if empty_reasoning_turn
+                            && !retry_without_reasoning
+                            && !config.remote
+                            && (config.think
+                                || config.reasoning_effort.as_deref().is_some_and(|level| {
+                                    !matches!(level, "off" | "none")
+                                }))
+                        {
+                            retry_without_reasoning = true;
+                            sink.notice(
+                                "reasoning used the full output limit; retrying this turn without extended reasoning",
+                            );
+                            continue;
+                        }
                         if !deferred.is_empty() {
                             if turn.tool_calls.is_empty() {
                                 sink.token(&deferred);

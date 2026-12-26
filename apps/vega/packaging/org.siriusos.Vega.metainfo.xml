@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.65" date="2026-12-26">
+      <description>
+        <p>Preserve the Thinking trace after a response finishes and retry an empty reasoning-only turn once without extended reasoning, so reasoning no longer consumes the whole output budget and leaves a blank answer.</p>
+      </description>
+    </release>
     <release version="1.2.64" date="2026-12-26">
       <description>
         <p>Quiet session auto-approval: Until done now approves remaining tool calls inside the engine and prints one summary notice instead of one auto-approved marker per bash command.</p>

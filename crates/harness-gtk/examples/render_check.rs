@@ -40,6 +40,22 @@ fn main() {
     println!("TAG md-list = {}", count_tag(&buffer2, "md-list"));
     println!("TAG md-bold = {}", count_tag(&buffer2, "md-bold"));
     println!("ANCHORS = {}", count_anchors(&buffer2));
+
+    // Case 3: reasoning without any tool cards. Finishing must keep the
+    // reasoning anchor instead of deleting it and rebuilding only the answer.
+    let view3 = ChatView::new();
+    view3.append_role("Agent");
+    let mark3 = view3.begin_assistant();
+    view3.add_reasoning("first thought\nsecond thought");
+    view3.append_text("Final answer.\n");
+    view3.finish_assistant_with(&mark3, "Final answer.\n");
+    let buffer3 = view3.text.buffer();
+    println!("REASONING_ANCHORS = {}", count_anchors(&buffer3));
+    assert_eq!(
+        count_anchors(&buffer3),
+        1,
+        "finishing must preserve the reasoning expander"
+    );
 }
 
 fn count_anchors(buffer: &gtk::TextBuffer) -> i32 {

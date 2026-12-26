@@ -8596,7 +8596,7 @@ fn main() -> anyhow::Result<()> {
             let children_entry = make_entry(current_tunables.max_children.map(|value| value.to_string()), "0");
             let depth_entry = make_entry(current_tunables.max_depth.map(|value| value.to_string()), "0");
             for (title, subtitle, entry) in [
-                ("Max output tokens", "Blank = automatic from the model/server window", &tokens_entry),
+                ("Max output tokens", "Blank = automatic from the model/server window. Reasoning and the final answer share this limit.", &tokens_entry),
                 ("Max steps", "Blank = engine default; maximum agent turns per request", &steps_entry),
                 ("Temperature", "Blank = engine default; sampling temperature 0.0–2.0", &temperature_entry),
                 ("Max child agents", "Blank = engine default for orchestrator sessions", &children_entry),
