@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { DocumentsPanel, HelpPanel, LibraryPanel, MemoryPanel, ModelComparePanel, ModelDetailsPanel, ModelSettings, PerformancePanel, RemoteSettings, SessionComparePanel, SyncPanel, TunablesSettings } from "@sirius/harness-ui";
-import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, useAppActions, useAppInfo, useAppTheme, useApprovalShortcuts, useAttachments, useChatController, useChatItems, useFollowScroll, useGlobalShortcuts, useHarnessData, useOrchestratorMode, useSessionActions, useSidebarWidth, useWorkspaceActions, useWorkspacePersistence } from "@sirius/harness-ui";
-import type { ChatItem, Command, SubagentInfo } from "@sirius/harness-ui";
+import { DocumentsPanel, HelpPanel, LibraryPanel, LoopDiagnostics, MemoryPanel, ModelComparePanel, ModelDetailsPanel, ModelSettings, PerformancePanel, RemoteSettings, SessionComparePanel, SyncPanel, TunablesSettings } from "@sirius/harness-ui";
+import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, loopKindLabel, useAppActions, useAppInfo, useAppTheme, useApprovalShortcuts, useAttachments, useChatController, useChatItems, useFollowScroll, useGlobalShortcuts, useHarnessData, useOrchestratorMode, useSessionActions, useSidebarWidth, useWorkspaceActions, useWorkspacePersistence } from "@sirius/harness-ui";
+import type { ChatItem, Command, LoopDiagnostic, SubagentInfo, TunableValues } from "@sirius/harness-ui";
 import denebIcon from "./assets/lyra-icon-512.png";
 import { desktop, openExternal } from "@sirius/harness-ui";
 import type { ProviderStatus, SessionSummary, WorkflowSettings } from "@sirius/harness-ui";
@@ -93,6 +93,11 @@ export function App() {
   const { containerRef: conversationRef, contentRef: conversationContentRef, onScroll: handleConversationScroll, scrollToBottom, following } = useFollowScroll();
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loopDiagnostic, setLoopDiagnostic] = useState<LoopDiagnostic | null>(null);
+  const [loopBannerVisible, setLoopBannerVisible] = useState(false);
+  const [loopDialogOpen, setLoopDialogOpen] = useState(false);
+  const [loopTunables, setLoopTunables] = useState<TunableValues>({});
+  const memoryProfileSession = useRef<string | null | undefined>(undefined);
   const [updateStatus, setUpdateStatus] = useState("");
   const [error, setError] = useState("");
   const { attachments, setAttachments, images, setImages, addAttachment, handleFiles, handleImages } = useAttachments({ setError, setFilesOpen });
@@ -126,6 +131,10 @@ export function App() {
     items, setItems, update, prompt, busy, attachments, images, workspace, session, abort,
     approvalMode, approvalRemaining, collapseWork, setPrompt, setAttachments, setImages,
     setError, setBusy, setActiveSession, setSubagents, setCollapsedWork, refresh,
+    onLoopDiagnostic: (diagnostic) => {
+      setLoopDiagnostic(diagnostic);
+      setLoopBannerVisible(true);
+    },
     request: {
       effort: effort as "off" | "low" | "high" | "max",
       tool_profile: toolProfile as "lean" | "full",
@@ -154,6 +163,37 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, []);
+
+  useEffect(() => {
+    setLoopDiagnostic(null);
+    setLoopBannerVisible(false);
+    setLoopDialogOpen(false);
+  }, [activeSession]);
+
+  useEffect(() => {
+    if (busy) return;
+    const requested = activeSession ?? null;
+    if (memoryProfileSession.current === undefined) {
+      memoryProfileSession.current = requested;
+      return;
+    }
+    if (memoryProfileSession.current === requested) return;
+    memoryProfileSession.current = requested;
+    void client().syncMemoryProfile(requested).catch(() => {
+      if (memoryProfileSession.current === requested) memoryProfileSession.current = undefined;
+    });
+  }, [activeSession, busy]);
+
+  useEffect(() => {
+    if (!loopDialogOpen) return;
+    const bridge = desktop();
+    if (!bridge?.getTunables) return;
+    let cancelled = false;
+    bridge.getTunables().then((value) => {
+      if (!cancelled) setLoopTunables(value);
+    }).catch(() => { /* the tunables bridge is optional */ });
+    return () => { cancelled = true; };
+  }, [loopDialogOpen]);
 
   // The local model server starts on demand, so the first providers() call can
   // return an empty current_model while it loads. Poll until it appears rather
@@ -459,6 +499,24 @@ export function App() {
           onAdd={() => void addWorkspace()}
         />
 
+        {loopBannerVisible && loopDiagnostic && (
+          <div className="loop-banner" role="alert">
+            <div className="loop-banner-text">
+              <strong>Agent loop detected — {loopKindLabel(loopDiagnostic.kind)}</strong>
+              <span>Click Diagnose for the loop type, current settings, and suggested next steps.</span>
+            </div>
+            <button
+              className="primary"
+              onClick={() => {
+                setLoopBannerVisible(false);
+                setLoopDialogOpen(true);
+              }}
+            >
+              Diagnose
+            </button>
+          </div>
+        )}
+
         <section className="conversation" ref={conversationRef} onScroll={handleConversationScroll}>
           {/* The observer watches this wrapper, so any height change inside
               the transcript is followed, not just a new item appearing. */}
@@ -728,6 +786,7 @@ export function App() {
           { id: "copy-chat", label: "Copy chat transcript", run: () => void copyChat() },
           { id: "settings", label: "Open settings", hint: "⌘,", run: () => setSettingsOpen(true) },
           { id: "help", label: "Help and diagnostics", run: () => setHelpOpen(true) },
+          { id: "loop-diagnostics", label: "Loop diagnostics", run: () => setLoopDialogOpen(true) },
           { id: "refresh", label: "Refresh providers and sessions", run: () => void refresh() },
           { id: "files", label: "Browse workspace files", run: () => setFilesOpen(true) },
           { id: "documents", label: "Manage documents", run: () => setDocumentsOpen(true) },
@@ -1064,6 +1123,26 @@ export function App() {
           </aside>
         </div>
       )}
+      <LoopDiagnostics
+        open={loopDialogOpen}
+        appName="Lyra"
+        diagnostic={loopDiagnostic}
+        settings={{
+          model: providers?.current_model ?? "not connected",
+          effort,
+          toolProfile,
+          permission: permissionMode,
+          mode: orchestrator === "on" ? "Orchestrator" : plan === "on" ? "Plan" : "Chat",
+          teamwork: teamwork === "on",
+          maxSteps: typeof loopTunables.max_steps === "number" ? String(loopTunables.max_steps) : "Default",
+          maxTokens: typeof loopTunables.max_tokens === "number" ? String(loopTunables.max_tokens) : "Auto",
+        }}
+        onClose={() => setLoopDialogOpen(false)}
+        onOpenSettings={() => {
+          setLoopDialogOpen(false);
+          setSettingsOpen(true);
+        }}
+      />
     </div>
   );
 }

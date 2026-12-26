@@ -1,7 +1,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { client } from "../api";
 import type { HarnessEvent } from "../types";
-import type { ApprovalDecision, ChatApproval, ChatItem, SubagentInfo } from "./chat";
+import type { ApprovalDecision, ChatApproval, ChatItem, LoopDiagnostic, SubagentInfo } from "./chat";
 
 interface ChatEventContext {
   session: MutableRefObject<string | undefined>;
@@ -16,6 +16,7 @@ interface ChatEventContext {
   setCollapsedWork: Dispatch<SetStateAction<Set<string>>>;
   refresh: () => void;
   onDone?: (session: string, assistantId: string) => void;
+  onLoopDiagnostic?: (diagnostic: LoopDiagnostic) => void;
 }
 
 export function handleChatEvent(id: string, event: HarnessEvent, context: ChatEventContext) {
@@ -54,6 +55,9 @@ export function handleChatEvent(id: string, event: HarnessEvent, context: ChatEv
   }
   if (event.type === "notice") {
     context.update(id, (item) => ({ ...item, text: `${item.text}\n\n[${event.message}]` }));
+  }
+  if (event.type === "loop_diagnostic") {
+    context.onLoopDiagnostic?.({ kind: event.kind, detail: event.detail });
   }
   if (event.type === "subagent") {
     context.setSubagents((current) => ({

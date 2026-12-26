@@ -36,6 +36,9 @@ use harness_engine::registry;
 use harness_engine::permissions;
 use harness_engine::workspaces;
 
+mod memory_profile;
+use memory_profile::MemoryProfileManager;
+
 #[derive(Clone)]
 pub struct UiAssets {
     pub index: String,
@@ -76,6 +79,7 @@ struct AppState {
     auto_approve: bool,
     session_lock: Arc<Mutex<()>>,
     active_sessions: Arc<StdMutex<HashSet<String>>>,
+    memory_profile: Arc<MemoryProfileManager>,
     undoing: Arc<StdMutex<HashSet<String>>>,
     mcp_failures: Arc<Vec<harness_engine::mcp::McpFailure>>,
     automations: Arc<Mutex<Vec<AutomationTask>>>,
@@ -126,6 +130,7 @@ pub async fn run(
         auto_approve,
         session_lock: Arc::new(Mutex::new(())),
         active_sessions: Arc::new(StdMutex::new(HashSet::new())),
+        memory_profile: Arc::new(MemoryProfileManager::default()),
         undoing: Arc::new(StdMutex::new(HashSet::new())),
         mcp_failures,
         automations: Arc::new(Mutex::new(automation_tasks)),
@@ -160,6 +165,7 @@ pub async fn run(
         .route("/api/local-runtime", get(local_runtime))
         .route("/api/local-runtime/doctor", get(local_runtime_doctor))
         .route("/api/local-runtime/{action}", post(local_runtime_action))
+        .route("/api/memory-profile/sync", post(sync_memory_profile))
         .route("/api/performance", get(performance_history))
         .route("/api/performance/bench", post(performance_bench))
         .route("/api/model-compare", post(model_compare))
@@ -809,6 +815,9 @@ async fn select_profile(
     {
         return remote_providers_disabled();
     }
+    if let Err(error) = state.memory_profile.clear_owned() {
+        eprintln!("[memory-profile] could not clear profile before profile switch: {error}");
+    }
     let Some(file) = profile_file() else {
         return (StatusCode::CONFLICT, Json(json!({ "error": "HARNESS_PROFILE_FILE is not configured" }))).into_response();
     };
@@ -1212,6 +1221,9 @@ async fn select_provider(
     if active {
         return (StatusCode::CONFLICT, Json(json!({ "error": "a chat is running; stop it before switching providers" }))).into_response();
     }
+    if let Err(error) = state.memory_profile.clear_owned() {
+        eprintln!("[memory-profile] could not clear profile before provider switch: {error}");
+    }
     match providers::select(&body.id) {
         Ok(()) => Json(json!({
             "active": body.id,
@@ -1405,6 +1417,48 @@ async fn local_runtime_action(
         Err(error) => {
             (StatusCode::BAD_GATEWAY, Json(json!({ "error": format!("{error:#}") }))).into_response()
         }
+    }
+}
+
+#[derive(Deserialize)]
+struct MemoryProfileSyncBody {
+    #[serde(default)]
+    session: Option<String>,
+}
+
+/// Sync the temporary long-context profile with the chat currently displayed.
+/// Lyra calls this when the active chat changes while the app is idle.
+async fn sync_memory_profile(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<MemoryProfileSyncBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    let active = state
+        .active_sessions
+        .lock()
+        .map(|active| !active.is_empty())
+        .unwrap_or(true);
+    if active {
+        return Json(json!({ "ok": true, "skipped": "a chat is running" })).into_response();
+    }
+    let manager = state.memory_profile.clone();
+    let session = body.session.clone();
+    match tokio::task::spawn_blocking(move || manager.sync_session(session.as_deref())).await {
+        Ok(Ok(reset)) => Json(json!({ "ok": true, "reset": reset })).into_response(),
+        Ok(Err(error)) => (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({ "error": format!("memory profile reset failed: {error}") })),
+        )
+            .into_response(),
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("memory profile reset task failed: {error}") })),
+        )
+            .into_response(),
     }
 }
 
@@ -1725,6 +1779,12 @@ async fn select_local_model(
         .unwrap_or(true);
     if active {
         return (StatusCode::CONFLICT, Json(json!({ "error": "a chat is running; stop it before switching models" }))).into_response();
+    }
+    let manager = state.memory_profile.clone();
+    match tokio::task::spawn_blocking(move || manager.reset()).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => eprintln!("[memory-profile] could not reset before model switch: {error}"),
+        Err(error) => eprintln!("[memory-profile] model-switch reset task failed: {error}"),
     }
     match modelctl(&["select", &body.path]).await {
         Ok(output) => match serde_json::from_str::<Value>(&output) {
@@ -3126,6 +3186,18 @@ async fn chat(
                 return;
             }
         };
+        // A long-context profile belongs to the chat that expanded it. Reset it
+        // before a different chat runs, even if the client missed the chat
+        // switch notification.
+        let memory_profile = task_state.memory_profile.clone();
+        let profile_session = session.id.clone();
+        match tokio::task::spawn_blocking(move || {
+            memory_profile.sync_session(Some(&profile_session))
+        }).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => eprintln!("[memory-profile] could not reset stale chat profile: {error}"),
+            Err(error) => eprintln!("[memory-profile] chat-profile sync task failed: {error}"),
+        }
         let mut config = task_state.config.clone();
         let supplied_limits: Vec<u32> = [
             body.max_tokens,
@@ -3267,7 +3339,12 @@ async fn chat(
                 cancel: task_cancel.clone(),
             })
         };
-        let mut sink = ChannelSink { tx: tx.clone() };
+        let allow_memory_profile = !config.remote;
+        let mut sink = ChannelSink {
+            tx: tx.clone(),
+            memory_profile: task_state.memory_profile.clone(),
+            allow_memory_profile,
+        };
         let images: Vec<String> = body
             .attachments
             .iter()
@@ -4550,6 +4627,9 @@ fn to_event(event: SseEvent) -> Event {
         SseEvent::Approval { id, name, arguments, reason } => Event::default()
             .event("approval")
             .data(json!({ "id": id, "name": name, "arguments": arguments, "reason": reason }).to_string()),
+        SseEvent::LoopDiagnostic { kind, detail } => Event::default()
+            .event("loop_diagnostic")
+            .data(json!({ "kind": kind, "detail": detail }).to_string()),
         SseEvent::Done { session, prompt_tokens, completion_tokens, cached_tokens } => {
             let cache_miss_tokens = prompt_tokens.saturating_sub(cached_tokens);
             let cache_hit_rate = if prompt_tokens == 0 {
@@ -4652,6 +4732,8 @@ impl Approver for SseApprover {
 
 struct ChannelSink {
     tx: mpsc::UnboundedSender<SseEvent>,
+    memory_profile: Arc<MemoryProfileManager>,
+    allow_memory_profile: bool,
 }
 
 impl EventSink for ChannelSink {
@@ -4690,6 +4772,25 @@ impl EventSink for ChannelSink {
         let _ = self.tx.send(SseEvent::Notice(text.to_string()));
     }
 
+    fn loop_detected(&mut self, kind: &str, detail: &str) {
+        let _ = self.tx.send(SseEvent::LoopDiagnostic {
+            kind: kind.to_string(),
+            detail: detail.to_string(),
+        });
+    }
+
+    fn request_context(
+        &mut self,
+        session: &str,
+        required: usize,
+        current_limit: usize,
+    ) -> Option<usize> {
+        if !self.allow_memory_profile {
+            return None;
+        }
+        self.memory_profile.promote(session, required, current_limit)
+    }
+
     fn subagent(&mut self, task_id: &str, state: &str, detail: &str) {
         let _ = self.tx.send(SseEvent::Subagent {
             task_id: task_id.to_string(),
@@ -4699,6 +4800,32 @@ impl EventSink for ChannelSink {
     }
 
     fn usage(&mut self, _prompt: u64, _completion: u64, _cached: u64) {}
+}
+
+#[cfg(test)]
+mod loop_event_tests {
+    use super::{ChannelSink, MemoryProfileManager, SseEvent};
+    use harness_engine::agent::EventSink;
+    use std::sync::Arc;
+    use tokio::sync::mpsc;
+
+    #[test]
+    fn loop_diagnostics_are_forwarded_to_the_client_channel() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let mut sink = ChannelSink {
+            tx,
+            memory_profile: Arc::new(MemoryProfileManager::default()),
+            allow_memory_profile: false,
+        };
+        sink.loop_detected("repeated_tool", "same arguments");
+        match rx.try_recv().expect("loop event") {
+            SseEvent::LoopDiagnostic { kind, detail } => {
+                assert_eq!(kind, "repeated_tool");
+                assert_eq!(detail, "same arguments");
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -39,6 +39,7 @@ export * from "./ui/useWorkspaceActions";
 export * from "./ui/DocumentsPanel";
 export * from "./ui/HelpPanel";
 export * from "./ui/LibraryPanel";
+export * from "./ui/LoopDiagnostics";
 export * from "./ui/MemoryPanel";
 export * from "./ui/ModelComparePanel";
 export * from "./ui/ModelDetailsPanel";

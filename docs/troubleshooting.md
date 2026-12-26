@@ -241,10 +241,10 @@ HARNESS_WORKFLOW_MAX_STEPS=32 ...
 Prefer a narrower task or a batched discovery command over raising these values
 indefinitely; larger budgets increase model time and KV-cache use.
 
-Vega now detects the same tool call repeated with identical arguments. After
-three repeats it asks the model to stop and answer; after six it aborts with a
-`tool loop detected` error. When the guard fires, Vega shows a **Diagnose**
-banner above the chat. The diagnostic window identifies whether the loop was a
+Vega and Lyra detect the same tool call repeated with identical arguments.
+After three repeats the engine asks the model to stop and answer; after six it
+aborts with a `tool loop detected` error. When the guard fires, both apps show
+a **Diagnose** banner above the chat. The diagnostic window identifies whether the loop was a
 repeated tool call, repeated read, repeated stored-result retrieval, or repeated
 model output, then shows the current model, effort, tool profile, permission,
 and step/token limits. Use it to decide whether to lower effort, switch to the

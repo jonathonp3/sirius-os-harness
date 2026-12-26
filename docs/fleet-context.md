@@ -95,9 +95,9 @@ If that line appears, remove the KV flags or reduce context instead.
 ```
 
 Additional tunable keys: `n_cpu_moe`, `threads`, `flash_attn`.
-`kv_offload: false` moves the whole KV cache to RAM. Vega uses this in a
-temporary `session-profile.json` overlay for its 49,152-token long-chat tier;
-see [Session memory profiles](llama-service.md#session-memory-profiles).
+`kv_offload: false` moves the whole KV cache to RAM. Vega and Lyra use this in
+a temporary `session-profile.json` overlay for their 49,152-token long-chat
+tier; see [Session memory profiles](llama-service.md#session-memory-profiles).
 Environment fallbacks: `HARNESS_LLAMA_CTX`, `HARNESS_LLAMA_PARALLEL`,
 `HARNESS_LLAMA_KV_TYPE`, `HARNESS_LLAMA_PREDICT`, `HARNESS_LLAMA_THREADS`,
 `HARNESS_LLAMA_FLASH_ATTN`, `HARNESS_LLAMA_KV_OFFLOAD`.
@@ -160,8 +160,8 @@ uses the smaller of the profile limit and the server's reported context.
 
 ## Verification
 
-The host now reports 32768 with 1 slot (49152 CPU-KV while a long Vega chat is
-active). Earlier fleet verification reported Kyle 24576 with 1 slot,
+The host now reports 32768 with 1 slot (49152 CPU-KV while a long Vega or Lyra
+chat is active). Earlier fleet verification reported Kyle 24576 with 1 slot,
 Lucas/Nicholas 12288 with 1 slot, and Yoga 16384 with 1 slot. Taurus runs a
 separate 35B endpoint on 8090 at 16384/1; its 9B llama service is inactive.
 

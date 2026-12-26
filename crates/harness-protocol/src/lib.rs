@@ -12,6 +12,7 @@ pub enum SseEvent {
     Notice(String),
     Subagent { task_id: String, state: String, detail: String },
     Approval { id: String, name: String, arguments: String, reason: String },
+    LoopDiagnostic { kind: String, detail: String },
     Done { session: String, prompt_tokens: u64, completion_tokens: u64, cached_tokens: u64 },
     Error { message: String },
 }

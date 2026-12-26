@@ -1,5 +1,6 @@
 export type ChatTool = { name: string; arguments: string; preview?: string };
 export type ChatApproval = { id: string; name: string; arguments: string; reason: string };
+export type LoopDiagnostic = { kind: string; detail: string };
 export type ChatItem = {
   id: string;
   role: "user" | "assistant" | "notice";
@@ -11,6 +12,34 @@ export type ChatItem = {
 };
 export type SubagentInfo = { task_id: string; state: string; detail: string };
 export type ApprovalDecision = "once" | "count" | "session";
+
+export function loopKindLabel(kind: string): string {
+  switch (kind) {
+    case "repeated_tool":
+      return "Repeated tool call";
+    case "read_loop":
+      return "Repeated file read";
+    case "assistant_repetition":
+      return "Repeated model output";
+    case "tool_result_get":
+      return "Repeated stored tool retrieval";
+    default:
+      return "Agent loop";
+  }
+}
+
+export function loopAdvice(kind: string): string {
+  if (kind === "repeated_tool" || kind === "read_loop") {
+    return "The model is retrying the same reasoning step rather than making progress. Lower effort one step, use the Lean tool profile, narrow the request, or start a new chat. Raise max steps only if the task genuinely needs more steps.";
+  }
+  if (kind === "assistant_repetition") {
+    return "The model repeated its own generated text. Lower effort, check that the output token budget is not too small, or switch to another model.";
+  }
+  if (kind === "tool_result_get") {
+    return "The model kept retrieving stored tool results. Start a fresh chat, reduce context, or avoid continuing a very long tool trace.";
+  }
+  return "Review the prompt and current settings, then start a new chat if the guard keeps firing. The guard stops retries before the model burns the full step budget.";
+}
 
 export const makeId = () => crypto.randomUUID();
 

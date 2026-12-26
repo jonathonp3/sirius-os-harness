@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
 import { spawn, ChildProcess } from "node:child_process";
 import { createServer as createNetServer } from "node:net";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { homedir, tmpdir } from "node:os";
@@ -92,6 +92,38 @@ function lease(action: "acquire" | "release"): void {
   const child = spawn(helper, [action, "--pid", String(process.pid)], { stdio: "ignore", detached: true });
   child.on("error", () => {});
   child.unref();
+}
+
+function clearOwnedMemoryProfile(): boolean {
+  const pid = server?.pid;
+  if (!pid) return false;
+  const profilePath = join(
+    process.env.XDG_CONFIG_HOME ?? join(HOME, ".config"),
+    "sirius-harness",
+    "session-profile.json",
+  );
+  try {
+    const profile = JSON.parse(readFileSync(profilePath, "utf8")) as { pid?: number };
+    if (profile.pid === pid) {
+      unlinkSync(profilePath);
+      return true;
+    }
+  } catch {
+    // No temporary profile exists.
+  }
+  return false;
+}
+
+function restartModelServer(): Promise<void> {
+  const helper = existsSync(INSTALLED_MODELCTL) ? INSTALLED_MODELCTL
+    : existsSync(BUNDLED_MODELCTL) ? BUNDLED_MODELCTL
+    : null;
+  if (!helper) return Promise.resolve();
+  return new Promise((resolve) => {
+    const child = spawn(helper, ["restart"], { stdio: "ignore" });
+    child.on("error", () => resolve());
+    child.on("close", () => resolve());
+  });
 }
 
 function health(): Promise<boolean> {
@@ -332,6 +364,8 @@ function checkSkillUpdates(): Promise<SkillUpdate | null> {
 }
 
 async function restartBackend(): Promise<void> {
+  const hadProfile = clearOwnedMemoryProfile();
+  if (hadProfile) await restartModelServer();
   server?.kill("SIGTERM");
   server = null;
   await new Promise((resolve) => setTimeout(resolve, 500));
@@ -604,12 +638,14 @@ if (!gotLock) {
 }
 
 app.on("window-all-closed", () => {
+  clearOwnedMemoryProfile();
   server?.kill("SIGTERM");
   server = null;
   app.quit();
 });
 
 app.on("before-quit", () => {
+  clearOwnedMemoryProfile();
   server?.kill("SIGTERM");
   server = null;
   lease("release");

@@ -168,6 +168,13 @@ Lyra is the local-model edition of Deneb.
   shared-session import; optional hosted sync with authenticated accounts.
 - Prompt & workflow library shared with Vega, with built-in/user prompt
   templates and named workflow presets.
+- Loop guard hits show the same clickable **Diagnose** banner and **Loop
+  diagnostics** window as Vega (also available from the command palette),
+  including the loop kind, current limits, and suggested next steps.
+- Long local chats promote to a temporary 49,152-token CPU-KV profile before
+  the 80%-of-budget compaction point. The profile stays with the active chat
+  and resets when the chat or model changes, when the backend restarts, or
+  when Lyra closes.
 
 ### Local models and runtime
 

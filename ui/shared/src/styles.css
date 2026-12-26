@@ -128,6 +128,46 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #aab4c4; font-size:
 
 .error { margin: 0 1.5rem .5rem; border: 1px solid #5b2530; background: #1d1014; color: #ff9bad; padding: .65rem .8rem; border-radius: 8px; font-size: .85rem; }
 
+.loop-banner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 1.5rem .75rem; padding: .65rem .85rem; border: 1px solid #6e4a1c; background: #2a1d0c; color: #ffd8a6; border-radius: 8px; }
+
+.loop-banner-text { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+
+.loop-banner-text strong { font-size: .88rem; }
+
+.loop-banner-text span { font-size: .8rem; }
+
+.loop-banner button { flex: 0 0 auto; }
+
+.loop-dialog-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; z-index: 30; padding: 1rem; }
+
+.loop-dialog { width: min(46rem, 100%); max-height: calc(100vh - 2rem); overflow: auto; background: #0e1115; color: #e8eaee; border: 1px solid #232a35; border-radius: 12px; padding: 1.1rem 1.2rem; box-shadow: 0 20px 60px rgba(0, 0, 0, .45); }
+
+.loop-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }
+
+.loop-dialog h3 { margin: 0 0 .35rem; font-size: 1rem; text-transform: none; letter-spacing: 0; color: inherit; }
+
+.loop-dialog h4 { margin: 1rem 0 .45rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: #8b96a6; }
+
+.loop-dialog-kind { font-weight: 600; margin-bottom: .35rem; }
+
+.loop-dialog-detail, .loop-dialog-advice { margin: 0; line-height: 1.45; white-space: pre-wrap; }
+
+.loop-dialog-settings { display: flex; flex-direction: column; gap: .35rem; margin: 0; font-size: .85rem; }
+
+.loop-dialog-setting { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: .85rem; }
+
+.loop-dialog-setting dt { color: #8b96a6; margin: 0; }
+
+.loop-dialog-setting dd { margin: 0; overflow-wrap: anywhere; }
+
+.loop-dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; flex-wrap: wrap; }
+
+html[data-theme="light"] .loop-banner { border-color: #d9b77e; background: #fff6e8; color: #6b4a15; }
+
+html[data-theme="light"] .loop-dialog { background: #fff; color: #1b2028; border-color: #d5dbe3; }
+
+html[data-theme="light"] .loop-dialog h4, html[data-theme="light"] .loop-dialog-setting dt { color: #667085; }
+
 .composer { border-top: 1px solid #1d222a; padding: 1rem 1.25rem 1.25rem; width: 100%; box-sizing: border-box; flex: 0 0 auto; max-height: 50vh; overflow-y: auto; }
 
 .composer-hint { display: inline-flex; align-items: center; gap: .25rem; color: inherit; opacity: .7; border: 1px solid currentColor; border-radius: 999px; padding: .12rem .45rem; white-space: nowrap; }

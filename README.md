@@ -124,6 +124,10 @@ unless enabled in **Settings → Remote providers**.
 - **Library:** built-in and saved prompt templates plus named workflow presets.
 - **Help:** diagnostics, model-server probe, update checks, and troubleshooting.
 - **Performance:** benchmark history, tune results, and on-demand benchmark run.
+- **Loop diagnostics:** the same clickable **Diagnose** banner and
+  **Loop diagnostics** window as Vega, also available from the command palette.
+- **Long local chats:** temporary 49,152-token CPU-KV promotion before
+  compaction, reset on chat/model changes, backend restart, or app exit.
 
 **Why local first:** Lyra is the Electron equivalent of Vega. Local llama.cpp
 and hidden remote providers are the default, so a local-model user gets a

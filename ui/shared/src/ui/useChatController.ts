@@ -1,6 +1,6 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { ChatRequest, HarnessEvent } from "../types";
-import type { ApprovalDecision, ChatApproval, ChatItem, SubagentInfo } from "./chat";
+import type { ApprovalDecision, ChatApproval, ChatItem, LoopDiagnostic, SubagentInfo } from "./chat";
 import { decideChatApproval, handleChatEvent, terminateChatSubagent } from "./chatControl";
 import { sendChatPrompt } from "./sendChat";
 
@@ -29,6 +29,7 @@ export function useChatController({
   refresh,
   request,
   onDone,
+  onLoopDiagnostic,
 }: {
   items: ChatItem[];
   setItems: Dispatch<SetStateAction<ChatItem[]>>;
@@ -54,6 +55,7 @@ export function useChatController({
   refresh: () => void;
   request: Omit<ChatRequest, "prompt" | "session" | "workspace" | "attachments">;
   onDone?: (session: string, assistantId: string) => void;
+  onLoopDiagnostic?: (diagnostic: LoopDiagnostic) => void;
 }) {
   function handleEvent(id: string, event: HarnessEvent) {
     handleChatEvent(id, event, {
@@ -69,6 +71,7 @@ export function useChatController({
       setCollapsedWork,
       refresh,
       onDone,
+      onLoopDiagnostic,
     });
   }
 

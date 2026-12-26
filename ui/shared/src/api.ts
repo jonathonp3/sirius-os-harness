@@ -193,6 +193,16 @@ export class HarnessClient {
     if (!response.ok) throw new Error(await errorText(response));
   }
 
+  async syncMemoryProfile(session: string | null): Promise<{ reset?: boolean; skipped?: string }> {
+    const response = await fetch(this.url("/api/memory-profile/sync"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ session }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json();
+  }
+
   async setRemoteProviders(enabled: boolean): Promise<{
     enabled: boolean;
     restart_required: boolean;

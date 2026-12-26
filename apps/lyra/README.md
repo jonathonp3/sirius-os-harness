@@ -67,5 +67,15 @@ The settings panel is local-first:
   providers, the provider manager, and the secrets file path. Turning it off
   returns to local-only mode.
 
+## Chat behavior
+
+- Loop guard hits show a clickable **Diagnose** banner above the chat. It opens
+  the **Loop diagnostics** window with the loop kind, current model/limits, and
+  suggested next steps; the same window is available in the command palette.
+- Long local chats promote to a temporary 49,152-token CPU-KV profile before
+  the 80%-of-budget compaction point. The profile stays with the active chat
+  and resets when the chat or model changes, when the backend restarts, or when
+  Lyra quits. `HARNESS_CONTEXT_LIMIT` below 49,152 prevents promotion.
+
 The composer's **Copy chat** button (also available from the command palette)
 copies the role-labelled transcript to the system clipboard.
