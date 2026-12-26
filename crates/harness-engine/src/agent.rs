@@ -63,6 +63,7 @@ const JOURNAL_SKILL: &str = include_str!("skills/journal-check/SKILL.md");
 pub trait EventSink: Send {
     fn session(&mut self, _id: &str) {}
     fn notice(&mut self, _text: &str) {}
+    fn loop_detected(&mut self, _kind: &str, _detail: &str) {}
     fn step(&mut self, _step: usize) {}
     fn token(&mut self, _text: &str) {}
     fn reasoning(&mut self, _text: &str) {}
@@ -956,6 +957,10 @@ pub async fn run_with_images(
                     result
                 };
                 if repeat_flag.load(Ordering::SeqCst) {
+                    sink.loop_detected(
+                        "assistant_repetition",
+                        "The model repeated the same generated text before the token limit; the run was stopped.",
+                    );
                     bail!("assistant repetition loop detected; stopped before the token limit");
                 }
                 match result {
@@ -1225,6 +1230,10 @@ pub async fn run_with_images(
                 if call.function.name == "tool_result_get" {
                     retrieval_streak += 1;
                     if retrieval_streak > 8 {
+                        sink.loop_detected(
+                            "tool_result_get",
+                            "The model retrieved a stored tool result eight times in a row without making progress.",
+                        );
                         bail!("tool_result_get loop detected: eight consecutive result retrievals without progress");
                     }
                 } else {
@@ -1240,10 +1249,24 @@ pub async fn run_with_images(
                 }
                 if repeat_count >= 3 && !loop_guarded {
                     loop_guarded = true;
+                    sink.loop_detected(
+                        "repeated_tool",
+                        &format!(
+                            "`{}` was called {} times with identical arguments; the loop guard asked the model to stop calling tools.",
+                            call.function.name, repeat_count
+                        ),
+                    );
                     messages.push(Message::user(
                         "[Loop guard] You have called the same tool with the same arguments three times. Stop calling tools and answer the user now with the information you already have. If the task cannot be completed, report the exact failure instead of retrying.",
                     ));
                 } else if repeat_count >= 6 {
+                    sink.loop_detected(
+                        "repeated_tool",
+                        &format!(
+                            "`{}` was called {} times with identical arguments; the run was aborted.",
+                            call.function.name, repeat_count
+                        ),
+                    );
                     bail!(
                         "tool loop detected: repeated {} with the same arguments {} times",
                         call.function.name,
@@ -1263,6 +1286,14 @@ pub async fn run_with_images(
                         ));
                     }
                     if family_count >= 4 {
+                        if family_count == 4 {
+                            sink.loop_detected(
+                                "read_loop",
+                                &format!(
+                                    "The same tool family read `{family}` four times; the repeated read was blocked."
+                                ),
+                            );
+                        }
                         let message = format!(
                             "Read-loop guard: `{family}` has already been read {family_count} times. It was blocked. Do not read the same file/path again; act on the content you have (edit, test, or complete_step)."
                         );

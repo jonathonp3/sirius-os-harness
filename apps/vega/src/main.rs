@@ -317,6 +317,7 @@ enum UiEvent {
     ToolCall { name: String, arguments: String },
     ToolResult(String),
     Subagent { task_id: String, state: String, detail: String },
+    LoopDiagnostic { kind: String, detail: String },
     Approval { request: ApprovalRequest, responder: oneshot::Sender<bool> },
     ModelReady(String),
     ModelFailed(String),
@@ -331,6 +332,12 @@ struct SubagentInfo {
     detail: String,
 }
 
+#[derive(Clone)]
+struct LoopDiagnostic {
+    kind: String,
+    detail: String,
+}
+
 struct Sink(UnboundedSender<UiEvent>);
 impl EventSink for Sink {
     fn session(&mut self, id: &str) { let _ = self.0.send(UiEvent::Session(id.to_string())); }
@@ -338,6 +345,12 @@ impl EventSink for Sink {
     fn reasoning(&mut self, text: &str) { let _ = self.0.send(UiEvent::Reasoning(text.to_string())); }
     fn tool_call(&mut self, name: &str, arguments: &str) { let _ = self.0.send(UiEvent::ToolCall { name: name.to_string(), arguments: arguments.to_string() }); }
     fn tool_result(&mut self, result: &str) { let _ = self.0.send(UiEvent::ToolResult(result.to_string())); }
+    fn loop_detected(&mut self, kind: &str, detail: &str) {
+        let _ = self.0.send(UiEvent::LoopDiagnostic {
+            kind: kind.to_string(),
+            detail: detail.to_string(),
+        });
+    }
     fn subagent(&mut self, task_id: &str, state: &str, detail: &str) {
         let _ = self.0.send(UiEvent::Subagent {
             task_id: task_id.to_string(),
@@ -387,6 +400,10 @@ struct AppState {
     pending: Option<(ApprovalRequest, oneshot::Sender<bool>)>,
     approval_session: bool,
     reasoning_row: Option<(gtk::Expander, gtk::Label)>,
+    /// The most recent loop-guard report, shown through the diagnostics button.
+    loop_diagnostic: Option<LoopDiagnostic>,
+    /// Banner above the chat that appears when the loop guard trips.
+    loop_banner: Option<adw::Banner>,
     /// How much of the agent's work to show, matching Altair.
     work_detail: WorkDetail,
     /// Whether tool-call cards are shown in the chat. Off by default in Vega.
@@ -2464,6 +2481,10 @@ fn run_runtime_action(
 }
 
 fn attach_close_header(window: &adw::Window) {
+    // AdwWindow forbids gtk_window_set_titlebar(); wrap the existing content
+    // in an AdwToolbarView so the headerbar and its close button are supported.
+    let content = window.content();
+    window.set_content(None::<&gtk::Widget>);
     let header = adw::HeaderBar::new();
     header.set_show_start_title_buttons(true);
     header.set_show_end_title_buttons(true);
@@ -2472,7 +2493,12 @@ fn attach_close_header(window: &adw::Window) {
     let label = gtk::Label::new(Some(&title));
     label.add_css_class("title");
     header.set_title_widget(Some(&label));
-    window.set_titlebar(Some(&header));
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&header);
+    if let Some(content) = content {
+        toolbar.set_content(Some(&content));
+    }
+    window.set_content(Some(&toolbar));
 }
 
 fn show_setup_check(parent: &impl IsA<gtk::Window>) {
@@ -2482,7 +2508,6 @@ fn show_setup_check(parent: &impl IsA<gtk::Window>) {
         .default_width(680)
         .default_height(560)
         .build();
-    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -2504,6 +2529,7 @@ fn show_setup_check(parent: &impl IsA<gtk::Window>) {
     content.append(&status);
     content.append(&scroll);
     dialog.set_content(Some(&content));
+    attach_close_header(&dialog);
     dialog.present();
 
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -2845,7 +2871,6 @@ fn show_library(
         .default_width(740)
         .default_height(650)
         .build();
-    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -2893,6 +2918,7 @@ fn show_library(
 
     let scroll = gtk::ScrolledWindow::builder().child(&content).vexpand(true).build();
     dialog.set_content(Some(&scroll));
+    attach_close_header(&dialog);
 
     refresh_library_prompt_list(&buffer, &prompt_list, &status);
     refresh_library_preset_list(&state, &buffer, &plan_toggle, &preset_list, &status);
@@ -3105,7 +3131,6 @@ fn show_session_compare(
         .default_width(1240)
         .default_height(780)
         .build();
-    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -3125,6 +3150,7 @@ fn show_session_compare(
     paned.set_end_child(Some(&right));
     content.append(&paned);
     dialog.set_content(Some(&content));
+    attach_close_header(&dialog);
     dialog.present();
 }
 
@@ -3240,7 +3266,6 @@ fn show_sync(
         .default_width(760)
         .default_height(650)
         .build();
-    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -3365,6 +3390,7 @@ fn show_sync(
     let shared_scroll = gtk::ScrolledWindow::builder().child(&shared_list).vexpand(true).build();
     content.append(&shared_scroll);
     dialog.set_content(Some(&content));
+    attach_close_header(&dialog);
     refresh_sync_shared_list(&shared_list, &status, &state, &session_list);
 
     let save_owner = owner_entry.clone();
@@ -3521,7 +3547,6 @@ fn show_model_details(parent: &impl IsA<gtk::Window>, path: &Path) {
         .default_width(800)
         .default_height(720)
         .build();
-    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -3657,6 +3682,7 @@ fn show_model_details(parent: &impl IsA<gtk::Window>, path: &Path) {
     }
     let scroll = gtk::ScrolledWindow::builder().child(&content).vexpand(true).build();
     dialog.set_content(Some(&scroll));
+    attach_close_header(&dialog);
     dialog.present();
 }
 
@@ -3838,7 +3864,6 @@ fn show_performance(parent: &impl IsA<gtk::Window>) {
         .default_width(760)
         .default_height(700)
         .build();
-    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -3878,6 +3903,7 @@ fn show_performance(parent: &impl IsA<gtk::Window>) {
     let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
     content.append(&scroll);
     dialog.set_content(Some(&content));
+    attach_close_header(&dialog);
     refresh_performance_view(&list, &summary, &status);
 
     let refresh_list = list.clone();
@@ -3984,7 +4010,6 @@ fn show_model_compare(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState
         .default_width(1220)
         .default_height(820)
         .build();
-    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -4100,6 +4125,7 @@ fn show_model_compare(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState
     paned.set_position(600);
     content.append(&paned);
     dialog.set_content(Some(&content));
+    attach_close_header(&dialog);
 
     let run_dialog = dialog.clone();
     let run_state = state.clone();
@@ -4207,6 +4233,179 @@ fn show_model_compare(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState
     } else {
         run.set_sensitive(false);
     }
+    dialog.present();
+}
+
+fn loop_kind_label(kind: &str) -> &'static str {
+    match kind {
+        "repeated_tool" => "Repeated tool call",
+        "read_loop" => "Repeated file read",
+        "assistant_repetition" => "Repeated model output",
+        "tool_result_get" => "Repeated stored tool retrieval",
+        _ => "Agent loop",
+    }
+}
+
+fn loop_advice(kind: &str) -> &'static str {
+    match kind {
+        "repeated_tool" | "read_loop" => {
+            "The model is retrying the same reasoning step rather than making progress. Lower effort one step, use the Lean tool profile, narrow the request, or start a new chat. Raise max steps only if the task genuinely needs more steps."
+        }
+        "assistant_repetition" => {
+            "The model repeated its own generated text. Lower effort, check that the output token budget is not too small, or switch to another model."
+        }
+        "tool_result_get" => {
+            "The model kept retrieving stored tool results. Start a fresh chat, reduce context, or avoid continuing a very long tool trace."
+        }
+        _ => {
+            "Review the prompt and current settings, then start a new chat if the guard keeps firing. The guard stops retries before the model burns the full step budget."
+        }
+    }
+}
+
+fn show_loop_diagnostics(
+    parent: &impl IsA<gtk::Window>,
+    state: Rc<RefCell<AppState>>,
+    settings_button: Option<gtk::Button>,
+) {
+    let (diagnostic, model, effort, tool_profile, permission, plan, teamwork, orchestrator, show_tool_calls) = {
+        let st = state.borrow();
+        (
+            st.loop_diagnostic.clone(),
+            st.model.clone(),
+            st.reasoning_effort.clone(),
+            st.tool_profile.clone(),
+            st.permission_mode.clone(),
+            st.plan_mode,
+            st.teamwork,
+            st.orchestrator,
+            st.show_tool_calls,
+        )
+    };
+    let mode = if orchestrator {
+        agent::AgentMode::Orchestrator
+    } else {
+        agent::AgentMode::Chat
+    };
+    let defaults = harness_engine::agent::SessionTunables::for_mode(mode);
+    let overrides = harness_engine::tunables::load("vega");
+    let max_steps = overrides.max_steps.unwrap_or(defaults.max_steps);
+    let max_tokens = overrides.max_tokens.unwrap_or(defaults.max_tokens);
+    let mode_label = if orchestrator {
+        "Orchestrator"
+    } else if plan {
+        "Plan"
+    } else {
+        "Chat"
+    };
+
+    let dialog = adw::Window::builder()
+        .title("Loop diagnostics")
+        .transient_for(parent)
+        .default_width(720)
+        .default_height(620)
+        .build();
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+
+    let heading = gtk::Label::new(Some(if diagnostic.is_some() {
+        "Loop detected"
+    } else {
+        "No loop detected"
+    }));
+    heading.set_xalign(0.0);
+    heading.add_css_class("title-2");
+    content.append(&heading);
+
+    let (kind_label, detail_text, advice) = match &diagnostic {
+        Some(report) => (
+            loop_kind_label(&report.kind),
+            report.detail.clone(),
+            loop_advice(&report.kind),
+        ),
+        None => (
+            "No loop guard event yet",
+            "The guard has not fired in this chat. It reacts to repeated identical tool calls, repeated reads of the same path, repeated stored-result retrieval, and repeated model output.".to_string(),
+            loop_advice("unknown"),
+        ),
+    };
+    let kind = gtk::Label::new(Some(kind_label));
+    kind.set_xalign(0.0);
+    kind.set_wrap(true);
+    kind.add_css_class("heading");
+    content.append(&kind);
+    let detail = gtk::Label::new(Some(&detail_text));
+    detail.set_xalign(0.0);
+    detail.set_wrap(true);
+    detail.set_selectable(true);
+    content.append(&detail);
+
+    detail_heading(&content, "Current settings");
+    detail_row(&content, "Model", if model.trim().is_empty() { "not connected" } else { &model });
+    detail_row(&content, "Effort", &effort);
+    detail_row(&content, "Tool profile", &tool_profile);
+    detail_row(&content, "Permission", &permission);
+    detail_row(
+        &content,
+        "Mode",
+        &format!(
+            "{mode_label}{}{}",
+            if teamwork { " · teamwork" } else { "" },
+            if show_tool_calls { " · tool calls shown" } else { " · tool calls hidden" }
+        ),
+    );
+    detail_row(&content, "Max steps", &max_steps.to_string());
+    detail_row(&content, "Max output tokens", &max_tokens.to_string());
+
+    detail_heading(&content, "What to try");
+    let advice_label = gtk::Label::new(Some(advice));
+    advice_label.set_xalign(0.0);
+    advice_label.set_wrap(true);
+    advice_label.set_selectable(true);
+    content.append(&advice_label);
+    let note = gtk::Label::new(Some(
+        "Changing settings affects the next message, not the interrupted run. Start a new chat if the old loop context keeps the model stuck.",
+    ));
+    note.set_xalign(0.0);
+    note.set_wrap(true);
+    note.add_css_class("dim-label");
+    content.append(&note);
+
+    let copy_text = format!(
+        "Vega loop diagnostics\nKind: {kind_label}\nDetail: {detail_text}\nModel: {model}\nEffort: {effort}\nTool profile: {tool_profile}\nPermission: {permission}\nMode: {mode_label}\nTeamwork: {teamwork}\nTool calls shown: {show_tool_calls}\nMax steps: {max_steps}\nMax output tokens: {max_tokens}\nAdvice: {advice}\n"
+    );
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    buttons.set_halign(gtk::Align::End);
+    let copy = gtk::Button::with_label("Copy diagnostics");
+    let copy_button = copy.clone();
+    copy.connect_clicked(move |_| {
+        if let Some(display) = gtk::gdk::Display::default() {
+            display.clipboard().set_text(&copy_text);
+        }
+        copy_button.set_tooltip_text(Some("Copied"));
+    });
+    buttons.append(&copy);
+    if let Some(settings_button) = settings_button {
+        let open = gtk::Button::with_label("Open settings");
+        open.add_css_class("suggested-action");
+        let close_dialog = dialog.clone();
+        open.connect_clicked(move |_| {
+            close_dialog.close();
+            settings_button.emit_clicked();
+        });
+        buttons.append(&open);
+    }
+    content.append(&buttons);
+
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&content)
+        .vexpand(true)
+        .build();
+    dialog.set_content(Some(&scroll));
+    attach_close_header(&dialog);
     dialog.present();
 }
 
@@ -4611,7 +4810,6 @@ fn show_documents(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState>>) 
         .default_width(720)
         .default_height(560)
         .build();
-    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -4767,6 +4965,7 @@ fn show_documents(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState>>) 
 
     refresh_documents_panel(&data, &workspace, &list, &status);
     dialog.set_content(Some(&content));
+    attach_close_header(&dialog);
     dialog.present();
 }
 
@@ -4899,7 +5098,7 @@ fn main() -> anyhow::Result<()> {
         profiles,
         remote_profile_combo: Cell::new(None),
         remote_profile_refreshing: Cell::new(false),
-        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, show_tool_calls: initial_show_tool_calls, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
+        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, loop_diagnostic: None, loop_banner: None, work_detail: initial_work, show_tool_calls: initial_show_tool_calls, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(),
         search_hits: HashMap::new(), search_key: String::new(), search_pending_key: String::new(),
         search_generation: 0, searching: false,
@@ -4994,17 +5193,24 @@ fn main() -> anyhow::Result<()> {
         header.add_css_class("vega-titlebar");
         sidebar_toggle.set_tooltip_text(Some("Toggle chat sidebar (F9)"));
         let mcp_button = gtk::Button::with_label("MCP");
-        let tasks_button = gtk::Button::with_label("Tasks");
-        let files_button = gtk::Button::with_label("Files");
-        let images_button = gtk::Button::with_label("Images");
+        let tasks_button = gtk::Button::from_icon_name("appointment-new-symbolic");
+        tasks_button.set_tooltip_text(Some("Tasks"));
+        let files_button = gtk::Button::from_icon_name("folder-symbolic");
+        files_button.set_tooltip_text(Some("Files"));
+        let images_button = gtk::Button::from_icon_name("image-x-generic-symbolic");
+        images_button.set_tooltip_text(Some("Images"));
         let memory_button = gtk::Button::with_label("Memory");
-        let documents_button = gtk::Button::with_label("Documents");
+        let documents_button = gtk::Button::from_icon_name("x-office-document-symbolic");
+        documents_button.set_tooltip_text(Some("Documents"));
         let sync_button = gtk::Button::with_label("Sync");
         let performance_button = gtk::Button::with_label("Performance");
         let compare_models_button = gtk::Button::with_label("Compare models");
         let help_button = gtk::Button::with_label("Help");
-        let models_button = gtk::Button::with_label("Models");
-        let settings_button = gtk::Button::with_label("Settings");
+        let models_button = gtk::Button::from_icon_name("computer-symbolic");
+        models_button.set_tooltip_text(Some("Models"));
+        let settings_button = gtk::Button::from_icon_name("preferences-system-symbolic");
+        settings_button.set_tooltip_text(Some("Settings"));
+        let diagnostics_button = gtk::Button::with_label("Loop diagnostics");
         header_actions.append(&settings_button);
         header_actions.append(&models_button);
         header_actions.append(&tasks_button);
@@ -5032,10 +5238,16 @@ fn main() -> anyhow::Result<()> {
             button.connect_clicked(move |_| popover.popdown());
             more_box.append(button);
         }
+        more_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        diagnostics_button.add_css_class("flat");
+        diagnostics_button.set_halign(gtk::Align::Fill);
+        let popover = more_popover.clone();
+        diagnostics_button.connect_clicked(move |_| popover.popdown());
+        more_box.append(&diagnostics_button);
         more_popover.set_child(Some(&more_box));
         let more_button = gtk::MenuButton::new();
-        more_button.set_icon_name("open-menu-symbolic");
-        more_button.set_tooltip_text(Some("More actions"));
+        more_button.set_label("Tools");
+        more_button.set_tooltip_text(Some("Tools and panels"));
         more_button.add_css_class("flat");
         more_button.set_valign(gtk::Align::Center);
         more_button.set_popover(Some(&more_popover));
@@ -5054,6 +5266,16 @@ fn main() -> anyhow::Result<()> {
             let compare_models_window = window.clone();
             compare_models_button.connect_clicked(move |_| {
                 show_model_compare(&compare_models_window, compare_models_state.clone());
+            });
+            let diagnostics_state = state.clone();
+            let diagnostics_window = window.clone();
+            let diagnostics_settings = settings_button.clone();
+            diagnostics_button.connect_clicked(move |_| {
+                show_loop_diagnostics(
+                    &diagnostics_window,
+                    diagnostics_state.clone(),
+                    Some(diagnostics_settings.clone()),
+                );
             });
         }
         {
@@ -5078,7 +5300,6 @@ fn main() -> anyhow::Result<()> {
                     .default_width(650)
                     .default_height(520)
                     .build();
-                attach_close_header(&dialog);
                 let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
                 content.set_margin_top(12); content.set_margin_bottom(12);
                 content.set_margin_start(12); content.set_margin_end(12);
@@ -5124,6 +5345,7 @@ fn main() -> anyhow::Result<()> {
                     list.append(&row);
                 }
                 dialog.set_content(Some(&content));
+                attach_close_header(&dialog);
                 dialog.present();
             });
         }
@@ -5235,6 +5457,23 @@ fn main() -> anyhow::Result<()> {
         workspace_tab_row.append(&add_tab);
         main.append(&workspace_tab_row);
         refresh_workspace_tabs(&state, &workspace_tabs, &workspace_combo);
+        let loop_banner = adw::Banner::new("Agent loop detected");
+        loop_banner.set_title("Agent loop detected");
+        loop_banner.set_button_label(Some("Diagnose"));
+        loop_banner.set_revealed(false);
+        main.append(&loop_banner);
+        state.borrow_mut().loop_banner = Some(loop_banner.clone());
+        let loop_banner_state = state.clone();
+        let loop_banner_window = window.clone();
+        let loop_banner_settings = settings_button.clone();
+        loop_banner.connect_button_clicked(move |banner| {
+            banner.set_revealed(false);
+            show_loop_diagnostics(
+                &loop_banner_window,
+                loop_banner_state.clone(),
+                Some(loop_banner_settings.clone()),
+            );
+        });
         main.set_widget_name("chat-area");
         let chat_view = ChatView::new_with_palette(shared_palette(state.borrow().theme));
         register_chat_view(&chat_view);
@@ -5559,8 +5798,8 @@ fn main() -> anyhow::Result<()> {
         composer_box.append(&undo);
         composer_popover.set_child(Some(&composer_box));
         let composer_more = gtk::MenuButton::new();
-        composer_more.set_icon_name("open-menu-symbolic");
-        composer_more.set_tooltip_text(Some("More actions"));
+        composer_more.set_label("More");
+        composer_more.set_tooltip_text(Some("Composer actions"));
         composer_more.add_css_class("flat");
         composer_more.set_valign(gtk::Align::Center);
         composer_more.set_popover(Some(&composer_popover));
@@ -6050,6 +6289,9 @@ fn main() -> anyhow::Result<()> {
             if prompt.trim().is_empty() { return; }
             let mut st = state_send.borrow_mut();
             if st.busy { return; }
+            if let Some(banner) = st.loop_banner.as_ref() {
+                banner.set_revealed(false);
+            }
             let selected_profile = st.remote_enabled && !st.remote.profile.trim().is_empty();
             let remote_profile = selected_profile.then(|| {
                 st.profiles.iter()
@@ -6458,6 +6700,16 @@ fn main() -> anyhow::Result<()> {
                             st.subagents.push(SubagentInfo { task_id, state, detail });
                         }
                         subagents_changed = true;
+                    }
+                    UiEvent::LoopDiagnostic { kind, detail } => {
+                        let label = loop_kind_label(&kind);
+                        let banner = st.loop_banner.clone();
+                        st.loop_diagnostic = Some(LoopDiagnostic { kind, detail });
+                        if let Some(banner) = banner {
+                            banner.set_title(&format!("Agent loop detected — {label}"));
+                            banner.set_revealed(true);
+                        }
+                        status_poll.set_text(&format!("loop guard: {label} — click Diagnose"));
                     }
                     UiEvent::Approval { request, responder } => {
                         if st.approval_session {
@@ -8256,6 +8508,7 @@ fn main() -> anyhow::Result<()> {
         let palette_performance = performance_button.clone();
         let palette_compare_models = compare_models_button.clone();
         let palette_library = library.clone();
+        let palette_diagnostics = diagnostics_button.clone();
         let palette_mcp = mcp_button.clone();
         let palette_tasks = tasks_button.clone();
         let palette_help = help_button.clone();
@@ -8276,6 +8529,7 @@ fn main() -> anyhow::Result<()> {
                 ("Performance dashboard".into(), Box::new({ let button = palette_performance.clone(); move || button.emit_clicked() })),
                 ("Compare local models".into(), Box::new({ let button = palette_compare_models.clone(); move || button.emit_clicked() })),
                 ("Library".into(), Box::new({ let button = palette_library.clone(); move || button.emit_clicked() })),
+                ("Loop diagnostics".into(), Box::new({ let button = palette_diagnostics.clone(); move || button.emit_clicked() })),
                 ("MCP servers".into(), Box::new({ let button = palette_mcp.clone(); move || button.emit_clicked() })),
                 ("Tasks".into(), Box::new({ let button = palette_tasks.clone(); move || button.emit_clicked() })),
                 ("Help".into(), Box::new({ let button = palette_help.clone(); move || button.emit_clicked() })),

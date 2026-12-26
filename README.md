@@ -89,7 +89,9 @@ Vega keeps the chat surface first: reasoning, Markdown, per-message actions,
 optional tool cards, and a single four-card tool history. It also carries the
 local model manager, prompt library, session comparison and sync, document
 retrieval, and opt-in remote providers, with secondary workspace windows in
-closeable header bars and infrequent actions grouped into compact menus.
+closeable header bars and infrequent actions grouped into compact menus. When
+the agent starts looping, a banner opens a diagnostics panel with the loop type,
+current settings, and suggested next steps.
 
 ## Lyra
 
@@ -240,9 +242,9 @@ need the `llama-server` prerequisites from
   and last tune results.
 - **Performance and comparison:** benchmark/tune dashboard and same-prompt
   side-by-side local model comparison with automatic original-model restore.
-- **Chat:** Markdown, reasoning and tool cards, work-detail/collapse settings,
-  text/image attachments, stop, undo, approvals, feedback, branch from response,
-  copy chat, spell check, and an emoji picker.
+- **Chat:** Markdown, reasoning, optional tool cards, work-detail/collapse
+  settings, loop diagnostics, text/image attachments, stop, undo, approvals,
+  feedback, branch from response, copy chat, spell check, and an emoji picker.
 - **Sessions and workspaces:** workspace tabs, full-message search with
   snippets, pin/rename/delete, bulk export/delete, Markdown/JSON/HTML/text
   export, session comparison, shared-folder or hosted sync, and the

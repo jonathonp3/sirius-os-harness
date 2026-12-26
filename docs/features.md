@@ -90,7 +90,10 @@ Vega is the native desktop app for local llama.cpp models.
 - Tool calls are hidden by default; enable **Show tool calls** in Settings to
   display collapsed tool steps and inspect their arguments or output.
 - Secondary windows have header-bar close buttons, and infrequent top-bar and
-  composer actions are grouped into compact **More** menus.
+  composer actions are grouped into compact **Tools** and **More** menus.
+- Loop guard hits show a **Diagnose** banner above the chat. The diagnostic
+  window identifies the loop kind, shows the current model and limits, and
+  suggests whether to lower effort, change tool profile, or start a new chat.
 - Stop aborts the running agent immediately.
 - Approvals: **Deny**, **Until done**, and **Approve**. Until done is the Enter
   default and lasts for the current run.

@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.61" date="2026-12-26">
+      <description>
+        <p>Fix crashes in secondary windows, reduce the minimum width when the chat sidebar is hidden, make the Tools and More menus easier to identify, and add a clickable loop diagnostic banner and panel.</p>
+      </description>
+    </release>
     <release version="1.2.60" date="2026-12-26">
       <description>
         <p>Add close buttons to secondary windows, group infrequent top-bar and composer actions into compact menus, and hide tool calls by default with a Show tool calls setting.</p>

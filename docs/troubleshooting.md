@@ -243,9 +243,14 @@ indefinitely; larger budgets increase model time and KV-cache use.
 
 Vega now detects the same tool call repeated with identical arguments. After
 three repeats it asks the model to stop and answer; after six it aborts with a
-`tool loop detected` error. If this happens on structured PhotoCraft work, switch
-that task to the Host 9B or simplify the spec; a 4B model may ignore the required
-tool sequence entirely.
+`tool loop detected` error. When the guard fires, Vega shows a **Diagnose**
+banner above the chat. The diagnostic window identifies whether the loop was a
+repeated tool call, repeated read, repeated stored-result retrieval, or repeated
+model output, then shows the current model, effort, tool profile, permission,
+and step/token limits. Use it to decide whether to lower effort, switch to the
+Lean tool profile, narrow the prompt, or start a new chat. If this happens on
+structured PhotoCraft work, switch that task to the Host 9B or simplify the
+spec; a 4B model may ignore the required tool sequence entirely.
 
 ## Related
 
