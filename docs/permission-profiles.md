@@ -41,6 +41,12 @@ shell, MCP, and plugin tools. Accept edits adds a shell approval rule.
 Full Access requires confirmation and is not saved across launches. Plan mode
 still overrides the session permission with read-only behavior.
 
+If you choose **Until done** for a tool approval, Vega now applies that choice
+inside the engine for the rest of the run. It does not send an approval event
+for each later shell call, and the chat shows one summary notice instead of one
+`auto-approved` line per command. Those notices are display-only and are not
+stored in the session or sent to the model.
+
 ## Guardian reviewer
 
 With the `auto` profile, a destructive shell or edit action is reviewed by the

@@ -394,12 +394,18 @@ impl EventSink for Sink {
     fn finish(&mut self) { let _ = self.0.send(UiEvent::Done); }
 }
 
-struct UiApprover(UnboundedSender<UiEvent>);
+struct UiApprover {
+    tx: UnboundedSender<UiEvent>,
+    auto: Arc<AtomicBool>,
+}
 #[async_trait::async_trait]
 impl Approver for UiApprover {
     async fn approve(&self, request: &ApprovalRequest) -> bool {
+        if self.auto.load(Ordering::SeqCst) {
+            return true;
+        }
         let (responder, receiver) = oneshot::channel();
-        if self.0.send(UiEvent::Approval { request: request.clone(), responder }).is_err() { return false; }
+        if self.tx.send(UiEvent::Approval { request: request.clone(), responder }).is_err() { return false; }
         receiver.await.unwrap_or(false)
     }
 }
@@ -432,6 +438,8 @@ struct AppState {
     tool_rows: Vec<ToolCard>,
     pending: Option<(ApprovalRequest, oneshot::Sender<bool>)>,
     approval_session: bool,
+    /// Per-run gate used by the approver once the user chooses Until done.
+    approval_auto: Option<Arc<AtomicBool>>,
     reasoning_row: Option<(gtk::Expander, gtk::Label)>,
     /// The most recent loop-guard report, shown through the diagnostics button.
     loop_diagnostic: Option<LoopDiagnostic>,
@@ -5287,7 +5295,7 @@ fn main() -> anyhow::Result<()> {
         profiles,
         remote_profile_combo: Cell::new(None),
         remote_profile_refreshing: Cell::new(false),
-        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, loop_diagnostic: None, loop_banner: None, memory_profile: MemoryProfile::Default, memory_profile_session: None, memory_profile_switching: false, work_detail: initial_work, show_tool_calls: initial_show_tool_calls, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
+        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, approval_auto: None, reasoning_row: None, loop_diagnostic: None, loop_banner: None, memory_profile: MemoryProfile::Default, memory_profile_session: None, memory_profile_switching: false, work_detail: initial_work, show_tool_calls: initial_show_tool_calls, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(),
         search_hits: HashMap::new(), search_key: String::new(), search_pending_key: String::new(),
         search_generation: 0, searching: false,
@@ -6599,6 +6607,9 @@ fn main() -> anyhow::Result<()> {
                 .then(|| st.reasoning_effort.clone());
             let cancel = Arc::new(AtomicBool::new(false));
             st.cancel = Some(cancel.clone());
+            let approval_auto = Arc::new(AtomicBool::new(false));
+            st.approval_session = false;
+            st.approval_auto = Some(approval_auto.clone());
             let (tx, rx) = unbounded_channel(); st.tx = tx.clone(); st.rx = Some(rx);
             let rt = st.runtime.clone();
             let handle = rt.spawn(async move {
@@ -6721,7 +6732,7 @@ fn main() -> anyhow::Result<()> {
                     provider,
                     workspace,
                     data,
-                    Arc::new(UiApprover(tx.clone())),
+                    Arc::new(UiApprover { tx: tx.clone(), auto: approval_auto.clone() }),
                 )
                 .with_tunables(tunables)
                 .with_max_tokens(max_tokens)
@@ -6839,6 +6850,7 @@ fn main() -> anyhow::Result<()> {
             st.busy = false;
             st.cancel = None;
             st.approval_session = false;
+            st.approval_auto = None;
             status_stop.set_text("stopped");
         });
 
@@ -6939,7 +6951,6 @@ fn main() -> anyhow::Result<()> {
                     UiEvent::Approval { request, responder } => {
                         if st.approval_session {
                             let _ = responder.send(true);
-                            chat_view_poll.append_text(&format!("\n[auto-approved: {}]\n", request.name));
                         } else {
                             // Native dialog, but with a bounded body so a large
                             // tool payload cannot push the buttons off screen.
@@ -6951,12 +6962,26 @@ fn main() -> anyhow::Result<()> {
                             dialog.set_default_response(Some("session"));
                             dialog.set_response_appearance("session", adw::ResponseAppearance::Suggested);
                             dialog.set_response_appearance("deny", adw::ResponseAppearance::Destructive);
+                            let chat_view_approval = chat_view_poll.clone();
+                            let status_approval = status_poll.clone();
                             let pending = Rc::new(RefCell::new(Some((request, responder))));
                             let pending_click = pending.clone();
                             let state_approval = state_poll.clone();
                             dialog.connect_response(None, move |_, response| {
                                 let approved = response == "approve" || response == "session";
-                                if response == "session" { state_approval.borrow_mut().approval_session = true; }
+                                if response == "session" {
+                                    {
+                                        let mut st = state_approval.borrow_mut();
+                                        st.approval_session = true;
+                                        if let Some(auto) = st.approval_auto.as_ref() {
+                                            auto.store(true, Ordering::SeqCst);
+                                        }
+                                    }
+                                    chat_view_approval.append_text(
+                                        "\n[auto-approving tool calls until this run finishes]\n",
+                                    );
+                                    status_approval.set_text("auto-approving tool calls until done");
+                                }
                                 if let Some((_, responder)) = pending_click.borrow_mut().take() { let _ = responder.send(approved); }
                             });
                             dialog.present();
@@ -6973,12 +6998,12 @@ fn main() -> anyhow::Result<()> {
                         }
                         if st.collapse_work == "completion" { chat_view_poll.collapse_work(); }
                         let session = st.session.clone();
-                        st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; status_poll.set_text("ready");
+                        st.busy = false; st.cancel = None; st.task = None; st.approval_session = false; st.approval_auto = None; status_poll.set_text("ready");
                         if let (Some(session), Some(content)) = (session, response) {
                             add_message_actions(&chat_view_poll, &window_poll, &session, usize::MAX, &content, &state_poll, &session_list_poll, &status_poll);
                         }
                     }
-                    UiEvent::Error(error) => { st.busy = false; st.task = None; st.approval_session = false; st.response_text.clear(); status_poll.set_text(&error); chat_view_poll.append_text(&format!("\nError: {error}\n")); }
+                    UiEvent::Error(error) => { st.busy = false; st.task = None; st.approval_session = false; st.approval_auto = None; st.response_text.clear(); status_poll.set_text(&error); chat_view_poll.append_text(&format!("\nError: {error}\n")); }
                     UiEvent::ModelReady(name) => {
                         if !name.trim().is_empty() { st.model = name; }
                         st.model_pending = false;
@@ -7018,6 +7043,7 @@ fn main() -> anyhow::Result<()> {
                 st.session = None;
                 clear_last_session(&st.data);
                 st.approval_session = false;
+                st.approval_auto = None;
                 st.response_start = None;
                 st.response_text.clear();
                 st.reasoning_row = None;
@@ -9264,5 +9290,31 @@ mod work_settings_tests {
         let (_, show_tool_calls, ..) = load_work_settings(&path);
         assert!(show_tool_calls);
         let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod approval_tests {
+    use super::UiApprover;
+    use harness_engine::approval::{ApprovalRequest, Approver};
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use tokio::sync::mpsc::unbounded_channel;
+
+    #[test]
+    fn session_auto_approval_bypasses_the_ui() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (tx, mut rx) = unbounded_channel();
+        let approver = UiApprover {
+            tx,
+            auto: Arc::new(AtomicBool::new(true)),
+        };
+        let request = ApprovalRequest {
+            name: "bash".to_string(),
+            arguments: r#"{"command":"true"}"#.to_string(),
+            reason: "shell: true".to_string(),
+        };
+        assert!(runtime.block_on(approver.approve(&request)));
+        assert!(rx.try_recv().is_err(), "an auto-approved call must not reach the UI");
     }
 }

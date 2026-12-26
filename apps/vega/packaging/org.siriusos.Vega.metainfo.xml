@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.64" date="2026-12-26">
+      <description>
+        <p>Quiet session auto-approval: Until done now approves remaining tool calls inside the engine and prints one summary notice instead of one auto-approved marker per bash command.</p>
+      </description>
+    </release>
     <release version="1.2.63" date="2026-12-26">
       <description>
         <p>Fix clickable file paths in chat after tool cards: keep the whole path underlined, stop link styling from bleeding into inline code, and restore left-click and right-click Open/Show/Copy actions.</p>
