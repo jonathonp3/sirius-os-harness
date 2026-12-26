@@ -2061,7 +2061,7 @@ fn load_work_settings(path: &std::path::Path) -> (WorkDetail, bool, String, Opti
     let open_workspaces = value.get("open_workspaces").and_then(|v| v.as_array())
         .map(|items| items.iter().filter_map(|value| value.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
-    let composer = value.get("composer_height").and_then(|v| v.as_i64()).unwrap_or(110).clamp(96, 1200) as i32;
+    let composer = value.get("composer_height").and_then(|v| v.as_i64()).unwrap_or(160).clamp(96, 1200) as i32;
     (detail, show_tool_calls, collapse, workspace, composer, open_workspaces)
 }
 
@@ -5554,18 +5554,8 @@ fn main() -> anyhow::Result<()> {
         let rename_chat = gtk::Button::with_label("Rename");
         let pin_chat = gtk::Button::with_label("Pin");
         let delete_chat = gtk::Button::with_label("Delete");
-        let compare_chat = gtk::Button::with_label("Compare");
-        compare_chat.set_tooltip_text(Some("Compare exactly two selected chats side by side"));
-        for button in [&select_all, &rename_chat, &pin_chat, &delete_chat, &compare_chat] { button.add_css_class("flat"); actions.append(button); }
+        for button in [&select_all, &rename_chat, &pin_chat, &delete_chat] { button.add_css_class("flat"); actions.append(button); }
         sidebar.append(&actions);
-        let compare_status = gtk::Label::new(None);
-        compare_status.set_xalign(0.0);
-        compare_status.set_wrap(true);
-        compare_status.set_margin_start(8);
-        compare_status.set_margin_end(8);
-        compare_status.set_margin_bottom(4);
-        compare_status.add_css_class("dim-label");
-        sidebar.append(&compare_status);
         let export_row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         export_row.set_margin_start(8);
         export_row.set_margin_end(8);
@@ -5585,26 +5575,6 @@ fn main() -> anyhow::Result<()> {
         let session_list = gtk::ListBox::new();
         session_list.add_css_class("navigation-sidebar");
         session_list.set_selection_mode(gtk::SelectionMode::Multiple);
-        {
-            let compare_state = state.clone();
-            let compare_window = window.clone();
-            let compare_list = session_list.clone();
-            let compare_status = compare_status.clone();
-            compare_chat.connect_clicked(move |_| {
-                let ids = selected_session_ids(&compare_state, &compare_list);
-                if ids.len() != 2 {
-                    compare_status.set_text("Select exactly two chats to compare.");
-                    return;
-                }
-                show_session_compare(
-                    &compare_window,
-                    compare_state.clone(),
-                    ids[0].clone(),
-                    ids[1].clone(),
-                );
-                compare_status.set_text("");
-            });
-        }
         {
             let sync_state = state.clone();
             let sync_window = window.clone();
@@ -5713,18 +5683,25 @@ fn main() -> anyhow::Result<()> {
         entry.set_extra_menu(Some(&spell_adapter.menu_model()));
         entry.insert_action_group("spelling", Some(&spell_adapter));
         entry.set_wrap_mode(gtk::WrapMode::WordChar);
+        entry.set_top_margin(8);
+        entry.set_bottom_margin(8);
+        entry.set_left_margin(8);
+        entry.set_right_margin(8);
         entry.set_hexpand(true);
         entry.set_vexpand(true);
-        entry.set_size_request(-1, 52);
+        entry.set_size_request(1, -1);
         entry.set_valign(gtk::Align::Fill);
         entry.set_tooltip_text(Some("Ask the local model…"));
         // The composer is resizable through the vertical handle below.
         let entry_scroll = gtk::ScrolledWindow::builder()
             .child(&entry)
-            .min_content_height(52)
+            .min_content_height(72)
             .hexpand(true)
             .vexpand(true)
             .build();
+        entry_scroll.set_size_request(1, -1);
+        entry_scroll.set_min_content_width(0);
+        entry_scroll.set_propagate_natural_width(false);
         entry_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         entry_scroll.set_valign(gtk::Align::Fill);
         entry_scroll.set_propagate_natural_height(false);
@@ -5768,6 +5745,33 @@ fn main() -> anyhow::Result<()> {
         status.set_xalign(0.0);
         status.set_margin_start(12);
         status.add_css_class("dim-label");
+        {
+            let compare_menu = gtk::Button::with_label("Compare selected chats");
+            compare_menu.add_css_class("flat");
+            compare_menu.set_halign(gtk::Align::Fill);
+            compare_menu.set_tooltip_text(Some("Compare exactly two selected chats side by side"));
+            more_box.append(&compare_menu);
+            let compare_state = state.clone();
+            let compare_window = window.clone();
+            let compare_list = session_list.clone();
+            let compare_status = status.clone();
+            let compare_popover = more_popover.clone();
+            compare_menu.connect_clicked(move |_| {
+                compare_popover.popdown();
+                let ids = selected_session_ids(&compare_state, &compare_list);
+                if ids.len() != 2 {
+                    compare_status.set_text("Select exactly two chats to compare.");
+                    return;
+                }
+                show_session_compare(
+                    &compare_window,
+                    compare_state.clone(),
+                    ids[0].clone(),
+                    ids[1].clone(),
+                );
+                compare_status.set_text("");
+            });
+        }
         let undo = gtk::Button::with_label("Undo");
         undo.add_css_class("flat");
         undo.set_tooltip_text(Some("Restore tracked files to before the last turn"));
@@ -5821,10 +5825,9 @@ fn main() -> anyhow::Result<()> {
         let attachment_label = gtk::Label::new(None);
         attachment_label.set_xalign(0.0);
         attachment_label.set_hexpand(true);
-        attachment_label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
+        attachment_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
         attachment_label.add_css_class("dim-label");
         let attachment_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        attachment_bar.set_margin_top(6);
         attachment_bar.set_margin_start(12);
         attachment_bar.set_margin_end(12);
         attachment_bar.append(&attach_text);
@@ -5941,10 +5944,11 @@ fn main() -> anyhow::Result<()> {
             label_clear_attachments.set_text("");
             status_clear_attachments.set_text("attachments cleared");
         });
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        row.set_margin_top(8); row.set_margin_bottom(8); row.set_margin_start(12); row.set_margin_end(12);
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        actions.set_valign(gtk::Align::End);
+        actions.set_margin_start(12);
+        actions.set_margin_end(12);
+        actions.set_margin_bottom(6);
+        actions.set_halign(gtk::Align::End);
         let library = gtk::Button::with_label("Library");
         library.add_css_class("flat");
         library.set_tooltip_text(Some("Prompt templates and workflow presets"));
@@ -6002,15 +6006,30 @@ fn main() -> anyhow::Result<()> {
         composer_more.add_css_class("flat");
         composer_more.set_valign(gtk::Align::Center);
         composer_more.set_popover(Some(&composer_popover));
-        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat); actions.append(&composer_more);
-        harness_gtk::overflow::install(&window, &actions, vec![
-            emoji.clone().upcast(), spell.clone().upcast(), copy_chat.clone().upcast(),
-        ], 1050, Some(170));
-        row.set_vexpand(true);
-        row.append(&entry_scroll); row.append(&actions);
+        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat);
+        attachment_bar.append(&composer_more);
+        {
+            let row = actions.clone();
+            window.add_tick_callback(move |window, _clock| {
+                row.set_halign(if window.width() < 1050 { gtk::Align::Start } else { gtk::Align::End });
+                gtk::glib::ControlFlow::Continue
+            });
+        }
+        let input_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        input_row.set_margin_top(6);
+        input_row.set_margin_bottom(10);
+        input_row.set_margin_start(12);
+        input_row.set_margin_end(12);
+        input_row.set_vexpand(false);
+        input_row.append(&entry_scroll);
+        let composer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        composer.set_vexpand(true);
+        composer.append(&attachment_bar);
+        composer.append(&actions);
+        composer.append(&input_row);
         let bottom = gtk::Box::new(gtk::Orientation::Vertical, 0);
         bottom.set_vexpand(true);
-        bottom.append(&status); bottom.append(&attachment_bar); bottom.append(&row);
+        bottom.append(&status); bottom.append(&composer);
         let chat_pane = gtk::Paned::new(gtk::Orientation::Vertical);
         chat_pane.set_start_child(Some(&text_scroll));
         chat_pane.set_end_child(Some(&bottom));

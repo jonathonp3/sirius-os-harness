@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.66" date="2026-12-26">
+      <description>
+        <p>Match Altair's prompt layout and default composer height, with Attach/Image above the Send/Stop/Emoji/Spell/Copy row, and move Compare chats out of the sidebar into the Tools menu so the chat bar no longer widens to fit it.</p>
+      </description>
+    </release>
     <release version="1.2.65" date="2026-12-26">
       <description>
         <p>Preserve the Thinking trace after a response finishes and retry an empty reasoning-only turn once without extended reasoning, so reasoning no longer consumes the whole output budget and leaves a blank answer.</p>

@@ -75,7 +75,8 @@ Vega is the native desktop app for local llama.cpp models.
   mode always enables delegation.
 - Right-click chat export as Markdown, JSON, HTML, or plain text. Bulk-export
   selected chats through the sidebar.
-- Compare exactly two selected chats side by side in a dedicated window.
+- Compare exactly two selected chats side by side from **Tools → Compare
+  selected chats**.
 - Side-by-side local model comparison with the same prompt and automatic
   restoration of the original selection.
 - Shared/cloud session sync through a chosen folder, with owner namespaces and
@@ -85,8 +86,8 @@ Vega is the native desktop app for local llama.cpp models.
   store or grant Full Access.
 - Markdown rendering with headings, lists, links, inline code, and fenced code
   blocks using the Golden Sand palette.
-- Temporary reasoning block shown while working, removed when the answer is
-  complete.
+- Reasoning block remains available after working, with a one-line summary when
+  collapsed and the full trace on expand.
 - Tool calls are hidden by default; enable **Show tool calls** in Settings to
   display collapsed tool steps and inspect their arguments or output.
 - Secondary windows have header-bar close buttons, and infrequent top-bar and
