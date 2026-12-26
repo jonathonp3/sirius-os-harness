@@ -85,10 +85,11 @@ Full provider-manager, keychain, ordering, discovery, and packaging notes:
 | --- | --- | --- |
 | ![Vega light](docs/images/vega-light.png) | ![Vega Golden Sand](docs/images/vega-golden-sand.png) | ![Vega dark](docs/images/vega-dark.png) |
 
-Vega keeps the chat surface first: inline tool cards, reasoning, Markdown,
-per-message actions, and a single four-card tool history. It also carries the
+Vega keeps the chat surface first: reasoning, Markdown, per-message actions,
+optional tool cards, and a single four-card tool history. It also carries the
 local model manager, prompt library, session comparison and sync, document
-retrieval, and opt-in remote providers.
+retrieval, and opt-in remote providers, with secondary workspace windows in
+closeable header bars and infrequent actions grouped into compact menus.
 
 ## Lyra
 

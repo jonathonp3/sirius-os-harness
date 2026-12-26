@@ -389,6 +389,8 @@ struct AppState {
     reasoning_row: Option<(gtk::Expander, gtk::Label)>,
     /// How much of the agent's work to show, matching Altair.
     work_detail: WorkDetail,
+    /// Whether tool-call cards are shown in the chat. Off by default in Vega.
+    show_tool_calls: bool,
     /// When to collapse the work block: "completion" or "next".
     collapse_work: String,
     /// Where the work settings are persisted.
@@ -926,6 +928,22 @@ fn apply_chat_palette(theme: Theme, home: &Path, custom_id: Option<&str>) {
     };
     CHAT_VIEWS.with(|views| {
         for view in views.borrow().iter() { view.apply_palette(palette.clone()); }
+    });
+}
+
+fn apply_show_tool_calls(show: bool) {
+    CHAT_VIEWS.with(|views| {
+        for view in views.borrow().iter() {
+            view.set_show_tool_calls(show);
+        }
+    });
+}
+
+fn apply_work_detail(detail: WorkDetail) {
+    CHAT_VIEWS.with(|views| {
+        for view in views.borrow().iter() {
+            view.set_work_detail(detail);
+        }
     });
 }
 
@@ -1943,17 +1961,18 @@ fn save_disabled_settings(state: &Rc<RefCell<AppState>>) {
 
 /// Persist the work-detail level and collapse behaviour, matching Altair.
 fn save_work_settings(state: &Rc<RefCell<AppState>>) {
-    let (detail, collapse, path, workspace, open_workspaces, composer_height) = {
+    let (detail, show_tool_calls, collapse, path, workspace, open_workspaces, composer_height) = {
         let st = state.borrow();
         let detail = match st.work_detail {
             WorkDetail::Compact => "compact", WorkDetail::Standard => "standard",
             WorkDetail::Detailed => "detailed", WorkDetail::Verbose => "verbose",
         };
-        (detail.to_string(), st.collapse_work.clone(), st.work_file.clone(), st.workspace_id.clone(), st.open_workspaces.clone(), st.composer_height)
+        (detail.to_string(), st.show_tool_calls, st.collapse_work.clone(), st.work_file.clone(), st.workspace_id.clone(), st.open_workspaces.clone(), st.composer_height)
     };
     if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
     let _ = std::fs::write(path, serde_json::to_string_pretty(&serde_json::json!({
         "detail": detail,
+        "show_tool_calls": show_tool_calls,
         "collapse": collapse,
         "workspace": workspace,
         "open_workspaces": open_workspaces,
@@ -1962,17 +1981,18 @@ fn save_work_settings(state: &Rc<RefCell<AppState>>) {
 }
 
 /// Read the saved work settings, falling back to Altair's defaults.
-fn load_work_settings(path: &std::path::Path) -> (WorkDetail, String, Option<String>, i32, Vec<String>) {
+fn load_work_settings(path: &std::path::Path) -> (WorkDetail, bool, String, Option<String>, i32, Vec<String>) {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let value: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
     let detail = value.get("detail").and_then(|v| v.as_str()).and_then(WorkDetail::parse).unwrap_or_default();
+    let show_tool_calls = value.get("show_tool_calls").and_then(|v| v.as_bool()).unwrap_or(false);
     let collapse = value.get("collapse").and_then(|v| v.as_str()).unwrap_or("completion").to_string();
     let workspace = value.get("workspace").and_then(|v| v.as_str()).map(str::to_string);
     let open_workspaces = value.get("open_workspaces").and_then(|v| v.as_array())
         .map(|items| items.iter().filter_map(|value| value.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
     let composer = value.get("composer_height").and_then(|v| v.as_i64()).unwrap_or(110).clamp(96, 1200) as i32;
-    (detail, collapse, workspace, composer, open_workspaces)
+    (detail, show_tool_calls, collapse, workspace, composer, open_workspaces)
 }
 
 fn save_agent_settings(state: &Rc<RefCell<AppState>>) {
@@ -2443,6 +2463,18 @@ fn run_runtime_action(
     });
 }
 
+fn attach_close_header(window: &adw::Window) {
+    let header = adw::HeaderBar::new();
+    header.set_show_start_title_buttons(true);
+    header.set_show_end_title_buttons(true);
+    header.set_decoration_layout(Some(":close"));
+    let title = window.title().map(|value| value.to_string()).unwrap_or_default();
+    let label = gtk::Label::new(Some(&title));
+    label.add_css_class("title");
+    header.set_title_widget(Some(&label));
+    window.set_titlebar(Some(&header));
+}
+
 fn show_setup_check(parent: &impl IsA<gtk::Window>) {
     let dialog = adw::Window::builder()
         .title("Setup check")
@@ -2450,6 +2482,7 @@ fn show_setup_check(parent: &impl IsA<gtk::Window>) {
         .default_width(680)
         .default_height(560)
         .build();
+    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -2812,6 +2845,7 @@ fn show_library(
         .default_width(740)
         .default_height(650)
         .build();
+    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -3071,6 +3105,7 @@ fn show_session_compare(
         .default_width(1240)
         .default_height(780)
         .build();
+    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -3205,6 +3240,7 @@ fn show_sync(
         .default_width(760)
         .default_height(650)
         .build();
+    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -3485,6 +3521,7 @@ fn show_model_details(parent: &impl IsA<gtk::Window>, path: &Path) {
         .default_width(800)
         .default_height(720)
         .build();
+    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -3801,6 +3838,7 @@ fn show_performance(parent: &impl IsA<gtk::Window>) {
         .default_width(760)
         .default_height(700)
         .build();
+    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -3946,6 +3984,7 @@ fn show_model_compare(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState
         .default_width(1220)
         .default_height(820)
         .build();
+    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -4572,6 +4611,7 @@ fn show_documents(parent: &impl IsA<gtk::Window>, state: Rc<RefCell<AppState>>) 
         .default_width(720)
         .default_height(560)
         .build();
+    attach_close_header(&dialog);
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -4770,7 +4810,7 @@ fn main() -> anyhow::Result<()> {
     let base = home.clone();
     let data = harness_engine::data_root();
     let work_file = harness_engine::config_home().join("sirius-harness/gtk-work.json");
-    let (initial_work, initial_collapse, saved_workspace, initial_composer, saved_open_workspaces) = load_work_settings(&work_file);
+    let (initial_work, initial_show_tool_calls, initial_collapse, saved_workspace, initial_composer, saved_open_workspaces) = load_work_settings(&work_file);
     let agent_file = harness_engine::config_home().join("sirius-harness/gtk-agent.json");
     let (
         initial_effort,
@@ -4859,7 +4899,7 @@ fn main() -> anyhow::Result<()> {
         profiles,
         remote_profile_combo: Cell::new(None),
         remote_profile_refreshing: Cell::new(false),
-        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
+        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, work_detail: initial_work, show_tool_calls: initial_show_tool_calls, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(),
         search_hits: HashMap::new(), search_key: String::new(), search_pending_key: String::new(),
         search_generation: 0, searching: false,
@@ -4965,24 +5005,45 @@ fn main() -> anyhow::Result<()> {
         let help_button = gtk::Button::with_label("Help");
         let models_button = gtk::Button::with_label("Models");
         let settings_button = gtk::Button::with_label("Settings");
-        header_actions.append(&help_button);
         header_actions.append(&settings_button);
         header_actions.append(&models_button);
-        header_actions.append(&mcp_button);
         header_actions.append(&tasks_button);
         header_actions.append(&files_button);
         header_actions.append(&images_button);
-        header_actions.append(&memory_button);
         header_actions.append(&documents_button);
-        header_actions.append(&sync_button);
-        header_actions.append(&performance_button);
-        header_actions.append(&compare_models_button);
+        let more_popover = gtk::Popover::new();
+        let more_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        more_box.set_margin_top(6);
+        more_box.set_margin_bottom(6);
+        more_box.set_margin_start(6);
+        more_box.set_margin_end(6);
+        more_box.set_size_request(180, -1);
+        for button in [
+            &help_button,
+            &mcp_button,
+            &memory_button,
+            &sync_button,
+            &performance_button,
+            &compare_models_button,
+        ] {
+            button.add_css_class("flat");
+            button.set_halign(gtk::Align::Fill);
+            let popover = more_popover.clone();
+            button.connect_clicked(move |_| popover.popdown());
+            more_box.append(button);
+        }
+        more_popover.set_child(Some(&more_box));
+        let more_button = gtk::MenuButton::new();
+        more_button.set_icon_name("open-menu-symbolic");
+        more_button.set_tooltip_text(Some("More actions"));
+        more_button.add_css_class("flat");
+        more_button.set_valign(gtk::Align::Center);
+        more_button.set_popover(Some(&more_popover));
+        header_actions.append(&more_button);
         harness_gtk::overflow::install(&window, &header_actions, vec![
-            help_button.clone().upcast(), settings_button.clone().upcast(), models_button.clone().upcast(),
-            mcp_button.clone().upcast(), tasks_button.clone().upcast(), files_button.clone().upcast(),
-            images_button.clone().upcast(), memory_button.clone().upcast(),
-            documents_button.clone().upcast(), sync_button.clone().upcast(),
-            performance_button.clone().upcast(), compare_models_button.clone().upcast(),
+            settings_button.clone().upcast(), models_button.clone().upcast(),
+            tasks_button.clone().upcast(), files_button.clone().upcast(),
+            images_button.clone().upcast(), documents_button.clone().upcast(),
         ], 1050, None);
         {
             let performance_window = window.clone();
@@ -5017,6 +5078,7 @@ fn main() -> anyhow::Result<()> {
                     .default_width(650)
                     .default_height(520)
                     .build();
+                attach_close_header(&dialog);
                 let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
                 content.set_margin_top(12); content.set_margin_bottom(12);
                 content.set_margin_start(12); content.set_margin_end(12);
@@ -5176,6 +5238,8 @@ fn main() -> anyhow::Result<()> {
         main.set_widget_name("chat-area");
         let chat_view = ChatView::new_with_palette(shared_palette(state.borrow().theme));
         register_chat_view(&chat_view);
+        chat_view.set_work_detail(state.borrow().work_detail);
+        chat_view.set_show_tool_calls(state.borrow().show_tool_calls);
         let text = chat_view.text.clone();
         text.set_hexpand(true);
         text.set_top_margin(10);
@@ -5248,24 +5312,6 @@ fn main() -> anyhow::Result<()> {
         }
         emoji_popover.set_child(Some(&emoji_box));
         emoji.set_popover(Some(&emoji_popover));
-        let templates = gtk::MenuButton::new();
-        templates.set_label("Templates");
-        templates.set_tooltip_text(Some("Insert a prompt template into the composer"));
-        let templates_popover = gtk::Popover::new();
-        let templates_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        populate_prompt_templates_box(&templates_box, &source_buffer, &templates_popover);
-        let refresh_templates_box = templates_box.clone();
-        let refresh_templates_buffer = source_buffer.clone();
-        let refresh_templates_popover = templates_popover.clone();
-        templates_popover.connect_map(move |_| {
-            populate_prompt_templates_box(
-                &refresh_templates_box,
-                &refresh_templates_buffer,
-                &refresh_templates_popover,
-            );
-        });
-        templates_popover.set_child(Some(&templates_box));
-        templates.set_popover(Some(&templates_popover));
         let plan = gtk::ToggleButton::with_label("Plan");
         plan.set_tooltip_text(Some("Read-only planning mode: no edits or shell commands"));
         plan.set_valign(gtk::Align::Center);
@@ -5476,10 +5522,51 @@ fn main() -> anyhow::Result<()> {
                 library_plan.clone(),
             );
         });
-        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&templates); actions.append(&library); actions.append(&plan); actions.append(&spell); actions.append(&undo); actions.append(&copy_chat);
+        let composer_popover = gtk::Popover::new();
+        let composer_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        composer_box.set_margin_top(6);
+        composer_box.set_margin_bottom(6);
+        composer_box.set_margin_start(6);
+        composer_box.set_margin_end(6);
+        composer_box.set_size_request(200, -1);
+        let templates_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        populate_prompt_templates_box(&templates_box, &source_buffer, &composer_popover);
+        let refresh_templates_box = templates_box.clone();
+        let refresh_templates_buffer = source_buffer.clone();
+        let refresh_templates_popover = composer_popover.clone();
+        composer_popover.connect_map(move |_| {
+            populate_prompt_templates_box(
+                &refresh_templates_box,
+                &refresh_templates_buffer,
+                &refresh_templates_popover,
+            );
+        });
+        composer_box.append(&templates_box);
+        composer_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        for button in [&library, &undo] {
+            button.add_css_class("flat");
+            button.set_halign(gtk::Align::Start);
+            let popover = composer_popover.clone();
+            button.connect_clicked(move |_| popover.popdown());
+        }
+        plan.add_css_class("flat");
+        plan.set_halign(gtk::Align::Start);
+        plan.set_size_request(-1, -1);
+        let popover = composer_popover.clone();
+        plan.connect_clicked(move |_| popover.popdown());
+        composer_box.append(&library);
+        composer_box.append(&plan);
+        composer_box.append(&undo);
+        composer_popover.set_child(Some(&composer_box));
+        let composer_more = gtk::MenuButton::new();
+        composer_more.set_icon_name("open-menu-symbolic");
+        composer_more.set_tooltip_text(Some("More actions"));
+        composer_more.add_css_class("flat");
+        composer_more.set_valign(gtk::Align::Center);
+        composer_more.set_popover(Some(&composer_popover));
+        actions.append(&send); actions.append(&stop); actions.append(&emoji); actions.append(&spell); actions.append(&copy_chat); actions.append(&composer_more);
         harness_gtk::overflow::install(&window, &actions, vec![
-            emoji.clone().upcast(), templates.clone().upcast(), library.clone().upcast(), plan.clone().upcast(), spell.clone().upcast(),
-            undo.clone().upcast(), copy_chat.clone().upcast(),
+            emoji.clone().upcast(), spell.clone().upcast(), copy_chat.clone().upcast(),
         ], 1050, Some(170));
         row.set_vexpand(true);
         row.append(&entry_scroll); row.append(&actions);
@@ -6337,6 +6424,7 @@ fn main() -> anyhow::Result<()> {
                 // Match Altair: the work-detail level governs how much of the
                 // reasoning and tool output is shown while the answer streams.
                 chat_view_poll.set_work_detail(st.work_detail);
+                chat_view_poll.set_show_tool_calls(st.show_tool_calls);
                 match event {
                     UiEvent::Session(id) => { st.session = Some(id); }
                     UiEvent::Token(text) => {
@@ -7413,7 +7501,7 @@ fn main() -> anyhow::Result<()> {
             // streamed the reasoning trace expanded in a narrow column.
             let work_row = adw::ActionRow::new();
             work_row.set_title("Work details");
-            work_row.set_subtitle("Compact hides work; Standard and Detailed show collapsed tool steps; open a step to read its inputs and output.");
+            work_row.set_subtitle("Compact hides all work; Standard, Detailed, and Verbose control reasoning detail. Tool steps also require Show tool calls.");
             let work_combo = gtk::ComboBoxText::new();
             for (id, label) in [("compact", "Compact"), ("standard", "Standard"), ("detailed", "Detailed (default)"), ("verbose", "Verbose")] {
                 work_combo.append(Some(id), label);
@@ -7427,9 +7515,23 @@ fn main() -> anyhow::Result<()> {
             work_combo.connect_changed(move |combo| {
                 state_work.borrow_mut().work_detail = combo.active_id().as_deref().and_then(WorkDetail::parse).unwrap_or_default();
                 save_work_settings(&state_work);
+                apply_work_detail(state_work.borrow().work_detail);
             });
             work_row.add_suffix(&work_combo);
             agent_group.add(&work_row);
+
+            let show_tools_row = adw::SwitchRow::new();
+            show_tools_row.set_title("Show tool calls");
+            show_tools_row.set_subtitle("Display tool steps in the chat. Off by default; reasoning remains controlled by Work details.");
+            show_tools_row.set_active(st.show_tool_calls);
+            let state_show_tools = state_settings.clone();
+            show_tools_row.connect_active_notify(move |row| {
+                let show = row.is_active();
+                state_show_tools.borrow_mut().show_tool_calls = show;
+                save_work_settings(&state_show_tools);
+                apply_show_tool_calls(show);
+            });
+            agent_group.add(&show_tools_row);
 
             let collapse_row = adw::ActionRow::new();
             collapse_row.set_title("Collapse work details");
@@ -8613,6 +8715,35 @@ mod agent_settings_tests {
         assert!(teamwork);
         assert!(web);
         assert!(documents);
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod work_settings_tests {
+    use super::{load_work_settings, WorkDetail};
+
+    fn temp_file(tag: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "vega-{tag}-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn tool_calls_default_off_and_load_when_enabled() {
+        let path = temp_file("work-tools");
+        std::fs::write(&path, r#"{"detail":"verbose"}"#).unwrap();
+        let (detail, show_tool_calls, ..) = load_work_settings(&path);
+        assert_eq!(detail, WorkDetail::Verbose);
+        assert!(!show_tool_calls);
+        std::fs::write(&path, r#"{"show_tool_calls":true}"#).unwrap();
+        let (_, show_tool_calls, ..) = load_work_settings(&path);
+        assert!(show_tool_calls);
         let _ = std::fs::remove_file(path);
     }
 }

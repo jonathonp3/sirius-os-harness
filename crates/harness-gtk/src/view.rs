@@ -73,6 +73,7 @@ pub struct ChatView {
     pub tools: gtk::Box,
     palette: ChatPalette,
     tool_entries: Rc<RefCell<VecDeque<InlineEntry>>>,
+    show_tool_calls: Rc<Cell<bool>>,
     work_detail: Rc<Cell<WorkDetail>>,
     work_expanders: Rc<RefCell<Vec<gtk::Expander>>>,
     scroll: Rc<RefCell<Option<gtk::ScrolledWindow>>>,
@@ -337,6 +338,7 @@ impl ChatView {
             tools,
             palette,
             tool_entries: Rc::new(RefCell::new(VecDeque::new())),
+            show_tool_calls: Rc::new(Cell::new(true)),
             work_detail: Rc::new(Cell::new(WorkDetail::Detailed)),
             work_expanders: Rc::new(RefCell::new(Vec::new())),
             scroll: Rc::new(RefCell::new(None)),
@@ -994,12 +996,24 @@ impl ChatView {
         self.trim_tools();
     }
 
+    fn tool_visible(&self) -> bool {
+        self.show_tool_calls.get() && self.work_detail.get() != WorkDetail::Compact
+    }
+
+    fn refresh_tool_visibility(&self) {
+        let visible = self.tool_visible();
+        for entry in self.tool_entries.borrow().iter() {
+            entry.widget.set_visible(visible);
+        }
+    }
+
     pub fn add_tool_output(&self, label: &str, text: &str) {
         let content = gtk::Label::new(Some(text));
         content.set_xalign(0.0); content.set_wrap(true); content.set_selectable(true);
         let expander = gtk::Expander::new(Some(label)); expander.set_child(Some(&content));
         expander.add_css_class("tool-card");
         expander.set_margin_start(12); expander.set_margin_end(12); expander.set_margin_bottom(4);
+        expander.set_visible(self.tool_visible());
         let anchor = self.insert_inline(&expander);
         self.track_tool(anchor, expander.upcast());
         self.scroll_to_bottom();
@@ -1007,6 +1021,12 @@ impl ChatView {
 
     pub fn set_work_detail(&self, detail: WorkDetail) {
         self.work_detail.set(detail);
+        self.refresh_tool_visibility();
+    }
+
+    pub fn set_show_tool_calls(&self, show: bool) {
+        self.show_tool_calls.set(show);
+        self.refresh_tool_visibility();
     }
 
     pub fn collapse_work(&self) {
@@ -1071,7 +1091,6 @@ impl ChatView {
                 let path_open = path.clone();
                 open.connect_clicked(move |_| { let _ = std::process::Command::new("xdg-open").arg(&path_open).spawn(); });
                 header.append(&title); header.append(&stats); header.append(&copy); header.append(&open);
-                let detail = self.work_detail.get();
                 let details = gtk::Expander::new(Some("Details"));
                 let detail_box = gtk::Box::new(gtk::Orientation::Vertical, 4); detail_box.append(&args); detail_box.append(&result);
                 details.set_child(Some(&detail_box));
@@ -1082,7 +1101,7 @@ impl ChatView {
                 body.append(&header); body.append(&details);
                 let frame = gtk::Frame::new(None); frame.add_css_class("file-card"); frame.set_child(Some(&body));
                 frame.set_margin_start(12); frame.set_margin_end(12); frame.set_margin_bottom(4);
-                frame.set_visible(detail != WorkDetail::Compact);
+                frame.set_visible(self.tool_visible());
                 let anchor = self.insert_inline(&frame);
                 self.track_tool(anchor, frame.upcast());
                 self.scroll_to_bottom();
@@ -1090,9 +1109,8 @@ impl ChatView {
             }
         }
         let content = gtk::Box::new(gtk::Orientation::Vertical, 4); content.append(&args); content.append(&result);
-        let detail = self.work_detail.get();
         let expander = gtk::Expander::new(Some(&format!("Tool: {name}"))); expander.set_child(Some(&content));
-        expander.set_visible(detail != WorkDetail::Compact);
+        expander.set_visible(self.tool_visible());
         // Keep every tool card collapsed while the reply streams. Tool output
         // can be very long, and seeing it inline pushed the assistant's actual
         // answer away. The step remains visible and the user can open it to

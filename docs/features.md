@@ -87,8 +87,10 @@ Vega is the native desktop app for local llama.cpp models.
   blocks using the Golden Sand palette.
 - Temporary reasoning block shown while working, removed when the answer is
   complete.
-- Tool steps stay collapsed while streaming; the user can expand a step when
-  they want to inspect its arguments or output.
+- Tool calls are hidden by default; enable **Show tool calls** in Settings to
+  display collapsed tool steps and inspect their arguments or output.
+- Secondary windows have header-bar close buttons, and infrequent top-bar and
+  composer actions are grouped into compact **More** menus.
 - Stop aborts the running agent immediately.
 - Approvals: **Deny**, **Until done**, and **Approve**. Until done is the Enter
   default and lasts for the current run.
