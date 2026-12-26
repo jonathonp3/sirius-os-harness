@@ -5666,6 +5666,8 @@ fn main() -> anyhow::Result<()> {
         main.set_widget_name("chat-area");
         let chat_view = ChatView::new_with_palette(shared_palette(state.borrow().theme));
         register_chat_view(&chat_view);
+        chat_view.attach_path_handlers();
+        chat_view.attach_path_style();
         chat_view.set_work_detail(state.borrow().work_detail);
         chat_view.set_show_tool_calls(state.borrow().show_tool_calls);
         let text = chat_view.text.clone();

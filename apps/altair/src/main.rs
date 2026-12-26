@@ -1395,39 +1395,7 @@ fn main() -> anyhow::Result<()> {
         let chat_view = ChatView::new();
         register_chat_view(&chat_view);
         let chat = chat_view.text.clone();
-        // Left click on a file path opens it with the default application.
-        // The view is not editable, so it does not take focus on click and the
-        // gesture needs to run in the capture phase to see the press at all.
-        let path_click = gtk::GestureClick::new();
-        path_click.set_button(1);
-        path_click.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let chat_paths = chat_view.clone();
-        let chat_click = chat.clone();
-        path_click.connect_pressed(move |gesture, _, x, y| {
-            let (bx, by) = chat_click.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
-            if let Some(iter) = chat_click.iter_at_location(bx, by) {
-                if chat_paths.open_path_at(iter.offset()) {
-                    gesture.set_state(gtk::EventSequenceState::Claimed);
-                }
-            }
-        });
-        chat.add_controller(path_click);
-
-        // Right click on a path offers open, reveal, and copy.
-        let path_menu = gtk::GestureClick::new();
-        path_menu.set_button(3);
-        path_menu.set_propagation_phase(gtk::PropagationPhase::Capture);
-        let menu_paths = chat_view.clone();
-        let menu_chat = chat.clone();
-        path_menu.connect_pressed(move |gesture, _, x, y| {
-            let (bx, by) = menu_chat.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
-            if let Some(iter) = menu_chat.iter_at_location(bx, by) {
-                if menu_paths.path_menu_at(&menu_chat, iter.offset(), x, y) {
-                    gesture.set_state(gtk::EventSequenceState::Claimed);
-                }
-            }
-        });
-        chat.add_controller(path_menu);
+        chat_view.attach_path_handlers();
         // Styling for the path widgets. GTK text areas keep an I-beam cursor
         // over links by convention, so no cursor is set.
         chat_view.attach_path_style();

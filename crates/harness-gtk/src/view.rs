@@ -289,6 +289,19 @@ fn inline_spans(text: &str) -> Vec<(i32, i32, i32, &'static str)> {
     spans
 }
 
+/// Whether a path overlaps the contents of a `**bold**` or `` `code` `` span.
+///
+/// Text inside a span must stay as text so the span's markers are not split
+/// across a child path widget.
+fn path_overlaps_inline_span(text: &str, offset: usize, length: usize) -> bool {
+    let from = offset as i32;
+    let to = from + length as i32;
+    inline_spans(text).iter().any(|(open, close, marker, _)| {
+        let inner_start = open + marker;
+        from < *close && to > inner_start
+    })
+}
+
 /// Classify markdown lines, tracking fenced code blocks.
 ///
 /// Kept separate from the GTK buffer work so it can be tested without a
@@ -511,6 +524,7 @@ impl ChatView {
         self.text.buffer().set_text("");
         while let Some(child) = self.tools.first_child() { self.tools.remove(&child); }
         self.tool_entries.borrow_mut().clear();
+        self.path_ranges.borrow_mut().clear();
         self.tools_in_response.set(false);
         self.follow_output.set(true);
     }
@@ -559,15 +573,27 @@ impl ChatView {
         self.text.buffer().create_mark(None, &self.text.buffer().end_iter(), true)
     }
 
-    /// Render the paths in a buffer range as clickable child widgets.
+    /// Tag the paths in a buffer range so the text view can click and
+    /// right-click them.
     ///
-    /// Only whole-line plain text is handled this way: replacing text inside a
-    /// heading or list would lose that block's styling. Paths in styled blocks
-    /// keep the underline but are not widgets, so they have no hand cursor.
+    /// The buffer text has to be walked rather than read with
+    /// `TextBuffer::text`, because tool cards are child anchors: they occupy one
+    /// character in the buffer but are omitted by that API. Skipping them
+    /// shifted every path range by one character per tool card, which cut
+    /// later links in half and could apply the link colour to unrelated words.
     fn tag_paths(&self, start_offset: i32, end_offset: i32) {
         if end_offset <= start_offset { return; }
         let buffer = self.text.buffer();
-        let region = buffer.text(&buffer.iter_at_offset(start_offset), &buffer.iter_at_offset(end_offset), false).to_string();
+        let mut region = String::new();
+        let mut iter = buffer.iter_at_offset(start_offset);
+        while iter.offset() < end_offset {
+            if iter.child_anchor().is_some() {
+                region.push('\u{fffc}');
+            } else {
+                region.push(iter.char());
+            }
+            if !iter.forward_char() { break; }
+        }
         for hit in crate::paths::find_paths(&region) {
             let from = start_offset + hit.offset as i32;
             let to = from + hit.length as i32;
@@ -657,6 +683,44 @@ impl ChatView {
         }
     }
 
+    /// Install left-click and right-click handling for paths in the chat text.
+    ///
+    /// Child path widgets carry their own gestures; these handlers cover paths
+    /// that sit inside headings, quotes, lists, bold, or inline code.
+    pub fn attach_path_handlers(&self) {
+        let path_click = gtk::GestureClick::new();
+        path_click.set_button(1);
+        path_click.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let chat_click = self.text.clone();
+        let click_paths = self.clone();
+        path_click.connect_pressed(move |gesture, _, x, y| {
+            let (bx, by) =
+                chat_click.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
+            if let Some(iter) = chat_click.iter_at_location(bx, by) {
+                if click_paths.open_path_at(iter.offset()) {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                }
+            }
+        });
+        self.text.add_controller(path_click);
+
+        let path_menu = gtk::GestureClick::new();
+        path_menu.set_button(3);
+        path_menu.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let menu_chat = self.text.clone();
+        let menu_paths = self.clone();
+        path_menu.connect_pressed(move |gesture, _, x, y| {
+            let (bx, by) =
+                menu_chat.window_to_buffer_coords(gtk::TextWindowType::Widget, x as i32, y as i32);
+            if let Some(iter) = menu_chat.iter_at_location(bx, by) {
+                if menu_paths.path_menu_at(&menu_chat, iter.offset(), x, y) {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                }
+            }
+        });
+        self.text.add_controller(path_menu);
+    }
+
     /// Render a path as a clickable child widget.
     ///
     /// A TextView paints its own I-beam cursor and ignores a cursor set on the
@@ -684,7 +748,6 @@ impl ChatView {
         label.add_controller(menu);
 
         self.insert_inline(&label);
-        self.path_ranges.borrow_mut().push((0, 0, path.to_string()));
     }
 
     pub fn append_markdown(&self, text: &str) {
@@ -732,12 +795,15 @@ impl ChatView {
                 let mut end = buffer.end_iter();
                 buffer.insert(&mut end, "\n");
             } else {
-                // A plain line that names a file gets the path as a child
-                // widget, so it carries a pointing-hand cursor. Styled blocks
-                // keep the underline-only treatment, because replacing text
-                // inside them would drop the block's own styling.
+                // A plain-line path outside inline markup becomes a child
+                // widget, so it carries a pointing-hand cursor. A path inside
+                // `code` or **bold** must stay as text: splitting there would
+                // leave the opening/closing markers behind and break the span.
                 let hits = crate::paths::find_paths(content);
-                if hits.is_empty() {
+                let path_in_span = hits
+                    .iter()
+                    .any(|hit| path_overlaps_inline_span(content, hit.offset, hit.length));
+                if hits.is_empty() || path_in_span {
                     self.append_inline(content);
                     let mut end = buffer.end_iter();
                     buffer.insert(&mut end, "\n");
@@ -1179,7 +1245,7 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests {
-    use super::{classify_markdown, inline_segments, inline_spans, MdLine};
+    use super::{classify_markdown, inline_segments, inline_spans, path_overlaps_inline_span, MdLine};
 
     #[test]
     fn classifies_headings_lists_and_quotes() {
@@ -1286,6 +1352,13 @@ mod tests {
     fn hashes_without_space_are_plain_text() {
         let kinds = classify_markdown(&["#hashtag", "-dash", ">quote"]);
         assert_eq!(kinds, vec![MdLine::Plain, MdLine::Plain, MdLine::Plain]);
+    }
+
+    #[test]
+    fn paths_inside_inline_spans_are_not_split_into_widgets() {
+        assert!(path_overlaps_inline_span("x `/tmp/a.md`", 3, 9));
+        assert!(!path_overlaps_inline_span("x `/tmp` /tmp/a.md", 9, 9));
+        assert!(path_overlaps_inline_span("x **/tmp/a.md**", 4, 9));
     }
 }
 
