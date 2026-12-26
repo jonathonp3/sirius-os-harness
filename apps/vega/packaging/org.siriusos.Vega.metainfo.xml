@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.62" date="2026-12-26">
+      <description>
+        <p>Add an automatic session memory profile: long local chats promote to a 49,152-token CPU-KV window without starting a new chat, then reset to the default GPU profile when the chat changes or the app closes.</p>
+      </description>
+    </release>
     <release version="1.2.61" date="2026-12-26">
       <description>
         <p>Fix crashes in secondary windows, reduce the minimum width when the chat sidebar is hidden, make the Tools and More menus easier to identify, and add a clickable loop diagnostic banner and panel.</p>

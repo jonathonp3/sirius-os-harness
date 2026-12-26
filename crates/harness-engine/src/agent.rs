@@ -64,6 +64,14 @@ pub trait EventSink: Send {
     fn session(&mut self, _id: &str) {}
     fn notice(&mut self, _text: &str) {}
     fn loop_detected(&mut self, _kind: &str, _detail: &str) {}
+    fn request_context(
+        &mut self,
+        _session: &str,
+        _required: usize,
+        _current_limit: usize,
+    ) -> Option<usize> {
+        None
+    }
     fn step(&mut self, _step: usize) {}
     fn token(&mut self, _text: &str) {}
     fn reasoning(&mut self, _text: &str) {}
@@ -812,6 +820,26 @@ pub async fn run_with_images(
             sink.notice("final step: tools disabled, requesting a handoff summary");
         }
 
+        // Compaction and tool-result pruning start at 80% of the budget. Ask
+        // for a larger local memory profile before those destructive stages,
+        // otherwise the long-context tier would rarely run: the engine would
+        // summarize the chat first and then find that it fits the old window.
+        let compact_budget = config.governor.prompt_budget();
+        let estimated = config.governor.estimate(&messages, &definitions);
+        if compact_budget > 0 && estimated * 5 >= compact_budget * 4 {
+            if let Some(window) =
+                sink.request_context(&session.id, estimated, config.governor.context_limit)
+            {
+                if window > config.governor.context_limit {
+                    config.governor.context_limit = window;
+                    config.governor.model_ctx = window;
+                    sink.notice(&format!(
+                        "context: memory-profile expansion to {} tokens before compaction",
+                        window
+                    ));
+                }
+            }
+        }
         let compact_budget = config.governor.prompt_budget();
         let compaction_due = last_compaction_step
             .map(|last| step.saturating_sub(last) >= 6)
@@ -832,7 +860,7 @@ pub async fn run_with_images(
                 ));
             }
         }
-        let budget = config.governor.prompt_budget();
+        let mut budget = config.governor.prompt_budget();
         let mut report = config
             .governor
             .fit_stage(&mut messages, &definitions, false);
@@ -864,7 +892,26 @@ pub async fn run_with_images(
         } else {
             None
         };
-        let over = measured.map_or(report.estimate > budget, |exact| exact > budget);
+        let mut over = measured.map_or(report.estimate > budget, |exact| exact > budget);
+        if over {
+            let required = measured.unwrap_or(report.estimate);
+            if let Some(window) =
+                sink.request_context(&session.id, required, config.governor.context_limit)
+            {
+                if window > config.governor.context_limit {
+                    config.governor.context_limit = window;
+                    config.governor.model_ctx = window;
+                    budget = config.governor.prompt_budget();
+                    report = config.governor.fit_stage(&mut messages, &definitions, false);
+                    let remeasured = client.count_tokens(&messages, &definitions).await.ok();
+                    over = remeasured.map_or(report.estimate > budget, |exact| exact > budget);
+                    sink.notice(&format!(
+                        "context: equipped {} prompt tokens after a memory-profile expansion",
+                        budget
+                    ));
+                }
+            }
+        }
         if over {
             // A one-turn chat cannot be compacted into a middle summary. Prune
             // oversized tool results hard before deciding the prompt is impossible.

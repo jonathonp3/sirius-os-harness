@@ -318,6 +318,12 @@ enum UiEvent {
     ToolResult(String),
     Subagent { task_id: String, state: String, detail: String },
     LoopDiagnostic { kind: String, detail: String },
+    ContextRequest {
+        session: String,
+        required: usize,
+        current_limit: usize,
+        responder: std::sync::mpsc::SyncSender<Option<usize>>,
+    },
     Approval { request: ApprovalRequest, responder: oneshot::Sender<bool> },
     ModelReady(String),
     ModelFailed(String),
@@ -338,6 +344,12 @@ struct LoopDiagnostic {
     detail: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemoryProfile {
+    Default,
+    Long,
+}
+
 struct Sink(UnboundedSender<UiEvent>);
 impl EventSink for Sink {
     fn session(&mut self, id: &str) { let _ = self.0.send(UiEvent::Session(id.to_string())); }
@@ -350,6 +362,27 @@ impl EventSink for Sink {
             kind: kind.to_string(),
             detail: detail.to_string(),
         });
+    }
+    fn request_context(
+        &mut self,
+        session: &str,
+        required: usize,
+        current_limit: usize,
+    ) -> Option<usize> {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        if self
+            .0
+            .send(UiEvent::ContextRequest {
+                session: session.to_string(),
+                required,
+                current_limit,
+                responder: sender,
+            })
+            .is_err()
+        {
+            return None;
+        }
+        receiver.recv_timeout(Duration::from_secs(180)).ok().flatten()
     }
     fn subagent(&mut self, task_id: &str, state: &str, detail: &str) {
         let _ = self.0.send(UiEvent::Subagent {
@@ -404,6 +437,11 @@ struct AppState {
     loop_diagnostic: Option<LoopDiagnostic>,
     /// Banner above the chat that appears when the loop guard trips.
     loop_banner: Option<adw::Banner>,
+    /// The memory profile currently active for the local model service.
+    memory_profile: MemoryProfile,
+    /// The chat that owns the active long-context profile.
+    memory_profile_session: Option<String>,
+    memory_profile_switching: bool,
     /// How much of the agent's work to show, matching Altair.
     work_detail: WorkDetail,
     /// Whether tool-call cards are shown in the chat. Off by default in Vega.
@@ -524,6 +562,13 @@ fn switch_model(
     refresh: &gtk::Button,
     path: PathBuf,
 ) {
+    if state.borrow().memory_profile == MemoryProfile::Long {
+        let _ = write_memory_profile("", MemoryProfile::Default);
+        let mut st = state.borrow_mut();
+        st.memory_profile = MemoryProfile::Default;
+        st.memory_profile_session = None;
+        st.memory_profile_switching = false;
+    }
     let wait_dialog = adw::MessageDialog::new(
         Some(panel),
         Some("Switching model"),
@@ -2267,6 +2312,147 @@ fn modelctl_json(args: &[&str]) -> Result<serde_json::Value, String> {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
     serde_json::from_slice(&output.stdout).map_err(|error| error.to_string())
+}
+
+const LONG_CONTEXT_TOKENS: usize = 49_152;
+
+fn memory_profile_path() -> PathBuf {
+    harness_engine::config_home().join("sirius-harness/session-profile.json")
+}
+
+fn write_memory_profile(session: &str, profile: MemoryProfile) -> Result<(), String> {
+    let path = memory_profile_path();
+    if profile == MemoryProfile::Default {
+        return match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("removing {}: {error}", path.display())),
+        };
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("creating {}: {error}", parent.display()))?;
+    }
+    let temp = path.with_extension("json.tmp");
+    let body = serde_json::json!({
+        "pid": std::process::id(),
+        "session": session,
+        "ctx_size": LONG_CONTEXT_TOKENS,
+        "kv_offload": false,
+        "mmproj_offload": false,
+    });
+    std::fs::write(&temp, serde_json::to_vec_pretty(&body).map_err(|error| error.to_string())?)
+        .map_err(|error| format!("writing {}: {error}", temp.display()))?;
+    std::fs::rename(&temp, &path).map_err(|error| format!("installing {}: {error}", path.display()))
+}
+
+fn begin_memory_profile_switch(
+    state: Rc<RefCell<AppState>>,
+    status: gtk::Label,
+    target: MemoryProfile,
+    session: Option<String>,
+    responder: Option<std::sync::mpsc::SyncSender<Option<usize>>>,
+) {
+    status.set_text(match target {
+        MemoryProfile::Long => "Switching this chat to the long-context profile…",
+        MemoryProfile::Default => "Restoring the default memory profile…",
+    });
+    let modelctl = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join(".local/bin/sirius-harness-modelctl"))
+        .unwrap_or_else(|| PathBuf::from("sirius-harness-modelctl"));
+    let profile_session = session.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result: Result<Option<usize>, String> = (|| {
+            if let Err(error) = write_memory_profile(profile_session.as_deref().unwrap_or(""), target) {
+                return Err(error);
+            }
+            let restart = std::process::Command::new("systemctl")
+                .args(["--user", "restart", "llama-server"])
+                .output()
+                .map_err(|error| error.to_string())?;
+            if !restart.status.success() {
+                let message = String::from_utf8_lossy(&restart.stderr).trim().to_string();
+                let _ = write_memory_profile("", MemoryProfile::Default);
+                let _ = std::process::Command::new("systemctl")
+                    .args(["--user", "restart", "llama-server"])
+                    .output();
+                return Err(if message.is_empty() {
+                    "llama-server did not restart".to_string()
+                } else {
+                    message
+                });
+            }
+            let output = std::process::Command::new(&modelctl)
+                .args(["start"])
+                .output()
+                .map_err(|error| error.to_string())?;
+            if !output.status.success() {
+                let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                let _ = write_memory_profile("", MemoryProfile::Default);
+                let _ = std::process::Command::new("systemctl")
+                    .args(["--user", "restart", "llama-server"])
+                    .output();
+                return Err(if message.is_empty() {
+                    "llama-server did not become healthy".to_string()
+                } else {
+                    message
+                });
+            }
+            Ok(if target == MemoryProfile::Long {
+                Some(LONG_CONTEXT_TOKENS)
+            } else {
+                None
+            })
+        })();
+        let _ = sender.send(result);
+    });
+    let state_poll = state;
+    let status_poll = status;
+    let mut responder = responder;
+    gtk::glib::timeout_add_local(Duration::from_millis(200), move || {
+        match receiver.try_recv() {
+            Ok(Ok(window)) => {
+                {
+                    let mut st = state_poll.borrow_mut();
+                    st.memory_profile_switching = false;
+                    match target {
+                        MemoryProfile::Long => {
+                            st.memory_profile = MemoryProfile::Long;
+                            st.memory_profile_session = session.clone();
+                            status_poll.set_text("Long-context profile active: 49,152 tokens, KV on CPU (slower)");
+                        }
+                        MemoryProfile::Default => {
+                            st.memory_profile = MemoryProfile::Default;
+                            st.memory_profile_session = None;
+                            status_poll.set_text("Default memory profile active");
+                        }
+                    }
+                }
+                if let Some(responder) = responder.take() {
+                    let _ = responder.send(window);
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(Err(error)) => {
+                state_poll.borrow_mut().memory_profile_switching = false;
+                status_poll.set_text(&format!("Memory profile switch failed: {error}"));
+                if let Some(responder) = responder.take() {
+                    let _ = responder.send(None);
+                }
+                gtk::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                state_poll.borrow_mut().memory_profile_switching = false;
+                status_poll.set_text("Memory profile switch task stopped");
+                if let Some(responder) = responder.take() {
+                    let _ = responder.send(None);
+                }
+                gtk::glib::ControlFlow::Break
+            }
+        }
+    });
 }
 
 fn runtime_data_home() -> PathBuf {
@@ -4290,7 +4476,10 @@ fn show_loop_diagnostics(
     let defaults = harness_engine::agent::SessionTunables::for_mode(mode);
     let overrides = harness_engine::tunables::load("vega");
     let max_steps = overrides.max_steps.unwrap_or(defaults.max_steps);
-    let max_tokens = overrides.max_tokens.unwrap_or(defaults.max_tokens);
+    let max_tokens = overrides
+        .max_tokens
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "Auto".to_string());
     let mode_label = if orchestrator {
         "Orchestrator"
     } else if plan {
@@ -4358,7 +4547,7 @@ fn show_loop_diagnostics(
         ),
     );
     detail_row(&content, "Max steps", &max_steps.to_string());
-    detail_row(&content, "Max output tokens", &max_tokens.to_string());
+    detail_row(&content, "Max output tokens", &max_tokens);
 
     detail_heading(&content, "What to try");
     let advice_label = gtk::Label::new(Some(advice));
@@ -5098,7 +5287,7 @@ fn main() -> anyhow::Result<()> {
         profiles,
         remote_profile_combo: Cell::new(None),
         remote_profile_refreshing: Cell::new(false),
-        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, loop_diagnostic: None, loop_banner: None, work_detail: initial_work, show_tool_calls: initial_show_tool_calls, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
+        session: None, sessions: Vec::new(), rx: Some(rx), tx, busy: false, tool_rows: Vec::new(), pending: None, approval_session: false, reasoning_row: None, loop_diagnostic: None, loop_banner: None, memory_profile: MemoryProfile::Default, memory_profile_session: None, memory_profile_switching: false, work_detail: initial_work, show_tool_calls: initial_show_tool_calls, collapse_work: initial_collapse, work_file: work_file.clone(), response_start: None, response_text: String::new(),
         mcp_path, mcp_servers, mcp_failures, tasks, search: String::new(),
         search_hits: HashMap::new(), search_key: String::new(), search_pending_key: String::new(),
         search_generation: 0, searching: false,
@@ -6289,6 +6478,10 @@ fn main() -> anyhow::Result<()> {
             if prompt.trim().is_empty() { return; }
             let mut st = state_send.borrow_mut();
             if st.busy { return; }
+            if st.memory_profile_switching {
+                status_send.set_text("Switching memory profile; try again when the model is ready");
+                return;
+            }
             if let Some(banner) = st.loop_banner.as_ref() {
                 banner.set_revealed(false);
             }
@@ -6710,6 +6903,36 @@ fn main() -> anyhow::Result<()> {
                             banner.set_revealed(true);
                         }
                         status_poll.set_text(&format!("loop guard: {label} — click Diagnose"));
+                    }
+                    UiEvent::ContextRequest {
+                        session,
+                        required,
+                        current_limit,
+                        responder,
+                    } => {
+                        let context_cap = std::env::var("HARNESS_CONTEXT_LIMIT")
+                            .ok()
+                            .and_then(|value| value.parse::<usize>().ok());
+                        let can_promote = !st.remote_enabled
+                            && st.memory_profile == MemoryProfile::Default
+                            && !st.memory_profile_switching
+                            && current_limit < LONG_CONTEXT_TOKENS
+                            && context_cap.map_or(true, |cap| cap >= LONG_CONTEXT_TOKENS);
+                        if !can_promote {
+                            let _ = responder.send(None);
+                        } else {
+                            st.memory_profile_switching = true;
+                            begin_memory_profile_switch(
+                                state_poll.clone(),
+                                status_poll.clone(),
+                                MemoryProfile::Long,
+                                Some(session),
+                                Some(responder),
+                            );
+                            status_poll.set_text(&format!(
+                                "Prompt is near the default limit ({required} tokens); expanding this chat's memory profile…"
+                            ));
+                        }
                     }
                     UiEvent::Approval { request, responder } => {
                         if st.approval_session {
@@ -8556,6 +8779,34 @@ fn main() -> anyhow::Result<()> {
             gtk::glib::Propagation::Proceed
         });
         window.present();
+        let profile_state = state.clone();
+        let profile_status = status.clone();
+        gtk::glib::timeout_add_local(Duration::from_secs(2), move || {
+            let should_reset = {
+                let st = profile_state.borrow();
+                st.memory_profile == MemoryProfile::Long
+                    && !st.memory_profile_switching
+                    && !st.busy
+                    && st.memory_profile_session.as_deref() != st.session.as_deref()
+            };
+            if should_reset {
+                {
+                    let mut st = profile_state.borrow_mut();
+                    if st.memory_profile_switching {
+                        return gtk::glib::ControlFlow::Continue;
+                    }
+                    st.memory_profile_switching = true;
+                }
+                begin_memory_profile_switch(
+                    profile_state.clone(),
+                    profile_status.clone(),
+                    MemoryProfile::Default,
+                    None,
+                    None,
+                );
+            }
+            gtk::glib::ControlFlow::Continue
+        });
         let restore_state = state.clone();
         let restore_list = session_list.clone();
         gtk::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
@@ -8626,6 +8877,16 @@ fn main() -> anyhow::Result<()> {
         let pid = lease_pid.clone();
         let tx_lease = tx_ready.clone();
         std::thread::spawn(move || {
+            if memory_profile_path().is_file() {
+                let _ = write_memory_profile("", MemoryProfile::Default);
+                if !stop_local_on_startup {
+                    let _ = std::process::Command::new("systemctl")
+                        .args(["--user", "restart", "llama-server"])
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .status();
+                }
+            }
             let outcome = std::process::Command::new(&modelctl)
                 .args(["acquire", "--pid", &pid])
                 .output();
@@ -8653,7 +8914,9 @@ fn main() -> anyhow::Result<()> {
     {
         let modelctl = modelctl.clone();
         let pid = lease_pid;
+        let profile_path = memory_profile_path();
         app.connect_shutdown(move |_| {
+            let _ = std::fs::remove_file(&profile_path);
             let _ = std::process::Command::new(&modelctl)
                 .args(["release", "--pid", &pid])
                 .stdout(std::process::Stdio::null())

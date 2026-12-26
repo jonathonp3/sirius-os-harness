@@ -1257,6 +1257,7 @@ def cmd_details(args):
             "gpu_layers",
             "parallel",
             "kv_type",
+            "kv_offload",
             "mmproj_offload",
             "mmproj_vram_mb",
             "ple",

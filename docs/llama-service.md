@@ -282,6 +282,57 @@ load if it does not fit. `HARNESS_LLAMA_MMPROJ_OFFLOAD=0|1` does the same from
 the environment, and `mmproj_vram_mb` changes the free-memory threshold the
 automatic choice uses (default 1200).
 
+## Session memory profiles
+
+Vega normally runs the model with the selected-model settings as its default
+profile. When a local agent run reaches the point where it would prune tool
+results or compact earlier history (80% of the prompt budget), it first asks
+Vega for a larger window. Vega writes a temporary profile overlay, restarts
+`llama-server`, waits for health, and returns the new window to the same run.
+Compaction is skipped when the expansion succeeds. The chat is not reset and
+the user message is not duplicated.
+
+The profile file is:
+
+```text
+~/.config/sirius-harness/session-profile.json
+```
+
+It is read by `sirius-harness-llama-start` and overlays the selected-model
+configuration only while its owning Vega process is alive:
+
+```json
+{
+  "pid": 1234,
+  "session": "1a2b...-3",
+  "ctx_size": 49152,
+  "kv_offload": false,
+  "mmproj_offload": false
+}
+```
+
+The long profile uses 49,152 tokens of context with the KV cache in system RAM
+and the vision projector on CPU. `kv_offload: false` emits
+`--no-kv-offload`; `mmproj_offload: false` emits `--no-mmproj-offload`.
+This is a memory/performance tradeoff, not a free context extension: in testing
+the Qwen4-35B CPU-KV profile decoded around 14.6 tokens/s versus roughly 70
+tokens/s with the 32k GPU profile.
+
+Vega holds the long profile for the active chat. It removes the overlay and
+restores the default profile when the active chat changes, when the model is
+switched, or when Vega closes. The start helper ignores an overlay whose PID is
+no longer alive. An explicit `HARNESS_CONTEXT_LIMIT` below 49,152 prevents
+promotion.
+
+The feature requires an updated `sirius-harness-llama-start` and
+`sirius-harness-modelctl` from the same release. Existing installations should
+rerun `setup-assets.sh` after updating the AppImage; otherwise the app may
+report that a memory-profile switch failed.
+
+There is no native partial-KV or SSD tier for active generation in this
+llama.cpp build. `--no-kv-offload` moves the entire KV cache to RAM; SSD use is
+limited to the operating system's uncontrolled swap or cold session caches.
+
 ## Visual critique
 
 `sirius-vision-critique IMAGE` asks a vision model to critique an export. It

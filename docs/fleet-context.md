@@ -16,6 +16,8 @@ The window-scaled safety reserve is `clamp(window / 16, 512, 4096)`.
 | 12288 | 1536 | ~9984 |
 | 16384 | 2048 | ~13312 |
 | 24576 | 2048 | ~20992 |
+| 32768 | 2048 | ~28672 |
+| 49152 | 2048 | ~44032 |
 
 An 8k slot is too small for the agent system prompt plus a task. Use at least
 12k per slot.
@@ -24,7 +26,7 @@ An 8k slot is too small for the agent system prompt plus a task. Use at least
 
 | Tier | Model | ctx / parallel | per-slot | KV | State |
 | --- | --- | ---: | ---: | --- | --- |
-| 16 GB host | Qwen4-35B IQ3 | 24576 / 1 | 24576 | f16 | applied |
+| 16 GB host | Qwen4-35B IQ3 | 32768 / 1 (+ 49152 CPU-KV session fallback) | 32768 | f16 | applied |
 | 16 GB Kyle | Qwen4-35B IQ3 | 24576 / 1 | 24576 | f16 | applied |
 | 8 GB Lucas | Qwen3.8-9B Q4 | 12288 / 1 | 12288 | f16 | applied |
 | 8 GB Cygnus | Qwen3.8-9B Q4 | 12288 / 1 | 12288 | f16 | applied |
@@ -87,14 +89,18 @@ If that line appears, remove the KV flags or reduce context instead.
   "ctx_size": 12288,
   "parallel": 1,
   "kv_type": "f16",
+  "kv_offload": true,
   "predict": 2048
 }
 ```
 
 Additional tunable keys: `n_cpu_moe`, `threads`, `flash_attn`.
+`kv_offload: false` moves the whole KV cache to RAM. Vega uses this in a
+temporary `session-profile.json` overlay for its 49,152-token long-chat tier;
+see [Session memory profiles](llama-service.md#session-memory-profiles).
 Environment fallbacks: `HARNESS_LLAMA_CTX`, `HARNESS_LLAMA_PARALLEL`,
 `HARNESS_LLAMA_KV_TYPE`, `HARNESS_LLAMA_PREDICT`, `HARNESS_LLAMA_THREADS`,
-`HARNESS_LLAMA_FLASH_ATTN`.
+`HARNESS_LLAMA_FLASH_ATTN`, `HARNESS_LLAMA_KV_OFFLOAD`.
 
 `selected-model.json` wins over the environment. The systemd drop-in is still
 useful for machines that have no per-model file yet.
@@ -154,10 +160,10 @@ uses the smaller of the profile limit and the server's reported context.
 
 ## Verification
 
-All machines that run llama.cpp were restarted and reported the intended
-`n_ctx_slot`: host/Kyle 24576 with 1 slot, Lucas/Nicholas 12288 with 1 slot,
-Yoga 16384 with 1 slot. Taurus runs a separate 35B endpoint on 8090 at
-16384/1; its 9B llama service is inactive.
+The host now reports 32768 with 1 slot (49152 CPU-KV while a long Vega chat is
+active). Earlier fleet verification reported Kyle 24576 with 1 slot,
+Lucas/Nicholas 12288 with 1 slot, and Yoga 16384 with 1 slot. Taurus runs a
+separate 35B endpoint on 8090 at 16384/1; its 9B llama service is inactive.
 
 ## Host worker agent
 

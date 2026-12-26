@@ -91,7 +91,9 @@ local model manager, prompt library, session comparison and sync, document
 retrieval, and opt-in remote providers, with secondary workspace windows in
 closeable header bars and infrequent actions grouped into compact menus. When
 the agent starts looping, a banner opens a diagnostics panel with the loop type,
-current settings, and suggested next steps.
+current settings, and suggested next steps. Long local chats can promote to a
+temporary 49,152-token CPU-KV window without starting a new chat; the profile
+resets when the chat changes or Vega closes.
 
 ## Lyra
 

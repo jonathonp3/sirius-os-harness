@@ -94,6 +94,10 @@ Vega is the native desktop app for local llama.cpp models.
 - Loop guard hits show a **Diagnose** banner above the chat. The diagnostic
   window identifies the loop kind, shows the current model and limits, and
   suggests whether to lower effort, change tool profile, or start a new chat.
+- Long local chats automatically promote to a temporary 49,152-token CPU-KV
+  profile before the default 80%-of-budget compaction point. The profile holds
+  for the active chat and resets when the chat changes, the model changes, or
+  Vega closes.
 - Stop aborts the running agent immediately.
 - Approvals: **Deny**, **Until done**, and **Approve**. Until done is the Enter
   default and lasts for the current run.

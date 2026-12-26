@@ -34,6 +34,7 @@ use tokio::net::{TcpListener, TcpStream};
 #[derive(Default)]
 struct CaptureSink {
     notices: Mutex<Vec<String>>,
+    expand_to: Option<usize>,
 }
 
 impl CaptureSink {
@@ -45,6 +46,15 @@ impl CaptureSink {
 impl EventSink for CaptureSink {
     fn notice(&mut self, text: &str) {
         self.notices.lock().unwrap().push(text.to_string());
+    }
+
+    fn request_context(
+        &mut self,
+        _session: &str,
+        _required: usize,
+        _current_limit: usize,
+    ) -> Option<usize> {
+        self.expand_to
     }
 }
 
@@ -306,5 +316,36 @@ async fn measured_over_budget_trims_then_refuses_with_the_real_count() {
     assert!(
         sink.notices().iter().any(|notice| notice.contains("shortened the current input")),
         "the current input should be shortened before giving up"
+    );
+}
+
+#[tokio::test]
+async fn context_request_expands_window_and_continues() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let workspace = dir.path().join("ws");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+
+    let (endpoint, turns, _) = mock_server(BUDGET * 2).await;
+    let config = config(endpoint, &data_dir, &workspace);
+    let session = Session::create(&data_dir, "mock").await.unwrap();
+    let pasted = "x".repeat(OVERSIZED);
+    let history = vec![Message::system("placeholder")];
+
+    let mut sink = CaptureSink {
+        expand_to: Some(16_384),
+        ..Default::default()
+    };
+    let outcome = agent::run(config, &session, &pasted, history, &mut sink)
+        .await
+        .expect("a context expansion must let the same run continue");
+
+    assert_eq!(outcome.content, "fits");
+    assert_eq!(turns.load(Ordering::SeqCst), 1, "the model must run once after expansion");
+    assert!(
+        sink.notices().iter().any(|notice| notice.contains("memory-profile expansion")),
+        "the expansion must be reported, saw {:?}",
+        sink.notices()
     );
 }
