@@ -11,7 +11,7 @@ They are separate mechanisms. A content update does not replace the app binary.
 ## Current releases
 
 ```text
-Vega        1.2.67
+Vega        1.2.68
 Lyra   0.2.132
 ```
 

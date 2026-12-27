@@ -1114,20 +1114,32 @@ impl ChatView {
         // into a very narrow column instead of using the chat width.
         label.set_width_chars(80);
         let detail = self.work_detail.get();
-        let expander = gtk::Expander::new(Some(&reasoning_label(text, true)));
+        let expanded = matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose);
+        let header = if expanded { "Thinking".to_string() } else { reasoning_label(text, true) };
+        let expander = gtk::Expander::new(Some(&header));
         expander.set_tooltip_text(Some("Click to show the full reasoning trace"));
         expander.set_visible(detail != WorkDetail::Compact);
-        expander.set_expanded(matches!(detail, WorkDetail::Detailed | WorkDetail::Verbose));
+        expander.set_expanded(expanded);
         expander.set_child(Some(&label));
         self.work_expanders.borrow_mut().push(expander.clone());
         self.insert_inline(&expander);
         let view = self.clone();
         let expander_live = expander.clone();
-        // Keep the header in step with the streaming trace, including while
-        // expanded; otherwise an expanded row keeps the first token as its
-        // title until the response completes.
+        let label_toggle = label.clone();
+        expander.connect_notify_local(Some("expanded"), move |expander, _| {
+            if expander.is_expanded() {
+                expander.set_label(Some("Thinking"));
+            } else {
+                expander.set_label(Some(&reasoning_label(&label_toggle.text(), false)));
+            }
+        });
+        // Keep the collapsed header in step with the streaming trace. While
+        // expanded the full trace is visible, so a live summary would duplicate
+        // the text at the top and the bottom.
         label.connect_notify_local(Some("label"), move |label, _| {
-            expander_live.set_label(Some(&reasoning_label(&label.text(), true)));
+            if !expander_live.is_expanded() {
+                expander_live.set_label(Some(&reasoning_label(&label.text(), true)));
+            }
             view.scroll_to_bottom();
         });
         self.scroll_to_bottom();
