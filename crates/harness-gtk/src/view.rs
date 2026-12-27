@@ -1109,6 +1109,10 @@ impl ChatView {
         self.tools_in_response.set(true);
         let label = gtk::Label::new(Some(text));
         label.set_xalign(0.0); label.set_wrap(true); label.set_selectable(true);
+        // Child widgets anchored in a GtkTextView are allocated only their
+        // minimum width. Without a floor, a wrapped reasoning trace collapses
+        // into a very narrow column instead of using the chat width.
+        label.set_width_chars(80);
         let detail = self.work_detail.get();
         let expander = gtk::Expander::new(Some(&reasoning_label(text, true)));
         expander.set_tooltip_text(Some("Click to show the full reasoning trace"));
@@ -1119,12 +1123,11 @@ impl ChatView {
         self.insert_inline(&expander);
         let view = self.clone();
         let expander_live = expander.clone();
-        // Keep the collapsed header in step with the streaming trace so the
-        // summary always reflects the latest completed line.
+        // Keep the header in step with the streaming trace, including while
+        // expanded; otherwise an expanded row keeps the first token as its
+        // title until the response completes.
         label.connect_notify_local(Some("label"), move |label, _| {
-            if !expander_live.is_expanded() {
-                expander_live.set_label(Some(&reasoning_label(&label.text(), true)));
-            }
+            expander_live.set_label(Some(&reasoning_label(&label.text(), true)));
             view.scroll_to_bottom();
         });
         self.scroll_to_bottom();

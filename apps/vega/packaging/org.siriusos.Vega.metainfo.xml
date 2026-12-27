@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.67" date="2026-12-27">
+      <description>
+        <p>Read the Thinking trace while it streams: expanded reasoning now uses a readable chat-width column instead of wrapping into a narrow vertical strip, and the header tracks the latest line while expanded.</p>
+      </description>
+    </release>
     <release version="1.2.66" date="2026-12-26">
       <description>
         <p>Match Altair's prompt layout and default composer height, with Attach/Image above the Send/Stop/Emoji/Spell/Copy row, and move Compare chats out of the sidebar into the Tools menu so the chat bar no longer widens to fit it.</p>
