@@ -872,7 +872,7 @@ fn refresh_git_repository_list(list: &gtk::ListBox) {
 
 fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) {
     let harness_gtk::settings::SettingsShell { window, header, page } = harness_gtk::settings::settings_window(
-        parent, "Altair settings", 680, 680, true, true, false,
+        parent, "Altair settings", 680, 680, true, false,
     );
 
     let appearance = adw::PreferencesGroup::new(); appearance.set_title("Appearance");
@@ -1351,11 +1351,16 @@ fn main() -> anyhow::Result<()> {
             None,
             36,
         );
-        let mcp_button = gtk::Button::with_label("MCP");
-        let tools_button = gtk::Button::with_label("Tools");
-        let providers_button = gtk::Button::with_label("Providers");
-        let provider_button = gtk::Button::with_label("Provider");
-        let export_selected = gtk::Button::with_label("Export");
+        let mcp_button = gtk::Button::from_icon_name("network-workgroup-symbolic");
+        mcp_button.set_tooltip_text(Some("MCP servers"));
+        let tools_button = gtk::Button::from_icon_name("applications-engineering-symbolic");
+        tools_button.set_tooltip_text(Some("Tools used in this chat"));
+        let providers_button = gtk::Button::from_icon_name("network-server-symbolic");
+        providers_button.set_tooltip_text(Some("Model providers"));
+        let provider_button = gtk::Button::from_icon_name("avatar-default-symbolic");
+        provider_button.set_tooltip_text(Some("Switch provider profile"));
+        let export_selected = gtk::Button::from_icon_name("document-send-symbolic");
+        export_selected.set_tooltip_text(Some("Export selected chats"));
         let export_format = gtk::ComboBoxText::new();
         for (id, label) in [("md", "Markdown"), ("json", "JSON"), ("html", "HTML"), ("txt", "Text")] { export_format.append(Some(id), label); }
         export_format.set_active_id(Some("md"));
@@ -1384,11 +1389,15 @@ fn main() -> anyhow::Result<()> {
 
         let harness_gtk::shell::SidebarShell { sidebar, search, .. } = harness_gtk::shell::sidebar_shell();
         let chat_action_row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-        let select_all = gtk::Button::with_label("All");
-        let rename_chat = gtk::Button::with_label("Rename");
-        let pin_chat = gtk::Button::with_label("Pin");
-        let delete_chat = gtk::Button::with_label("Delete");
-        for button in [&select_all, &rename_chat, &pin_chat, &delete_chat] { button.add_css_class("flat"); chat_action_row.append(button); }
+        let harness_gtk::shell::SessionActions {
+            select_all,
+            rename: rename_chat,
+            pin: pin_chat,
+            delete: delete_chat,
+        } = harness_gtk::shell::session_actions();
+        for button in [&select_all, &rename_chat, &pin_chat, &delete_chat] {
+            chat_action_row.append(button);
+        }
         sidebar.append(&chat_action_row);
         let session_list = gtk::ListBox::new();
         session_list.add_css_class("navigation-sidebar");
@@ -1448,7 +1457,10 @@ fn main() -> anyhow::Result<()> {
         // window is narrowed.
         input_scroll.set_min_content_width(0);
         input_scroll.set_propagate_natural_width(false);
-        let send = gtk::Button::with_label("Send"); send.add_css_class("suggested-action");
+        let send = gtk::Button::from_icon_name("mail-send-symbolic");
+        send.add_css_class("suggested-action");
+        send.add_css_class("circular");
+        send.set_tooltip_text(Some("Send"));
         let send_key = send.clone();
         let key = gtk::EventControllerKey::new();
         key.connect_key_pressed(move |_, keyval, _, state| {
@@ -1460,7 +1472,10 @@ fn main() -> anyhow::Result<()> {
             }
         });
         input.add_controller(key);
-        let stop = gtk::Button::with_label("Stop"); stop.set_sensitive(false);
+        let stop = gtk::Button::from_icon_name("media-playback-stop-symbolic");
+        stop.set_tooltip_text(Some("Stop"));
+        stop.add_css_class("flat");
+        stop.set_sensitive(false);
         let spell_checker = libspelling::Checker::default();
         if spell_checker.language().is_none() {
             let provider = libspelling::Provider::default();
@@ -1481,7 +1496,10 @@ fn main() -> anyhow::Result<()> {
         harness_gtk::spell::recheck_after_paste(&source_buffer, &spell_adapter);
         input.set_extra_menu(Some(&spell_adapter.menu_model()));
         input.insert_action_group("spelling", Some(&spell_adapter));
-        let emoji = gtk::MenuButton::new(); emoji.set_label("Emoji");
+        let emoji = gtk::MenuButton::new();
+        emoji.set_icon_name("face-smile-symbolic");
+        emoji.set_tooltip_text(Some("Insert emoji"));
+        emoji.add_css_class("flat");
         let emoji_popover = gtk::Popover::new(); let emoji_box = gtk::Grid::new();
         for (index, value) in ["😀", "😄", "😁", "😂", "🤣", "😊", "😍", "🤔", "👍", "👎", "👏", "🙏", "❤️", "🔥", "✅", "❌", "⚠️", "💡", "📌", "🚀", "🎉", "👀", "💬", "📎"].into_iter().enumerate() {
             let button = gtk::Button::with_label(value); button.add_css_class("flat");
@@ -1490,10 +1508,16 @@ fn main() -> anyhow::Result<()> {
             emoji_box.attach(&button, (index % 8) as i32, (index / 8) as i32, 1, 1);
         }
         emoji_popover.set_child(Some(&emoji_box)); emoji.set_popover(Some(&emoji_popover));
-        let spell = gtk::ToggleButton::with_label("Spell");
+        let spell = gtk::ToggleButton::new();
+        spell.set_icon_name("tools-check-spelling-symbolic");
+        spell.set_tooltip_text(Some(if spell_available {
+            "Toggle spell checking"
+        } else {
+            "No libspelling dictionary is available"
+        }));
         spell.set_active(spell_available);
         if spell_available { spell.add_css_class("suggested-action"); }
-        if !spell_available { spell.set_sensitive(false); spell.set_tooltip_text(Some("No libspelling dictionary is available")); }
+        if !spell_available { spell.set_sensitive(false); }
         let spell_toggle_adapter = spell_adapter.clone(); let spell_toggle_button = spell.clone();
         spell.connect_toggled(move |button| {
             spell_toggle_adapter.set_enabled(button.is_active());
@@ -1627,8 +1651,12 @@ fn main() -> anyhow::Result<()> {
                 gtk::glib::ControlFlow::Continue
             });
         }
-        let attach_text = gtk::Button::with_label("Attach");
-        let attach_image = gtk::Button::with_label("Image");
+        let attach_text = gtk::Button::from_icon_name("mail-attachment-symbolic");
+        attach_text.add_css_class("flat");
+        attach_text.set_tooltip_text(Some("Attach text files to the next message"));
+        let attach_image = gtk::Button::from_icon_name("image-x-generic-symbolic");
+        attach_image.add_css_class("flat");
+        attach_image.set_tooltip_text(Some("Attach images to the next message"));
         let attachment_label = gtk::Label::new(None);
         attachment_label.set_xalign(0.0); attachment_label.add_css_class("dim-label"); attachment_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
         let attachment_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);

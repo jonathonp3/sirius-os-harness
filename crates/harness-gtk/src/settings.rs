@@ -76,7 +76,6 @@ pub fn settings_window(
     width: i32,
     height: i32,
     modal: bool,
-    close_button: bool,
     settings_class: bool,
 ) -> SettingsShell {
     let window = adw::Window::builder()
@@ -90,12 +89,7 @@ pub fn settings_window(
         window.add_css_class("settings-window");
     }
     let header = adw::HeaderBar::new();
-    if close_button {
-        let close = gtk::Button::with_label("Close");
-        header.pack_end(&close);
-        let window_close = window.clone();
-        close.connect_clicked(move |_| window_close.close());
-    }
+    header.set_title_widget(Some(&adw::WindowTitle::new(title, "")));
     let page = adw::PreferencesPage::new();
     if settings_class {
         page.add_css_class("settings-page");

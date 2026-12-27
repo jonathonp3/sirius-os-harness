@@ -187,6 +187,7 @@ need the `llama-server` prerequisites from
 ### Altair
 
 - Native GTK4 and libadwaita API client for DeepSeek, Kimi, and OpenAI ChatGPT.
+- GNOME-style icon-only header, composer and sidebar actions with native settings and About windows.
 - Profiles, workspaces, searchable sessions, attachments, and exports.
 - Streaming Markdown, inline tool cards, approvals, and MCP panels.
 - AppImage builds.
@@ -202,6 +203,7 @@ need the `llama-server` prerequisites from
 ### Vega
 
 - Native GTK4 and libadwaita app; no local web server required.
+- GNOME-style icon-only header, composer and sidebar actions with modern workspace-tab styling.
 - Local llama.cpp GGUF models, active-model highlighting, and model restart.
 - Model cards with alias, size, quantization, and vision metadata, plus a
   dedicated shard/projector details view.

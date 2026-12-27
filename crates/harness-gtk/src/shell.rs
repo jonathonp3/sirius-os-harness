@@ -22,6 +22,13 @@ pub struct SidebarShell {
     pub search: gtk::SearchEntry,
 }
 
+pub struct SessionActions {
+    pub select_all: gtk::Button,
+    pub rename: gtk::Button,
+    pub pin: gtk::Button,
+    pub delete: gtk::Button,
+}
+
 pub fn sidebar_shell() -> SidebarShell {
     let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
     sidebar.set_width_request(270);
@@ -31,6 +38,7 @@ pub fn sidebar_shell() -> SidebarShell {
     heading.set_xalign(0.0);
     heading.set_margin_start(10);
     heading.set_margin_top(8);
+    heading.add_css_class("heading");
     sidebar.append(&heading);
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some("Search chats…"));
@@ -39,6 +47,21 @@ pub fn sidebar_shell() -> SidebarShell {
     search.set_margin_bottom(4);
     sidebar.append(&search);
     SidebarShell { sidebar, heading, search }
+}
+
+pub fn session_actions() -> SessionActions {
+    let button = |icon: &str, tooltip: &str| {
+        let button = gtk::Button::from_icon_name(icon);
+        button.add_css_class("flat");
+        button.set_tooltip_text(Some(tooltip));
+        button
+    };
+    SessionActions {
+        select_all: button("edit-select-all-symbolic", "Select all chats"),
+        rename: button("document-edit-symbolic", "Rename selected chat"),
+        pin: button("view-pin-symbolic", "Pin or unpin selected chat"),
+        delete: button("user-trash-symbolic", "Delete selected chats"),
+    }
 }
 
 pub fn connect_sidebar_toggle(
@@ -80,10 +103,8 @@ pub fn shell_header(
     sidebar_toggle.set_tooltip_text(Some("Toggle chat sidebar"));
     header.pack_start(&sidebar_toggle);
 
-    let workspace_label = gtk::Label::new(Some("Workspace"));
-    workspace_label.add_css_class("dim-label");
-    header.pack_start(&workspace_label);
     let workspace_combo = gtk::ComboBoxText::new();
+    workspace_combo.set_tooltip_text(Some("Workspace"));
     if let Some(all) = all_workspaces {
         workspace_combo.append(Some(all), "All workspaces");
     }

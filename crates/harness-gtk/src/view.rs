@@ -1174,7 +1174,9 @@ impl ChatView {
                 let copy = gtk::Button::from_icon_name("edit-copy-symbolic"); copy.add_css_class("flat");
                 let path_copy = path.clone();
                 copy.connect_clicked(move |_| { if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&path_copy); } });
-                let open = gtk::Button::with_label("Open"); open.add_css_class("flat");
+                let open = gtk::Button::from_icon_name("document-open-symbolic");
+                open.add_css_class("flat");
+                open.set_tooltip_text(Some("Open file"));
                 let path_open = path.clone();
                 open.connect_clicked(move |_| { let _ = std::process::Command::new("xdg-open").arg(&path_open).spawn(); });
                 header.append(&title); header.append(&stats); header.append(&copy); header.append(&open);
@@ -1240,7 +1242,7 @@ impl ChatView {
             }
         }
         if let Some(callback) = &actions.branch {
-            let button = gtk::Button::with_label("Branch");
+            let button = gtk::Button::from_icon_name("go-jump-symbolic");
             button.add_css_class("flat"); button.set_tooltip_text(Some("Branch from this response"));
             let callback = callback.clone();
             button.connect_clicked(move |_| callback());

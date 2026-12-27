@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.31" date="2026-12-27">
+      <description>
+        <p>Refine the GNOME interface with icon-only header, composer and sidebar actions, icon-based message actions, and cleaner native settings-window chrome.</p>
+      </description>
+    </release>
     <release version="0.4.30" date="2026-12-27">
       <description>
         <p>Add a shared, default-on Disable permission prompts setting. When enabled, tool calls, shell commands, and web downloads run without approval dialogs; turn it off to restore them. The current permission mode's tool and sandbox limits still apply, and Stop cannot undo completed actions.</p>

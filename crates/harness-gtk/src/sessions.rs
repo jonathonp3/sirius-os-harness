@@ -121,9 +121,10 @@ pub fn fill_session_list<F>(
         content.append(&check);
         content.append(&title_box);
         if summary.pinned {
-            let pin = gtk::Label::new(Some("PIN"));
+            let pin = gtk::Image::from_icon_name("view-pin-symbolic");
+            pin.set_pixel_size(12);
+            pin.set_tooltip_text(Some("Pinned"));
             pin.add_css_class("accent");
-            pin.add_css_class("caption");
             content.append(&pin);
         }
         let row = gtk::ListBoxRow::new();

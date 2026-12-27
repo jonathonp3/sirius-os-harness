@@ -30,7 +30,7 @@ pub fn show_command_palette(
     parent: &impl IsA<gtk::Window>,
     commands: Vec<(String, Box<dyn Fn()>)>,
 ) {
-    let window = gtk::Window::builder()
+    let window = adw::Window::builder()
         .title("Commands")
         .transient_for(parent)
         .modal(true)
@@ -72,7 +72,7 @@ pub fn show_command_palette(
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&header);
     toolbar.set_content(Some(&scroll));
-    window.set_child(Some(&toolbar));
+    window.set_content(Some(&toolbar));
     let key = gtk::EventControllerKey::new();
     let window_key = window.clone();
     key.connect_key_pressed(move |_, key, _, _| {

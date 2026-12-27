@@ -705,7 +705,7 @@ fn refresh_workspace_tabs(
         select.connect_clicked(move |_| {
             combo_select.set_active_id(Some(&id_select));
         });
-        let close = gtk::Button::with_label("×");
+        let close = gtk::Button::from_icon_name("window-close-symbolic");
         close.add_css_class("flat");
         close.set_visible(can_close);
         close.set_tooltip_text(Some("Close workspace tab"));
@@ -5362,10 +5362,10 @@ fn main() -> anyhow::Result<()> {
         let window = adw::ApplicationWindow::builder().application(app).title("Vega").default_width(1100).default_height(760).build();
         if let Some(display) = gtk::gdk::Display::default() {
             let provider = gtk::CssProvider::new();
-            provider.load_from_data("button.action-blue { background-color: #3584e4; color: #ffffff; } button.action-blue:hover { background-color: #4a90e2; } window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; } window.settings-window headerbar { background-color: #ffffff; color: #202020; border-bottom: 1px solid #e0e0e0; box-shadow: none; } window.settings-window headerbar label, window.settings-window headerbar button { color: #202020; } .settings-page label, .settings-page .title, .settings-page .subtitle, .settings-page .heading, .settings-page .dim-label { color: #202020; } .settings-page entry, .settings-page spinbutton, .settings-page button { color: #202020; } popover, popover.background, popover contents, popover list, popover row { background-color: #ffffff; color: #202020; } popover label, popover button { color: #202020; } frame.model-active { border: 2px solid #3584e4; border-radius: 10px; background-color: alpha(#3584e4, 0.12); } label.active-badge { background-color: #3584e4; color: #ffffff; border-radius: 6px; padding: 2px 6px; } expander.tool-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; padding: 4px 8px; margin: 4px 12px; } frame.file-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; } expander.analysis-complete { border-bottom: 1px solid #dddddd; margin: 4px 12px 8px 12px; }");
+            provider.load_from_data("window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; } window.settings-window headerbar { background-color: #ffffff; color: #202020; border-bottom: 1px solid #e0e0e0; box-shadow: none; } window.settings-window headerbar label, window.settings-window headerbar button { color: #202020; } .settings-page label, .settings-page .title, .settings-page .subtitle, .settings-page .heading, .settings-page .dim-label { color: #202020; } .settings-page entry, .settings-page spinbutton, .settings-page button { color: #202020; } popover, popover.background, popover contents, popover list, popover row { background-color: #ffffff; color: #202020; } popover label, popover button { color: #202020; } frame.model-active { border: 2px solid #3584e4; border-radius: 10px; background-color: alpha(#3584e4, 0.12); } label.active-badge { background-color: #3584e4; color: #ffffff; border-radius: 6px; padding: 2px 6px; } expander.tool-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; padding: 4px 8px; margin: 4px 12px; } frame.file-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; } expander.analysis-complete { border-bottom: 1px solid #dddddd; margin: 4px 12px 8px 12px; }");
             gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
             let workspace_provider = gtk::CssProvider::new();
-            workspace_provider.load_from_data(".vega-workspace-tab-row { padding: 3px 8px; border-bottom: 1px solid alpha(@theme_fg_color, 0.12); } .vega-workspace-tab { background-color: alpha(@theme_fg_color, 0.06); border-radius: 6px 6px 0 0; padding: 1px 2px; } .vega-workspace-tab.active { background-color: alpha(@theme_selected_bg_color, 0.22); } .vega-workspace-tab button { padding: 2px 6px; min-height: 0; }");
+            workspace_provider.load_from_data(".vega-workspace-tab-row { padding: 4px 8px; border-bottom: 1px solid alpha(@window_fg_color, 0.12); } .vega-workspace-tab { background-color: transparent; border-radius: 999px; padding: 1px 2px; } .vega-workspace-tab.active { background-color: alpha(@accent_bg_color, 0.22); } .vega-workspace-tab button { padding: 2px 6px; min-height: 0; }");
             gtk::style_context_add_provider_for_display(&display, &workspace_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 2);
         }
         let active_panel: Rc<RefCell<Option<adw::Window>>> = Rc::new(RefCell::new(None));
@@ -5444,8 +5444,8 @@ fn main() -> anyhow::Result<()> {
         more_box.append(&diagnostics_button);
         more_popover.set_child(Some(&more_box));
         let more_button = gtk::MenuButton::new();
-        more_button.set_label("Tools");
-        more_button.set_tooltip_text(Some("Tools and panels"));
+        more_button.set_icon_name("open-menu-symbolic");
+        more_button.set_tooltip_text(Some("Main menu"));
         more_button.add_css_class("flat");
         more_button.set_valign(gtk::Align::Center);
         more_button.set_popover(Some(&more_popover));
@@ -5551,11 +5551,15 @@ fn main() -> anyhow::Result<()> {
 
         let harness_gtk::shell::SidebarShell { sidebar, search, .. } = harness_gtk::shell::sidebar_shell();
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-        let select_all = gtk::Button::with_label("All");
-        let rename_chat = gtk::Button::with_label("Rename");
-        let pin_chat = gtk::Button::with_label("Pin");
-        let delete_chat = gtk::Button::with_label("Delete");
-        for button in [&select_all, &rename_chat, &pin_chat, &delete_chat] { button.add_css_class("flat"); actions.append(button); }
+        let harness_gtk::shell::SessionActions {
+            select_all,
+            rename: rename_chat,
+            pin: pin_chat,
+            delete: delete_chat,
+        } = harness_gtk::shell::session_actions();
+        for button in [&select_all, &rename_chat, &pin_chat, &delete_chat] {
+            actions.append(button);
+        }
         sidebar.append(&actions);
         let export_row = gtk::Box::new(gtk::Orientation::Horizontal, 2);
         export_row.set_margin_start(8);
@@ -5567,7 +5571,7 @@ fn main() -> anyhow::Result<()> {
         }
         export_format_combo.set_active_id(Some("md"));
         export_format_combo.set_hexpand(true);
-        let export_selected = gtk::Button::with_label("Export");
+        let export_selected = gtk::Button::from_icon_name("document-send-symbolic");
         export_selected.add_css_class("flat");
         export_selected.set_tooltip_text(Some("Export selected chats"));
         export_row.append(&export_format_combo);
@@ -5614,7 +5618,7 @@ fn main() -> anyhow::Result<()> {
         workspace_tab_row.add_css_class("vega-workspace-tab-row");
         let workspace_tabs = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         workspace_tabs.add_css_class("vega-workspace-tabs");
-        let add_tab = gtk::Button::with_label("+ Workspace");
+        let add_tab = gtk::Button::from_icon_name("folder-new-symbolic");
         add_tab.add_css_class("flat");
         add_tab.set_tooltip_text(Some("Add a workspace folder"));
         let add_from_tab = add_workspace.clone();
@@ -5706,12 +5710,17 @@ fn main() -> anyhow::Result<()> {
         entry_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
         entry_scroll.set_valign(gtk::Align::Fill);
         entry_scroll.set_propagate_natural_height(false);
-        let send = gtk::Button::with_label("Send");
-        send.add_css_class("action-blue");
-        let stop = gtk::Button::with_label("Stop");
-        stop.add_css_class("action-blue");
+        let send = gtk::Button::from_icon_name("mail-send-symbolic");
+        send.add_css_class("suggested-action");
+        send.add_css_class("circular");
+        send.set_tooltip_text(Some("Send"));
+        let stop = gtk::Button::from_icon_name("media-playback-stop-symbolic");
+        stop.add_css_class("flat");
+        stop.set_tooltip_text(Some("Stop"));
         let emoji = gtk::MenuButton::new();
-        emoji.set_label("Emoji");
+        emoji.set_icon_name("face-smile-symbolic");
+        emoji.set_tooltip_text(Some("Insert emoji"));
+        emoji.add_css_class("flat");
         let emoji_popover = gtk::Popover::new();
         let emoji_box = gtk::Grid::new();
         for (index, value) in ["😀", "😄", "😁", "😂", "🤣", "😊", "😍", "🤔", "👍", "👎", "👏", "🙏", "❤️", "🔥", "✅", "❌", "⚠️", "💡", "📌", "🚀", "🎉", "👀", "💬", "📎"].into_iter().enumerate() {
@@ -5732,10 +5741,16 @@ fn main() -> anyhow::Result<()> {
         plan.set_tooltip_text(Some("Read-only planning mode: no edits or shell commands"));
         plan.set_valign(gtk::Align::Center);
         plan.set_size_request(-1, 34);
-        let spell = gtk::ToggleButton::with_label("Spell");
+        let spell = gtk::ToggleButton::new();
+        spell.set_icon_name("tools-check-spelling-symbolic");
+        spell.set_tooltip_text(Some(if spell_available {
+            "Toggle spell checking"
+        } else {
+            "No libspelling dictionary is available"
+        }));
         spell.set_active(spell_available);
-        if spell_available { spell.add_css_class("action-blue"); }
-        if !spell_available { spell.set_sensitive(false); spell.set_tooltip_text(Some("No libspelling dictionary is available")); }
+        if spell_available { spell.add_css_class("suggested-action"); }
+        if !spell_available { spell.set_sensitive(false); }
         send.set_valign(gtk::Align::Center);
         stop.set_valign(gtk::Align::Center);
         spell.set_valign(gtk::Align::Center);
@@ -5816,11 +5831,13 @@ fn main() -> anyhow::Result<()> {
             let content = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).to_string();
             if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(&content); }
         });
-        let attach_text = gtk::Button::with_label("Attach");
+        let attach_text = gtk::Button::from_icon_name("mail-attachment-symbolic");
+        attach_text.add_css_class("flat");
         attach_text.set_tooltip_text(Some("Attach text files to the next message"));
-        let attach_image = gtk::Button::with_label("Image");
+        let attach_image = gtk::Button::from_icon_name("image-x-generic-symbolic");
+        attach_image.add_css_class("flat");
         attach_image.set_tooltip_text(Some("Attach images to the next message"));
-        let clear_attachments = gtk::Button::with_label("Clear");
+        let clear_attachments = gtk::Button::from_icon_name("edit-clear-all-symbolic");
         clear_attachments.add_css_class("flat");
         clear_attachments.set_tooltip_text(Some("Remove staged attachments"));
         let attachment_label = gtk::Label::new(None);
@@ -6002,7 +6019,7 @@ fn main() -> anyhow::Result<()> {
         composer_box.append(&undo);
         composer_popover.set_child(Some(&composer_box));
         let composer_more = gtk::MenuButton::new();
-        composer_more.set_label("More");
+        composer_more.set_icon_name("view-more-symbolic");
         composer_more.set_tooltip_text(Some("Composer actions"));
         composer_more.add_css_class("flat");
         composer_more.set_valign(gtk::Align::Center);
@@ -6797,13 +6814,13 @@ fn main() -> anyhow::Result<()> {
         let spell_toggle_button = spell.clone();
         spell.connect_toggled(move |button| {
             spell_toggle_adapter.set_enabled(button.is_active());
-            if button.is_active() { spell_toggle_button.add_css_class("action-blue"); } else { spell_toggle_button.remove_css_class("action-blue"); }
+            if button.is_active() { spell_toggle_button.add_css_class("suggested-action"); } else { spell_toggle_button.remove_css_class("suggested-action"); }
         });
 
         let plan_state = state.clone();
         plan.connect_toggled(move |button| {
             plan_state.borrow_mut().plan_mode = button.is_active();
-            if button.is_active() { button.add_css_class("action-blue"); } else { button.remove_css_class("action-blue"); }
+            if button.is_active() { button.add_css_class("suggested-action"); } else { button.remove_css_class("suggested-action"); }
         });
 
         let context = gtk::GestureClick::new();
@@ -6839,8 +6856,8 @@ fn main() -> anyhow::Result<()> {
         entry.buffer().connect_changed(move |buffer| {
             let has_text = !buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).trim().is_empty();
             input_changed_button.set_sensitive(has_text && input_changed_available);
-            if has_text && input_changed_available { input_changed_button.add_css_class("action-blue"); }
-            else { input_changed_button.remove_css_class("action-blue"); }
+            if has_text && input_changed_available { input_changed_button.add_css_class("suggested-action"); }
+            else { input_changed_button.remove_css_class("suggested-action"); }
         });
 
         let send_key = send.clone();
@@ -7784,7 +7801,7 @@ fn main() -> anyhow::Result<()> {
             if let Some(old) = active_settings.borrow_mut().take() { old.close(); }
             let st = state_settings.borrow();
             let harness_gtk::settings::SettingsShell { window: panel, header, page } = harness_gtk::settings::settings_window(
-                &window_settings, "Settings", 700, 720, false, false, true,
+                &window_settings, "Settings", 700, 720, false, true,
             );
             let toolbar = adw::ToolbarView::new();
             toolbar.add_top_bar(&header);
