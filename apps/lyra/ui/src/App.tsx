@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { DocumentsPanel, HelpPanel, LibraryPanel, LoopDiagnostics, MemoryPanel, ModelComparePanel, ModelDetailsPanel, ModelSettings, PerformancePanel, RemoteSettings, SessionComparePanel, SyncPanel, TunablesSettings } from "@sirius/harness-ui";
+import { DocumentsPanel, HelpPanel, LibraryPanel, LoopDiagnostics, MemoryPanel, ModelComparePanel, ModelDetailsPanel, ModelSettings, PerformancePanel, PromptPermissionsSetting, RemoteSettings, SessionComparePanel, SyncPanel, TunablesSettings } from "@sirius/harness-ui";
 import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, loopKindLabel, useAppActions, useAppInfo, useAppTheme, useApprovalShortcuts, useAttachments, useChatController, useChatItems, useFollowScroll, useGlobalShortcuts, useHarnessData, useOrchestratorMode, useSessionActions, useSidebarWidth, useWorkspaceActions, useWorkspacePersistence } from "@sirius/harness-ui";
 import type { ChatItem, Command, LoopDiagnostic, SubagentInfo, TunableValues } from "@sirius/harness-ui";
 import denebIcon from "./assets/lyra-icon-512.png";
@@ -1008,11 +1008,12 @@ export function App() {
                 <span>Edit permissions (allowed actions)</span>
                 <select className="profile-select" value={permissionMode} onChange={(event) => setPermissionMode(event.target.value)}>
                   <option value="full-access">Full access</option>
-                  <option value="accept-edits">Accept edits, ask for shell</option>
+                  <option value="accept-edits">Accept edits (shell approval)</option>
                   <option value="workspace-write">Workspace write</option>
                   <option value="read-only">Read only</option>
                 </select>
               </label>
+              <PromptPermissionsSetting />
               <label className="setting-field">
                 <span>Work details</span>
                 <select className="profile-select" value={workDetail} onChange={(event) => setWorkDetail(event.target.value)}>
@@ -1032,7 +1033,7 @@ export function App() {
               <div className="setting-note">Effort is sent as reasoning_effort. Orchestrator exposes only the subagent tool; it plans and delegates instead of editing files.</div>
               <div className="setting-note">Tool profile is separate from Edit permissions. Lean sends the core tools plus tool_search and discovers skills, MCP/plugin, memory, web, and document tools on demand. Full sends the complete catalog and full prompt every turn.</div>
               <div className="setting-note">Subagents use accepting local models from the worker pool when available; otherwise they fall back to this session's model. Tools and file writes stay on the host.</div>
-              <div className="setting-note">Web research enables web_search, web_fetch, and web_download. Web results are untrusted; sources must be cited. Downloads require approval.</div>
+              <div className="setting-note">Web research enables web_search, web_fetch, and web_download. Web results are untrusted; sources must be cited. Downloads require approval unless permission prompts are disabled.</div>
               <div className="setting-note">Document retrieval searches only files and folders explicitly added in Docs. Matches are sent with the prompt as untrusted reference text; the index is local.</div>
               <div className="setting-note">Compact hides work details; Standard shows collapsed work summaries; Detailed and Verbose open work until it is collapsed. Collapse work details controls when open work closes.</div>
               <div className="setting-field">

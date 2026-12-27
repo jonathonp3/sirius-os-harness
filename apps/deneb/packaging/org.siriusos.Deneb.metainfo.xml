@@ -22,6 +22,11 @@
     <binary>deneb</binary>
   </provides>
   <releases>
+    <release version="0.3.120" date="2026-12-27">
+      <description>
+        <p>Add a shared, default-on Disable permission prompts setting. When enabled, tool calls, shell commands, and web downloads run without approval dialogs; turn it off to restore them. The current permission mode's tool and sandbox limits still apply, and Stop cannot undo completed actions.</p>
+      </description>
+    </release>
     <release version="0.3.119" date="2026-12-25">
       <description>
         <p>Guide subagent role selection so bulk and draft work can route to accepting local worker models, with fallback to the API model when no worker is available.</p>

@@ -401,7 +401,8 @@ struct UiApprover {
 #[async_trait::async_trait]
 impl Approver for UiApprover {
     async fn approve(&self, request: &ApprovalRequest) -> bool {
-        if self.auto.load(Ordering::SeqCst) {
+        if !harness_engine::permissions::prompt_permissions_enabled()
+            || self.auto.load(Ordering::SeqCst) {
             return true;
         }
         let (responder, receiver) = oneshot::channel();
@@ -7939,7 +7940,7 @@ fn main() -> anyhow::Result<()> {
 
             let web_row = adw::SwitchRow::new();
             web_row.set_title("Web research");
-            web_row.set_subtitle("Allow web_search, web_fetch, and web_download. Results are untrusted; sources must be cited. Downloads require approval.");
+            web_row.set_subtitle("Allow web_search, web_fetch, and web_download. Results are untrusted; sources must be cited. Downloads require approval unless permission prompts are disabled.");
             web_row.set_active(st.web_research);
             let state_web = state_settings.clone();
             web_row.connect_active_notify(move |row| {
@@ -7961,12 +7962,12 @@ fn main() -> anyhow::Result<()> {
 
             let permission_row = adw::ActionRow::new();
             permission_row.set_title("Session permission");
-            permission_row.set_subtitle("Allowed actions, separate from Tool profile. Read Only inspects. Workspace write edits here. Accept edits asks for shell. Full Access is session-only and requires confirmation.");
+            permission_row.set_subtitle("Allowed actions, separate from Tool profile. Read Only inspects. Workspace write edits here. Accept edits asks for shell unless permission prompts are disabled. Full Access is session-only and requires confirmation.");
             let permission_combo = gtk::ComboBoxText::new();
             for (id, label) in [
                 ("read-only", "Read Only"),
                 ("workspace-write", "Workspace write"),
-                ("accept-edits", "Accept edits, ask for shell"),
+                ("accept-edits", "Accept edits (shell approval)"),
                 ("full-access", "Full Access"),
             ] {
                 permission_combo.append(Some(id), label);
@@ -8017,6 +8018,17 @@ fn main() -> anyhow::Result<()> {
             });
             permission_row.add_suffix(&permission_combo);
             agent_group.add(&permission_row);
+
+            let prompt_row = adw::SwitchRow::new();
+            prompt_row.set_title("Disable permission prompts");
+            prompt_row.set_subtitle("On by default and shared by all four apps. Tools, shell commands, and web downloads run immediately without asking. Stop ends the run, but completed actions cannot be undone. The current permission mode's tool and sandbox limits still apply.");
+            prompt_row.set_active(!harness_engine::permissions::prompt_permissions_enabled());
+            prompt_row.connect_active_notify(move |row| {
+                if let Err(error) = harness_engine::permissions::set_prompt_permissions_enabled(!row.is_active()) {
+                    eprintln!("[prompt-permissions] could not save setting: {error:#}");
+                }
+            });
+            agent_group.add(&prompt_row);
 
             // Work detail and collapse behaviour, matching Altair's Behavior
             // group. Without these Vega always used the default level, which

@@ -58,6 +58,9 @@ struct UiApprover(UnboundedSender<UiEvent>);
 #[async_trait::async_trait]
 impl Approver for UiApprover {
     async fn approve(&self, request: &ApprovalRequest) -> bool {
+        if !harness_engine::permissions::prompt_permissions_enabled() {
+            return true;
+        }
         let (responder, receiver) = oneshot::channel();
         if self.0.send(UiEvent::Approval { request: request.clone(), responder }).is_err() { return false; }
         receiver.await.unwrap_or(false)
@@ -1079,6 +1082,17 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
             note.set_subtitle("It is not saved as the default. Choose Full Access again to re-enable it.");
             behavior.add(&note);
         }
+
+        let prompt_row = adw::SwitchRow::new();
+        prompt_row.set_title("Disable permission prompts");
+        prompt_row.set_subtitle("On by default and shared by all four apps. Tools, shell commands, and web downloads run immediately without asking. Stop ends the run, but completed actions cannot be undone. The current permission mode's tool and sandbox limits still apply.");
+        prompt_row.set_active(!harness_engine::permissions::prompt_permissions_enabled());
+        prompt_row.connect_active_notify(move |row| {
+            if let Err(error) = harness_engine::permissions::set_prompt_permissions_enabled(!row.is_active()) {
+                eprintln!("[prompt-permissions] could not save setting: {error:#}");
+            }
+        });
+        behavior.add(&prompt_row);
 
         let work_row = adw::ActionRow::new(); work_row.set_title("Work details");
         work_row.set_subtitle("Compact hides work; Standard and Detailed show collapsed tool steps; open a step to read its inputs and output.");

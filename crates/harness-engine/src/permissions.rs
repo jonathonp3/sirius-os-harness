@@ -102,6 +102,38 @@ pub fn set(name: &str) -> anyhow::Result<PermissionProfile> {
     Ok(profile)
 }
 
+/// Whether apps should ask the user to approve tool calls.
+///
+/// This is a shared setting for Vega, Altair, Deneb, and Lyra. It defaults to
+/// disabled: tool calls run without approval unless the user explicitly turns
+/// permission prompts back on in Settings. The selected permission profile and
+/// its sandbox rules still apply either way.
+pub fn prompt_permissions_path() -> std::path::PathBuf {
+    config_root().join("prompt-permissions")
+}
+
+fn prompt_permissions_enabled_at(path: &std::path::Path) -> bool {
+    std::fs::read_to_string(path)
+        .map(|text| text.trim().eq_ignore_ascii_case("enabled"))
+        .unwrap_or(false)
+}
+
+pub fn prompt_permissions_enabled() -> bool {
+    prompt_permissions_enabled_at(&prompt_permissions_path())
+}
+
+fn write_prompt_permissions_at(path: &std::path::Path, enabled: bool) -> anyhow::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, if enabled { "enabled\n" } else { "disabled\n" })?;
+    Ok(())
+}
+
+pub fn set_prompt_permissions_enabled(enabled: bool) -> anyhow::Result<()> {
+    write_prompt_permissions_at(&prompt_permissions_path(), enabled)
+}
+
 /// User-granted Git repositories, one canonical worktree root per line.
 ///
 /// These repositories may run `git add`, `git commit` and `git push`. Every
@@ -240,5 +272,34 @@ pub async fn guardian_review(
             }
         }
         _ => GuardianDecision::Fallback,
+    }
+}
+
+#[cfg(test)]
+mod prompt_permissions_tests {
+    use super::{prompt_permissions_enabled_at, write_prompt_permissions_at};
+
+    #[test]
+    fn prompt_permissions_default_off_and_round_trip() {
+        let root = std::env::temp_dir().join(format!(
+            "sirius-prompt-permissions-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join("prompt-permissions");
+
+        assert!(!prompt_permissions_enabled_at(&path));
+
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(&path, "unknown\n").unwrap();
+        assert!(!prompt_permissions_enabled_at(&path));
+
+        write_prompt_permissions_at(&path, true).unwrap();
+        assert!(prompt_permissions_enabled_at(&path));
+
+        write_prompt_permissions_at(&path, false).unwrap();
+        assert!(!prompt_permissions_enabled_at(&path));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -617,6 +617,22 @@ export class HarnessClient {
     return response.json() as Promise<{ mode: string }>;
   }
 
+  async promptPermissions(): Promise<{ enabled: boolean }> {
+    const response = await fetch(this.url("/api/prompt-permissions"), { headers: this.headers() });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json() as Promise<{ enabled: boolean }>;
+  }
+
+  async setPromptPermissions(enabled: boolean): Promise<{ enabled: boolean }> {
+    const response = await fetch(this.url("/api/prompt-permissions"), {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({ enabled }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
+    return response.json() as Promise<{ enabled: boolean }>;
+  }
+
   async memory(workspace: string): Promise<MemoryEntry[]> {
     const url = new URL(this.url("/api/memory"));
     url.searchParams.set("workspace", workspace);

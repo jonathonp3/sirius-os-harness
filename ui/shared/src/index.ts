@@ -45,6 +45,7 @@ export * from "./ui/ModelComparePanel";
 export * from "./ui/ModelDetailsPanel";
 export * from "./ui/ModelSettings";
 export * from "./ui/PerformancePanel";
+export * from "./ui/PromptPermissionsSetting";
 export * from "./ui/RemoteSettings";
 export * from "./ui/SessionComparePanel";
 export * from "./ui/SyncPanel";

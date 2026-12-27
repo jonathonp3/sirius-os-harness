@@ -23,6 +23,16 @@ For the CLI, Altair, and Deneb, use a profile with
 complete catalog every turn. In Vega and Lyra, the Settings selector is
 authoritative.
 
+## Permission prompts
+
+All four apps share one **Settings → Disable permission prompts** switch. It is
+on by default: approval prompts for tool calls, shell commands, and web
+downloads are bypassed, so the run continues without an approval dialog. The
+current permission mode's tool and sandbox limits still apply. Turn the switch
+off to restore the approval dialogs. The warning in Settings notes that Stop
+can interrupt a run but completed actions cannot be undone. Full Access
+selection is unchanged.
+
 ## Deneb
 
 Deneb is the API-backed harness for DeepSeek and Kimi.
@@ -38,7 +48,8 @@ Deneb is the API-backed harness for DeepSeek and Kimi.
 - Reasoning/tool activity separated from the final answer.
 - Tools start collapsed in the current reply; open a tool step to inspect its
   inputs and output.
-- “Until done” approval option for repeated tool approvals.
+- “Until done” approval option for repeated tool approvals when permission
+  prompts are enabled.
 - Plan mode: read-only planning that disables subagent delegation.
 - Per-repository Git `add`/`commit`/`push` permissions from **Settings → Git
   permissions**.
@@ -119,12 +130,13 @@ Vega is the native desktop app for local llama.cpp models.
 ### Tools and settings
 
 - Agent effort (Off, Low, High, Max) and session permission controls:
-  Read Only, Workspace write (default), Accept edits (asks before shell), and
-  Full Access (confirmed per session and never persisted).
+  Read Only, Workspace write (default), Accept edits (asks before shell unless
+  permission prompts are disabled), and Full Access (confirmed per session and
+  never persisted).
 - Web research is opt-in through **Settings → Agent**. It enables `web_search`,
-  `web_fetch`, and approval-gated `web_download` with per-call approval and
-  source-citation guidance. Downloads stay inside the workspace; auto-approve or
-  `--yes` bypasses the prompts.
+  `web_fetch`, and `web_download` with source-citation guidance. Downloads stay
+  inside the workspace. The shared default-on **Disable permission prompts**
+  switch, a session's Until done choice, or `--yes` bypasses approval dialogs.
 - Documents manager for adding files/folders or opt-in code folders to a local
   per-workspace index, background indexing progress, reindex/remove controls,
   and opt-in document retrieval in chat.
@@ -196,7 +208,8 @@ Lyra is the local-model edition of Deneb.
   subagent status/terminate, skills/plugins, and tunables.
 - Effort selector, agent teamwork, orchestrator mode, plan mode, edit
   permissions, and per-repository Git allowlist.
-- Opt-in web research with search, page fetch, and approval-gated downloads.
+- Opt-in web research with search, page fetch, and downloads governed by the
+  shared permission-prompt setting.
 - Documents manager and local hybrid document retrieval for explicitly added
   files, folders, and opt-in code folders, with background indexing progress.
 

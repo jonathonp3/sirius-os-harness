@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, useAppActions, useAppInfo, useAppTheme, useApprovalShortcuts, useAttachments, useChatController, useChatItems, useFollowScroll, useGlobalShortcuts, useHarnessData, useOrchestratorMode, useSessionActions, useSidebarWidth, useWorkspaceActions, useWorkspacePersistence } from "@sirius/harness-ui";
+import { client, CUSTOM_PREFIX, ChatMessage, CommandPalette, Composer, FileBrowser, ImagePanel, McpPanel, PromptPermissionsSetting, ProviderList, ProviderManager, ProfileSelect, SessionList, TasksPanel, ToolPanel, WorkspaceList, WorkspaceTabs, useAppActions, useAppInfo, useAppTheme, useApprovalShortcuts, useAttachments, useChatController, useChatItems, useFollowScroll, useGlobalShortcuts, useHarnessData, useOrchestratorMode, useSessionActions, useSidebarWidth, useWorkspaceActions, useWorkspacePersistence } from "@sirius/harness-ui";
 import type { Command, SubagentInfo } from "@sirius/harness-ui";
 import denebIcon from "./assets/deneb-icon-512.png";
 import { openExternal } from "@sirius/harness-ui";
@@ -642,6 +642,7 @@ export function App() {
                   <option value="full-access">Full Access</option>
                 </select>
               </label>
+              <PromptPermissionsSetting />
               <label className="setting-field">
                 <span>Work details</span>
                 <select className="profile-select" value={workDetail} onChange={(event) => setWorkDetail(event.target.value as "compact" | "standard" | "detailed" | "verbose")}>

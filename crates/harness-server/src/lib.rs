@@ -223,6 +223,7 @@ pub async fn run(
         .route("/api/chat", post(chat).layer(DefaultBodyLimit::max(40 * 1024 * 1024)))
         .route("/api/mode", get(mode_get).post(mode_set))
         .route("/api/permission-profile", get(permission_get).post(permission_set))
+        .route("/api/prompt-permissions", get(prompt_permissions_get).post(prompt_permissions_set))
         .route("/api/git-repositories", get(git_repositories_get).post(git_repositories_set))
         .route("/api/memory", get(memory_list))
         .route("/api/memory/pin", post(memory_pin))
@@ -3961,6 +3962,41 @@ async fn permission_set(
     }
 }
 
+async fn prompt_permissions_get(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    Json(json!({ "enabled": permissions::prompt_permissions_enabled() })).into_response()
+}
+
+#[derive(Deserialize)]
+struct PromptPermissionsBody {
+    enabled: bool,
+}
+
+async fn prompt_permissions_set(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    Json(body): Json<PromptPermissionsBody>,
+) -> Response {
+    if !authorized(&state, &query, &headers) {
+        return unauthorized();
+    }
+    match permissions::set_prompt_permissions_enabled(body.enabled) {
+        Ok(()) => Json(json!({ "enabled": body.enabled })).into_response(),
+        Err(error) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": format!("{error:#}") })),
+        )
+            .into_response(),
+    }
+}
+
 async fn git_repositories_get(
     State(state): State<Arc<AppState>>,
     Query(query): Query<AuthQuery>,
@@ -4708,6 +4744,12 @@ struct SseApprover {
 #[async_trait::async_trait]
 impl Approver for SseApprover {
     async fn approve(&self, request: &ApprovalRequest) -> bool {
+        // The shared Settings switch disables permission prompts. Auto-approve
+        // here so Lyra and Deneb never wait for an approval the user opted out
+        // of; the selected session permission and sandbox still gate tools.
+        if !permissions::prompt_permissions_enabled() {
+            return true;
+        }
         let id = format!(
             "{}-{}",
             self.session,

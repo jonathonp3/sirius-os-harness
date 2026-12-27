@@ -111,13 +111,15 @@ git push
 
 They are blocked in every other repository, and the model receives an error
 telling it to add the repository in **Settings → Git permissions**. Other shell
-commands keep the active profile's normal approval behaviour. In Lyra, with
-**Accept edits, ask for shell**, approved Git commands skip the prompt but
-ordinary shell commands still ask. **Full Access** does not bypass the
+commands keep the active profile's normal approval behaviour unless permission
+prompts are disabled in **Settings**. In Lyra, with **Accept edits (shell
+approval)**, approved Git commands skip the prompt; ordinary shell commands
+follow the shared permission-prompt setting. **Full Access** does not bypass the
 repository check.
 
 Commands that mix Git operations with other shell work keep the normal
-approval flow instead of being auto-approved. Subagents still cannot push.
+approval flow instead of being auto-approved (unless permission prompts are
+disabled). Subagents still cannot push.
 
 `git -C <path>` is resolved before checking the allowlist, so a command cannot
 use an allowed workspace to write another checkout. Destructive patterns such as

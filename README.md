@@ -118,7 +118,8 @@ unless enabled in **Settings → Remote providers**.
   shared sessions, or use an authenticated hosted sync server.
 - **Work details:** Compact, Standard, Detailed, and Verbose, with collapse on
   completion or the next message.
-- **Web research:** opt-in search, page fetch, and approval-gated downloads.
+- **Web research:** opt-in search, page fetch, and downloads that follow the
+  shared permission-prompt setting.
 - **Docs:** index explicitly added files, folders, and opt-in code folders
   locally, with progress and optional document retrieval per chat.
 - **Library:** built-in and saved prompt templates plus named workflow presets.
@@ -148,6 +149,11 @@ loop and tool layer:
 
 The app owns which providers are visible; the engine does not hard-code an app
 to one provider family.
+
+All four apps share a default-on **Disable permission prompts** setting under
+**Settings**. With it on, tool calls and web downloads run without approval
+dialogs; turning it off restores them. The current permission mode's tool and
+sandbox limits still apply.
 
 ## Custom providers and API keys
 
@@ -220,7 +226,8 @@ need the `llama-server` prerequisites from
 - Searchable command palette with Ctrl+K.
 - File editor with unified/split diffs and per-hunk Accept/Reject.
 - Agent teamwork toggle and a live subagent status/terminate panel.
-- Opt-in web research with web search, page fetch, and approval-gated downloads.
+- Opt-in web research with web search, page fetch, and downloads that follow
+  the shared permission-prompt setting.
 - Documents manager for local, opt-in document/code retrieval with progress.
 - Reasoning effort and named session-permission controls, with Full Access
   confirmation.
@@ -228,7 +235,8 @@ need the `llama-server` prerequisites from
   blocks styled with the Golden Sand palette.
 - Temporary “Thinking…” block that is removed when the final answer arrives.
 - Stop button that aborts the active agent task immediately.
-- Approvals with **Deny**, **Until done**, and **Approve**.
+- Approval dialogs when permission prompts are enabled: **Deny**, **Until
+  done**, and **Approve**.
 - MCP server and tool browser, including reload, failure reporting, and
   per-server Verify.
 - Skills and plugins toggles that persist across launches.
@@ -261,7 +269,8 @@ need the `llama-server` prerequisites from
   tunables.
 - **Agent controls:** effort, agent teamwork, orchestrator mode, plan mode,
   edit permissions, per-repository Git allowlist, opt-in web research with
-  approval-gated downloads, and local document retrieval.
+  downloads that follow the shared permission-prompt setting, and local
+  document retrieval.
 - **Remote providers:** opt-in with provider manager, custom
   OpenAI-compatible providers, keychain keys, and the secrets file path;
   connection testing, and an optional stop-local-runtime policy while remote
