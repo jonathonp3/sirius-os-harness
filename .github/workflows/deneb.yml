@@ -26,36 +26,29 @@ concurrency:
 jobs:
   appimage:
     runs-on: ubuntu-24.04
+    # Keep this in sync with the BlueBuild Fedora release.
+    container: registry.fedoraproject.org/fedora:45
+    env:
+      CI: "true"
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+      - name: Install Fedora build dependencies
+        run: |
+          dnf install -y \
+            cargo rust nodejs nodejs-npm pnpm python3 \
+            gcc gcc-c++ make \
+            zsync git curl ca-certificates gh file squashfs-tools
 
       - name: Build desktop backend
         run: |
           cargo build --release --locked -p harness-desktop -p harness-runner
           install -Dm755 target/release/sirius-runner apps/vega/assets/helpers/sirius-runner
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
       - name: Build UI
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter @sirius/deneb-ui build
-
-      - name: Install AppImage metadata tools
-        run: sudo apt-get update && sudo apt-get install -y zsync
 
       - name: Build AppImage
         working-directory: apps/deneb/desktop
@@ -89,6 +82,7 @@ jobs:
       - name: Prune older Deneb assets from latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           KEEP_IMG=$(basename "$(ls -t apps/deneb/desktop/release/Deneb-*.AppImage | head -1)")

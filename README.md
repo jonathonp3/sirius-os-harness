@@ -316,8 +316,9 @@ They do not self-update without one of those external tools.
 Altair and Vega are built in GitHub Actions inside a Fedora 45 container using
 Fedora's GTK4, libadwaita, GtkSourceView 5, libspelling, and ICU development
 packages. Their installed AppImages use the host Fedora libraries and no
-longer bundle duplicate libspelling and ICU copies. Deneb and Lyra remain
-Electron-bundled builds.
+longer bundle duplicate libspelling and ICU copies. Deneb and Lyra are also
+built in Fedora 45 containers; their Electron/Chromium runtime remains bundled
+by Electron.
 
 The app IDs and release asset prefixes use the same short product names. If an
 older install still uses a previous app ID or asset prefix, remove it and
