@@ -21,21 +21,19 @@ concurrency:
 jobs:
   appimage:
     runs-on: ubuntu-24.04
+    # Keep this in sync with the BlueBuild Fedora release.
+    container: registry.fedoraproject.org/fedora:45
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install GTK dependencies
+      - name: Install Fedora build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libgtk-4-dev libadwaita-1-dev libgtksourceview-5-dev \
-            libspelling-1-dev pkg-config zsync
+          dnf install -y \
+            gtk4-devel libadwaita-devel gtksourceview5-devel \
+            libspelling-devel libicu-devel pkgconf-pkg-config \
+            gcc gcc-c++ make cargo rust \
+            zsync git curl ca-certificates gh file squashfs-tools \
+            hunspell-en-US
 
       - name: Build GTK binary
         run: cargo build --release --locked -p vega -p harness-runner
@@ -73,6 +71,7 @@ jobs:
       - name: Prune older Vega assets from latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           KEEP_IMG=$(basename "$(ls -t apps/vega/Vega-*.AppImage | head -1)")

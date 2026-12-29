@@ -31,15 +31,6 @@ cp "$APPDIR/usr/share/icons/hicolor/512x512/apps/org.siriusos.Altair.png" "$APPD
 ln -sf org.siriusos.Altair.png "$APPDIR/.DirIcon"
 cp "$APPDIR/usr/share/metainfo/org.siriusos.Altair.metainfo.xml" "$APPDIR/org.siriusos.Altair.appdata.xml"
 
-mkdir -p "$APPDIR/usr/lib"
-for name in libspelling-1.so libicuuc.so libicui18n.so libicudata.so; do
-  # `awk ... exit` closes the pipe early, which makes ldconfig die of SIGPIPE.
-  # Under `set -o pipefail` that aborts the whole build, so read the full list
-  # and pick the first match in awk without an early exit.
-  lib=$(ldconfig -p 2>/dev/null | awk -v n="$name" '$1 ~ ("^" n "[.0-9]*$") && !found {print $NF; found=1}')
-  [ -n "$lib" ] && [ -f "$lib" ] && install -Dm755 "$lib" "$APPDIR/usr/lib/$(basename "$lib")"
-done
-
 # Bundle hunspell dictionaries. libspelling loads these through enchant at
 # runtime; without them the spell checker silently has no language and the
 # right-click menu shows no suggestions. They are small (~1 MB for three
@@ -64,7 +55,6 @@ fi
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
 export GSK_RENDERER="${GSK_RENDERER:-cairo}"
-export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # Put the bundled hunspell dictionaries on the data path so libspelling finds
 # them regardless of what the host has installed.
 export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"

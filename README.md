@@ -313,6 +313,12 @@ All AppImages embed GitHub zsync update information and publish matching
 `.zsync` assets, so Gearlever and AppImageUpdate can update them in place.
 They do not self-update without one of those external tools.
 
+Altair and Vega are built in GitHub Actions inside a Fedora 45 container using
+Fedora's GTK4, libadwaita, GtkSourceView 5, libspelling, and ICU development
+packages. Their installed AppImages use the host Fedora libraries and no
+longer bundle duplicate libspelling and ICU copies. Deneb and Lyra remain
+Electron-bundled builds.
+
 The app IDs and release asset prefixes use the same short product names. If an
 older install still uses a previous app ID or asset prefix, remove it and
 install the new AppImage fresh.
