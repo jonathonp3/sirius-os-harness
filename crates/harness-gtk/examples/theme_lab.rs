@@ -109,11 +109,13 @@ fn main() -> anyhow::Result<()> {
     view.append_role("You");
     view.append_user("Run `echo enabled | sudo tee /sys/bus/usb/devices/1-2/power/wakeup` and report any readability problems.\n");
     view.append_role("Agent");
-    view.append_markdown(
-        "## Release review\n\n\
+    let default_markdown = "## Release review\n\n\
          The **build passed**, but the **highlights** and differences need to be clear.\n\n\
          - Run `cargo test`\n\
          - Check [the log](https://example.test/log)\n\n\
+        1. Reset all GNOME settings to schema defaults:\n\
+        2. Or reset selectively:\n\n\
+        # Desktop behaviour\n\n\
          > A quoted note should stay distinct from body text.\n\n\
          ```bash\n\
          #!/bin/bash\n\
@@ -122,8 +124,11 @@ fn main() -> anyhow::Result<()> {
          #!/bin/bash\n\
          EOF\n\
          ```\n\n\
-         Inline `code` should rely on color, not a filled chip.\n",
-    );
+         Inline `code` should rely on color, not a filled chip.\n";
+    let markdown = std::env::var_os("THEME_LAB_MARKDOWN")
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .unwrap_or_else(|| default_markdown.to_string());
+    view.append_markdown(&markdown);
     let card = view.add_tool("read_file", "{\"path\":\"crates/harness-gtk/src/theme.rs\"}");
     view.set_tool_result(&card, "theme tokens loaded");
     let tools = view.tools.clone();

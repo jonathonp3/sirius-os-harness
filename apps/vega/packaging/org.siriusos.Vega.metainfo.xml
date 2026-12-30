@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.80" date="2026-12-30">
+      <description>
+        <p>Match GNOME Text Editor’s Cobalt and Golden Sand Markdown heading and ordered-list marker colors, and preserve ordered-list numbers in chat.</p>
+      </description>
+    </release>
     <release version="1.2.79" date="2026-12-30">
       <description>
         <p>Add Cobalt Light and Cobalt Dark themes. Use custom Solarized Light and Cobalt scheme colors with plain text, no syntax highlighting, and no prompt/code shading for Golden Sand and Cobalt.</p>

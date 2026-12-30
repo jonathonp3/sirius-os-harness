@@ -18,6 +18,7 @@ pub struct ChatPalette {
     /// Foreground for the user's message; `None` preserves the transcript
     /// foreground from the app CSS.
     pub user_fg: Option<String>,
+    pub list_marker_fg: Option<String>,
     pub user_bg: String,
     pub agent_bg: String,
     pub heading_fg: String,
@@ -36,7 +37,7 @@ pub struct ChatPalette {
 impl Default for ChatPalette {
     fn default() -> Self {
         Self {
-            role_fg: "#6b6b6b".into(), user_fg: None, user_bg: "#EEF2F7".into(), agent_bg: "#F7F4EF".into(),
+            role_fg: "#6b6b6b".into(), user_fg: None, list_marker_fg: None, user_bg: "#EEF2F7".into(), agent_bg: "#F7F4EF".into(),
             heading_fg: "#1f1f1f".into(), bold_fg: "#1f1f1f".into(), code_fg: "#005cc5".into(), code_bg: "#f3f3f3".into(), syntax_dark: None,
             inline_fg: "#1f6f95".into(), inline_bg: "#e8eef8".into(), link_fg: "#0969da".into(),
         }
@@ -212,6 +213,20 @@ enum MdLine {
     Plain,
 }
 
+/// Return the colored marker and the remaining content for a Markdown list
+/// item. Ordered markers stay as written ("2. "); unordered markers become
+/// the app's bullet.
+fn list_marker(line: &str) -> Option<(String, &str)> {
+    if let Some(rest) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+        return Some(("\u{2022} ".to_string(), rest));
+    }
+    let digits = line.chars().take_while(|character| character.is_ascii_digit()).count();
+    if digits == 0 { return None; }
+    let rest = &line[digits..];
+    let content = rest.strip_prefix(". ")?;
+    Some((line[..digits + 2].to_string(), content))
+}
+
 const CODE_TOKEN_TAGS: [(&str, fn(&crate::theme::CodePalette) -> &'static str); 7] = [
     ("md-code-comment", |palette| palette.comment),
     ("md-code-string", |palette| palette.string),
@@ -354,7 +369,7 @@ fn classify_markdown(lines: &[&str]) -> Vec<MdLine> {
             MdLine::H1
         } else if trimmed.starts_with("> ") {
             MdLine::Quote
-        } else if trimmed.starts_with("- ") || trimmed.starts_with("* ") {
+        } else if list_marker(trimmed).is_some() {
             MdLine::List
         } else {
             MdLine::Plain
@@ -786,6 +801,19 @@ impl ChatView {
         set("md-inline-code", "foreground", &palette.inline_fg); set("md-inline-code", "background", &palette.inline_bg);
         set("md-link", "foreground", &palette.link_fg);
         set("md-quote", "foreground", &palette.role_fg);
+        match &palette.list_marker_fg {
+            Some(fg) => {
+                if let Some(tag) = table.lookup("md-list-marker") {
+                    tag.set_property("foreground", fg.as_str());
+                    tag.set_property("foreground-set", true);
+                }
+            }
+            None => {
+                if let Some(tag) = table.lookup("md-list-marker") {
+                    tag.set_property("foreground-set", false);
+                }
+            }
+        }
     }
 
     fn ensure_tags(&self) {
@@ -797,6 +825,7 @@ impl ChatView {
             if buffer.tag_table().lookup("md-list").is_none() {
                 buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
             }
+            self.ensure_list_marker_tag(&buffer, &self.palette);
             self.ensure_code_token_tags(&buffer, &self.palette);
             return;
         }
@@ -830,7 +859,19 @@ impl ChatView {
         ]);
         buffer.create_tag(Some("md-quote"), &[("foreground", &p.role_fg.as_str()), ("style", &gtk::pango::Style::Italic)]);
         buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
+        self.ensure_list_marker_tag(&buffer, &self.palette);
         self.ensure_code_token_tags(&buffer, &self.palette);
+    }
+
+    fn ensure_list_marker_tag(&self, buffer: &gtk::TextBuffer, palette: &ChatPalette) {
+        if buffer.tag_table().lookup("md-list-marker").is_some() {
+            return;
+        }
+        let tag = buffer.create_tag(Some("md-list-marker"), &[]);
+        if let (Some(tag), Some(fg)) = (tag, palette.list_marker_fg.as_ref()) {
+            tag.set_property("foreground", fg.as_str());
+            tag.set_property("foreground-set", true);
+        }
     }
 
     fn ensure_code_token_tags(&self, buffer: &gtk::TextBuffer, palette: &ChatPalette) {
@@ -1099,12 +1140,13 @@ impl ChatView {
                 self.append_code_line(&buffer, line, languages[index]);
                 continue;
             }
-            let (tag, content) = if let Some(value) = trimmed.strip_prefix("### ") { (Some("md-h3"), value) }
-                else if let Some(value) = trimmed.strip_prefix("## ") { (Some("md-h2"), value) }
-                else if let Some(value) = trimmed.strip_prefix("# ") { (Some("md-h1"), value) }
-                else if let Some(value) = trimmed.strip_prefix("> ") { (Some("md-quote"), value) }
-                else if let Some(value) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) { (Some("md-list"), value) }
-                else { (None, line) };
+            let (tag, content, marker) = if let Some((marker, content)) = list_marker(trimmed) {
+                (Some("md-list"), content, Some(marker))
+            } else if let Some(value) = trimmed.strip_prefix("### ") { (Some("md-h3"), value, None) }
+                else if let Some(value) = trimmed.strip_prefix("## ") { (Some("md-h2"), value, None) }
+                else if let Some(value) = trimmed.strip_prefix("# ") { (Some("md-h1"), value, None) }
+                else if let Some(value) = trimmed.strip_prefix("> ") { (Some("md-quote"), value, None) }
+                else { (None, line, None) };
             let leading = &line[..line.len() - trimmed.len()];
             if let Some(tag) = tag {
                 // Keep the indentation the author wrote; it used to be dropped
@@ -1113,9 +1155,9 @@ impl ChatView {
                     let mut iter = buffer.end_iter();
                     buffer.insert(&mut iter, leading);
                 }
-                if tag == "md-list" {
+                if let Some(marker) = marker {
                     let mut iter = buffer.end_iter();
-                    buffer.insert_with_tags_by_name(&mut iter, "• ", &[tag]);
+                    buffer.insert_with_tags_by_name(&mut iter, &marker, &[tag, "md-list-marker"]);
                 }
                 // Build the content from segments so bold and inline code
                 // inside a heading, quote, or bullet are styled rather than
@@ -1327,8 +1369,8 @@ impl ChatView {
                 MdLine::H3 => (line_start + leading, inline_segments(trimmed.strip_prefix("### ").unwrap_or(trimmed), &["md-h3"])),
                 MdLine::Quote => (line_start + leading, inline_segments(trimmed.strip_prefix("> ").unwrap_or(trimmed), &["md-quote"])),
                 MdLine::List => {
-                    let rest = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")).unwrap_or(trimmed);
-                    let mut segs = vec![("\u{2022} ".to_string(), vec!["md-list"])];
+                    let (marker, rest) = list_marker(trimmed).unwrap_or(("\u{2022} ".to_string(), trimmed));
+                    let mut segs = vec![(marker, vec!["md-list", "md-list-marker"])];
                     segs.extend(inline_segments(rest, &["md-list"]));
                     (line_start + leading, segs)
                 }
@@ -1604,7 +1646,7 @@ impl ChatView {
 mod tests {
     use super::{
         classify_markdown, code_block_languages, code_segments, inline_segments, inline_spans,
-        path_overlaps_inline_span, shell_code_tokens, MdLine,
+        list_marker, path_overlaps_inline_span, shell_code_tokens, MdLine,
     };
 
     #[test]
@@ -1727,6 +1769,20 @@ mod tests {
         assert_eq!(languages, vec![None, Some("sh"), None, None]);
         let unknown = code_block_languages(&["```nope", "echo hi", "```"]);
         assert_eq!(unknown, vec![None, None, None]);
+    }
+
+    #[test]
+    fn ordered_lists_keep_their_numbers() {
+        assert_eq!(
+            list_marker("2. Or reset selectively:"),
+            Some(("2. ".to_string(), "Or reset selectively:"))
+        );
+        assert_eq!(
+            list_marker("- Bullet item"),
+            Some(("\u{2022} ".to_string(), "Bullet item"))
+        );
+        let kinds = classify_markdown(&["1. One", "2. Two", "- Three"]);
+        assert_eq!(kinds, vec![MdLine::List, MdLine::List, MdLine::List]);
     }
 
     #[test]

@@ -41,6 +41,17 @@ GtkSourceView `cobalt-light` and `cobalt` schemes that ship with GNOME Text
 Editor. Syntax highlighting is off for all three; only their text/background
 colors apply.
 
+Markdown structure still follows those editor schemes:
+
+| Theme | Heading | Ordered/unordered list marker |
+| --- | --- | --- |
+| Golden Sand | `#B58900` | `#CB4B16` |
+| Cobalt Light | `#008A80` | `#D64000` |
+| Cobalt Dark | `#80FFBB` | `#FF9D00` |
+
+Ordered lists such as `1. Reset…` and `2. Or reset selectively:` are parsed and
+their number markers are colored instead of being flattened into prose.
+
 The test screen renders a settings-style page and a real `ChatView` containing
 headings, bold text, links, quoted text, inline code, fenced code, and a tool
 card, plus a GtkSourceView composer preview:
@@ -51,6 +62,13 @@ cargo run -p harness-gtk --example theme_lab -- light
 cargo run -p harness-gtk --example theme_lab -- dark
 cargo run -p harness-gtk --example theme_lab -- cobalt-light
 cargo run -p harness-gtk --example theme_lab -- cobalt-dark
+```
+
+To preview a specific Markdown file, set `THEME_LAB_MARKDOWN`:
+
+```bash
+THEME_LAB_MARKDOWN=/var/home/jonathon/theme-test.md \
+  cargo run -p harness-gtk --example theme_lab -- cobalt-light
 ```
 
 Use the header dropdown to switch themes while the test screen is open. The
@@ -83,5 +101,5 @@ Cobalt Dark across window, view, card, header, accent, heading, bold, link,
 role, code, and inline-code colors. It checks that every focus/plain-code
 theme's prompts, inline code, and code blocks have no background shade, and
 that only Light/Dark enable Builder syntax. Separate tests cover fence language
-detection, shell token roles, and the bundled Builder, Golden Sand, and Cobalt
-scheme XML.
+detection, shell token roles, ordered-list parsing, the Cobalt/Golden Sand
+Markdown colors, and the bundled Builder, Golden Sand, and Cobalt scheme XML.

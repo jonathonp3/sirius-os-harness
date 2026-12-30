@@ -13,8 +13,8 @@ fn palette(name: &str) -> ChatPalette {
         "golden" => ThemeKind::GoldenSand.spec().chat_palette(),
         "cobalt-light" => ThemeKind::CobaltLight.spec().chat_palette(),
         "cobalt-dark" => ThemeKind::CobaltDark.spec().chat_palette(),
-        "sepia" => ChatPalette { role_fg: "#6b5a45".into(), user_fg: None, user_bg: "#EFE2C8".into(), agent_bg: "#FFFAF0".into(), heading_fg: "#3b2f2f".into(), bold_fg: "#3b2f2f".into(), code_fg: "#8A5A00".into(), code_bg: "#FFFAF0".into(), syntax_dark: None, inline_fg: "#3b2f2f".into(), inline_bg: "#F3DFB7".into(), link_fg: "#8A5A00".into() },
-        "xterm" => ChatPalette { role_fg: "#B0B0B0".into(), user_fg: None, user_bg: "#1A1A1A".into(), agent_bg: "#000000".into(), heading_fg: "#FFFF00".into(), bold_fg: "#FFFF00".into(), code_fg: "#00FFFF".into(), code_bg: "#050505".into(), syntax_dark: None, inline_fg: "#FFFF00".into(), inline_bg: "#333300".into(), link_fg: "#5C5CFF".into() },
+        "sepia" => ChatPalette { role_fg: "#6b5a45".into(), user_fg: None, list_marker_fg: None, user_bg: "#EFE2C8".into(), agent_bg: "#FFFAF0".into(), heading_fg: "#3b2f2f".into(), bold_fg: "#3b2f2f".into(), code_fg: "#8A5A00".into(), code_bg: "#FFFAF0".into(), syntax_dark: None, inline_fg: "#3b2f2f".into(), inline_bg: "#F3DFB7".into(), link_fg: "#8A5A00".into() },
+        "xterm" => ChatPalette { role_fg: "#B0B0B0".into(), user_fg: None, list_marker_fg: None, user_bg: "#1A1A1A".into(), agent_bg: "#000000".into(), heading_fg: "#FFFF00".into(), bold_fg: "#FFFF00".into(), code_fg: "#00FFFF".into(), code_bg: "#050505".into(), syntax_dark: None, inline_fg: "#FFFF00".into(), inline_bg: "#333300".into(), link_fg: "#5C5CFF".into() },
         _ => ChatPalette::default(),
     }
 }
