@@ -23,11 +23,6 @@
     <binary>altair</binary>
   </provides>
   <releases>
-    <release version="0.4.33" date="2026-12-30">
-      <description>
-        <p>Match bundled Sweet and Space-dark libadwaita color overlays automatically while Altair uses the System theme, including GNOME theme and light/dark changes while running.</p>
-      </description>
-    </release>
     <release version="0.4.32" date="2026-12-29">
       <description>
         <p>Build the AppImage in a Fedora 45 container with Fedora's GTK4, GtkSourceView 5, libspelling, and ICU libraries. Stop bundling libspelling and ICU now that the build and runtime stacks match.</p>
