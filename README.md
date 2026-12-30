@@ -219,6 +219,10 @@ After installing `sirius-os-vega`, run the helper/asset setup for your user:
 - GNOME-style icon-only header, composer and sidebar actions with native settings and About windows.
 - Profiles, workspaces, searchable sessions, attachments, and exports.
 - Streaming Markdown, inline tool cards, approvals, and MCP panels.
+- Automatic Sweet and Space-dark libadwaita color overlays when Altair uses
+  the System theme, matched to GNOME’s GTK theme and light/dark mode.
+  Per-user overrides can be placed at
+  `~/.local/share/themes/<gtk-theme>/libadwaita/{light,dark}.css`.
 - AppImage builds.
 
 ### Deneb
@@ -274,9 +278,9 @@ After installing `sirius-os-vega`, run the helper/asset setup for your user:
 - Spell checking with libspelling.
 - Themes: System, Light, Dark, Sepia, Golden Sand, Xterm, Dracula, Nord,
   Catppuccin Frappe, Everblush, Horizon, IR Black, plus custom GTK XML themes.
-- Automatic Sweet and Space-dark libadwaita color overlays when Altair uses
-  the System theme, matched to GNOME’s GTK theme and light/dark mode. Per-user
-  overrides can be placed at
+- Automatic Sweet and Space-dark libadwaita color overlays when Vega uses
+  the System theme, matched to GNOME’s GTK theme and light/dark mode.
+  Per-user overrides can be placed at
   `~/.local/share/themes/<gtk-theme>/libadwaita/{light,dark}.css`.
 - Font, text-size, screen-size, Help, diagnostics, and copyable settings.
 - AppImage builds.

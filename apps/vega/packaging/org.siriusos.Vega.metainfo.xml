@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.72" date="2026-12-30">
+      <description>
+        <p>Match bundled Sweet and Space-dark libadwaita color overlays automatically while Vega uses the System theme, including GNOME theme and light/dark changes while running.</p>
+      </description>
+    </release>
     <release version="1.2.71" date="2026-12-29">
       <description>
         <p>Build the AppImage in a Fedora 45 container with Fedora's GTK4, GtkSourceView 5, libspelling, and ICU libraries. Stop bundling libspelling and ICU now that the build and runtime stacks match.</p>
