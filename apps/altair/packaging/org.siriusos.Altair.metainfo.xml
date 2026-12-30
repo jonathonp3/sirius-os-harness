@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.39" date="2026-12-30">
+      <description>
+        <p>Use GNOME Text Editor's Builder Light/Dark scheme for the composer and Builder colors for unshaded chat shell code blocks.</p>
+      </description>
+    </release>
     <release version="0.4.38" date="2026-12-30">
       <description>
         <p>Use green, unshaded user-prompt text and blue, unshaded inline code in Light and Dark, including System; keep Golden Sand unchanged.</p>

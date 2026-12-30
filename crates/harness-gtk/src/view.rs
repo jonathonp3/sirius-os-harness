@@ -26,6 +26,8 @@ pub struct ChatPalette {
     pub bold_fg: String,
     pub code_fg: String,
     pub code_bg: String,
+    /// `Some(dark)` enables Builder syntax token colors for fenced code.
+    pub syntax_dark: Option<bool>,
     pub inline_fg: String,
     pub inline_bg: String,
     pub link_fg: String,
@@ -35,7 +37,7 @@ impl Default for ChatPalette {
     fn default() -> Self {
         Self {
             role_fg: "#6b6b6b".into(), user_fg: None, user_bg: "#EEF2F7".into(), agent_bg: "#F7F4EF".into(),
-            heading_fg: "#1f1f1f".into(), bold_fg: "#1f1f1f".into(), code_fg: "#005cc5".into(), code_bg: "#f3f3f3".into(),
+            heading_fg: "#1f1f1f".into(), bold_fg: "#1f1f1f".into(), code_fg: "#005cc5".into(), code_bg: "#f3f3f3".into(), syntax_dark: None,
             inline_fg: "#1f6f95".into(), inline_bg: "#e8eef8".into(), link_fg: "#0969da".into(),
         }
     }
@@ -210,6 +212,27 @@ enum MdLine {
     Plain,
 }
 
+const CODE_TOKEN_TAGS: [(&str, fn(&crate::theme::CodePalette) -> &'static str); 7] = [
+    ("md-code-comment", |palette| palette.comment),
+    ("md-code-string", |palette| palette.string),
+    ("md-code-keyword", |palette| palette.keyword),
+    ("md-code-function", |palette| palette.function),
+    ("md-code-constant", |palette| palette.constant),
+    ("md-code-operator", |palette| palette.operator),
+    ("md-code-variable", |palette| palette.variable),
+];
+
+fn code_tag_colors(palette: &ChatPalette) -> Vec<(&'static str, String)> {
+    let syntax = palette.syntax_dark.map(crate::theme::builder_syntax);
+    CODE_TOKEN_TAGS
+        .iter()
+        .map(|(name, pick)| {
+            let color = syntax.as_ref().map(pick).unwrap_or(palette.code_fg.as_str());
+            (*name, color.to_string())
+        })
+        .collect()
+}
+
 /// Split one line into `(text, tags)` segments, stripping `**` and backticks.
 ///
 /// Building the line from segments avoids deleting markers in place, which
@@ -338,6 +361,272 @@ fn classify_markdown(lines: &[&str]) -> Vec<MdLine> {
         });
     }
     kinds
+}
+
+/// Return the canonical language for every Markdown line, or `None` for prose
+/// and fence lines. This keeps fence state in one place for both the initial
+/// render and the in-place streaming restyle.
+fn code_block_languages(lines: &[&str]) -> Vec<Option<&'static str>> {
+    let mut languages = Vec::with_capacity(lines.len());
+    let mut in_code = false;
+    let mut language = None;
+    for line in lines {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            if in_code {
+                in_code = false;
+                language = None;
+            } else {
+                in_code = true;
+                let info = trimmed.trim_start_matches('`').trim();
+                language = crate::code::canonical_language(info);
+            }
+            languages.push(None);
+            continue;
+        }
+        languages.push(if in_code { language } else { None });
+    }
+    languages
+}
+
+fn shell_keyword(word: &str) -> bool {
+    matches!(
+        word,
+        "if" | "then" | "else" | "elif" | "fi" | "for" | "while" | "until" | "do" | "done"
+            | "case" | "esac" | "select" | "function" | "in" | "time" | "coproc"
+    )
+}
+
+fn shell_wrapper(word: &str) -> bool {
+    matches!(word, "sudo" | "doas" | "env" | "command" | "exec" | "nohup" | "xargs")
+}
+
+fn shell_operator(chars: &[char], index: usize) -> Option<(String, usize)> {
+    let current = chars[index];
+    let next = chars.get(index + 1).copied();
+    let operator = |text: &str, length: usize| Some((text.to_string(), index + length));
+    match current {
+        '|' if next == Some('|') => operator("||", 2),
+        '|' if next == Some('&') => operator("|&", 2),
+        '|' => operator("|", 1),
+        '&' if next == Some('&') => operator("&&", 2),
+        '&' if next == Some('>') => operator("&>", 2),
+        '&' => operator("&", 1),
+        ';' if next == Some(';') => operator(";;", 2),
+        ';' => operator(";", 1),
+        '>' if next == Some('>') => operator(">>", 2),
+        '>' if next == Some('&') => operator(">&", 2),
+        '>' if next == Some('|') => operator(">|", 2),
+        '>' => operator(">", 1),
+        '<' if next == Some('<') => operator("<<", 2),
+        '<' if next == Some('&') => operator("<&", 2),
+        '<' if next == Some('>') => operator("<>", 2),
+        '<' => operator("<", 1),
+        '[' if next == Some('[') => operator("[[", 2),
+        ']' if next == Some(']') => operator("]]", 2),
+        '[' => operator("[", 1),
+        ']' => operator("]", 1),
+        '(' | ')' | '{' | '}' | '=' | '!' => operator(&current.to_string(), 1),
+        _ => None,
+    }
+}
+
+fn push_shell_segment(
+    segments: &mut Vec<(String, Option<&'static str>)>,
+    text: String,
+    tag: Option<&'static str>,
+) {
+    if text.is_empty() {
+        return;
+    }
+    if let Some((last, last_tag)) = segments.last_mut() {
+        if *last_tag == tag {
+            last.push_str(&text);
+            return;
+        }
+    }
+    segments.push((text, tag));
+}
+
+/// A small shell tokenizer for chat code blocks. GtkSourceView's grammar
+/// does not expose token ranges, so we use this for transcript spans while
+/// the composer uses the full grammar and Builder scheme.
+fn shell_code_tokens(line: &str) -> Vec<(String, Option<&'static str>)> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut segments = Vec::new();
+    let mut index = 0;
+    let mut expect_command = true;
+    while index < chars.len() {
+        let current = chars[index];
+        if current == '#'
+            && (index == 0
+                || matches!(
+                    chars[index - 1],
+                    ' ' | '\t' | ';' | '|' | '&' | '(' | ')' | '{' | '}' | '<' | '>'
+                ))
+        {
+            push_shell_segment(
+                &mut segments,
+                chars[index..].iter().collect(),
+                Some("md-code-comment"),
+            );
+            break;
+        }
+        if current == '\'' || current == '"' {
+            let quote = current;
+            let start = index;
+            index += 1;
+            while index < chars.len() {
+                if quote == '"' && chars[index] == '\\' {
+                    index = (index + 2).min(chars.len());
+                    continue;
+                }
+                if chars[index] == quote {
+                    index += 1;
+                    break;
+                }
+                index += 1;
+            }
+            push_shell_segment(
+                &mut segments,
+                chars[start..index].iter().collect(),
+                Some("md-code-string"),
+            );
+            expect_command = false;
+            continue;
+        }
+        if current == '$' {
+            let start = index;
+            index += 1;
+            if index < chars.len() && chars[index] == '{' {
+                let mut depth = 1;
+                index += 1;
+                while index < chars.len() {
+                    if chars[index] == '{' {
+                        depth += 1;
+                    } else if chars[index] == '}' {
+                        depth -= 1;
+                        if depth == 0 {
+                            index += 1;
+                            break;
+                        }
+                    }
+                    index += 1;
+                }
+            } else if index < chars.len()
+                && (chars[index].is_ascii_alphanumeric() || chars[index] == '_')
+            {
+                while index < chars.len()
+                    && (chars[index].is_ascii_alphanumeric() || chars[index] == '_')
+                {
+                    index += 1;
+                }
+            } else if index < chars.len()
+                && matches!(chars[index], '?' | '#' | '@' | '*' | '$' | '!' | '-' | '0'..='9')
+            {
+                index += 1;
+            }
+            if index == start + 1 {
+                push_shell_segment(&mut segments, "$".to_string(), None);
+            } else {
+                push_shell_segment(
+                    &mut segments,
+                    chars[start..index].iter().collect(),
+                    Some("md-code-variable"),
+                );
+            }
+            expect_command = false;
+            continue;
+        }
+        if current.is_ascii_digit() {
+            let start = index;
+            while index < chars.len()
+                && (chars[index].is_ascii_alphanumeric()
+                    || chars[index] == '.'
+                    || chars[index] == '_')
+            {
+                index += 1;
+            }
+            push_shell_segment(
+                &mut segments,
+                chars[start..index].iter().collect(),
+                Some("md-code-constant"),
+            );
+            expect_command = false;
+            continue;
+        }
+        if !current.is_whitespace()
+            && !matches!(
+                current,
+                '\'' | '"' | '#' | '$' | '|' | '&' | ';' | '<' | '>' | '(' | ')' | '{' | '}'
+                    | '[' | ']' | '=' | '!'
+            )
+        {
+            let start = index;
+            while index < chars.len() {
+                let next = chars[index];
+                if next.is_whitespace()
+                    || matches!(
+                        next,
+                        '\'' | '"' | '#' | '$' | '|' | '&' | ';' | '<' | '>' | '(' | ')'
+                            | '{' | '}' | '[' | ']' | '=' | '!'
+                    )
+                {
+                    break;
+                }
+                index += 1;
+            }
+            let word: String = chars[start..index].iter().collect();
+            if chars.get(index) == Some(&'=') {
+                push_shell_segment(&mut segments, word, Some("md-code-variable"));
+                expect_command = false;
+                continue;
+            }
+            if shell_keyword(&word) {
+                push_shell_segment(&mut segments, word.clone(), Some("md-code-keyword"));
+                expect_command = !matches!(word.as_str(), "for" | "case" | "select" | "in")
+                    && !matches!(word.as_str(), "fi" | "done" | "esac");
+                continue;
+            }
+            if expect_command {
+                push_shell_segment(&mut segments, word.clone(), Some("md-code-function"));
+                expect_command = shell_wrapper(&word);
+            } else {
+                push_shell_segment(&mut segments, word, None);
+            }
+            continue;
+        }
+        if let Some((operator, next)) = shell_operator(&chars, index) {
+            push_shell_segment(&mut segments, operator.clone(), Some("md-code-operator"));
+            if matches!(operator.as_str(), "|" | "||" | "&&" | ";" | ";;" | "|&" | "&" | "(") {
+                expect_command = true;
+            } else if matches!(operator.as_str(), "[[" | "[" | "]]" | "]" | ")" | "}") {
+                expect_command = false;
+            }
+            index = next;
+            continue;
+        }
+        push_shell_segment(&mut segments, current.to_string(), None);
+        index += 1;
+    }
+    segments
+}
+
+fn code_segments(line: &str, language: Option<&str>) -> Vec<(String, Vec<&'static str>)> {
+    let raw = if language == Some("sh") {
+        shell_code_tokens(line)
+    } else {
+        vec![(line.to_string(), None)]
+    };
+    raw.into_iter()
+        .map(|(text, token_tag)| {
+            let mut tags = vec!["md-code"];
+            if let Some(tag) = token_tag {
+                tags.push(tag);
+            }
+            (text, tags)
+        })
+        .collect()
 }
 
 impl ChatView {
@@ -491,6 +780,9 @@ impl ChatView {
         for name in ["md-h1", "md-h2", "md-h3"] { set(name, "foreground", &palette.heading_fg); }
         set("md-bold", "foreground", &palette.bold_fg);
         set("md-code", "foreground", &palette.code_fg); set("md-code", "background", &palette.code_bg);
+        for (name, color) in code_tag_colors(&palette) {
+            set(name, "foreground", &color);
+        }
         set("md-inline-code", "foreground", &palette.inline_fg); set("md-inline-code", "background", &palette.inline_bg);
         set("md-link", "foreground", &palette.link_fg);
         set("md-quote", "foreground", &palette.role_fg);
@@ -505,6 +797,7 @@ impl ChatView {
             if buffer.tag_table().lookup("md-list").is_none() {
                 buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
             }
+            self.ensure_code_token_tags(&buffer, &self.palette);
             return;
         }
         let p = &self.palette;
@@ -537,6 +830,15 @@ impl ChatView {
         ]);
         buffer.create_tag(Some("md-quote"), &[("foreground", &p.role_fg.as_str()), ("style", &gtk::pango::Style::Italic)]);
         buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
+        self.ensure_code_token_tags(&buffer, &self.palette);
+    }
+
+    fn ensure_code_token_tags(&self, buffer: &gtk::TextBuffer, palette: &ChatPalette) {
+        for (name, color) in code_tag_colors(palette) {
+            if buffer.tag_table().lookup(name).is_none() {
+                buffer.create_tag(Some(name), &[("foreground", &color.as_str())]);
+            }
+        }
     }
 
     pub fn tool_card_count(&self) -> usize { self.tool_entries.borrow().len() }
@@ -771,6 +1073,15 @@ impl ChatView {
         self.insert_inline(&label);
     }
 
+    fn append_code_line(&self, buffer: &gtk::TextBuffer, line: &str, language: Option<&str>) {
+        let mut iter = buffer.end_iter();
+        for (text, tags) in code_segments(line, language) {
+            if text.is_empty() { continue; }
+            buffer.insert_with_tags_by_name(&mut iter, &text, &tags);
+        }
+        buffer.insert(&mut iter, "\n");
+    }
+
     pub fn append_markdown(&self, text: &str) {
         // Models frequently begin with several blank lines; rendering them
         // after the role label creates a large empty gap above the answer.
@@ -778,13 +1089,14 @@ impl ChatView {
         let buffer = self.text.buffer();
         self.ensure_tags();
         let start_offset = buffer.end_iter().offset();
-        let mut in_code = false;
-        for line in text.lines() {
+        let lines: Vec<&str> = text.lines().collect();
+        let kinds = classify_markdown(&lines);
+        let languages = code_block_languages(&lines);
+        for (index, line) in lines.iter().copied().enumerate() {
             let trimmed = line.trim_start();
-            if trimmed.starts_with("```") { in_code = !in_code; continue; }
-            if in_code {
-                let mut iter = buffer.end_iter();
-                buffer.insert_with_tags_by_name(&mut iter, &format!("{line}\n"), &["md-code"]);
+            if kinds[index] == MdLine::Fence { continue; }
+            if kinds[index] == MdLine::Code {
+                self.append_code_line(&buffer, line, languages[index]);
                 continue;
             }
             let (tag, content) = if let Some(value) = trimmed.strip_prefix("### ") { (Some("md-h3"), value) }
@@ -979,6 +1291,7 @@ impl ChatView {
 
         let raw: Vec<&str> = lines.iter().map(|(_, line)| line.as_str()).collect();
         let kinds = classify_markdown(&raw);
+        let languages = code_block_languages(&raw);
 
         // Rewrite one line at a time, last line first, so the offsets of the
         // lines still to be handled never move. Each line is rebuilt from
@@ -1008,7 +1321,7 @@ impl ChatView {
             }
 
             let (content_start, segments) = match kinds[index] {
-                MdLine::Code => (line_start, vec![(line.clone(), vec!["md-code"])]),
+                MdLine::Code => (line_start, code_segments(line, languages[index])),
                 MdLine::H1 => (line_start + leading, inline_segments(trimmed.strip_prefix("# ").unwrap_or(trimmed), &["md-h1"])),
                 MdLine::H2 => (line_start + leading, inline_segments(trimmed.strip_prefix("## ").unwrap_or(trimmed), &["md-h2"])),
                 MdLine::H3 => (line_start + leading, inline_segments(trimmed.strip_prefix("### ").unwrap_or(trimmed), &["md-h3"])),
@@ -1289,7 +1602,10 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests {
-    use super::{classify_markdown, inline_segments, inline_spans, path_overlaps_inline_span, MdLine};
+    use super::{
+        classify_markdown, code_block_languages, code_segments, inline_segments, inline_spans,
+        path_overlaps_inline_span, shell_code_tokens, MdLine,
+    };
 
     #[test]
     fn classifies_headings_lists_and_quotes() {
@@ -1403,6 +1719,54 @@ mod tests {
         assert!(path_overlaps_inline_span("x `/tmp/a.md`", 3, 9));
         assert!(!path_overlaps_inline_span("x `/tmp` /tmp/a.md", 9, 9));
         assert!(path_overlaps_inline_span("x **/tmp/a.md**", 4, 9));
+    }
+
+    #[test]
+    fn code_fences_carry_their_language() {
+        let languages = code_block_languages(&["```bash", "echo hi", "```", "prose"]);
+        assert_eq!(languages, vec![None, Some("sh"), None, None]);
+        let unknown = code_block_languages(&["```nope", "echo hi", "```"]);
+        assert_eq!(unknown, vec![None, None, None]);
+    }
+
+    #[test]
+    fn shell_tokens_preserve_every_character() {
+        for line in [
+            "echo \"hello\" | sudo tee /tmp/x",
+            "if [[ $EUID -ne 0 ]]; then",
+            "# Create the wakeup.sh script",
+            "echo \"# not a comment\"",
+        ] {
+            let joined: String = shell_code_tokens(line).into_iter().map(|(text, _)| text).collect();
+            assert_eq!(joined, line);
+        }
+    }
+
+    #[test]
+    fn shell_tokens_highlight_builder_roles() {
+        let tokens = shell_code_tokens("echo \"hello\" | sudo tee /tmp/x");
+        assert!(tokens.iter().any(|(text, tag)| text == "echo" && *tag == Some("md-code-function")));
+        assert!(tokens.iter().any(|(text, tag)| text == "\"hello\"" && *tag == Some("md-code-string")));
+        assert!(tokens.iter().any(|(text, tag)| text == "|" && *tag == Some("md-code-operator")));
+        assert!(tokens.iter().any(|(text, tag)| text == "sudo" && *tag == Some("md-code-function")));
+        assert!(tokens.iter().any(|(text, tag)| text == "tee" && *tag == Some("md-code-function")));
+    }
+
+    #[test]
+    fn shell_comments_and_keywords_are_colored() {
+        let comment = shell_code_tokens("# script setup");
+        assert_eq!(comment.last().map(|(_, tag)| *tag), Some(Some("md-code-comment")));
+
+        let tokens = shell_code_tokens("if [[ $EUID -ne 0 ]]; then");
+        assert!(tokens.iter().any(|(text, tag)| text == "if" && *tag == Some("md-code-keyword")));
+        assert!(tokens.iter().any(|(text, tag)| text == "$EUID" && *tag == Some("md-code-variable")));
+        assert!(tokens.iter().any(|(text, tag)| text == "then" && *tag == Some("md-code-keyword")));
+    }
+
+    #[test]
+    fn non_shell_code_keeps_the_base_code_tag() {
+        let segments = code_segments("fn main() {}", Some("rust"));
+        assert_eq!(segments, vec![("fn main() {}".to_string(), vec!["md-code"])]);
     }
 }
 

@@ -239,6 +239,7 @@ fn custom_chat_palette(home: &Path, id: &str, base: SharedPalette) -> SharedPale
     SharedPalette {
         role_fg: pick(colors.role_fg, base.role_fg),
         user_fg: base.user_fg,
+        syntax_dark: base.syntax_dark,
         user_bg: pick(colors.inline_bg.clone(), base.user_bg),
         agent_bg: pick(colors.text_bg.clone(), base.agent_bg),
         heading_fg: pick(colors.heading_fg, base.heading_fg),
@@ -350,6 +351,7 @@ fn chat_palette(theme: Theme) -> SharedPalette {
     let bold = if matches!(theme, Theme::GoldenSand) { "#3A4A50" } else { heading };
     SharedPalette {
         user_fg: None,
+        syntax_dark: None,
         user_bg: user.into(), agent_bg: agent.into(), inline_bg: inline.into(), inline_fg: fg.into(),
         code_bg: code_bg.into(), code_fg: code_fg.into(), heading_fg: heading.into(),
         bold_fg: bold.into(), link_fg: link.into(), role_fg: role.into(),

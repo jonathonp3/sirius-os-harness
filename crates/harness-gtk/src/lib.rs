@@ -2,6 +2,7 @@
 
 pub mod approval;
 pub mod app;
+pub mod code;
 pub mod overflow;
 pub mod palette;
 pub mod paths;

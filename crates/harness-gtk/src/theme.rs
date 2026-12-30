@@ -3,7 +3,8 @@
 //! One color set drives libadwaita surfaces and the chat palette, so settings
 //! cards, window chrome, and Markdown highlights stay consistent.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use gtk4::glib;
 use sourceview5 as gsv;
@@ -13,6 +14,42 @@ use crate::view::ChatPalette;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeKind { Light, Dark, GoldenSand }
+
+#[derive(Clone, Copy)]
+pub struct CodePalette {
+    pub comment: &'static str,
+    pub string: &'static str,
+    pub keyword: &'static str,
+    pub function: &'static str,
+    pub constant: &'static str,
+    pub operator: &'static str,
+    pub variable: &'static str,
+}
+
+/// Builder Light/Dark syntax colors from GNOME Text Editor.
+pub fn builder_syntax(dark: bool) -> CodePalette {
+    if dark {
+        CodePalette {
+            comment: "#888A85",
+            string: "#0077AA",
+            keyword: "#8AE234",
+            function: "#4186A8",
+            constant: "#EDD400",
+            operator: "#BABDB6",
+            variable: "#729FCF",
+        }
+    } else {
+        CodePalette {
+            comment: "#708090",
+            string: "#0077AA",
+            keyword: "#709831",
+            function: "#4186A8",
+            constant: "#DD4A68",
+            operator: "#A67F59",
+            variable: "#990055",
+        }
+    }
+}
 
 impl ThemeKind {
     pub const ALL: [ThemeKind; 3] = [ThemeKind::Light, ThemeKind::Dark, ThemeKind::GoldenSand];
@@ -54,6 +91,7 @@ pub struct ThemeSpec {
     pub chat_inline_fg: &'static str,
     pub chat_code_bg: &'static str,
     pub chat_code_fg: &'static str,
+    pub chat_code_syntax: Option<bool>,
     pub chat_heading_fg: &'static str,
     pub chat_bold_fg: &'static str,
     pub chat_link_fg: &'static str,
@@ -67,8 +105,8 @@ pub static LIGHT: ThemeSpec = ThemeSpec {
     card_bg: "#FFFFFF", card_fg: "#1F2328", popover_bg: "#FFFFFF", popover_fg: "#1F2328",
     dialog_bg: "#FFFFFF", dialog_fg: "#1F2328", accent_bg: "#0969DA", accent_fg: "#FFFFFF",
     accent_color: "#0969DA", border: "#C9D1D9", secondary_fg: "#57606A",
-    chat_user_fg: Some("#2E7D32"), chat_user_bg: "#FFFFFF", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FFFFFF",
-    chat_inline_fg: "#2563EB", chat_code_bg: "#EEF2F7", chat_code_fg: "#0B4F8A",
+    chat_user_fg: Some("#4D4E53"), chat_user_bg: "#FFFFFF", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FFFFFF",
+    chat_inline_fg: "#0077AA", chat_code_bg: "#FFFFFF", chat_code_fg: "#4D4E53", chat_code_syntax: Some(false),
     chat_heading_fg: "#111827", chat_bold_fg: "#111827", chat_link_fg: "#0969DA", chat_role_fg: "#57606A",
 };
 
@@ -79,8 +117,8 @@ pub static DARK: ThemeSpec = ThemeSpec {
     card_bg: "#20232A", card_fg: "#E6E8EB", popover_bg: "#20232A", popover_fg: "#E6E8EB",
     dialog_bg: "#1C1F24", dialog_fg: "#E6E8EB", accent_bg: "#1F6FEB", accent_fg: "#FFFFFF",
     accent_color: "#79C0FF", border: "#343841", secondary_fg: "#AAB2BD",
-    chat_user_fg: Some("#7CCF8A"), chat_user_bg: "#1B1D22", chat_agent_bg: "#1B1D22", chat_inline_bg: "#1B1D22",
-    chat_inline_fg: "#79C0FF", chat_code_bg: "#0F1115", chat_code_fg: "#9CDCFE",
+    chat_user_fg: Some("#BABDB6"), chat_user_bg: "#1B1D22", chat_agent_bg: "#1B1D22", chat_inline_bg: "#1B1D22",
+    chat_inline_fg: "#729FCF", chat_code_bg: "#1B1D22", chat_code_fg: "#BABDB6", chat_code_syntax: Some(true),
     chat_heading_fg: "#FFFFFF", chat_bold_fg: "#FFFFFF", chat_link_fg: "#79C0FF", chat_role_fg: "#AAB2BD",
 };
 
@@ -94,7 +132,7 @@ pub static GOLDEN_SAND: ThemeSpec = ThemeSpec {
     dialog_bg: "#FFFFFF", dialog_fg: "#202020", accent_bg: "#3584E4", accent_fg: "#FFFFFF",
     accent_color: "#3584E4", border: "#93A1A1", secondary_fg: "#657B83",
     chat_user_fg: None, chat_user_bg: "#F6EFDC", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FEF7EB",
-    chat_inline_fg: "#1F1F1F", chat_code_bg: "#FFFFFF", chat_code_fg: "#268BD2",
+    chat_inline_fg: "#1F1F1F", chat_code_bg: "#FFFFFF", chat_code_fg: "#268BD2", chat_code_syntax: None,
     chat_heading_fg: "#1F1F1F", chat_bold_fg: "#3A4A50", chat_link_fg: "#268BD2", chat_role_fg: "#657B83",
 };
 
@@ -103,7 +141,8 @@ impl ThemeSpec {
         ChatPalette {
             role_fg: self.chat_role_fg.into(), user_fg: self.chat_user_fg.map(str::to_string), user_bg: self.chat_user_bg.into(), agent_bg: self.chat_agent_bg.into(),
             heading_fg: self.chat_heading_fg.into(), bold_fg: self.chat_bold_fg.into(), code_fg: self.chat_code_fg.into(),
-            code_bg: self.chat_code_bg.into(), inline_fg: self.chat_inline_fg.into(),
+            code_bg: self.chat_code_bg.into(), syntax_dark: self.chat_code_syntax,
+            inline_fg: self.chat_inline_fg.into(),
             inline_bg: self.chat_inline_bg.into(), link_fg: self.chat_link_fg.into(),
         }
     }
@@ -148,7 +187,8 @@ label.active-badge { background-color: @accent_bg_color; color: @accent_fg_color
 expander.tool-card, frame.file-card { background-color: alpha(@window_fg_color, 0.06); border: 1px solid alpha(@window_fg_color, 0.15); border-radius: 8px; }\n\
 expander.analysis-complete { border-bottom: 1px solid alpha(@window_fg_color, 0.15); }\n";
 
-const HARNESS_DARK_XML: &str = include_str!("../styles/harness-dark.xml");
+const BUILDER_LIGHT_XML: &str = include_str!("../styles/builder.xml");
+const BUILDER_DARK_XML: &str = include_str!("../styles/builder-dark.xml");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ComposerScheme {
@@ -163,28 +203,58 @@ thread_local! {
 
 /// Register a composer buffer so its GtkSourceView colors follow the app theme.
 pub fn register_composer(buffer: &gsv::Buffer) {
+    let auto_language = Rc::new(Cell::new(None::<&'static str>));
+    apply_composer_language(buffer, &auto_language);
+    let state = auto_language.clone();
+    buffer.connect_changed(move |buffer| apply_composer_language(buffer, &state));
     COMPOSER_BUFFERS.with(|buffers| buffers.borrow_mut().push(buffer.clone()));
+}
+
+fn apply_composer_language(buffer: &gsv::Buffer, auto_language: &Rc<Cell<Option<&'static str>>>) {
+    let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+    let manager = gsv::LanguageManager::new();
+    let current = buffer.language().map(|language| language.id().to_string());
+    if let Some(id) = crate::code::detect_prompt_language(&text) {
+        if current.as_deref() != Some(id) {
+            let language = manager.language(id);
+            buffer.set_language(language.as_ref());
+        }
+        auto_language.set(Some(id));
+    } else if let Some(auto) = auto_language.get() {
+        if current.as_deref() == Some(auto) {
+            buffer.set_language(None);
+        }
+        auto_language.set(None);
+    }
+}
+
+fn bundled_scheme(id: &str, filename: &str, xml: &str) -> Option<gsv::StyleScheme> {
+    let manager = gsv::StyleSchemeManager::new();
+    let cache_dir = glib::user_cache_dir().join("sirius-harness/styles");
+    if std::fs::create_dir_all(&cache_dir).is_ok() {
+        let path = cache_dir.join(filename);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(xml) {
+            let _ = std::fs::write(&path, xml);
+        }
+        manager.prepend_search_path(&cache_dir.to_string_lossy());
+        manager.force_rescan();
+        if let Some(scheme) = manager.scheme(id) {
+            return Some(scheme);
+        }
+    }
+    None
 }
 
 fn composer_scheme(mode: ComposerScheme) -> Option<gsv::StyleScheme> {
     match mode {
         ComposerScheme::Default => None,
-        ComposerScheme::Light => gsv::StyleSchemeManager::new().scheme("Adwaita"),
+        ComposerScheme::Light => {
+            bundled_scheme("builder", "builder.xml", BUILDER_LIGHT_XML)
+                .or_else(|| gsv::StyleSchemeManager::new().scheme("Adwaita"))
+        }
         ComposerScheme::Dark => {
-            let manager = gsv::StyleSchemeManager::new();
-            let cache_dir = glib::user_cache_dir().join("sirius-harness/styles");
-            if std::fs::create_dir_all(&cache_dir).is_ok() {
-                let path = cache_dir.join("harness-dark.xml");
-                if std::fs::read_to_string(&path).ok().as_deref() != Some(HARNESS_DARK_XML) {
-                    let _ = std::fs::write(&path, HARNESS_DARK_XML);
-                }
-                manager.prepend_search_path(&cache_dir.to_string_lossy());
-                manager.force_rescan();
-                if let Some(scheme) = manager.scheme("harness-dark") {
-                    return Some(scheme);
-                }
-            }
-            manager.scheme("Adwaita-dark")
+            bundled_scheme("builder-dark", "builder-dark.xml", BUILDER_DARK_XML)
+                .or_else(|| gsv::StyleSchemeManager::new().scheme("Adwaita-dark"))
         }
     }
 }
@@ -239,10 +309,11 @@ mod tests {
             check(&format!("{n} code"), t.chat_code_fg, t.chat_code_bg, 4.5);
             check(&format!("{n} inline"), t.chat_inline_fg, t.chat_inline_bg, 4.5);
             check(&format!("{n} user text"), t.chat_user_fg.expect("user foreground"), t.chat_agent_bg, 4.5);
-            check(&format!("{n} code block"), t.chat_code_bg, t.chat_agent_bg, 1.08);
             check(&format!("{n} card surface"), t.card_bg, t.window_bg, 1.05);
             assert_eq!(t.chat_user_bg, t.chat_agent_bg, "{n} prompt should have no shade");
             assert_eq!(t.chat_inline_bg, t.chat_agent_bg, "{n} inline code should have no shade");
+            assert_eq!(t.chat_code_bg, t.chat_agent_bg, "{n} code blocks should have no shade");
+            assert!(t.chat_code_syntax.is_some(), "{n} should use Builder syntax colors");
         }
     }
 
@@ -258,6 +329,7 @@ mod tests {
         assert_eq!(t.chat_inline_bg, "#FEF7EB");
         assert_eq!(t.chat_code_bg, "#FFFFFF");
         assert_eq!(t.chat_code_fg, "#268BD2");
+        assert!(t.chat_code_syntax.is_none());
         assert_eq!(t.chat_link_fg, "#268BD2");
         assert_eq!(t.chat_heading_fg, "#1F1F1F");
         assert_eq!(t.chat_bold_fg, "#3A4A50");
@@ -265,10 +337,12 @@ mod tests {
     }
 
     #[test]
-    fn dark_composer_scheme_contains_required_styles() {
-        assert!(HARNESS_DARK_XML.contains("id=\"harness-dark\""));
-        for style in ["text", "selection", "def:comment", "def:keyword", "def:string", "def:inline-code", "def:preformatted-section"] {
-            assert!(HARNESS_DARK_XML.contains(&format!("name=\"{style}\"")), "missing {style}");
+    fn builder_composer_schemes_contain_required_styles() {
+        for (xml, id) in [(BUILDER_LIGHT_XML, "builder"), (BUILDER_DARK_XML, "builder-dark")] {
+            assert!(xml.contains(&format!("id=\"{id}\"")), "missing scheme {id}");
+            for style in ["text", "selection", "def:comment", "def:string", "def:function", "def:identifier"] {
+                assert!(xml.contains(&format!("name=\"{style}\"")), "missing {style} in {id}");
+            }
         }
     }
 }

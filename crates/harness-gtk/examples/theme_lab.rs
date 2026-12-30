@@ -109,11 +109,14 @@ fn main() -> anyhow::Result<()> {
          - Run `cargo test`\n\
          - Check [the log](https://example.test/log)\n\n\
          > A quoted note should stay distinct from body text.\n\n\
-         ```\n\
-         $ cargo test\n\
-         test theme_contrast ... ok\n\
+         ```bash\n\
+         #!/bin/bash\n\
+         # Create the wakeup.sh script with the specified content\n\
+         sudo tee /opt/suspend/wakeup.sh > /dev/null <<'EOF'\n\
+         #!/bin/bash\n\
+         EOF\n\
          ```\n\n\
-         Inline `code` should read as a chip, not disappear into the paragraph.\n",
+         Inline `code` should rely on color, not a filled chip.\n",
     );
     let card = view.add_tool("read_file", "{\"path\":\"crates/harness-gtk/src/theme.rs\"}");
     view.set_tool_result(&card, "theme tokens loaded");
@@ -125,12 +128,8 @@ fn main() -> anyhow::Result<()> {
     view.attach_scroll(&chat_scroll);
 
     let composer_buffer = gsv::Buffer::new(None);
-    let languages = gsv::LanguageManager::new();
-    if let Some(language) = languages.language("rust") {
-        composer_buffer.set_language(Some(&language));
-    }
     composer_buffer.set_highlight_syntax(true);
-    composer_buffer.set_text("fn main() {\n    let message = \"Dark prompts\";\n    println!(\"{message}\");\n}\n");
+    composer_buffer.set_text("#!/bin/bash\n# Create the wakeup.sh script\nsudo tee /opt/suspend/wakeup.sh > /dev/null <<'EOF'\n#!/bin/bash\nEOF\n");
     theme::register_composer(&composer_buffer);
     let composer = gsv::View::new();
     composer.set_buffer(Some(&composer_buffer));

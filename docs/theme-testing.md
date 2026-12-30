@@ -11,15 +11,15 @@ compare whether Golden Sand needs color changes.
 
 For Light, Dark, and System:
 
-- User-prompt text is green with no bubble background.
-- Inline code is blue with no inline-code background.
-- Fenced code blocks keep their separate background.
+- User-prompt text uses Builder's normal text color with no bubble background.
+- Inline code uses Builder's blue with no inline-code background.
+- Fenced shell code blocks use Builder syntax colors with no code background.
 
 | Surface | Light | Dark |
 | --- | --- | --- |
-| Prompt text | `#2E7D32` | `#7CCF8A` |
+| Prompt text | `#4D4E53` | `#BABDB6` |
 | Prompt background | none | none |
-| Inline code | `#2563EB` | `#79C0FF` |
+| Inline code | `#0077AA` | `#729FCF` |
 | Inline-code background | none | none |
 
 The test screen renders a settings-style page and a real `ChatView` containing
@@ -38,9 +38,12 @@ real apps use the same tokens:
 - Light, Dark, and Golden Sand select the matching semantic theme.
 - System follows the desktop light/dark preference and uses the matching
   semantic Light or Dark palette, updating live when the preference changes.
-- The GtkSourceView composer uses a dark scheme matching the app for dark
-  themes and System dark, and Adwaita light for Light/System light. Golden Sand
-  keeps its existing composer behavior.
+- The GtkSourceView composer uses GNOME Text Editor's Builder scheme for
+  Light/System light and Builder Dark for Dark/System dark. It switches to
+  shell syntax when the prompt looks like shell code. Golden Sand keeps its
+  existing composer behavior and does not get Builder syntax highlighting.
+- Chat shell fences use the Builder token palette. Other fence languages fall
+  back to the theme's normal code color for now.
 - Other built-in and custom themes keep their existing behavior.
 - Vega's old fixed-white settings and popover CSS is replaced by token-based
   widget styling, so settings follows the selected theme.
@@ -53,6 +56,7 @@ cargo test -p harness-gtk theme::tests
 
 The test enforces WCAG contrast targets for Light and Dark across window, view,
 card, header, accent, heading, bold, link, role, code, and inline-code colors.
-It also checks that Light/Dark prompts and inline code have no background shade
-and that fenced code blocks remain distinct. A separate test pins the legacy
-Golden Sand values so the comparison build cannot silently drift.
+It also checks that Light/Dark prompts, inline code, and code blocks have no
+background shade. Separate tests cover fence language detection, shell token
+roles, and the Builder scheme XML. A test pins the legacy Golden Sand values so
+the comparison build cannot silently drift.
