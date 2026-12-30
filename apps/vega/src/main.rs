@@ -895,7 +895,7 @@ fn maybe_start_session_search(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Theme { System, Light, Dark, Sepia, SolarizedLight, CobaltLight, CobaltDark, Xterm, Dracula, Nord, CatppuccinFrappe, Everblush, Horizon, IrBlack, Custom }
+enum Theme { System, Light, Dark, SolarizedLight, CobaltLight, CobaltDark, Everblush, Horizon, IrBlack, Custom }
 
 struct ChatPalette {
     user_bg: &'static str,
@@ -916,22 +916,6 @@ fn chat_palette(theme: Theme) -> ChatPalette {
             user_bg: "#F6EFDC", agent_bg: "#FFFFFF", inline_bg: "#FEF7EB", inline_fg: "#1f1f1f",
             code_bg: "#FFFFFF", code_fg: "#268BD2", heading_fg: "#1f1f1f", bold_fg: "#3A4A50", link_fg: "#268BD2", role_fg: "#657B83",
         },
-        Theme::Xterm => ChatPalette {
-            user_bg: "#1A1A1A", agent_bg: "#000000", inline_bg: "#121200", inline_fg: "#FFFF00",
-            code_bg: "#050505", code_fg: "#00FFFF", heading_fg: "#FFFF00", bold_fg: "#FFFF00", link_fg: "#5C5CFF", role_fg: "#B0B0B0",
-        },
-        Theme::Dracula => ChatPalette {
-            user_bg: "#44475A", agent_bg: "#282A36", inline_bg: "#323443", inline_fg: "#F8F8F2",
-            code_bg: "#1E1F29", code_fg: "#8BE9FD", heading_fg: "#BD93F9", bold_fg: "#BD93F9", link_fg: "#8BE9FD", role_fg: "#6272A4",
-        },
-        Theme::Nord => ChatPalette {
-            user_bg: "#434C5E", agent_bg: "#2E3440", inline_bg: "#333946", inline_fg: "#D8DEE9",
-            code_bg: "#2E3440", code_fg: "#8FBCBB", heading_fg: "#88C0D0", bold_fg: "#88C0D0", link_fg: "#88C0D0", role_fg: "#7B88A1",
-        },
-        Theme::CatppuccinFrappe => ChatPalette {
-            user_bg: "#414559", agent_bg: "#303446", inline_bg: "#2E3142", inline_fg: "#C6D0F5",
-            code_bg: "#292C3C", code_fg: "#8CAAEE", heading_fg: "#CA9EE6", bold_fg: "#CA9EE6", link_fg: "#8CAAEE", role_fg: "#838BA7",
-        },
         Theme::Everblush => ChatPalette {
             user_bg: "#2A3134", agent_bg: "#141B1E", inline_bg: "#161D20", inline_fg: "#DADADA",
             code_bg: "#1B2225", code_fg: "#67B0E8", heading_fg: "#8CCF7E", bold_fg: "#8CCF7E", link_fg: "#67B0E8", role_fg: "#7A8487",
@@ -943,10 +927,6 @@ fn chat_palette(theme: Theme) -> ChatPalette {
         Theme::IrBlack => ChatPalette {
             user_bg: "#1A1A1A", agent_bg: "#000000", inline_bg: "#000000", inline_fg: "#F1F1F1",
             code_bg: "#000000", code_fg: "#A8FF60", heading_fg: "#96CBFE", bold_fg: "#96CBFE", link_fg: "#96CBFE", role_fg: "#8A8A8A",
-        },
-        Theme::Sepia => ChatPalette {
-            user_bg: "#EFE2C8", agent_bg: "#FFFAF0", inline_bg: "#FBF3E4", inline_fg: "#3b2f2f",
-            code_bg: "#FFFAF0", code_fg: "#8A5A00", heading_fg: "#3b2f2f", bold_fg: "#3b2f2f", link_fg: "#8A5A00", role_fg: "#6b5a45",
         },
         Theme::Dark => ChatPalette {
             user_bg: "#2B3036", agent_bg: "#1E1E1E", inline_bg: "#282A2D", inline_fg: "#F0F0F0",
@@ -1034,14 +1014,9 @@ fn theme_css(theme: Theme) -> Option<&'static str> {
         Theme::System | Theme::Light | Theme::Dark => None,
         Theme::SolarizedLight => None,
         Theme::CobaltLight | Theme::CobaltDark => None,
-        Theme::Xterm => Some("window, .background { background-color: #000000; color: #E5E5E5; } headerbar { background-color: #111111; color: #F5F5F5; } #chat-area, #chat-area scrolledwindow, #chat-area viewport { background-color: #000000; color: #E5E5E5; } #chat-area textview, #chat-area textview text { background-color: #000000; } entry { background-color: #111111; color: #F5F5F5; border-color: #555555; } label.dim-label { color: #AAAAAA; }"),
-        Theme::Dracula => Some("window, .background { background-color: #282A36; color: #F8F8F2; } headerbar { background-color: #21222C; color: #F8F8F2; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #282A36; color: #F8F8F2; } entry { background-color: #1E1F29; color: #F8F8F2; border-color: #6272A4; } label.dim-label { color: #6272A4; }"),
-        Theme::Nord => Some("window, .background { background-color: #2E3440; color: #D8DEE9; } headerbar { background-color: #3B4252; color: #D8DEE9; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #2E3440; color: #D8DEE9; } entry { background-color: #2E3440; color: #D8DEE9; border-color: #4C566A; } label.dim-label { color: #7B88A1; }"),
-        Theme::CatppuccinFrappe => Some("window, .background { background-color: #303446; color: #C6D0F5; } headerbar { background-color: #292C3C; color: #C6D0F5; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #303446; color: #C6D0F5; } entry { background-color: #292C3C; color: #C6D0F5; border-color: #51576D; } label.dim-label { color: #838BA7; }"),
         Theme::Everblush => Some("window, .background { background-color: #141B1E; color: #DADADA; } headerbar { background-color: #232A2D; color: #DADADA; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #141B1E; color: #DADADA; } entry { background-color: #1B2225; color: #DADADA; border-color: #3D4548; } label.dim-label { color: #7A8487; }"),
         Theme::Horizon => Some("window, .background { background-color: #1C1E26; color: #D5D8DA; } headerbar { background-color: #232530; color: #D5D8DA; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #1C1E26; color: #D5D8DA; } entry { background-color: #16161C; color: #D5D8DA; border-color: #3B3E52; } label.dim-label { color: #6C6F93; }"),
         Theme::IrBlack => Some("window, .background { background-color: #000000; color: #F1F1F1; } headerbar { background-color: #0A0A0A; color: #F1F1F1; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #000000; color: #F1F1F1; } entry { background-color: #000000; color: #F1F1F1; border-color: #333333; } label.dim-label { color: #8A8A8A; }"),
-        Theme::Sepia => Some("window { background-color: #f4ecd8; color: #3b2f2f; } headerbar { background-color: #e8dcc0; } textview, text { background-color: #f4ecd8; color: #3b2f2f; } entry { background-color: #fffaf0; color: #3b2f2f; }"),
         // A custom scheme carries its own colours; see `custom_theme_css`.
         Theme::Custom => None,
     }
@@ -1068,7 +1043,7 @@ fn composer_scheme(theme: Theme, home: &Path, custom_id: Option<&str>) -> Compos
         Theme::System => {
             if adw::StyleManager::default().is_dark() { ComposerScheme::Dark } else { ComposerScheme::Light }
         }
-        Theme::Light | Theme::Sepia => ComposerScheme::Light,
+        Theme::Light => ComposerScheme::Light,
         Theme::SolarizedLight => ComposerScheme::GoldenSand,
         Theme::CobaltLight => ComposerScheme::CobaltLight,
         Theme::CobaltDark => ComposerScheme::CobaltDark,
@@ -1147,8 +1122,8 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>, h
     let manager = adw::StyleManager::default();
     match theme {
         Theme::System => { manager.set_color_scheme(adw::ColorScheme::Default); }
-        Theme::Light | Theme::Sepia | Theme::SolarizedLight | Theme::CobaltLight => { manager.set_color_scheme(adw::ColorScheme::ForceLight); }
-        Theme::Dark | Theme::CobaltDark | Theme::Xterm | Theme::Dracula | Theme::Nord | Theme::CatppuccinFrappe | Theme::Everblush | Theme::Horizon | Theme::IrBlack => { manager.set_color_scheme(adw::ColorScheme::ForceDark); }
+        Theme::Light | Theme::SolarizedLight | Theme::CobaltLight => { manager.set_color_scheme(adw::ColorScheme::ForceLight); }
+        Theme::Dark | Theme::CobaltDark | Theme::Everblush | Theme::Horizon | Theme::IrBlack => { manager.set_color_scheme(adw::ColorScheme::ForceDark); }
         Theme::Custom => {
             let dark = custom_id
                 .map(|id| harness_gtk::scheme::is_dark(&custom_styles_dir(home), id))
@@ -5431,9 +5406,8 @@ fn main() -> anyhow::Result<()> {
             if id.is_empty() { (Theme::System, None) } else { (Theme::Custom, Some(id)) }
         }
         other => (other.and_then(|value| match value {
-            "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Xterm), "solarized-light" | "golden-sand" | "golden_sand" => Some(Theme::SolarizedLight),
-            "cobalt-light" => Some(Theme::CobaltLight), "cobalt-dark" => Some(Theme::CobaltDark), "xterm" => Some(Theme::Xterm),
-            "dracula" => Some(Theme::Dracula), "nord" => Some(Theme::Nord), "catppuccin-frappe" | "catppuccin" => Some(Theme::CatppuccinFrappe),
+            "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "solarized-light" | "golden-sand" | "golden_sand" => Some(Theme::SolarizedLight),
+            "cobalt-light" => Some(Theme::CobaltLight), "cobalt-dark" => Some(Theme::CobaltDark),
             "everblush" => Some(Theme::Everblush), "horizon" => Some(Theme::Horizon), "ir-black" => Some(Theme::IrBlack), "system" => Some(Theme::System), _ => None,
         }).unwrap_or(Theme::System), None),
     };
@@ -7922,14 +7896,12 @@ fn main() -> anyhow::Result<()> {
             let appearance = adw::PreferencesGroup::new();
             appearance.set_title("Appearance");
             // Built-in themes first, then any custom schemes on disk.
-            const BUILTINS: [(&str, Theme, &str); 14] = [
+            const BUILTINS: [(&str, Theme, &str); 9] = [
                 ("System", Theme::System, "system"), ("Light", Theme::Light, "light"),
-                ("Dark", Theme::Dark, "dark"), ("Sepia", Theme::Sepia, "sepia"),
+                ("Dark", Theme::Dark, "dark"),
                 ("Golden Sand", Theme::SolarizedLight, "golden-sand"),
                 ("Cobalt Light", Theme::CobaltLight, "cobalt-light"),
-                ("Cobalt Dark", Theme::CobaltDark, "cobalt-dark"), ("Xterm", Theme::Xterm, "xterm"),
-                ("Dracula", Theme::Dracula, "dracula"), ("Nord", Theme::Nord, "nord"),
-                ("Catppuccin Frappe", Theme::CatppuccinFrappe, "catppuccin-frappe"),
+                ("Cobalt Dark", Theme::CobaltDark, "cobalt-dark"),
                 ("Everblush", Theme::Everblush, "everblush"), ("Horizon", Theme::Horizon, "horizon"),
                 ("IR Black", Theme::IrBlack, "ir-black"),
             ];

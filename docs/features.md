@@ -156,8 +156,8 @@ Vega is the native desktop app for local llama.cpp models.
   first tool call, so nothing spawns at startup.
 - Skills and plugins switches, persisted in
   `~/.config/sirius-harness/gtk-disabled.json`.
-- Themes: System, Light, Dark, Sepia, Golden Sand, Xterm, Dracula, Nord,
-  Catppuccin Frappe, Everblush, Horizon, IR Black, plus custom GTK XML themes.
+- Themes: System, Light, Dark, Golden Sand, Cobalt Light, Cobalt Dark,
+  Everblush, Horizon, IR Black, plus custom GTK XML themes.
 - Font family, text size, and window size.
 - Help, diagnostics, version information, and copy buttons.
 

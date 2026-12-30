@@ -272,8 +272,8 @@ After installing `sirius-os-vega`, run the helper/asset setup for your user:
   per-server Verify.
 - Skills and plugins toggles that persist across launches.
 - Spell checking with libspelling.
-- Themes: System, Light, Dark, Sepia, Golden Sand, Xterm, Dracula, Nord,
-  Catppuccin Frappe, Everblush, Horizon, IR Black, plus custom GTK XML themes.
+- Themes: System, Light, Dark, Golden Sand, Cobalt Light, Cobalt Dark,
+  Everblush, Horizon, IR Black, plus custom GTK XML themes.
 - Font, text-size, screen-size, Help, diagnostics, and copyable settings.
 - AppImage builds.
 
