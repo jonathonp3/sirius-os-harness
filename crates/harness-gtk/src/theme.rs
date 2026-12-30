@@ -124,7 +124,7 @@ pub static LIGHT: ThemeSpec = ThemeSpec {
     card_bg: "#FFFFFF", card_fg: "#1F2328", popover_bg: "#FFFFFF", popover_fg: "#1F2328",
     dialog_bg: "#FFFFFF", dialog_fg: "#1F2328", accent_bg: "#0969DA", accent_fg: "#FFFFFF",
     accent_color: "#0969DA", border: "#C9D1D9", secondary_fg: "#57606A",
-    chat_user_fg: Some("#4D4E53"), chat_list_marker_fg: None, chat_user_bg: "#FFFFFF", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FFFFFF",
+    chat_user_fg: Some("#4D4E53"), chat_list_marker_fg: Some("#D64000"), chat_user_bg: "#FFFFFF", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FFFFFF",
     chat_inline_fg: "#0077AA", chat_code_bg: "#FFFFFF", chat_code_fg: "#4D4E53", chat_code_syntax: Some(false),
     chat_heading_fg: "#111827", chat_bold_fg: "#111827", chat_link_fg: "#0969DA", chat_role_fg: "#57606A",
 };
@@ -136,7 +136,7 @@ pub static DARK: ThemeSpec = ThemeSpec {
     card_bg: "#20232A", card_fg: "#E6E8EB", popover_bg: "#20232A", popover_fg: "#E6E8EB",
     dialog_bg: "#1C1F24", dialog_fg: "#E6E8EB", accent_bg: "#1F6FEB", accent_fg: "#FFFFFF",
     accent_color: "#79C0FF", border: "#343841", secondary_fg: "#AAB2BD",
-    chat_user_fg: Some("#BABDB6"), chat_list_marker_fg: None, chat_user_bg: "#1B1D22", chat_agent_bg: "#1B1D22", chat_inline_bg: "#1B1D22",
+    chat_user_fg: Some("#BABDB6"), chat_list_marker_fg: Some("#FF6B6B"), chat_user_bg: "#1B1D22", chat_agent_bg: "#1B1D22", chat_inline_bg: "#1B1D22",
     chat_inline_fg: "#729FCF", chat_code_bg: "#1B1D22", chat_code_fg: "#BABDB6", chat_code_syntax: Some(true),
     chat_heading_fg: "#FFFFFF", chat_bold_fg: "#FFFFFF", chat_link_fg: "#79C0FF", chat_role_fg: "#AAB2BD",
 };
@@ -165,7 +165,7 @@ pub static COBALT_LIGHT: ThemeSpec = ThemeSpec {
     accent_color: "#005A8C", border: "#9BC4DD", secondary_fg: "#445460",
     chat_user_fg: Some("#20282E"), chat_list_marker_fg: Some("#D64000"), chat_user_bg: "#E4F4FF", chat_agent_bg: "#E4F4FF", chat_inline_bg: "#E4F4FF",
     chat_inline_fg: "#20282E", chat_code_bg: "#E4F4FF", chat_code_fg: "#20282E", chat_code_syntax: None,
-    chat_heading_fg: "#008A80", chat_bold_fg: "#20282E", chat_link_fg: "#005A8C", chat_role_fg: "#445460",
+    chat_heading_fg: "#008A04", chat_bold_fg: "#20282E", chat_link_fg: "#005A8C", chat_role_fg: "#445460",
 };
 
 pub static COBALT_DARK: ThemeSpec = ThemeSpec {
@@ -175,9 +175,9 @@ pub static COBALT_DARK: ThemeSpec = ThemeSpec {
     card_bg: "#00243F", card_fg: "#FFFFFF", popover_bg: "#00243F", popover_fg: "#FFFFFF",
     dialog_bg: "#001F38", dialog_fg: "#FFFFFF", accent_bg: "#0088FF", accent_fg: "#001B33",
     accent_color: "#66B8FF", border: "#003B70", secondary_fg: "#CCCCCC",
-    chat_user_fg: Some("#FFFFFF"), chat_list_marker_fg: Some("#FF9D00"), chat_user_bg: "#001B33", chat_agent_bg: "#001B33", chat_inline_bg: "#001B33",
+    chat_user_fg: Some("#FFFFFF"), chat_list_marker_fg: Some("#FF6B6B"), chat_user_bg: "#001B33", chat_agent_bg: "#001B33", chat_inline_bg: "#001B33",
     chat_inline_fg: "#FFFFFF", chat_code_bg: "#001B33", chat_code_fg: "#FFFFFF", chat_code_syntax: None,
-    chat_heading_fg: "#80FFBB", chat_bold_fg: "#FFFFFF", chat_link_fg: "#66B8FF", chat_role_fg: "#CCCCCC",
+    chat_heading_fg: "#6FCF97", chat_bold_fg: "#FFFFFF", chat_link_fg: "#66B8FF", chat_role_fg: "#CCCCCC",
 };
 
 impl ThemeSpec {
@@ -374,9 +374,8 @@ mod tests {
             check(&format!("{n} accent"), t.accent_fg, t.accent_bg, 4.5);
             check(&format!("{n} accent text"), t.accent_color, t.window_bg, 4.5);
             check(&format!("{n} secondary text"), t.secondary_fg, t.window_bg, 4.5);
-            // Cobalt Light's heading color comes directly from the GNOME Text
-            // Editor scheme; it is a large heading color and sits below the
-            // normal 4.5 body-text threshold.
+            // Cobalt Light's heading green is the scheme's green hue; it sits
+            // below the normal 4.5 body-text threshold.
             let heading_minimum = if matches!(kind, ThemeKind::CobaltLight) { 3.0 } else { 4.5 };
             check(&format!("{n} heading"), t.chat_heading_fg, t.chat_agent_bg, heading_minimum);
             check(&format!("{n} bold"), t.chat_bold_fg, t.chat_agent_bg, 4.5);
@@ -439,12 +438,18 @@ mod tests {
     }
 
     #[test]
-    fn cobalt_markdown_colors_match_gnome_text_editor() {
+    fn cobalt_markdown_colors_use_the_tuned_palette() {
         let light = ThemeKind::CobaltLight.spec();
-        assert_eq!(light.chat_heading_fg, "#008A80");
+        assert_eq!(light.chat_heading_fg, "#008A04");
         assert_eq!(light.chat_list_marker_fg, Some("#D64000"));
         let dark = ThemeKind::CobaltDark.spec();
-        assert_eq!(dark.chat_heading_fg, "#80FFBB");
-        assert_eq!(dark.chat_list_marker_fg, Some("#FF9D00"));
+        assert_eq!(dark.chat_heading_fg, "#6FCF97");
+        assert_eq!(dark.chat_list_marker_fg, Some("#FF6B6B"));
+    }
+
+    #[test]
+    fn builder_list_numbers_are_red() {
+        assert_eq!(ThemeKind::Light.spec().chat_list_marker_fg, Some("#D64000"));
+        assert_eq!(ThemeKind::Dark.spec().chat_list_marker_fg, Some("#FF6B6B"));
     }
 }

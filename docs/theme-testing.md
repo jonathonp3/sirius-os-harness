@@ -41,16 +41,20 @@ GtkSourceView `cobalt-light` and `cobalt` schemes that ship with GNOME Text
 Editor. Syntax highlighting is off for all three; only their text/background
 colors apply.
 
-Markdown structure still follows those editor schemes:
+Markdown structure uses tuned theme colors:
 
 | Theme | Heading | Ordered/unordered list marker |
 | --- | --- | --- |
 | Golden Sand | `#B58900` | `#CB4B16` |
-| Cobalt Light | `#008A80` | `#D64000` |
-| Cobalt Dark | `#80FFBB` | `#FF9D00` |
+| Cobalt Light | `#008A04` | `#D64000` |
+| Cobalt Dark | `#6FCF97` | `#FF6B6B` |
 
 Ordered lists such as `1. Reset…` and `2. Or reset selectively:` are parsed and
 their number markers are colored instead of being flattened into prose.
+Builder Light/Dark also use red list markers (`#D64000` / `#FF6B6B`) without
+changing their heading colors. Cobalt Dark’s heading green is deliberately
+between the brighter original scheme green and the light theme, rather than
+the original neon `#80FFBB`.
 
 The test screen renders a settings-style page and a real `ChatView` containing
 headings, bold text, links, quoted text, inline code, fenced code, and a tool

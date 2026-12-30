@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.42" date="2026-12-30">
+      <description>
+        <p>Use red list numbers in Builder Light/Dark and Cobalt, green Cobalt headings with a moderated Cobalt Dark green, and leave Golden Sand unchanged.</p>
+      </description>
+    </release>
     <release version="0.4.41" date="2026-12-30">
       <description>
         <p>Match GNOME Text Editor’s Cobalt and Golden Sand Markdown heading and ordered-list marker colors, and preserve ordered-list numbers in chat.</p>
