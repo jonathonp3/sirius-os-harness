@@ -79,14 +79,16 @@ pub static DARK: ThemeSpec = ThemeSpec {
 
 pub static GOLDEN_SAND: ThemeSpec = ThemeSpec {
     dark: false,
-    window_bg: "#F8E7B7", window_fg: "#3A4A50", view_bg: "#FFFFFF", view_fg: "#3A4A50",
-    headerbar_bg: "#F8E7B7", headerbar_fg: "#3A4A50", sidebar_bg: "#F1DEA8", sidebar_fg: "#3A4A50",
-    card_bg: "#FFF9E9", card_fg: "#3A3A2F", popover_bg: "#FFF9E9", popover_fg: "#3A3A2F",
-    dialog_bg: "#FFF9E9", dialog_fg: "#3A3A2F", accent_bg: "#9A4D00", accent_fg: "#FFFFFF",
-    accent_color: "#9A4D00", border: "#C8B47C", secondary_fg: "#6B5A45",
-    chat_user_bg: "#F6EFDC", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#F3E3BF",
-    chat_inline_fg: "#3A2F1E", chat_code_bg: "#F4ECD8", chat_code_fg: "#0B5E8F",
-    chat_heading_fg: "#2C2418", chat_bold_fg: "#2C2418", chat_link_fg: "#0B5E8F", chat_role_fg: "#6B5A45",
+    // Legacy Golden Sand values, kept as the A/B baseline. The structural
+    // token layer is new; these colors are the pre-token palette.
+    window_bg: "#F8E7B7", window_fg: "#586E75", view_bg: "#FFFFFF", view_fg: "#586E75",
+    headerbar_bg: "#F8E7B7", headerbar_fg: "#586E75", sidebar_bg: "#F8E7B7", sidebar_fg: "#586E75",
+    card_bg: "#FFFFFF", card_fg: "#202020", popover_bg: "#FFFFFF", popover_fg: "#202020",
+    dialog_bg: "#FFFFFF", dialog_fg: "#202020", accent_bg: "#3584E4", accent_fg: "#FFFFFF",
+    accent_color: "#3584E4", border: "#93A1A1", secondary_fg: "#657B83",
+    chat_user_bg: "#F6EFDC", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FEF7EB",
+    chat_inline_fg: "#1F1F1F", chat_code_bg: "#FFFFFF", chat_code_fg: "#268BD2",
+    chat_heading_fg: "#1F1F1F", chat_bold_fg: "#3A4A50", chat_link_fg: "#268BD2", chat_role_fg: "#657B83",
 };
 
 impl ThemeSpec {
@@ -162,7 +164,7 @@ mod tests {
 
     #[test]
     fn focus_themes_meet_readability_targets() {
-        for kind in ThemeKind::ALL {
+        for kind in [ThemeKind::Light, ThemeKind::Dark] {
             let t = kind.spec();
             let n = kind.name();
             check(&format!("{n} window"), t.window_fg, t.window_bg, 7.0);
@@ -184,5 +186,22 @@ mod tests {
             check(&format!("{n} inline block"), t.chat_inline_bg, t.chat_agent_bg, 1.10);
             check(&format!("{n} card surface"), t.card_bg, t.window_bg, 1.05);
         }
+    }
+
+    #[test]
+    fn golden_sand_preserves_the_legacy_palette() {
+        let t = ThemeKind::GoldenSand.spec();
+        assert_eq!(t.window_bg, "#F8E7B7");
+        assert_eq!(t.window_fg, "#586E75");
+        assert_eq!(t.card_bg, "#FFFFFF");
+        assert_eq!(t.accent_bg, "#3584E4");
+        assert_eq!(t.chat_user_bg, "#F6EFDC");
+        assert_eq!(t.chat_inline_bg, "#FEF7EB");
+        assert_eq!(t.chat_code_bg, "#FFFFFF");
+        assert_eq!(t.chat_code_fg, "#268BD2");
+        assert_eq!(t.chat_link_fg, "#268BD2");
+        assert_eq!(t.chat_heading_fg, "#1F1F1F");
+        assert_eq!(t.chat_bold_fg, "#3A4A50");
+        assert_eq!(t.chat_role_fg, "#657B83");
     }
 }

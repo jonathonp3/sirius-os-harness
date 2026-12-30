@@ -5,6 +5,10 @@ The GTK harness apps use shared semantic themes for **Light**, **Dark**, and
 `crates/harness-gtk/src/theme.rs`; that definition drives both libadwaita color
 tokens and the chat transcript palette.
 
+Golden Sand currently preserves the legacy palette as an A/B baseline under the
+new structural tokens. Light and Dark are the contrast-enforced themes while we
+compare whether Golden Sand needs color changes.
+
 The test screen renders a settings-style page and a real `ChatView` containing
 headings, bold text, links, quoted text, inline code, fenced code, and a tool
 card:
@@ -30,7 +34,8 @@ Run the automated readability checks with:
 cargo test -p harness-gtk theme::tests
 ```
 
-The test enforces WCAG contrast targets for window, view, card, header, accent,
-heading, bold, link, role, code, and inline-code colors. It also checks that
-user bubbles and code surfaces remain visibly distinct from the transcript
-background.
+The test enforces WCAG contrast targets for Light and Dark across window, view,
+card, header, accent, heading, bold, link, role, code, and inline-code colors.
+It also checks that user bubbles and code surfaces remain visibly distinct from
+the transcript background. A separate test pins the legacy Golden Sand values so
+the comparison build cannot silently drift.
