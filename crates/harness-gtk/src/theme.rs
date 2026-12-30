@@ -47,6 +47,7 @@ pub struct ThemeSpec {
     pub accent_color: &'static str,
     pub border: &'static str,
     pub secondary_fg: &'static str,
+    pub chat_user_fg: Option<&'static str>,
     pub chat_user_bg: &'static str,
     pub chat_agent_bg: &'static str,
     pub chat_inline_bg: &'static str,
@@ -66,8 +67,8 @@ pub static LIGHT: ThemeSpec = ThemeSpec {
     card_bg: "#FFFFFF", card_fg: "#1F2328", popover_bg: "#FFFFFF", popover_fg: "#1F2328",
     dialog_bg: "#FFFFFF", dialog_fg: "#1F2328", accent_bg: "#0969DA", accent_fg: "#FFFFFF",
     accent_color: "#0969DA", border: "#C9D1D9", secondary_fg: "#57606A",
-    chat_user_bg: "#E7F0FB", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#E6F0FD",
-    chat_inline_fg: "#0A4A7A", chat_code_bg: "#EEF2F7", chat_code_fg: "#0B4F8A",
+    chat_user_fg: Some("#2E7D32"), chat_user_bg: "#FFFFFF", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FFFFFF",
+    chat_inline_fg: "#2563EB", chat_code_bg: "#EEF2F7", chat_code_fg: "#0B4F8A",
     chat_heading_fg: "#111827", chat_bold_fg: "#111827", chat_link_fg: "#0969DA", chat_role_fg: "#57606A",
 };
 
@@ -78,8 +79,8 @@ pub static DARK: ThemeSpec = ThemeSpec {
     card_bg: "#20232A", card_fg: "#E6E8EB", popover_bg: "#20232A", popover_fg: "#E6E8EB",
     dialog_bg: "#1C1F24", dialog_fg: "#E6E8EB", accent_bg: "#1F6FEB", accent_fg: "#FFFFFF",
     accent_color: "#79C0FF", border: "#343841", secondary_fg: "#AAB2BD",
-    chat_user_bg: "#2A313B", chat_agent_bg: "#1B1D22", chat_inline_bg: "#2F3744",
-    chat_inline_fg: "#D7E3F4", chat_code_bg: "#0F1115", chat_code_fg: "#9CDCFE",
+    chat_user_fg: Some("#7CCF8A"), chat_user_bg: "#1B1D22", chat_agent_bg: "#1B1D22", chat_inline_bg: "#1B1D22",
+    chat_inline_fg: "#79C0FF", chat_code_bg: "#0F1115", chat_code_fg: "#9CDCFE",
     chat_heading_fg: "#FFFFFF", chat_bold_fg: "#FFFFFF", chat_link_fg: "#79C0FF", chat_role_fg: "#AAB2BD",
 };
 
@@ -92,7 +93,7 @@ pub static GOLDEN_SAND: ThemeSpec = ThemeSpec {
     card_bg: "#FFFFFF", card_fg: "#202020", popover_bg: "#FFFFFF", popover_fg: "#202020",
     dialog_bg: "#FFFFFF", dialog_fg: "#202020", accent_bg: "#3584E4", accent_fg: "#FFFFFF",
     accent_color: "#3584E4", border: "#93A1A1", secondary_fg: "#657B83",
-    chat_user_bg: "#F6EFDC", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FEF7EB",
+    chat_user_fg: None, chat_user_bg: "#F6EFDC", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FEF7EB",
     chat_inline_fg: "#1F1F1F", chat_code_bg: "#FFFFFF", chat_code_fg: "#268BD2",
     chat_heading_fg: "#1F1F1F", chat_bold_fg: "#3A4A50", chat_link_fg: "#268BD2", chat_role_fg: "#657B83",
 };
@@ -100,7 +101,7 @@ pub static GOLDEN_SAND: ThemeSpec = ThemeSpec {
 impl ThemeSpec {
     pub fn chat_palette(&self) -> ChatPalette {
         ChatPalette {
-            role_fg: self.chat_role_fg.into(), user_bg: self.chat_user_bg.into(), agent_bg: self.chat_agent_bg.into(),
+            role_fg: self.chat_role_fg.into(), user_fg: self.chat_user_fg.map(str::to_string), user_bg: self.chat_user_bg.into(), agent_bg: self.chat_agent_bg.into(),
             heading_fg: self.chat_heading_fg.into(), bold_fg: self.chat_bold_fg.into(), code_fg: self.chat_code_fg.into(),
             code_bg: self.chat_code_bg.into(), inline_fg: self.chat_inline_fg.into(),
             inline_bg: self.chat_inline_bg.into(), link_fg: self.chat_link_fg.into(),
@@ -237,11 +238,11 @@ mod tests {
             check(&format!("{n} role"), t.chat_role_fg, t.chat_agent_bg, 4.5);
             check(&format!("{n} code"), t.chat_code_fg, t.chat_code_bg, 4.5);
             check(&format!("{n} inline"), t.chat_inline_fg, t.chat_inline_bg, 4.5);
-            check(&format!("{n} user text"), t.view_fg, t.chat_user_bg, 4.5);
-            check(&format!("{n} user bubble"), t.chat_user_bg, t.chat_agent_bg, 1.10);
+            check(&format!("{n} user text"), t.chat_user_fg.expect("user foreground"), t.chat_agent_bg, 4.5);
             check(&format!("{n} code block"), t.chat_code_bg, t.chat_agent_bg, 1.08);
-            check(&format!("{n} inline block"), t.chat_inline_bg, t.chat_agent_bg, 1.10);
             check(&format!("{n} card surface"), t.card_bg, t.window_bg, 1.05);
+            assert_eq!(t.chat_user_bg, t.chat_agent_bg, "{n} prompt should have no shade");
+            assert_eq!(t.chat_inline_bg, t.chat_agent_bg, "{n} inline code should have no shade");
         }
     }
 
@@ -253,6 +254,7 @@ mod tests {
         assert_eq!(t.card_bg, "#FFFFFF");
         assert_eq!(t.accent_bg, "#3584E4");
         assert_eq!(t.chat_user_bg, "#F6EFDC");
+        assert!(t.chat_user_fg.is_none());
         assert_eq!(t.chat_inline_bg, "#FEF7EB");
         assert_eq!(t.chat_code_bg, "#FFFFFF");
         assert_eq!(t.chat_code_fg, "#268BD2");

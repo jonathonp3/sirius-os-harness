@@ -972,6 +972,7 @@ fn shared_palette(theme: Theme) -> SharedPalette {
     let palette = chat_palette(theme);
     SharedPalette {
         role_fg: palette.role_fg.into(),
+        user_fg: None,
         user_bg: palette.user_bg.into(),
         agent_bg: palette.agent_bg.into(),
         heading_fg: palette.heading_fg.into(),
@@ -1107,6 +1108,7 @@ fn custom_chat_palette(home: &Path, id: &str, base: SharedPalette) -> SharedPale
     let pick = |value: Option<String>, fallback: String| value.unwrap_or(fallback);
     SharedPalette {
         role_fg: pick(colors.role_fg, base.role_fg),
+        user_fg: base.user_fg,
         user_bg: pick(colors.inline_bg.clone(), base.user_bg),
         agent_bg: pick(colors.text_bg.clone(), base.agent_bg),
         heading_fg: pick(colors.heading_fg, base.heading_fg),

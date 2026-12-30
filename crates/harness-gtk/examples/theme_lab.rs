@@ -101,7 +101,7 @@ fn main() -> anyhow::Result<()> {
 
     let view = ChatView::new_with_palette(initial.spec().chat_palette());
     view.append_role("You");
-    view.append_user("Review this build and point out any readability problems.\n");
+    view.append_user("Run `echo enabled | sudo tee /sys/bus/usb/devices/1-2/power/wakeup` and report any readability problems.\n");
     view.append_role("Agent");
     view.append_markdown(
         "## Release review\n\n\

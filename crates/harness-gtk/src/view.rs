@@ -15,6 +15,9 @@ struct InlineEntry {
 #[derive(Clone)]
 pub struct ChatPalette {
     pub role_fg: String,
+    /// Foreground for the user's message; `None` preserves the transcript
+    /// foreground from the app CSS.
+    pub user_fg: Option<String>,
     pub user_bg: String,
     pub agent_bg: String,
     pub heading_fg: String,
@@ -31,7 +34,7 @@ pub struct ChatPalette {
 impl Default for ChatPalette {
     fn default() -> Self {
         Self {
-            role_fg: "#6b6b6b".into(), user_bg: "#EEF2F7".into(), agent_bg: "#F7F4EF".into(),
+            role_fg: "#6b6b6b".into(), user_fg: None, user_bg: "#EEF2F7".into(), agent_bg: "#F7F4EF".into(),
             heading_fg: "#1f1f1f".into(), bold_fg: "#1f1f1f".into(), code_fg: "#005cc5".into(), code_bg: "#f3f3f3".into(),
             inline_fg: "#1f6f95".into(), inline_bg: "#e8eef8".into(), link_fg: "#0969da".into(),
         }
@@ -470,6 +473,19 @@ impl ChatView {
             if let Some(tag) = table.lookup(name) { tag.set_property(property, value); }
         };
         set("role", "foreground", &palette.role_fg);
+        match &palette.user_fg {
+            Some(fg) => {
+                if let Some(tag) = table.lookup("user-body") {
+                    tag.set_property("foreground", fg.as_str());
+                    tag.set_property("foreground-set", true);
+                }
+            }
+            None => {
+                if let Some(tag) = table.lookup("user-body") {
+                    tag.set_property("foreground-set", false);
+                }
+            }
+        }
         set("user-body", "paragraph-background", &palette.user_bg);
         set("assistant-body", "paragraph-background", &palette.agent_bg);
         for name in ["md-h1", "md-h2", "md-h3"] { set(name, "foreground", &palette.heading_fg); }
@@ -493,7 +509,11 @@ impl ChatView {
         }
         let p = &self.palette;
         buffer.create_tag(Some("role"), &[("weight", &700i32), ("foreground", &p.role_fg.as_str()), ("pixels-above-lines", &8i32)]);
-        buffer.create_tag(Some("user-body"), &[("paragraph-background", &p.user_bg.as_str()), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
+        let user_body = buffer.create_tag(Some("user-body"), &[("paragraph-background", &p.user_bg.as_str()), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
+        if let (Some(tag), Some(fg)) = (user_body, p.user_fg.as_ref()) {
+            tag.set_property("foreground", fg.as_str());
+            tag.set_property("foreground-set", true);
+        }
         buffer.create_tag(Some("assistant-body"), &[("paragraph-background", &p.agent_bg.as_str()), ("left-margin", &16i32), ("right-margin", &16i32), ("pixels-above-lines", &6i32), ("pixels-below-lines", &6i32)]);
         // `md-bold` is created before the heading tags on purpose. GTK resolves
         // a property conflict in favour of the tag that appears later in the

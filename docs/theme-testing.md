@@ -9,6 +9,19 @@ Golden Sand currently preserves the legacy palette as an A/B baseline under the
 new structural tokens. Light and Dark are the contrast-enforced themes while we
 compare whether Golden Sand needs color changes.
 
+For Light, Dark, and System:
+
+- User-prompt text is green with no bubble background.
+- Inline code is blue with no inline-code background.
+- Fenced code blocks keep their separate background.
+
+| Surface | Light | Dark |
+| --- | --- | --- |
+| Prompt text | `#2E7D32` | `#7CCF8A` |
+| Prompt background | none | none |
+| Inline code | `#2563EB` | `#79C0FF` |
+| Inline-code background | none | none |
+
 The test screen renders a settings-style page and a real `ChatView` containing
 headings, bold text, links, quoted text, inline code, fenced code, and a tool
 card, plus a GtkSourceView composer preview:
@@ -40,6 +53,6 @@ cargo test -p harness-gtk theme::tests
 
 The test enforces WCAG contrast targets for Light and Dark across window, view,
 card, header, accent, heading, bold, link, role, code, and inline-code colors.
-It also checks that user bubbles and code surfaces remain visibly distinct from
-the transcript background. A separate test pins the legacy Golden Sand values so
-the comparison build cannot silently drift.
+It also checks that Light/Dark prompts and inline code have no background shade
+and that fenced code blocks remain distinct. A separate test pins the legacy
+Golden Sand values so the comparison build cannot silently drift.
