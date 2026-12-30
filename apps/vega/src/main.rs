@@ -31,6 +31,7 @@ use harness_gtk::app::{
 };
 use harness_gtk::palette::show_command_palette;
 use harness_gtk::settings::{apply_font_file, apply_zoom, load_font_file};
+use harness_gtk::theme::ThemeKind;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
@@ -992,7 +993,10 @@ fn register_chat_view(view: &ChatView) {
 
 fn apply_chat_palette(theme: Theme, home: &Path, custom_id: Option<&str>) {
     CHAT_THEME.with(|current| current.set(theme));
-    let base = shared_palette(theme);
+    let base = match semantic_theme(theme) {
+        Some(kind) => kind.spec().chat_palette(),
+        None => shared_palette(theme),
+    };
     let palette = match (theme, custom_id) {
         (Theme::Custom, Some(id)) => custom_chat_palette(home, id, base),
         _ => base,
@@ -1021,7 +1025,7 @@ fn apply_work_detail(detail: WorkDetail) {
 fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
-        Theme::SolarizedLight => Some("window, .background, headerbar { background-color: #F8E7B7; color: #586E75; } #chat-area, #chat-area scrolledwindow, #chat-area viewport { background-color: #F8E7B7; color: #586E75; } #chat-area textview, #chat-area textview text { background-color: #FFFFFF; } entry { background-color: #F6EFDC; color: #586E75; border-color: #93A1A1; } label.dim-label { color: #657B83; }"),
+        Theme::SolarizedLight => None,
         Theme::Xterm => Some("window, .background { background-color: #000000; color: #E5E5E5; } headerbar { background-color: #111111; color: #F5F5F5; } #chat-area, #chat-area scrolledwindow, #chat-area viewport { background-color: #000000; color: #E5E5E5; } #chat-area textview, #chat-area textview text { background-color: #000000; } entry { background-color: #111111; color: #F5F5F5; border-color: #555555; } label.dim-label { color: #AAAAAA; }"),
         Theme::Dracula => Some("window, .background { background-color: #282A36; color: #F8F8F2; } headerbar { background-color: #21222C; color: #F8F8F2; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #282A36; color: #F8F8F2; } entry { background-color: #1E1F29; color: #F8F8F2; border-color: #6272A4; } label.dim-label { color: #6272A4; }"),
         Theme::Nord => Some("window, .background { background-color: #2E3440; color: #D8DEE9; } headerbar { background-color: #3B4252; color: #D8DEE9; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #2E3440; color: #D8DEE9; } entry { background-color: #2E3440; color: #D8DEE9; border-color: #4C566A; } label.dim-label { color: #7B88A1; }"),
@@ -1032,6 +1036,15 @@ fn theme_css(theme: Theme) -> Option<&'static str> {
         Theme::Sepia => Some("window { background-color: #f4ecd8; color: #3b2f2f; } headerbar { background-color: #e8dcc0; } textview, text { background-color: #f4ecd8; color: #3b2f2f; } entry { background-color: #fffaf0; color: #3b2f2f; }"),
         // A custom scheme carries its own colours; see `custom_theme_css`.
         Theme::Custom => None,
+    }
+}
+
+fn semantic_theme(theme: Theme) -> Option<ThemeKind> {
+    match theme {
+        Theme::Light => Some(ThemeKind::Light),
+        Theme::Dark => Some(ThemeKind::Dark),
+        Theme::SolarizedLight => Some(ThemeKind::GoldenSand),
+        _ => None,
     }
 }
 
@@ -1098,9 +1111,13 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>, h
             manager.set_color_scheme(if dark { adw::ColorScheme::ForceDark } else { adw::ColorScheme::ForceLight });
         }
     }
-    let css = match theme {
-        Theme::Custom => custom_id.and_then(|id| custom_theme_css(home, id)),
-        _ => theme_css(theme).map(str::to_string),
+    let css = if let Some(kind) = semantic_theme(theme) {
+        Some(kind.spec().css())
+    } else {
+        match theme {
+            Theme::Custom => custom_id.and_then(|id| custom_theme_css(home, id)),
+            _ => theme_css(theme).map(str::to_string),
+        }
     };
     if let (Some(css), Some(display)) = (css, display) {
         let css_provider = gtk::CssProvider::new();
@@ -5362,7 +5379,7 @@ fn main() -> anyhow::Result<()> {
         let window = adw::ApplicationWindow::builder().application(app).title("Vega").default_width(1100).default_height(760).build();
         if let Some(display) = gtk::gdk::Display::default() {
             let provider = gtk::CssProvider::new();
-            provider.load_from_data("window.settings-window { background-color: #ffffff; color: #202020; } .settings-page { background-color: #ffffff; } window.settings-window headerbar { background-color: #ffffff; color: #202020; border-bottom: 1px solid #e0e0e0; box-shadow: none; } window.settings-window headerbar label, window.settings-window headerbar button { color: #202020; } .settings-page label, .settings-page .title, .settings-page .subtitle, .settings-page .heading, .settings-page .dim-label { color: #202020; } .settings-page entry, .settings-page spinbutton, .settings-page button { color: #202020; } popover, popover.background, popover contents, popover list, popover row { background-color: #ffffff; color: #202020; } popover label, popover button { color: #202020; } frame.model-active { border: 2px solid #3584e4; border-radius: 10px; background-color: alpha(#3584e4, 0.12); } label.active-badge { background-color: #3584e4; color: #ffffff; border-radius: 6px; padding: 2px 6px; } expander.tool-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; padding: 4px 8px; margin: 4px 12px; } frame.file-card { background-color: #f7f7f7; border: 1px solid #e2e2e2; border-radius: 8px; } expander.analysis-complete { border-bottom: 1px solid #dddddd; margin: 4px 12px 8px 12px; }");
+            provider.load_from_data(harness_gtk::theme::WIDGET_CSS);
             gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
             let workspace_provider = gtk::CssProvider::new();
             workspace_provider.load_from_data(".vega-workspace-tab-row { padding: 4px 8px; border-bottom: 1px solid alpha(@window_fg_color, 0.12); } .vega-workspace-tab { background-color: transparent; border-radius: 999px; padding: 1px 2px; } .vega-workspace-tab.active { background-color: alpha(@accent_bg_color, 0.22); } .vega-workspace-tab button { padding: 2px 6px; min-height: 0; }");

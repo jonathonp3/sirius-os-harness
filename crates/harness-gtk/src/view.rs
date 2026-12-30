@@ -342,6 +342,7 @@ impl ChatView {
 
     pub fn new_with_palette(palette: ChatPalette) -> Self {
         let text = gtk::TextView::new();
+        text.add_css_class("chat-transcript");
         text.set_editable(false);
         text.set_cursor_visible(false);
         text.set_wrap_mode(gtk::WrapMode::WordChar);

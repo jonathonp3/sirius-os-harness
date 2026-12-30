@@ -11,6 +11,7 @@ pub mod sessions;
 pub mod settings;
 pub mod shell;
 pub mod spell;
+pub mod theme;
 pub mod view;
 
 use harness_engine::feedback::FeedbackEntry;

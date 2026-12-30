@@ -32,6 +32,7 @@ https://github.com/jonathonp3/sirius-os-harness
 - [Build and release process](build-and-release.md)
 - [Tunables and rebuilds](tunables.md)
 - [Custom themes (GTK)](custom-themes.md)
+- [Theme testing](theme-testing.md)
 - [How skills are implemented](skills-implementation.md)
 - [Direct tool-provider spike](direct-tools-spike.md)
 - [Custom themes (Electron)](custom-themes-electron.md)

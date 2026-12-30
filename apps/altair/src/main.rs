@@ -26,6 +26,7 @@ use harness_gtk::app::{
 };
 use harness_gtk::palette::show_command_palette;
 use harness_gtk::settings::{apply_font_file, apply_zoom, load_font_file};
+use harness_gtk::theme::ThemeKind;
 use libadwaita as adw;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -121,7 +122,7 @@ fn theme_key(theme: Theme) -> &'static str {
 fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
-        Theme::GoldenSand => Some("window, .background, headerbar { background-color:#F8E7B7; color:#586E75; } textview, text { background-color:#FFFFFF; color:#586E75; } entry { background-color:#F6EFDC; color:#586E75; border-color:#93A1A1; } label.dim-label { color:#657B83; } scrollbar slider { background-color:#93A1A1; min-width:10px; min-height:32px; border-radius:6px; } scrollbar trough { background-color:#EDE3C8; min-width:12px; }"),
+        Theme::GoldenSand => None,
         Theme::Dracula => Some("window, .background { background-color:#282A36; color:#F8F8F2; } headerbar { background-color:#21222C; color:#F8F8F2; } textview, text { background-color:#282A36; color:#F8F8F2; } entry { background-color:#1E1F29; color:#F8F8F2; border-color:#6272A4; }"),
         Theme::Nord => Some("window, .background { background-color:#2E3440; color:#D8DEE9; } headerbar { background-color:#3B4252; color:#D8DEE9; } textview, text { background-color:#2E3440; color:#D8DEE9; } entry { background-color:#2E3440; color:#D8DEE9; border-color:#4C566A; }"),
         Theme::CatppuccinFrappe => Some("window, .background { background-color:#303446; color:#C6D0F5; } headerbar { background-color:#292C3C; color:#C6D0F5; } textview, text { background-color:#303446; color:#C6D0F5; } entry { background-color:#292C3C; color:#C6D0F5; border-color:#51576D; }"),
@@ -131,6 +132,15 @@ fn theme_css(theme: Theme) -> Option<&'static str> {
         Theme::Xterm => Some("window, .background { background-color:#000000; color:#E5E5E5; } headerbar { background-color:#111111; color:#E5E5E5; } textview, text { background-color:#000000; color:#E5E5E5; } entry { background-color:#111111; color:#E5E5E5; border-color:#555555; }"),
         // A custom scheme carries its own colours; see `custom_theme_css`.
         Theme::Custom => None,
+    }
+}
+
+fn semantic_theme(theme: Theme) -> Option<ThemeKind> {
+    match theme {
+        Theme::Light => Some(ThemeKind::Light),
+        Theme::Dark => Some(ThemeKind::Dark),
+        Theme::GoldenSand => Some(ThemeKind::GoldenSand),
+        _ => None,
     }
 }
 
@@ -231,9 +241,13 @@ fn apply_theme(theme: Theme, home: &Path, custom_id: Option<&str>) {
             if let Some(old) = slot.borrow_mut().take() {
                 gtk::style_context_remove_provider_for_display(&display, &old);
             }
-            let css = match theme {
-                Theme::Custom => custom_id.and_then(|id| custom_theme_css(home, id)),
-                _ => theme_css(theme).map(str::to_string),
+            let css = if let Some(kind) = semantic_theme(theme) {
+                Some(kind.spec().css())
+            } else {
+                match theme {
+                    Theme::Custom => custom_id.and_then(|id| custom_theme_css(home, id)),
+                    _ => theme_css(theme).map(str::to_string),
+                }
             };
             if let Some(css) = css {
                 let provider = gtk::CssProvider::new();
@@ -288,7 +302,10 @@ fn register_chat_view(view: &ChatView) {
 }
 
 fn apply_chat_palette(theme: Theme, home: &Path, custom_id: Option<&str>) {
-    let base = chat_palette(theme);
+    let base = match semantic_theme(theme) {
+        Some(kind) => kind.spec().chat_palette(),
+        None => chat_palette(theme),
+    };
     let palette = match (theme, custom_id) {
         (Theme::Custom, Some(id)) => custom_chat_palette(home, id, base),
         _ => base,
