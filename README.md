@@ -6,8 +6,8 @@ Four harness apps built on one shared Rust engine:
 
 | App | Best for | Runtime | Distribution |
 | --- | --- | --- | --- |
-| **Altair** | GNOME-first API client — DeepSeek, Kimi, and OpenAI ChatGPT | GTK4 + libadwaita | AppImage |
-| **Vega** | GNOME-first local client — GGUF models through llama.cpp | GTK4 + libadwaita | AppImage |
+| **Altair** | GNOME-first API client — DeepSeek, Kimi, and OpenAI ChatGPT | GTK4 + libadwaita | COPR RPM (Wolf-OS), AppImage |
+| **Vega** | GNOME-first local client — GGUF models through llama.cpp | GTK4 + libadwaita | COPR RPM (Wolf-OS), AppImage |
 | **Deneb** | Cross-desktop API client — the same providers outside GNOME | Electron shell | AppImage |
 | **Lyra** | Cross-desktop local client — GGUF models through llama.cpp | Electron shell | AppImage |
 
@@ -175,10 +175,39 @@ For the complete behavior, storage paths, known limitations, and the
 
 ## Install
 
-Each product ships as a single AppImage from one consolidated release; see
-[AppImage downloads](#appimage-downloads). Vega and Lyra also
-need the `llama-server` prerequisites from
+Altair and Vega are available as COPR RPMs for Wolf-OS; Deneb and Lyra remain
+AppImage-first. All four products also publish AppImages; see
+[AppImage downloads](#appimage-downloads). Vega and Lyra need the
+`llama-server` prerequisites from
 [Prerequisites and host setup](docs/prerequisites.md) before the first chat.
+
+### RPM via COPR (Wolf-OS)
+
+Altair and Vega are packaged as separate RPMs from this repository:
+
+```text
+sirius-os-altair
+sirius-os-vega
+```
+
+Enable the COPR repository and install them:
+
+```bash
+sudo curl -Lo /etc/yum.repos.d/_copr_jonathonp3-sirius-os.repo \
+  "https://copr.fedorainfracloud.org/coprs/jonathonp3/sirius-os/repo/fedora-$(rpm -E %fedora)/jonathonp3-sirius-os-fedora-$(rpm -E %fedora).repo"
+sudo rpm-ostree install sirius-os-altair sirius-os-vega
+sudo systemctl reboot
+```
+
+Release tags are app-specific: `altair-v<version>` and `vega-v<version>`.
+The tag workflows build each SRPM with vendored Cargo dependencies, submit it
+to COPR, and attach the SRPM to a draft GitHub release.
+
+After installing `sirius-os-vega`, run the helper/asset setup for your user:
+
+```bash
+/usr/share/vega/setup-assets.sh
+```
 
 ---
 
@@ -347,6 +376,10 @@ Install the model helpers, MCP examples, plugins, and skills for the current
 user:
 
 ```bash
+# RPM install
+/usr/share/vega/setup-assets.sh
+
+# Source checkout or extracted AppImage
 apps/vega/packaging/setup-assets.sh
 ```
 
@@ -414,9 +447,11 @@ the `harness-desktop` binary. For a one-shot run without a GUI, use
 | --- | --- |
 | `.github/workflows/ci.yml` | Rust tests, desktop backend, Altair and Vega builds, UI builds |
 | `.github/workflows/altair.yml` | Altair AppImage |
+| `.github/workflows/altair-copr.yml` | Altair COPR SRPM |
 | `.github/workflows/deneb.yml` | Deneb AppImage |
 | `.github/workflows/lyra.yml` | Lyra AppImage |
 | `.github/workflows/vega.yml` | Vega AppImage |
+| `.github/workflows/vega-copr.yml` | Vega COPR SRPM |
 
 The Vega jobs install `libgtksourceview-5-dev` and `libspelling-1-dev` explicitly;
 the Fedora equivalents are `gtksourceview5-devel` and `libspelling-devel`.
@@ -427,6 +462,15 @@ AppImage packaging:
 apps/altair/packaging/package-appimage.sh
 apps/deneb/desktop/scripts/package-appimage.sh
 apps/vega/packaging/package-appimage.sh
+```
+
+RPM packaging:
+
+```text
+rpm/sirius-os-altair.spec
+rpm/sirius-os-vega.spec
+scripts/build-srpm-altair.sh
+scripts/build-srpm-vega.sh
 ```
 
 ## Repository layout
