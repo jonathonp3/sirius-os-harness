@@ -31,7 +31,7 @@ use harness_gtk::app::{
 };
 use harness_gtk::palette::show_command_palette;
 use harness_gtk::settings::{apply_font_file, apply_zoom, load_font_file};
-use harness_gtk::theme::ThemeKind;
+use harness_gtk::theme::{ComposerScheme, ThemeKind};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
@@ -964,6 +964,8 @@ fn chat_palette(theme: Theme) -> ChatPalette {
 thread_local! {
     static CHAT_THEME: std::cell::Cell<Theme> = const { std::cell::Cell::new(Theme::System) };
     static CHAT_VIEWS: RefCell<Vec<ChatView>> = const { RefCell::new(Vec::new()) };
+    static APPLYING_THEME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static THEME_WATCHER_INSTALLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn shared_palette(theme: Theme) -> SharedPalette {
@@ -1041,10 +1043,36 @@ fn theme_css(theme: Theme) -> Option<&'static str> {
 
 fn semantic_theme(theme: Theme) -> Option<ThemeKind> {
     match theme {
+        Theme::System => Some(if adw::StyleManager::default().is_dark() {
+            ThemeKind::Dark
+        } else {
+            ThemeKind::Light
+        }),
         Theme::Light => Some(ThemeKind::Light),
         Theme::Dark => Some(ThemeKind::Dark),
         Theme::SolarizedLight => Some(ThemeKind::GoldenSand),
         _ => None,
+    }
+}
+
+fn composer_scheme(theme: Theme, home: &Path, custom_id: Option<&str>) -> ComposerScheme {
+    match theme {
+        Theme::System => {
+            if adw::StyleManager::default().is_dark() { ComposerScheme::Dark } else { ComposerScheme::Light }
+        }
+        Theme::Light | Theme::Sepia => ComposerScheme::Light,
+        Theme::SolarizedLight => ComposerScheme::Default,
+        Theme::Custom => {
+            if custom_id
+                .map(|id| harness_gtk::scheme::is_dark(&custom_styles_dir(home), id))
+                .unwrap_or(false)
+            {
+                ComposerScheme::Dark
+            } else {
+                ComposerScheme::Light
+            }
+        }
+        _ => ComposerScheme::Dark,
     }
 }
 
@@ -1092,7 +1120,9 @@ fn custom_chat_palette(home: &Path, id: &str, base: SharedPalette) -> SharedPale
 }
 
 fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>, home: &Path, custom_id: Option<&str>) {
-    apply_chat_palette(theme, home, custom_id);
+    if APPLYING_THEME.with(|applying| applying.replace(true)) {
+        return;
+    }
     let display = gtk::gdk::Display::default();
     if let Some(display) = &display {
         if let Some(old) = provider.borrow_mut().take() {
@@ -1111,6 +1141,8 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>, h
             manager.set_color_scheme(if dark { adw::ColorScheme::ForceDark } else { adw::ColorScheme::ForceLight });
         }
     }
+    apply_chat_palette(theme, home, custom_id);
+    harness_gtk::theme::apply_composer_scheme(composer_scheme(theme, home, custom_id));
     let css = if let Some(kind) = semantic_theme(theme) {
         Some(kind.spec().css())
     } else {
@@ -1125,6 +1157,44 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>, h
         gtk::style_context_add_provider_for_display(&display, &css_provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         *provider.borrow_mut() = Some(css_provider);
     }
+    APPLYING_THEME.with(|applying| applying.set(false));
+}
+
+fn install_theme_watcher(
+    state: &Rc<RefCell<AppState>>,
+    provider: &Rc<RefCell<Option<gtk::CssProvider>>>,
+    home: &Path,
+) {
+    if THEME_WATCHER_INSTALLED.with(|installed| installed.replace(true)) {
+        return;
+    }
+    let state_dark = state.clone();
+    let provider_dark = provider.clone();
+    let home_dark = home.to_path_buf();
+    adw::StyleManager::default().connect_dark_notify(move |_| {
+        let (theme, custom) = {
+            let st = state_dark.borrow();
+            (st.theme, st.custom_theme.clone())
+        };
+        if theme == Theme::System {
+            apply_theme(theme, &provider_dark, &home_dark, custom.as_deref());
+        }
+    });
+    let interface = gtk::gio::Settings::new("org.gnome.desktop.interface");
+    let state_theme = state.clone();
+    let provider_theme = provider.clone();
+    let home_theme = home.to_path_buf();
+    let settings_keep = interface.clone();
+    interface.connect_changed(Some("gtk-theme"), move |_, _| {
+        let _keep_alive = &settings_keep;
+        let (theme, custom) = {
+            let st = state_theme.borrow();
+            (st.theme, st.custom_theme.clone())
+        };
+        if theme == Theme::System {
+            apply_theme(theme, &provider_theme, &home_theme, custom.as_deref());
+        }
+    });
 }
 
 fn selected_session_ids(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox) -> Vec<String> {
@@ -5681,6 +5751,7 @@ fn main() -> anyhow::Result<()> {
         text_scroll.set_margin_start(12);
         chat_view.attach_scroll(&text_scroll);
         let source_buffer = sourceview5::Buffer::new(None);
+        harness_gtk::theme::register_composer(&source_buffer);
         let spell_checker = libspelling::Checker::default();
         if spell_checker.language().is_none() {
             let provider = libspelling::Provider::default();
@@ -8866,6 +8937,7 @@ fn main() -> anyhow::Result<()> {
         window.add_controller(key);
 
         apply_theme(initial_theme, &theme_provider, &home, initial_custom.as_deref());
+        install_theme_watcher(&state, &theme_provider, &home);
         let close_app = app.clone();
         window.connect_close_request(move |_| {
             close_app.quit();

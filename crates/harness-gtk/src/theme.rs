@@ -3,6 +3,12 @@
 //! One color set drives libadwaita surfaces and the chat palette, so settings
 //! cards, window chrome, and Markdown highlights stay consistent.
 
+use std::cell::RefCell;
+
+use gtk4::glib;
+use sourceview5 as gsv;
+use sourceview5::prelude::*;
+
 use crate::view::ChatPalette;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,6 +147,57 @@ label.active-badge { background-color: @accent_bg_color; color: @accent_fg_color
 expander.tool-card, frame.file-card { background-color: alpha(@window_fg_color, 0.06); border: 1px solid alpha(@window_fg_color, 0.15); border-radius: 8px; }\n\
 expander.analysis-complete { border-bottom: 1px solid alpha(@window_fg_color, 0.15); }\n";
 
+const HARNESS_DARK_XML: &str = include_str!("../styles/harness-dark.xml");
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ComposerScheme {
+    Default,
+    Light,
+    Dark,
+}
+
+thread_local! {
+    static COMPOSER_BUFFERS: RefCell<Vec<gsv::Buffer>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Register a composer buffer so its GtkSourceView colors follow the app theme.
+pub fn register_composer(buffer: &gsv::Buffer) {
+    COMPOSER_BUFFERS.with(|buffers| buffers.borrow_mut().push(buffer.clone()));
+}
+
+fn composer_scheme(mode: ComposerScheme) -> Option<gsv::StyleScheme> {
+    match mode {
+        ComposerScheme::Default => None,
+        ComposerScheme::Light => gsv::StyleSchemeManager::new().scheme("Adwaita"),
+        ComposerScheme::Dark => {
+            let manager = gsv::StyleSchemeManager::new();
+            let cache_dir = glib::user_cache_dir().join("sirius-harness/styles");
+            if std::fs::create_dir_all(&cache_dir).is_ok() {
+                let path = cache_dir.join("harness-dark.xml");
+                if std::fs::read_to_string(&path).ok().as_deref() != Some(HARNESS_DARK_XML) {
+                    let _ = std::fs::write(&path, HARNESS_DARK_XML);
+                }
+                manager.prepend_search_path(&cache_dir.to_string_lossy());
+                manager.force_rescan();
+                if let Some(scheme) = manager.scheme("harness-dark") {
+                    return Some(scheme);
+                }
+            }
+            manager.scheme("Adwaita-dark")
+        }
+    }
+}
+
+/// Apply the selected GtkSourceView scheme to every registered composer buffer.
+pub fn apply_composer_scheme(mode: ComposerScheme) {
+    let scheme = composer_scheme(mode);
+    COMPOSER_BUFFERS.with(|buffers| {
+        for buffer in buffers.borrow().iter() {
+            buffer.set_style_scheme(scheme.as_ref());
+        }
+    });
+}
+
 fn luminance(hex: &str) -> f64 {
     let hex = hex.trim_start_matches('#');
     let channel = |start: usize| u8::from_str_radix(&hex[start..start + 2], 16).expect("valid hex") as f64 / 255.0;
@@ -203,5 +260,13 @@ mod tests {
         assert_eq!(t.chat_heading_fg, "#1F1F1F");
         assert_eq!(t.chat_bold_fg, "#3A4A50");
         assert_eq!(t.chat_role_fg, "#657B83");
+    }
+
+    #[test]
+    fn dark_composer_scheme_contains_required_styles() {
+        assert!(HARNESS_DARK_XML.contains("id=\"harness-dark\""));
+        for style in ["text", "selection", "def:comment", "def:keyword", "def:string", "def:inline-code", "def:preformatted-section"] {
+            assert!(HARNESS_DARK_XML.contains(&format!("name=\"{style}\"")), "missing {style}");
+        }
     }
 }

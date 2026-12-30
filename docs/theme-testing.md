@@ -11,7 +11,7 @@ compare whether Golden Sand needs color changes.
 
 The test screen renders a settings-style page and a real `ChatView` containing
 headings, bold text, links, quoted text, inline code, fenced code, and a tool
-card:
+card, plus a GtkSourceView composer preview:
 
 ```bash
 cargo run -p harness-gtk --example theme_lab -- golden-sand
@@ -23,7 +23,11 @@ Use the header dropdown to switch themes while the test screen is open. The
 real apps use the same tokens:
 
 - Light, Dark, and Golden Sand select the matching semantic theme.
-- System still follows the desktop theme.
+- System follows the desktop light/dark preference and uses the matching
+  semantic Light or Dark palette, updating live when the preference changes.
+- The GtkSourceView composer uses a dark scheme matching the app for dark
+  themes and System dark, and Adwaita light for Light/System light. Golden Sand
+  keeps its existing composer behavior.
 - Other built-in and custom themes keep their existing behavior.
 - Vega's old fixed-white settings and popover CSS is replaced by token-based
   widget styling, so settings follows the selected theme.

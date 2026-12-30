@@ -6,9 +6,10 @@
 //!   cargo run -p harness-gtk --example theme_lab -- dark
 
 use gtk4 as gtk;
-use gtk::prelude::*;
 use libadwaita as adw;
 use adw::prelude::*;
+use sourceview5 as gsv;
+use sourceview5::prelude::*;
 
 use harness_gtk::theme::{self, ThemeKind};
 use harness_gtk::view::ChatView;
@@ -29,6 +30,11 @@ fn apply(kind: ThemeKind, provider: &gtk::CssProvider, view: &ChatView) {
         adw::ColorScheme::ForceDark
     } else {
         adw::ColorScheme::ForceLight
+    });
+    theme::apply_composer_scheme(match kind {
+        ThemeKind::Light => theme::ComposerScheme::Light,
+        ThemeKind::Dark => theme::ComposerScheme::Dark,
+        ThemeKind::GoldenSand => theme::ComposerScheme::Default,
     });
 }
 
@@ -118,8 +124,24 @@ fn main() -> anyhow::Result<()> {
     let chat_scroll = gtk::ScrolledWindow::builder().child(&chat).vexpand(true).hexpand(true).build();
     view.attach_scroll(&chat_scroll);
 
+    let composer_buffer = gsv::Buffer::new(None);
+    let languages = gsv::LanguageManager::new();
+    if let Some(language) = languages.language("rust") {
+        composer_buffer.set_language(Some(&language));
+    }
+    composer_buffer.set_highlight_syntax(true);
+    composer_buffer.set_text("fn main() {\n    let message = \"Dark prompts\";\n    println!(\"{message}\");\n}\n");
+    theme::register_composer(&composer_buffer);
+    let composer = gsv::View::new();
+    composer.set_buffer(Some(&composer_buffer));
+    composer.set_monospace(true);
+    let composer_scroll = gtk::ScrolledWindow::builder().child(&composer).min_content_height(130).build();
+    let right = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    right.append(&chat_scroll);
+    right.append(&composer_scroll);
+
     paned.set_start_child(Some(&settings));
-    paned.set_end_child(Some(&chat_scroll));
+    paned.set_end_child(Some(&right));
     paned.set_resize_start_child(false);
     paned.set_shrink_start_child(false);
     let toolbar = adw::ToolbarView::new();

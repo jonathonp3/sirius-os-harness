@@ -26,7 +26,7 @@ use harness_gtk::app::{
 };
 use harness_gtk::palette::show_command_palette;
 use harness_gtk::settings::{apply_font_file, apply_zoom, load_font_file};
-use harness_gtk::theme::ThemeKind;
+use harness_gtk::theme::{ComposerScheme, ThemeKind};
 use libadwaita as adw;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -137,6 +137,11 @@ fn theme_css(theme: Theme) -> Option<&'static str> {
 
 fn semantic_theme(theme: Theme) -> Option<ThemeKind> {
     match theme {
+        Theme::System => Some(if adw::StyleManager::default().is_dark() {
+            ThemeKind::Dark
+        } else {
+            ThemeKind::Light
+        }),
         Theme::Light => Some(ThemeKind::Light),
         Theme::Dark => Some(ThemeKind::Dark),
         Theme::GoldenSand => Some(ThemeKind::GoldenSand),
@@ -144,8 +149,31 @@ fn semantic_theme(theme: Theme) -> Option<ThemeKind> {
     }
 }
 
+fn composer_scheme(theme: Theme, home: &Path, custom_id: Option<&str>) -> ComposerScheme {
+    match theme {
+        Theme::System => {
+            if adw::StyleManager::default().is_dark() { ComposerScheme::Dark } else { ComposerScheme::Light }
+        }
+        Theme::Light => ComposerScheme::Light,
+        Theme::GoldenSand => ComposerScheme::Default,
+        Theme::Custom => {
+            if custom_id
+                .map(|id| harness_gtk::scheme::is_dark(&custom_styles_dir(home), id))
+                .unwrap_or(false)
+            {
+                ComposerScheme::Dark
+            } else {
+                ComposerScheme::Light
+            }
+        }
+        _ => ComposerScheme::Dark,
+    }
+}
+
 thread_local! {
     static THEME_PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
+    static APPLYING_THEME: Cell<bool> = const { Cell::new(false) };
+    static THEME_WATCHER_INSTALLED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Path of the saved font choice.
@@ -223,7 +251,9 @@ fn custom_chat_palette(home: &Path, id: &str, base: SharedPalette) -> SharedPale
 }
 
 fn apply_theme(theme: Theme, home: &Path, custom_id: Option<&str>) {
-    apply_chat_palette(theme, home, custom_id);
+    if APPLYING_THEME.with(|applying| applying.replace(true)) {
+        return;
+    }
     let manager = adw::StyleManager::default();
     manager.set_color_scheme(match theme {
         Theme::System => adw::ColorScheme::Default,
@@ -236,6 +266,8 @@ fn apply_theme(theme: Theme, home: &Path, custom_id: Option<&str>) {
         }
         _ => adw::ColorScheme::ForceDark,
     });
+    apply_chat_palette(theme, home, custom_id);
+    harness_gtk::theme::apply_composer_scheme(composer_scheme(theme, home, custom_id));
     if let Some(display) = gtk::gdk::Display::default() {
         THEME_PROVIDER.with(|slot| {
             if let Some(old) = slot.borrow_mut().take() {
@@ -257,6 +289,36 @@ fn apply_theme(theme: Theme, home: &Path, custom_id: Option<&str>) {
             }
         });
     }
+    APPLYING_THEME.with(|applying| applying.set(false));
+}
+
+fn install_theme_watcher(state: &Rc<RefCell<AppState>>) {
+    if THEME_WATCHER_INSTALLED.with(|installed| installed.replace(true)) {
+        return;
+    }
+    let state_dark = state.clone();
+    adw::StyleManager::default().connect_dark_notify(move |_| {
+        let (theme, home, custom) = {
+            let st = state_dark.borrow();
+            (st.theme, st.home.clone(), st.custom_theme.clone())
+        };
+        if theme == Theme::System {
+            apply_theme(theme, &home, custom.as_deref());
+        }
+    });
+    let interface = gtk::gio::Settings::new("org.gnome.desktop.interface");
+    let state_theme = state.clone();
+    let settings_keep = interface.clone();
+    interface.connect_changed(Some("gtk-theme"), move |_, _| {
+        let _keep_alive = &settings_keep;
+        let (theme, home, custom) = {
+            let st = state_theme.borrow();
+            (st.theme, st.home.clone(), st.custom_theme.clone())
+        };
+        if theme == Theme::System {
+            apply_theme(theme, &home, custom.as_deref());
+        }
+    });
 }
 
 thread_local! {
@@ -1452,6 +1514,7 @@ fn main() -> anyhow::Result<()> {
         let tools = chat_view.tools.clone();
         let input = sourceview5::View::new();
         let source_buffer = sourceview5::Buffer::new(None);
+        harness_gtk::theme::register_composer(&source_buffer);
         input.set_buffer(Some(&source_buffer));
         input.set_wrap_mode(gtk::WrapMode::WordChar);
         input.set_top_margin(8); input.set_bottom_margin(8); input.set_left_margin(8); input.set_right_margin(8);
@@ -2392,6 +2455,7 @@ fn main() -> anyhow::Result<()> {
             let st = state.borrow();
             apply_theme(st.theme, &st.home, st.custom_theme.as_deref());
         }
+        install_theme_watcher(&state);
         let close_app = app.clone();
         window.connect_close_request(move |_| {
             close_app.quit();

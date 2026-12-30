@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<style-scheme id="harness-dark" _name="Harness Dark" version="1.0">
+  <author>Sirius OS</author>
+  <_description>Dark GtkSourceView scheme matching the harness Dark theme.</_description>
+  <metadata>
+    <property name="variant">dark</property>
+    <property name="light-variant">Adwaita</property>
+  </metadata>
+
+  <style name="text" foreground="#E6E8EB" background="#1B1D22"/>
+  <style name="selection" foreground="#F0F2F5" background="#1F6FEB"/>
+  <style name="cursor" foreground="#E6E8EB"/>
+  <style name="current-line" background="#20232A"/>
+  <style name="line-numbers" foreground="#8A919C" background="#16181D"/>
+  <style name="background-pattern" background="#16181D"/>
+  <style name="draw-spaces" foreground="#5B6470"/>
+  <style name="bracket-match" foreground="#FFFFFF" background="#1F6FEB"/>
+  <style name="search-match" foreground="#101216" background="#F5C211"/>
+
+  <style name="def:comment" foreground="#8A919C" italic="true"/>
+  <style name="def:keyword" foreground="#79C0FF" bold="true"/>
+  <style name="def:statement" foreground="#79C0FF"/>
+  <style name="def:string" foreground="#7EE787"/>
+  <style name="def:constant" foreground="#79C0FF"/>
+  <style name="def:function" foreground="#D2A8FF"/>
+  <style name="def:type" foreground="#FFA657"/>
+  <style name="def:identifier" foreground="#E6E8EB"/>
+  <style name="def:operator" foreground="#79C0FF"/>
+  <style name="def:preprocessor" foreground="#FFA657"/>
+  <style name="def:inline-code" foreground="#79C0FF" background="#2F3744"/>
+  <style name="def:preformatted-section" foreground="#E6E8EB" background="#0F1115"/>
+  <style name="def:link-text" foreground="#79C0FF"/>
+  <style name="def:heading" foreground="#FFFFFF" bold="true"/>
+  <style name="def:strong-emphasis" foreground="#FFFFFF" bold="true"/>
+  <style name="def:emphasis" italic="true"/>
+  <style name="def:error" underline="error" underline-color="#F85149"/>
+  <style name="def:warning" underline="error" underline-color="#FFA657"/>
+
+  <style name="diff:added-line" foreground="#7EE787"/>
+  <style name="diff:removed-line" foreground="#FF7B72"/>
+  <style name="diff:changed-line" foreground="#FFA657"/>
+</style-scheme>
