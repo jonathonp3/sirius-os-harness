@@ -74,7 +74,7 @@ struct ProfileEntry {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Theme { #[default] System, Light, Dark, GoldenSand, Dracula, Nord, CatppuccinFrappe, Everblush, Horizon, IrBlack, Xterm, Custom }
+enum Theme { #[default] System, Light, Dark, GoldenSand, CobaltLight, CobaltDark, Dracula, Nord, CatppuccinFrappe, Everblush, Horizon, IrBlack, Xterm, Custom }
 
 /// Prefix that marks a saved theme value as a custom scheme id.
 const CUSTOM_PREFIX: &str = "custom:";
@@ -98,7 +98,8 @@ fn parse_theme_value(value: Option<&str>) -> (Theme, Option<String>) {
 
 fn parse_theme(value: Option<&str>) -> Theme {
     match value.unwrap_or("system") {
-        "light" => Theme::Light, "dark" => Theme::Dark, "golden-sand" => Theme::GoldenSand, "dracula" => Theme::Dracula,
+        "light" => Theme::Light, "dark" => Theme::Dark, "golden-sand" => Theme::GoldenSand,
+        "cobalt-light" => Theme::CobaltLight, "cobalt-dark" => Theme::CobaltDark, "dracula" => Theme::Dracula,
         "nord" => Theme::Nord, "catppuccin-frappe" => Theme::CatppuccinFrappe,
         "everblush" => Theme::Everblush,
         "horizon" => Theme::Horizon, "ir-black" => Theme::IrBlack, "xterm" => Theme::Xterm,
@@ -111,6 +112,8 @@ fn theme_key(theme: Theme) -> &'static str {
     match theme {
         Theme::System => "system", Theme::Light => "light", Theme::Dark => "dark",
         Theme::GoldenSand => "golden-sand",
+        Theme::CobaltLight => "cobalt-light",
+        Theme::CobaltDark => "cobalt-dark",
         Theme::Dracula => "dracula", Theme::Nord => "nord",
         Theme::CatppuccinFrappe => "catppuccin-frappe",
         Theme::Everblush => "everblush", Theme::Horizon => "horizon",
@@ -123,6 +126,7 @@ fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
         Theme::GoldenSand => None,
+        Theme::CobaltLight | Theme::CobaltDark => None,
         Theme::Dracula => Some("window, .background { background-color:#282A36; color:#F8F8F2; } headerbar { background-color:#21222C; color:#F8F8F2; } textview, text { background-color:#282A36; color:#F8F8F2; } entry { background-color:#1E1F29; color:#F8F8F2; border-color:#6272A4; }"),
         Theme::Nord => Some("window, .background { background-color:#2E3440; color:#D8DEE9; } headerbar { background-color:#3B4252; color:#D8DEE9; } textview, text { background-color:#2E3440; color:#D8DEE9; } entry { background-color:#2E3440; color:#D8DEE9; border-color:#4C566A; }"),
         Theme::CatppuccinFrappe => Some("window, .background { background-color:#303446; color:#C6D0F5; } headerbar { background-color:#292C3C; color:#C6D0F5; } textview, text { background-color:#303446; color:#C6D0F5; } entry { background-color:#292C3C; color:#C6D0F5; border-color:#51576D; }"),
@@ -145,6 +149,8 @@ fn semantic_theme(theme: Theme) -> Option<ThemeKind> {
         Theme::Light => Some(ThemeKind::Light),
         Theme::Dark => Some(ThemeKind::Dark),
         Theme::GoldenSand => Some(ThemeKind::GoldenSand),
+        Theme::CobaltLight => Some(ThemeKind::CobaltLight),
+        Theme::CobaltDark => Some(ThemeKind::CobaltDark),
         _ => None,
     }
 }
@@ -155,7 +161,9 @@ fn composer_scheme(theme: Theme, home: &Path, custom_id: Option<&str>) -> Compos
             if adw::StyleManager::default().is_dark() { ComposerScheme::Dark } else { ComposerScheme::Light }
         }
         Theme::Light => ComposerScheme::Light,
-        Theme::GoldenSand => ComposerScheme::Default,
+        Theme::GoldenSand => ComposerScheme::GoldenSand,
+        Theme::CobaltLight => ComposerScheme::CobaltLight,
+        Theme::CobaltDark => ComposerScheme::CobaltDark,
         Theme::Custom => {
             if custom_id
                 .map(|id| harness_gtk::scheme::is_dark(&custom_styles_dir(home), id))
@@ -259,7 +267,7 @@ fn apply_theme(theme: Theme, home: &Path, custom_id: Option<&str>) {
     let manager = adw::StyleManager::default();
     manager.set_color_scheme(match theme {
         Theme::System => adw::ColorScheme::Default,
-        Theme::Light | Theme::GoldenSand => adw::ColorScheme::ForceLight,
+        Theme::Light | Theme::GoldenSand | Theme::CobaltLight => adw::ColorScheme::ForceLight,
         Theme::Custom => {
             let dark = custom_id
                 .map(|id| harness_gtk::scheme::is_dark(&custom_styles_dir(home), id))
@@ -343,7 +351,7 @@ fn chat_palette(theme: Theme) -> SharedPalette {
         Theme::Dark => ("#2B3036", "#1E1E1E", "#282A2D", "#F0F0F0", "#141414", "#9CDCFE", "#F5F5F5", "#6EA8FE", "#AAAAAA"),
         // A custom scheme overrides these in `custom_chat_palette`; the
         // fallback keeps the view readable if the scheme omits a colour.
-        Theme::System | Theme::Light | Theme::Custom => ("#EEF2F7", "#FFFFFF", "#FFFAF1", "#1F1F1F", "#FFFFFF", "#005CC5", "#1F1F1F", "#0969DA", "#6B6B6B"),
+        Theme::System | Theme::Light | Theme::Custom | Theme::CobaltLight | Theme::CobaltDark => ("#EEF2F7", "#FFFFFF", "#FFFAF1", "#1F1F1F", "#FFFFFF", "#005CC5", "#1F1F1F", "#0969DA", "#6B6B6B"),
     };
     // Bold follows the heading colour everywhere except Golden Sand, which
     // sets its own: the body text there is a mid-grey (#586E75), so weight
@@ -962,9 +970,11 @@ fn show_settings(parent: &impl IsA<gtk::Window>, state: &Rc<RefCell<AppState>>) 
     {
         // Built-in themes first, then whatever custom schemes are on disk.
         // The two are kept in one list so the row stays a single control.
-        const BUILTINS: [(&str, Theme); 11] = [
+        const BUILTINS: [(&str, Theme); 13] = [
             ("System", Theme::System), ("Light", Theme::Light), ("Dark", Theme::Dark),
-            ("Golden Sand", Theme::GoldenSand), ("Xterm", Theme::Xterm), ("Dracula", Theme::Dracula),
+            ("Golden Sand", Theme::GoldenSand),
+            ("Cobalt Light", Theme::CobaltLight), ("Cobalt Dark", Theme::CobaltDark),
+            ("Xterm", Theme::Xterm), ("Dracula", Theme::Dracula),
             ("Nord", Theme::Nord), ("Catppuccin Frappe", Theme::CatppuccinFrappe),
             ("Everblush", Theme::Everblush),
             ("Horizon", Theme::Horizon), ("IR Black", Theme::IrBlack),

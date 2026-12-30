@@ -1,13 +1,13 @@
 # Theme testing
 
-The GTK harness apps use shared semantic themes for **Light**, **Dark**, and
-**Golden Sand**. Each theme is defined once in
-`crates/harness-gtk/src/theme.rs`; that definition drives both libadwaita color
-tokens and the chat transcript palette.
+The GTK harness apps use shared semantic themes for **Light**, **Dark**,
+**Golden Sand**, **Cobalt Light**, and **Cobalt Dark**. Each theme is defined
+once in `crates/harness-gtk/src/theme.rs`; that definition drives both
+libadwaita color tokens and the chat transcript palette.
 
-Golden Sand currently preserves the legacy palette as an A/B baseline under the
-new structural tokens. Light and Dark are the contrast-enforced themes while we
-compare whether Golden Sand needs color changes.
+Light, Dark, Cobalt Light, and Cobalt Dark are the contrast-enforced themes.
+Golden Sand keeps its legacy window and chat surface colors while moving to
+plain, high-contrast code text.
 
 For Light, Dark, and System:
 
@@ -22,6 +22,25 @@ For Light, Dark, and System:
 | Inline code | `#0077AA` | `#729FCF` |
 | Inline-code background | none | none |
 
+Golden Sand and the two Cobalt themes deliberately use **no syntax
+highlighting** for code. Their plain text colors are easier to read than the
+corresponding syntax colors, and all prompt/code background shading is removed:
+
+| Surface | Golden Sand | Cobalt Light | Cobalt Dark |
+| --- | --- | --- | --- |
+| Prompt text | `#586E75` | `#20282E` | `#FFFFFF` |
+| Prompt background | none | none | none |
+| Inline code | `#586E75` | `#20282E` | `#FFFFFF` |
+| Inline-code background | none | none | none |
+| Code block | `#586E75` | `#20282E` | `#FFFFFF` |
+| Code-block background | none | none | none |
+
+The Golden Sand composer uses the bundled custom
+`Solarized Light (Golden Sand)` scheme. Cobalt Light and Cobalt Dark use the
+GtkSourceView `cobalt-light` and `cobalt` schemes that ship with GNOME Text
+Editor. Syntax highlighting is off for all three; only their text/background
+colors apply.
+
 The test screen renders a settings-style page and a real `ChatView` containing
 headings, bold text, links, quoted text, inline code, fenced code, and a tool
 card, plus a GtkSourceView composer preview:
@@ -30,18 +49,23 @@ card, plus a GtkSourceView composer preview:
 cargo run -p harness-gtk --example theme_lab -- golden-sand
 cargo run -p harness-gtk --example theme_lab -- light
 cargo run -p harness-gtk --example theme_lab -- dark
+cargo run -p harness-gtk --example theme_lab -- cobalt-light
+cargo run -p harness-gtk --example theme_lab -- cobalt-dark
 ```
 
 Use the header dropdown to switch themes while the test screen is open. The
 real apps use the same tokens:
 
-- Light, Dark, and Golden Sand select the matching semantic theme.
+- Light, Dark, Golden Sand, Cobalt Light, and Cobalt Dark select their matching
+  semantic theme.
 - System follows the desktop light/dark preference and uses the matching
   semantic Light or Dark palette, updating live when the preference changes.
 - The GtkSourceView composer uses GNOME Text Editor's Builder scheme for
   Light/System light and Builder Dark for Dark/System dark. It switches to
-  shell syntax when the prompt looks like shell code. Golden Sand keeps its
-  existing composer behavior and does not get Builder syntax highlighting.
+  shell syntax when the prompt looks like shell code.
+- Golden Sand uses its bundled custom Solarized Light scheme; Cobalt Light/Dark
+  use the shipped Cobalt Light/Dark schemes. Syntax highlighting is disabled
+  for all three plain-code themes.
 - Chat shell fences use the Builder token palette. Other fence languages fall
   back to the theme's normal code color for now.
 - Other built-in and custom themes keep their existing behavior.
@@ -54,9 +78,10 @@ Run the automated readability checks with:
 cargo test -p harness-gtk theme::tests
 ```
 
-The test enforces WCAG contrast targets for Light and Dark across window, view,
-card, header, accent, heading, bold, link, role, code, and inline-code colors.
-It also checks that Light/Dark prompts, inline code, and code blocks have no
-background shade. Separate tests cover fence language detection, shell token
-roles, and the Builder scheme XML. A test pins the legacy Golden Sand values so
-the comparison build cannot silently drift.
+The test enforces WCAG contrast targets for Light, Dark, Cobalt Light, and
+Cobalt Dark across window, view, card, header, accent, heading, bold, link,
+role, code, and inline-code colors. It checks that every focus/plain-code
+theme's prompts, inline code, and code blocks have no background shade, and
+that only Light/Dark enable Builder syntax. Separate tests cover fence language
+detection, shell token roles, and the bundled Builder, Golden Sand, and Cobalt
+scheme XML.

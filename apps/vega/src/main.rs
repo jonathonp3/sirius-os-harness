@@ -895,7 +895,7 @@ fn maybe_start_session_search(state: &Rc<RefCell<AppState>>, list: &gtk::ListBox
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Theme { System, Light, Dark, Sepia, SolarizedLight, Xterm, Dracula, Nord, CatppuccinFrappe, Everblush, Horizon, IrBlack, Custom }
+enum Theme { System, Light, Dark, Sepia, SolarizedLight, CobaltLight, CobaltDark, Xterm, Dracula, Nord, CatppuccinFrappe, Everblush, Horizon, IrBlack, Custom }
 
 struct ChatPalette {
     user_bg: &'static str,
@@ -954,7 +954,7 @@ fn chat_palette(theme: Theme) -> ChatPalette {
         },
         // A custom scheme overrides these in `custom_chat_palette`; the
         // fallback keeps the view readable if the scheme omits a colour.
-        Theme::System | Theme::Light | Theme::Custom => ChatPalette {
+        Theme::System | Theme::Light | Theme::Custom | Theme::CobaltLight | Theme::CobaltDark => ChatPalette {
             user_bg: "#EEF2F7", agent_bg: "#FFFFFF", inline_bg: "#FFFAF1", inline_fg: "#1f1f1f",
             code_bg: "#FFFFFF", code_fg: "#005CC5", heading_fg: "#1f1f1f", bold_fg: "#1f1f1f", link_fg: "#0969DA", role_fg: "#6B6B6B",
         },
@@ -1030,6 +1030,7 @@ fn theme_css(theme: Theme) -> Option<&'static str> {
     match theme {
         Theme::System | Theme::Light | Theme::Dark => None,
         Theme::SolarizedLight => None,
+        Theme::CobaltLight | Theme::CobaltDark => None,
         Theme::Xterm => Some("window, .background { background-color: #000000; color: #E5E5E5; } headerbar { background-color: #111111; color: #F5F5F5; } #chat-area, #chat-area scrolledwindow, #chat-area viewport { background-color: #000000; color: #E5E5E5; } #chat-area textview, #chat-area textview text { background-color: #000000; } entry { background-color: #111111; color: #F5F5F5; border-color: #555555; } label.dim-label { color: #AAAAAA; }"),
         Theme::Dracula => Some("window, .background { background-color: #282A36; color: #F8F8F2; } headerbar { background-color: #21222C; color: #F8F8F2; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #282A36; color: #F8F8F2; } entry { background-color: #1E1F29; color: #F8F8F2; border-color: #6272A4; } label.dim-label { color: #6272A4; }"),
         Theme::Nord => Some("window, .background { background-color: #2E3440; color: #D8DEE9; } headerbar { background-color: #3B4252; color: #D8DEE9; } #chat-area, #chat-area scrolledwindow, #chat-area viewport, #chat-area textview, #chat-area textview text { background-color: #2E3440; color: #D8DEE9; } entry { background-color: #2E3440; color: #D8DEE9; border-color: #4C566A; } label.dim-label { color: #7B88A1; }"),
@@ -1053,6 +1054,8 @@ fn semantic_theme(theme: Theme) -> Option<ThemeKind> {
         Theme::Light => Some(ThemeKind::Light),
         Theme::Dark => Some(ThemeKind::Dark),
         Theme::SolarizedLight => Some(ThemeKind::GoldenSand),
+        Theme::CobaltLight => Some(ThemeKind::CobaltLight),
+        Theme::CobaltDark => Some(ThemeKind::CobaltDark),
         _ => None,
     }
 }
@@ -1063,7 +1066,9 @@ fn composer_scheme(theme: Theme, home: &Path, custom_id: Option<&str>) -> Compos
             if adw::StyleManager::default().is_dark() { ComposerScheme::Dark } else { ComposerScheme::Light }
         }
         Theme::Light | Theme::Sepia => ComposerScheme::Light,
-        Theme::SolarizedLight => ComposerScheme::Default,
+        Theme::SolarizedLight => ComposerScheme::GoldenSand,
+        Theme::CobaltLight => ComposerScheme::CobaltLight,
+        Theme::CobaltDark => ComposerScheme::CobaltDark,
         Theme::Custom => {
             if custom_id
                 .map(|id| harness_gtk::scheme::is_dark(&custom_styles_dir(home), id))
@@ -1136,8 +1141,8 @@ fn apply_theme(theme: Theme, provider: &Rc<RefCell<Option<gtk::CssProvider>>>, h
     let manager = adw::StyleManager::default();
     match theme {
         Theme::System => { manager.set_color_scheme(adw::ColorScheme::Default); }
-        Theme::Light | Theme::Sepia | Theme::SolarizedLight => { manager.set_color_scheme(adw::ColorScheme::ForceLight); }
-        Theme::Dark | Theme::Xterm | Theme::Dracula | Theme::Nord | Theme::CatppuccinFrappe | Theme::Everblush | Theme::Horizon | Theme::IrBlack => { manager.set_color_scheme(adw::ColorScheme::ForceDark); }
+        Theme::Light | Theme::Sepia | Theme::SolarizedLight | Theme::CobaltLight => { manager.set_color_scheme(adw::ColorScheme::ForceLight); }
+        Theme::Dark | Theme::CobaltDark | Theme::Xterm | Theme::Dracula | Theme::Nord | Theme::CatppuccinFrappe | Theme::Everblush | Theme::Horizon | Theme::IrBlack => { manager.set_color_scheme(adw::ColorScheme::ForceDark); }
         Theme::Custom => {
             let dark = custom_id
                 .map(|id| harness_gtk::scheme::is_dark(&custom_styles_dir(home), id))
@@ -5420,7 +5425,8 @@ fn main() -> anyhow::Result<()> {
             if id.is_empty() { (Theme::System, None) } else { (Theme::Custom, Some(id)) }
         }
         other => (other.and_then(|value| match value {
-            "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Xterm), "solarized-light" | "golden-sand" | "golden_sand" => Some(Theme::SolarizedLight), "xterm" => Some(Theme::Xterm),
+            "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), "sepia" => Some(Theme::Sepia), "solarized" => Some(Theme::Xterm), "solarized-light" | "golden-sand" | "golden_sand" => Some(Theme::SolarizedLight),
+            "cobalt-light" => Some(Theme::CobaltLight), "cobalt-dark" => Some(Theme::CobaltDark), "xterm" => Some(Theme::Xterm),
             "dracula" => Some(Theme::Dracula), "nord" => Some(Theme::Nord), "catppuccin-frappe" | "catppuccin" => Some(Theme::CatppuccinFrappe),
             "everblush" => Some(Theme::Everblush), "horizon" => Some(Theme::Horizon), "ir-black" => Some(Theme::IrBlack), "system" => Some(Theme::System), _ => None,
         }).unwrap_or(Theme::System), None),
@@ -7910,10 +7916,12 @@ fn main() -> anyhow::Result<()> {
             let appearance = adw::PreferencesGroup::new();
             appearance.set_title("Appearance");
             // Built-in themes first, then any custom schemes on disk.
-            const BUILTINS: [(&str, Theme, &str); 12] = [
+            const BUILTINS: [(&str, Theme, &str); 14] = [
                 ("System", Theme::System, "system"), ("Light", Theme::Light, "light"),
                 ("Dark", Theme::Dark, "dark"), ("Sepia", Theme::Sepia, "sepia"),
-                ("Golden Sand", Theme::SolarizedLight, "golden-sand"), ("Xterm", Theme::Xterm, "xterm"),
+                ("Golden Sand", Theme::SolarizedLight, "golden-sand"),
+                ("Cobalt Light", Theme::CobaltLight, "cobalt-light"),
+                ("Cobalt Dark", Theme::CobaltDark, "cobalt-dark"), ("Xterm", Theme::Xterm, "xterm"),
                 ("Dracula", Theme::Dracula, "dracula"), ("Nord", Theme::Nord, "nord"),
                 ("Catppuccin Frappe", Theme::CatppuccinFrappe, "catppuccin-frappe"),
                 ("Everblush", Theme::Everblush, "everblush"), ("Horizon", Theme::Horizon, "horizon"),

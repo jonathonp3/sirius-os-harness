@@ -13,7 +13,7 @@ use sourceview5::prelude::*;
 use crate::view::ChatPalette;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ThemeKind { Light, Dark, GoldenSand }
+pub enum ThemeKind { Light, Dark, GoldenSand, CobaltLight, CobaltDark }
 
 #[derive(Clone, Copy)]
 pub struct CodePalette {
@@ -52,14 +52,32 @@ pub fn builder_syntax(dark: bool) -> CodePalette {
 }
 
 impl ThemeKind {
-    pub const ALL: [ThemeKind; 3] = [ThemeKind::Light, ThemeKind::Dark, ThemeKind::GoldenSand];
+    pub const ALL: [ThemeKind; 5] = [
+        ThemeKind::Light,
+        ThemeKind::Dark,
+        ThemeKind::GoldenSand,
+        ThemeKind::CobaltLight,
+        ThemeKind::CobaltDark,
+    ];
 
     pub fn spec(self) -> &'static ThemeSpec {
-        match self { Self::Light => &LIGHT, Self::Dark => &DARK, Self::GoldenSand => &GOLDEN_SAND }
+        match self {
+            Self::Light => &LIGHT,
+            Self::Dark => &DARK,
+            Self::GoldenSand => &GOLDEN_SAND,
+            Self::CobaltLight => &COBALT_LIGHT,
+            Self::CobaltDark => &COBALT_DARK,
+        }
     }
 
     pub fn name(self) -> &'static str {
-        match self { Self::Light => "Light", Self::Dark => "Dark", Self::GoldenSand => "Golden Sand" }
+        match self {
+            Self::Light => "Light",
+            Self::Dark => "Dark",
+            Self::GoldenSand => "Golden Sand",
+            Self::CobaltLight => "Cobalt Light",
+            Self::CobaltDark => "Cobalt Dark",
+        }
     }
 }
 
@@ -124,16 +142,41 @@ pub static DARK: ThemeSpec = ThemeSpec {
 
 pub static GOLDEN_SAND: ThemeSpec = ThemeSpec {
     dark: false,
-    // Legacy Golden Sand values, kept as the A/B baseline. The structural
-    // token layer is new; these colors are the pre-token palette.
+    // Legacy Golden Sand surface colors, kept for comparison. Its chat code
+    // is deliberately unhighlighted: the custom Solarized Light text color
+    // has better readability than the scheme's syntax colors.
     window_bg: "#F8E7B7", window_fg: "#586E75", view_bg: "#FFFFFF", view_fg: "#586E75",
     headerbar_bg: "#F8E7B7", headerbar_fg: "#586E75", sidebar_bg: "#F8E7B7", sidebar_fg: "#586E75",
     card_bg: "#FFFFFF", card_fg: "#202020", popover_bg: "#FFFFFF", popover_fg: "#202020",
     dialog_bg: "#FFFFFF", dialog_fg: "#202020", accent_bg: "#3584E4", accent_fg: "#FFFFFF",
     accent_color: "#3584E4", border: "#93A1A1", secondary_fg: "#657B83",
-    chat_user_fg: None, chat_user_bg: "#F6EFDC", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FEF7EB",
-    chat_inline_fg: "#1F1F1F", chat_code_bg: "#FFFFFF", chat_code_fg: "#268BD2", chat_code_syntax: None,
+    chat_user_fg: Some("#586E75"), chat_user_bg: "#FFFFFF", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FFFFFF",
+    chat_inline_fg: "#586E75", chat_code_bg: "#FFFFFF", chat_code_fg: "#586E75", chat_code_syntax: None,
     chat_heading_fg: "#1F1F1F", chat_bold_fg: "#3A4A50", chat_link_fg: "#268BD2", chat_role_fg: "#657B83",
+};
+
+pub static COBALT_LIGHT: ThemeSpec = ThemeSpec {
+    dark: false,
+    window_bg: "#E4F4FF", window_fg: "#20282E", view_bg: "#E4F4FF", view_fg: "#20282E",
+    headerbar_bg: "#D0EEFF", headerbar_fg: "#20282E", sidebar_bg: "#D0EEFF", sidebar_fg: "#20282E",
+    card_bg: "#F2FAFF", card_fg: "#20282E", popover_bg: "#F2FAFF", popover_fg: "#20282E",
+    dialog_bg: "#F2FAFF", dialog_fg: "#20282E", accent_bg: "#0088FF", accent_fg: "#001B33",
+    accent_color: "#005A8C", border: "#9BC4DD", secondary_fg: "#445460",
+    chat_user_fg: Some("#20282E"), chat_user_bg: "#E4F4FF", chat_agent_bg: "#E4F4FF", chat_inline_bg: "#E4F4FF",
+    chat_inline_fg: "#20282E", chat_code_bg: "#E4F4FF", chat_code_fg: "#20282E", chat_code_syntax: None,
+    chat_heading_fg: "#20282E", chat_bold_fg: "#20282E", chat_link_fg: "#005A8C", chat_role_fg: "#445460",
+};
+
+pub static COBALT_DARK: ThemeSpec = ThemeSpec {
+    dark: true,
+    window_bg: "#001B33", window_fg: "#FFFFFF", view_bg: "#001B33", view_fg: "#FFFFFF",
+    headerbar_bg: "#000D1A", headerbar_fg: "#FFFFFF", sidebar_bg: "#000D1A", sidebar_fg: "#FFFFFF",
+    card_bg: "#00243F", card_fg: "#FFFFFF", popover_bg: "#00243F", popover_fg: "#FFFFFF",
+    dialog_bg: "#001F38", dialog_fg: "#FFFFFF", accent_bg: "#0088FF", accent_fg: "#001B33",
+    accent_color: "#66B8FF", border: "#003B70", secondary_fg: "#CCCCCC",
+    chat_user_fg: Some("#FFFFFF"), chat_user_bg: "#001B33", chat_agent_bg: "#001B33", chat_inline_bg: "#001B33",
+    chat_inline_fg: "#FFFFFF", chat_code_bg: "#001B33", chat_code_fg: "#FFFFFF", chat_code_syntax: None,
+    chat_heading_fg: "#FFFFFF", chat_bold_fg: "#FFFFFF", chat_link_fg: "#66B8FF", chat_role_fg: "#CCCCCC",
 };
 
 impl ThemeSpec {
@@ -189,12 +232,24 @@ expander.analysis-complete { border-bottom: 1px solid alpha(@window_fg_color, 0.
 
 const BUILDER_LIGHT_XML: &str = include_str!("../styles/builder.xml");
 const BUILDER_DARK_XML: &str = include_str!("../styles/builder-dark.xml");
+const GOLDEN_SAND_XML: &str = include_str!("../styles/solarized-light-golden-sand.xml");
+const COBALT_LIGHT_XML: &str = include_str!("../styles/cobalt-light.xml");
+const COBALT_DARK_XML: &str = include_str!("../styles/cobalt.xml");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ComposerScheme {
     Default,
     Light,
     Dark,
+    GoldenSand,
+    CobaltLight,
+    CobaltDark,
+}
+
+impl ComposerScheme {
+    fn syntax_highlighting(self) -> bool {
+        matches!(self, Self::Light | Self::Dark)
+    }
 }
 
 thread_local! {
@@ -256,15 +311,29 @@ fn composer_scheme(mode: ComposerScheme) -> Option<gsv::StyleScheme> {
             bundled_scheme("builder-dark", "builder-dark.xml", BUILDER_DARK_XML)
                 .or_else(|| gsv::StyleSchemeManager::new().scheme("Adwaita-dark"))
         }
+        ComposerScheme::GoldenSand => {
+            bundled_scheme("solarized-light-golden-sand", "solarized-light-golden-sand.xml", GOLDEN_SAND_XML)
+                .or_else(|| gsv::StyleSchemeManager::new().scheme("solarized-light"))
+        }
+        ComposerScheme::CobaltLight => {
+            bundled_scheme("cobalt-light", "cobalt-light.xml", COBALT_LIGHT_XML)
+                .or_else(|| gsv::StyleSchemeManager::new().scheme("cobalt-light"))
+        }
+        ComposerScheme::CobaltDark => {
+            bundled_scheme("cobalt", "cobalt.xml", COBALT_DARK_XML)
+                .or_else(|| gsv::StyleSchemeManager::new().scheme("cobalt"))
+        }
     }
 }
 
 /// Apply the selected GtkSourceView scheme to every registered composer buffer.
 pub fn apply_composer_scheme(mode: ComposerScheme) {
     let scheme = composer_scheme(mode);
+    let syntax = mode.syntax_highlighting();
     COMPOSER_BUFFERS.with(|buffers| {
         for buffer in buffers.borrow().iter() {
             buffer.set_style_scheme(scheme.as_ref());
+            buffer.set_highlight_syntax(syntax);
         }
     });
 }
@@ -292,7 +361,7 @@ mod tests {
 
     #[test]
     fn focus_themes_meet_readability_targets() {
-        for kind in [ThemeKind::Light, ThemeKind::Dark] {
+        for kind in [ThemeKind::Light, ThemeKind::Dark, ThemeKind::CobaltLight, ThemeKind::CobaltDark] {
             let t = kind.spec();
             let n = kind.name();
             check(&format!("{n} window"), t.window_fg, t.window_bg, 7.0);
@@ -313,22 +382,27 @@ mod tests {
             assert_eq!(t.chat_user_bg, t.chat_agent_bg, "{n} prompt should have no shade");
             assert_eq!(t.chat_inline_bg, t.chat_agent_bg, "{n} inline code should have no shade");
             assert_eq!(t.chat_code_bg, t.chat_agent_bg, "{n} code blocks should have no shade");
-            assert!(t.chat_code_syntax.is_some(), "{n} should use Builder syntax colors");
+            assert_eq!(
+                t.chat_code_syntax.is_some(),
+                matches!(kind, ThemeKind::Light | ThemeKind::Dark),
+                "{n} syntax mode"
+            );
         }
     }
 
     #[test]
-    fn golden_sand_preserves_the_legacy_palette() {
+    fn golden_sand_keeps_its_surface_and_plain_code() {
         let t = ThemeKind::GoldenSand.spec();
         assert_eq!(t.window_bg, "#F8E7B7");
         assert_eq!(t.window_fg, "#586E75");
         assert_eq!(t.card_bg, "#FFFFFF");
         assert_eq!(t.accent_bg, "#3584E4");
-        assert_eq!(t.chat_user_bg, "#F6EFDC");
-        assert!(t.chat_user_fg.is_none());
-        assert_eq!(t.chat_inline_bg, "#FEF7EB");
+        assert_eq!(t.chat_user_bg, "#FFFFFF");
+        assert_eq!(t.chat_user_fg, Some("#586E75"));
+        assert_eq!(t.chat_inline_bg, "#FFFFFF");
+        assert_eq!(t.chat_inline_fg, "#586E75");
         assert_eq!(t.chat_code_bg, "#FFFFFF");
-        assert_eq!(t.chat_code_fg, "#268BD2");
+        assert_eq!(t.chat_code_fg, "#586E75");
         assert!(t.chat_code_syntax.is_none());
         assert_eq!(t.chat_link_fg, "#268BD2");
         assert_eq!(t.chat_heading_fg, "#1F1F1F");
@@ -344,5 +418,12 @@ mod tests {
                 assert!(xml.contains(&format!("name=\"{style}\"")), "missing {style} in {id}");
             }
         }
+    }
+
+    #[test]
+    fn golden_sand_and_cobalt_schemes_are_bundled() {
+        assert!(GOLDEN_SAND_XML.contains("id=\"solarized-light-golden-sand\""));
+        assert!(COBALT_LIGHT_XML.contains("id=\"cobalt-light\""));
+        assert!(COBALT_DARK_XML.contains("id=\"cobalt\""));
     }
 }

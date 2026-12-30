@@ -18,6 +18,8 @@ fn theme_from_arg(value: Option<&str>) -> ThemeKind {
     match value.unwrap_or("golden-sand").to_ascii_lowercase().replace('_', "-").as_str() {
         "light" => ThemeKind::Light,
         "dark" => ThemeKind::Dark,
+        "cobalt-light" => ThemeKind::CobaltLight,
+        "cobalt-dark" => ThemeKind::CobaltDark,
         _ => ThemeKind::GoldenSand,
     }
 }
@@ -34,7 +36,9 @@ fn apply(kind: ThemeKind, provider: &gtk::CssProvider, view: &ChatView) {
     theme::apply_composer_scheme(match kind {
         ThemeKind::Light => theme::ComposerScheme::Light,
         ThemeKind::Dark => theme::ComposerScheme::Dark,
-        ThemeKind::GoldenSand => theme::ComposerScheme::Default,
+        ThemeKind::GoldenSand => theme::ComposerScheme::GoldenSand,
+        ThemeKind::CobaltLight => theme::ComposerScheme::CobaltLight,
+        ThemeKind::CobaltDark => theme::ComposerScheme::CobaltDark,
     });
 }
 
@@ -87,11 +91,13 @@ fn main() -> anyhow::Result<()> {
         .default_height(760)
         .build();
     let header = adw::HeaderBar::new();
-    let picker = gtk::DropDown::from_strings(&["Light", "Dark", "Golden Sand"]);
+    let picker = gtk::DropDown::from_strings(&["Light", "Dark", "Golden Sand", "Cobalt Light", "Cobalt Dark"]);
     picker.set_selected(match initial {
         ThemeKind::Light => 0,
         ThemeKind::Dark => 1,
         ThemeKind::GoldenSand => 2,
+        ThemeKind::CobaltLight => 3,
+        ThemeKind::CobaltDark => 4,
     });
     header.set_title_widget(Some(&picker));
 
@@ -154,7 +160,9 @@ fn main() -> anyhow::Result<()> {
         let kind = match row.selected() {
             0 => ThemeKind::Light,
             1 => ThemeKind::Dark,
-            _ => ThemeKind::GoldenSand,
+            2 => ThemeKind::GoldenSand,
+            3 => ThemeKind::CobaltLight,
+            _ => ThemeKind::CobaltDark,
         };
         apply(kind, &provider_picker, &view_picker);
     });

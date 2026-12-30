@@ -23,6 +23,11 @@
     <binary>altair</binary>
   </provides>
   <releases>
+    <release version="0.4.40" date="2026-12-30">
+      <description>
+        <p>Add Cobalt Light and Cobalt Dark themes. Use custom Solarized Light and Cobalt scheme colors with plain text, no syntax highlighting, and no prompt/code shading for Golden Sand and Cobalt.</p>
+      </description>
+    </release>
     <release version="0.4.39" date="2026-12-30">
       <description>
         <p>Use GNOME Text Editor's Builder Light/Dark scheme for the composer and Builder colors for unshaded chat shell code blocks.</p>
