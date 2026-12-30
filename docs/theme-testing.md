@@ -22,9 +22,9 @@ For Light, Dark, and System:
 | Inline code | `#0077AA` | `#729FCF` |
 | Inline-code background | none | none |
 
-Golden Sand and the two Cobalt themes deliberately use **no syntax
-highlighting** for code. Their plain text colors are easier to read than the
-corresponding syntax colors, and all prompt/code background shading is removed:
+Golden Sand and the two Cobalt themes deliberately avoid full syntax
+highlighting. Their plain text colors are easier to read than the corresponding
+syntax colors, and all prompt/code background shading is removed:
 
 | Surface | Golden Sand | Cobalt Light | Cobalt Dark |
 | --- | --- | --- | --- |
@@ -56,6 +56,13 @@ changing their heading colors. Cobalt Dark’s heading green is deliberately
 between the brighter original scheme green and the light theme, rather than
 the original neon `#80FFBB`.
 
+Chat messages also use bold numbered steps (`**1. Reset…**`). Those bold
+numbers now use the same red marker colors in Builder Light/Dark and Cobalt;
+Golden Sand leaves them as ordinary bold text. For Cobalt only, shell comments
+inside fenced code blocks use the green marker color
+(`#008A04` light / `#6FCF97` dark) while all other code text stays plain.
+Golden Sand code comments remain plain.
+
 The test screen renders a settings-style page and a real `ChatView` containing
 headings, bold text, links, quoted text, inline code, fenced code, and a tool
 card, plus a GtkSourceView composer preview:
@@ -86,8 +93,8 @@ real apps use the same tokens:
   Light/System light and Builder Dark for Dark/System dark. It switches to
   shell syntax when the prompt looks like shell code.
 - Golden Sand uses its bundled custom Solarized Light scheme; Cobalt Light/Dark
-  use the shipped Cobalt Light/Dark schemes. Syntax highlighting is disabled
-  for all three plain-code themes.
+  use the shipped Cobalt Light/Dark schemes. Cobalt turns on comment coloring
+  only; Golden Sand keeps its composer syntax off.
 - Chat shell fences use the Builder token palette. Other fence languages fall
   back to the theme's normal code color for now.
 - Other built-in and custom themes keep their existing behavior.
@@ -105,5 +112,6 @@ Cobalt Dark across window, view, card, header, accent, heading, bold, link,
 role, code, and inline-code colors. It checks that every focus/plain-code
 theme's prompts, inline code, and code blocks have no background shade, and
 that only Light/Dark enable Builder syntax. Separate tests cover fence language
-detection, shell token roles, ordered-list parsing, the Cobalt/Golden Sand
-Markdown colors, and the bundled Builder, Golden Sand, and Cobalt scheme XML.
+detection, shell token roles, ordered-list and bold-number parsing, the
+Cobalt/Golden Sand Markdown colors, and the bundled Builder, Golden Sand, and
+Cobalt scheme XML.

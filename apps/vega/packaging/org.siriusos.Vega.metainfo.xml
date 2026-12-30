@@ -22,6 +22,11 @@
     <binary>vega</binary>
   </provides>
   <releases>
+    <release version="1.2.82" date="2026-12-30">
+      <description>
+        <p>Color bold numbered steps red in Builder Light/Dark and Cobalt, and color Cobalt code comments green while keeping Golden Sand unchanged.</p>
+      </description>
+    </release>
     <release version="1.2.81" date="2026-12-30">
       <description>
         <p>Use red list numbers in Builder Light/Dark and Cobalt, green Cobalt headings with a moderated Cobalt Dark green, and leave Golden Sand unchanged.</p>

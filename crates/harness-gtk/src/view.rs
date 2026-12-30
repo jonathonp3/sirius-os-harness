@@ -29,6 +29,8 @@ pub struct ChatPalette {
     pub code_bg: String,
     /// `Some(dark)` enables Builder syntax token colors for fenced code.
     pub syntax_dark: Option<bool>,
+    pub code_comment_fg: Option<String>,
+    pub bold_number_fg: Option<String>,
     pub inline_fg: String,
     pub inline_bg: String,
     pub link_fg: String,
@@ -39,6 +41,7 @@ impl Default for ChatPalette {
         Self {
             role_fg: "#6b6b6b".into(), user_fg: None, list_marker_fg: None, user_bg: "#EEF2F7".into(), agent_bg: "#F7F4EF".into(),
             heading_fg: "#1f1f1f".into(), bold_fg: "#1f1f1f".into(), code_fg: "#005cc5".into(), code_bg: "#f3f3f3".into(), syntax_dark: None,
+            code_comment_fg: None, bold_number_fg: None,
             inline_fg: "#1f6f95".into(), inline_bg: "#e8eef8".into(), link_fg: "#0969da".into(),
         }
     }
@@ -239,11 +242,18 @@ const CODE_TOKEN_TAGS: [(&str, fn(&crate::theme::CodePalette) -> &'static str); 
 
 fn code_tag_colors(palette: &ChatPalette) -> Vec<(&'static str, String)> {
     let syntax = palette.syntax_dark.map(crate::theme::builder_syntax);
+    let comment = palette.code_comment_fg.clone()
+        .or_else(|| syntax.as_ref().map(|syntax| syntax.comment.to_string()))
+        .unwrap_or_else(|| palette.code_fg.clone());
     CODE_TOKEN_TAGS
         .iter()
         .map(|(name, pick)| {
-            let color = syntax.as_ref().map(pick).unwrap_or(palette.code_fg.as_str());
-            (*name, color.to_string())
+            let color = if *name == "md-code-comment" {
+                comment.clone()
+            } else {
+                syntax.as_ref().map(pick).unwrap_or(palette.code_fg.as_str()).to_string()
+            };
+            (*name, color)
         })
         .collect()
 }
@@ -252,6 +262,12 @@ fn code_tag_colors(palette: &ChatPalette) -> Vec<(&'static str, String)> {
 ///
 /// Building the line from segments avoids deleting markers in place, which
 /// shifts every later offset and is what used to truncate a line's tail.
+fn numbered_prefix(text: &str) -> Option<usize> {
+    let digits = text.bytes().take_while(|byte| byte.is_ascii_digit()).count();
+    if digits == 0 { return None; }
+    text[digits..].strip_prefix(". ").map(|_| digits + 2)
+}
+
 fn inline_segments(text: &str, base: &[&'static str]) -> Vec<(String, Vec<&'static str>)> {
     let mut out: Vec<(String, Vec<&'static str>)> = Vec::new();
     let mut plain = String::new();
@@ -282,11 +298,26 @@ fn inline_segments(text: &str, base: &[&'static str]) -> Vec<(String, Vec<&'stat
         if tag == "md-bold" {
             // A bold span can contain inline code: `**`~/.local/...` is 104 GB**`.
             // Recurse so the backticks are stripped and the code is tagged.
-            let mut nested = inline_segments(inner, &tags);
-            if nested.is_empty() {
-                out.push((inner.to_string(), tags));
+            if let Some(prefix) = numbered_prefix(inner) {
+                let (number, rest) = inner.split_at(prefix);
+                let mut number_tags = tags.clone();
+                number_tags.push("md-number-marker");
+                out.push((number.to_string(), number_tags));
+                let mut nested = inline_segments(rest, &tags);
+                if nested.is_empty() {
+                    if !rest.is_empty() {
+                        out.push((rest.to_string(), tags));
+                    }
+                } else {
+                    out.append(&mut nested);
+                }
             } else {
-                out.append(&mut nested);
+                let mut nested = inline_segments(inner, &tags);
+                if nested.is_empty() {
+                    out.push((inner.to_string(), tags));
+                } else {
+                    out.append(&mut nested);
+                }
             }
         } else {
             out.push((inner.to_string(), tags));
@@ -801,6 +832,19 @@ impl ChatView {
         set("md-inline-code", "foreground", &palette.inline_fg); set("md-inline-code", "background", &palette.inline_bg);
         set("md-link", "foreground", &palette.link_fg);
         set("md-quote", "foreground", &palette.role_fg);
+        match &palette.bold_number_fg {
+            Some(fg) => {
+                if let Some(tag) = table.lookup("md-number-marker") {
+                    tag.set_property("foreground", fg.as_str());
+                    tag.set_property("foreground-set", true);
+                }
+            }
+            None => {
+                if let Some(tag) = table.lookup("md-number-marker") {
+                    tag.set_property("foreground-set", false);
+                }
+            }
+        }
         match &palette.list_marker_fg {
             Some(fg) => {
                 if let Some(tag) = table.lookup("md-list-marker") {
@@ -826,6 +870,7 @@ impl ChatView {
                 buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
             }
             self.ensure_list_marker_tag(&buffer, &self.palette);
+            self.ensure_number_marker_tag(&buffer, &self.palette);
             self.ensure_code_token_tags(&buffer, &self.palette);
             return;
         }
@@ -860,7 +905,19 @@ impl ChatView {
         buffer.create_tag(Some("md-quote"), &[("foreground", &p.role_fg.as_str()), ("style", &gtk::pango::Style::Italic)]);
         buffer.create_tag(Some("md-list"), &[("left-margin", &20i32)]);
         self.ensure_list_marker_tag(&buffer, &self.palette);
+        self.ensure_number_marker_tag(&buffer, &self.palette);
         self.ensure_code_token_tags(&buffer, &self.palette);
+    }
+
+    fn ensure_number_marker_tag(&self, buffer: &gtk::TextBuffer, palette: &ChatPalette) {
+        if buffer.tag_table().lookup("md-number-marker").is_some() {
+            return;
+        }
+        let tag = buffer.create_tag(Some("md-number-marker"), &[]);
+        if let (Some(tag), Some(fg)) = (tag, palette.bold_number_fg.as_ref()) {
+            tag.set_property("foreground", fg.as_str());
+            tag.set_property("foreground-set", true);
+        }
     }
 
     fn ensure_list_marker_tag(&self, buffer: &gtk::TextBuffer, palette: &ChatPalette) {
@@ -1645,8 +1702,9 @@ impl ChatView {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_markdown, code_block_languages, code_segments, inline_segments, inline_spans,
-        list_marker, path_overlaps_inline_span, shell_code_tokens, MdLine,
+        classify_markdown, code_block_languages, code_segments, code_tag_colors, inline_segments,
+        inline_spans, list_marker, numbered_prefix, path_overlaps_inline_span, shell_code_tokens,
+        ChatPalette, MdLine,
     };
 
     #[test]
@@ -1783,6 +1841,28 @@ mod tests {
         );
         let kinds = classify_markdown(&["1. One", "2. Two", "- Three"]);
         assert_eq!(kinds, vec![MdLine::List, MdLine::List, MdLine::List]);
+    }
+
+    #[test]
+    fn bold_numbered_steps_get_a_marker_segment() {
+        assert_eq!(numbered_prefix("10. Ten"), Some(4));
+        assert_eq!(numbered_prefix("Reset"), None);
+        let segments = inline_segments("**1. Reset all GNOME settings:**", &[]);
+        let joined: String = segments.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(joined, "1. Reset all GNOME settings:");
+        assert!(segments.iter().any(|(text, tags)| text == "1. " && tags.contains(&"md-number-marker")));
+        assert!(segments.iter().any(|(text, tags)| text == "Reset all GNOME settings:" && tags.contains(&"md-bold")));
+    }
+
+    #[test]
+    fn cobalt_overrides_only_the_comment_tag() {
+        let mut palette = ChatPalette::default();
+        palette.code_fg = "#FFFFFF".into();
+        palette.syntax_dark = None;
+        palette.code_comment_fg = Some("#6FCF97".into());
+        let colors = code_tag_colors(&palette);
+        assert!(colors.iter().any(|(name, color)| *name == "md-code-comment" && color == "#6FCF97"));
+        assert!(colors.iter().any(|(name, color)| *name == "md-code-keyword" && color == "#FFFFFF"));
     }
 
     #[test]

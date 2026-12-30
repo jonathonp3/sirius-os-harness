@@ -111,6 +111,8 @@ pub struct ThemeSpec {
     pub chat_code_bg: &'static str,
     pub chat_code_fg: &'static str,
     pub chat_code_syntax: Option<bool>,
+    pub chat_code_comment_fg: Option<&'static str>,
+    pub chat_bold_number_fg: Option<&'static str>,
     pub chat_heading_fg: &'static str,
     pub chat_bold_fg: &'static str,
     pub chat_link_fg: &'static str,
@@ -126,6 +128,7 @@ pub static LIGHT: ThemeSpec = ThemeSpec {
     accent_color: "#0969DA", border: "#C9D1D9", secondary_fg: "#57606A",
     chat_user_fg: Some("#4D4E53"), chat_list_marker_fg: Some("#D64000"), chat_user_bg: "#FFFFFF", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FFFFFF",
     chat_inline_fg: "#0077AA", chat_code_bg: "#FFFFFF", chat_code_fg: "#4D4E53", chat_code_syntax: Some(false),
+    chat_code_comment_fg: None, chat_bold_number_fg: Some("#D64000"),
     chat_heading_fg: "#111827", chat_bold_fg: "#111827", chat_link_fg: "#0969DA", chat_role_fg: "#57606A",
 };
 
@@ -138,6 +141,7 @@ pub static DARK: ThemeSpec = ThemeSpec {
     accent_color: "#79C0FF", border: "#343841", secondary_fg: "#AAB2BD",
     chat_user_fg: Some("#BABDB6"), chat_list_marker_fg: Some("#FF6B6B"), chat_user_bg: "#1B1D22", chat_agent_bg: "#1B1D22", chat_inline_bg: "#1B1D22",
     chat_inline_fg: "#729FCF", chat_code_bg: "#1B1D22", chat_code_fg: "#BABDB6", chat_code_syntax: Some(true),
+    chat_code_comment_fg: None, chat_bold_number_fg: Some("#FF6B6B"),
     chat_heading_fg: "#FFFFFF", chat_bold_fg: "#FFFFFF", chat_link_fg: "#79C0FF", chat_role_fg: "#AAB2BD",
 };
 
@@ -153,6 +157,7 @@ pub static GOLDEN_SAND: ThemeSpec = ThemeSpec {
     accent_color: "#3584E4", border: "#93A1A1", secondary_fg: "#657B83",
     chat_user_fg: Some("#586E75"), chat_list_marker_fg: Some("#CB4B16"), chat_user_bg: "#FFFFFF", chat_agent_bg: "#FFFFFF", chat_inline_bg: "#FFFFFF",
     chat_inline_fg: "#586E75", chat_code_bg: "#FFFFFF", chat_code_fg: "#586E75", chat_code_syntax: None,
+    chat_code_comment_fg: None, chat_bold_number_fg: None,
     chat_heading_fg: "#B58900", chat_bold_fg: "#3A4A50", chat_link_fg: "#268BD2", chat_role_fg: "#657B83",
 };
 
@@ -165,6 +170,7 @@ pub static COBALT_LIGHT: ThemeSpec = ThemeSpec {
     accent_color: "#005A8C", border: "#9BC4DD", secondary_fg: "#445460",
     chat_user_fg: Some("#20282E"), chat_list_marker_fg: Some("#D64000"), chat_user_bg: "#E4F4FF", chat_agent_bg: "#E4F4FF", chat_inline_bg: "#E4F4FF",
     chat_inline_fg: "#20282E", chat_code_bg: "#E4F4FF", chat_code_fg: "#20282E", chat_code_syntax: None,
+    chat_code_comment_fg: Some("#008A04"), chat_bold_number_fg: Some("#D64000"),
     chat_heading_fg: "#008A04", chat_bold_fg: "#20282E", chat_link_fg: "#005A8C", chat_role_fg: "#445460",
 };
 
@@ -177,6 +183,7 @@ pub static COBALT_DARK: ThemeSpec = ThemeSpec {
     accent_color: "#66B8FF", border: "#003B70", secondary_fg: "#CCCCCC",
     chat_user_fg: Some("#FFFFFF"), chat_list_marker_fg: Some("#FF6B6B"), chat_user_bg: "#001B33", chat_agent_bg: "#001B33", chat_inline_bg: "#001B33",
     chat_inline_fg: "#FFFFFF", chat_code_bg: "#001B33", chat_code_fg: "#FFFFFF", chat_code_syntax: None,
+    chat_code_comment_fg: Some("#6FCF97"), chat_bold_number_fg: Some("#FF6B6B"),
     chat_heading_fg: "#6FCF97", chat_bold_fg: "#FFFFFF", chat_link_fg: "#66B8FF", chat_role_fg: "#CCCCCC",
 };
 
@@ -188,6 +195,8 @@ impl ThemeSpec {
             user_bg: self.chat_user_bg.into(), agent_bg: self.chat_agent_bg.into(),
             heading_fg: self.chat_heading_fg.into(), bold_fg: self.chat_bold_fg.into(), code_fg: self.chat_code_fg.into(),
             code_bg: self.chat_code_bg.into(), syntax_dark: self.chat_code_syntax,
+            code_comment_fg: self.chat_code_comment_fg.map(str::to_string),
+            bold_number_fg: self.chat_bold_number_fg.map(str::to_string),
             inline_fg: self.chat_inline_fg.into(),
             inline_bg: self.chat_inline_bg.into(), link_fg: self.chat_link_fg.into(),
         }
@@ -413,6 +422,8 @@ mod tests {
         assert_eq!(t.chat_code_bg, "#FFFFFF");
         assert_eq!(t.chat_code_fg, "#586E75");
         assert!(t.chat_code_syntax.is_none());
+        assert!(t.chat_code_comment_fg.is_none());
+        assert!(t.chat_bold_number_fg.is_none());
         assert_eq!(t.chat_list_marker_fg, Some("#CB4B16"));
         assert_eq!(t.chat_link_fg, "#268BD2");
         assert_eq!(t.chat_heading_fg, "#B58900");
@@ -442,14 +453,22 @@ mod tests {
         let light = ThemeKind::CobaltLight.spec();
         assert_eq!(light.chat_heading_fg, "#008A04");
         assert_eq!(light.chat_list_marker_fg, Some("#D64000"));
+        assert_eq!(light.chat_code_comment_fg, Some("#008A04"));
+        assert_eq!(light.chat_bold_number_fg, Some("#D64000"));
         let dark = ThemeKind::CobaltDark.spec();
         assert_eq!(dark.chat_heading_fg, "#6FCF97");
         assert_eq!(dark.chat_list_marker_fg, Some("#FF6B6B"));
+        assert_eq!(dark.chat_code_comment_fg, Some("#6FCF97"));
+        assert_eq!(dark.chat_bold_number_fg, Some("#FF6B6B"));
     }
 
     #[test]
     fn builder_list_numbers_are_red() {
         assert_eq!(ThemeKind::Light.spec().chat_list_marker_fg, Some("#D64000"));
+        assert_eq!(ThemeKind::Light.spec().chat_bold_number_fg, Some("#D64000"));
         assert_eq!(ThemeKind::Dark.spec().chat_list_marker_fg, Some("#FF6B6B"));
+        assert_eq!(ThemeKind::Dark.spec().chat_bold_number_fg, Some("#FF6B6B"));
+        assert!(ThemeKind::Light.spec().chat_code_comment_fg.is_none());
+        assert!(ThemeKind::Dark.spec().chat_code_comment_fg.is_none());
     }
 }
